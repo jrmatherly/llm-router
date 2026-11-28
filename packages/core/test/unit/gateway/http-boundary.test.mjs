@@ -213,3 +213,12 @@ test("a refused caller is named from its User-Agent alone, and every label is cu
   assert.equal(inferGatewayClient({ kind: "key", name: "n".repeat(300), trustedForwarder: false }, {}), "n".repeat(120));
   assert.equal(forwardedIdentity(forwarder, { "x-claude-gateway-user-email": `${"a".repeat(300)}@example.com` }).userEmail.length, 120);
 });
+
+test("a User-Agent names Codex only by the whole word", () => {
+  const refused = { kind: "refused" };
+  for (const userAgent of ["codex_cli_rs/0.172.0 (Mac OS 26.0; arm64)", "codex-tui/0.172.0", "openai-codex/1.0", "Codex Desktop/1.2"]) {
+    assert.equal(inferGatewayClient(refused, { "user-agent": userAgent }), "Codex", userAgent);
+  }
+  assert.equal(inferGatewayClient(refused, { "user-agent": "mycodexwrapper/1.0" }), "mycodexwrapper");
+  assert.equal(inferGatewayClient(refused, { "user-agent": "codexical/2.0 node" }), "Node.js");
+});

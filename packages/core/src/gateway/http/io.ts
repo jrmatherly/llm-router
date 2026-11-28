@@ -63,7 +63,7 @@ function inferClientFromUserAgent(headers: IncomingHttpHeaders): string | undefi
   }
 
   const normalized = userAgent.toLowerCase();
-  if (normalized.includes("codex")) {
+  if (/(^|[^a-z0-9])codex([^a-z0-9]|$)/.test(normalized)) {
     return "Codex";
   }
   if (normalized.includes("@anthropic-ai/claude-code") || normalized.includes("claude-code") || normalized.includes("claude code")) {
