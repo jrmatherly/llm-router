@@ -33,9 +33,21 @@ test("stopGatewayChild kills a child that does not exit within the grace", async
     setInterval(() => undefined, 1000);
     process.send("ready");
   `);
+  const warn = t.mock.method(console, "warn", () => undefined);
   await stopGatewayChild(child, 100);
   assert.notEqual(child.exitCode, 0);
   assert.equal(child.connected, false);
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments.join(" ")), [`[gateway] The gateway child (pid ${child.pid}) did not exit within 100 ms of the stop, so it was killed and its open trace writes were cut.`]);
+});
+
+test("stopGatewayChild signals a child that has closed its IPC channel", async (t) => {
+  const child = await childRunning(t, `
+    setInterval(() => undefined, 1000);
+    process.send("ready", () => process.disconnect());
+  `);
+  if (child.connected) await new Promise((resolve) => child.once("disconnect", resolve));
+  await stopGatewayChild(child, 2000);
+  assert.deepEqual({ code: child.exitCode, signal: child.signalCode }, { code: null, signal: "SIGTERM" });
 });
 
 test("stopGatewayChild resolves at once for a child that has already exited", async (t) => {

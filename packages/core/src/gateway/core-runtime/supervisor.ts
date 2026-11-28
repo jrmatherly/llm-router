@@ -918,7 +918,10 @@ export async function stopGatewayChild(child: ChildProcess, graceMs = 2500): Pro
   } catch {
     child.kill();
   }
-  const timer = setTimeout(() => child.kill("SIGKILL"), graceMs);
+  const timer = setTimeout(() => {
+    console.warn(`[gateway] The gateway child (pid ${child.pid}) did not exit within ${graceMs} ms of the stop, so it was killed and its open trace writes were cut.`);
+    child.kill("SIGKILL");
+  }, graceMs);
   await exited;
   clearTimeout(timer);
 }

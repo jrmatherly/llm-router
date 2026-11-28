@@ -90,9 +90,18 @@ function stopGatewayProcess(): void {
     process.exit(0);
     return;
   }
-  setTimeout(() => process.exit(0), gatewayStopGraceMs).unref();
+  setTimeout(() => {
+    console.error(`[gateway-bootstrap] The stop ran out of its ${gatewayStopGraceMs} ms, so open trace bundles were cut.`);
+    process.exit(0);
+  }, gatewayStopGraceMs).unref();
   for (const socket of upgradedSockets) socket.destroy();
-  gatewayServer.close().then(() => process.exit(0), () => process.exit(0));
+  gatewayServer.close().then(
+    () => process.exit(0),
+    (error: unknown) => {
+      console.error(`[gateway-bootstrap] The gateway's close failed, so open trace bundles may be cut. ${formatError(error)}`);
+      process.exit(0);
+    }
+  );
 }
 
 function installVirtualConfigFile(config: Record<string, unknown>): void {
