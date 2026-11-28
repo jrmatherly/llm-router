@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { RequestLogStore } from "@llmr/core/observability/request-log-store.ts";
+import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
 
 const dayMs = 24 * 60 * 60 * 1000;
 let sequence = 0;
@@ -128,3 +129,26 @@ test("a store with no saved value prunes nothing", withDatabase(async (open) => 
   const second = open();
   assert.equal((await second.list({})).total, 1);
 }));
+
+test("a page is listed while another connection holds the write lock, and pruned once it lets go", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-request-log-retention-busy-"));
+  const dbFile = path.join(dir, "request-logs.sqlite");
+  const store = new RequestLogStore(dbFile);
+  let other;
+  try {
+    await setDays(store, 30);
+    await store.record(rowStartedDaysAgo(5));
+    assert.equal((await store.list({})).total, 1);
+    (await store.getDatabase()).pragma("busy_timeout = 50");
+    other = createBetterSqliteDatabase(dbFile);
+    other.prepare("UPDATE request_log_settings SET value = '1' WHERE key = 'retention_days'").run();
+    other.exec("BEGIN IMMEDIATE");
+    assert.equal((await store.list({})).total, 1);
+    other.exec("ROLLBACK");
+    assert.equal((await store.list({})).total, 0);
+  } finally {
+    other?.close();
+    await store.close();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
