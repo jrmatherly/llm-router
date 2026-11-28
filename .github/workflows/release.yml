@@ -367,5 +367,5 @@ jobs:
           for zip in "LLM-Router_${version}-mac-Apple-Silicon-arm64.zip" "LLM-Router_${version}-mac-Intel-x64.zip"; do
             grep -qF "url: $zip" metadata/latest-mac.yml || { echo "latest-mac.yml does not list $zip"; missing=1; }
           done
-          (( missing == 0 ))
+          [ "$missing" -eq 0 ]
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest

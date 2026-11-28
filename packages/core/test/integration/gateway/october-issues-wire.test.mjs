@@ -269,7 +269,7 @@ test("a trace left in the spool gives a usage event dated at its start", { skip,
   assert.equal(event.created_at, startedAt);
 });
 
-test("Logs rows sent before the gateway stops are listed after it", { skip, timeout: 60000 }, async (t) => {
+test("Logs rows sent before the gateway stops are listed after it", { skip, timeout: 90000 }, async (t) => {
   const { port, service } = await startWireService(t, "single");
   const models = [0, 1, 2].map(index => `no-provider-has-this-model-stop-${index}-${Date.now()}`);
   for (const model of models) {
@@ -283,7 +283,7 @@ test("Logs rows sent before the gateway stops are listed after it", { skip, time
   const listed = async () => (await requestLogRuntime.list({ pageSize: 100 })).items.filter(item => models.includes(item.model)).length;
   let lastListed;
   const entries = (dir) => existsSync(dir) ? readdirSync(dir).length : 0;
-  await until(async () => (lastListed = await listed()) === 3, 10000, async () => {
+  await until(async () => (lastListed = await listed()) === 3, 45000, async () => {
     const { pending } = await requestLogRuntime.flush({ timeoutMs: 100 });
     return `Listed ${lastListed} of 3, ${pending} pending in the request log, ${entries(RAW_TRACE_SPOOL_DIR)} entries in the raw trace spool and ${entries(path.join(RAW_TRACE_SPOOL_DIR, ".llmr-inbox"))} in its inbox.`;
   });

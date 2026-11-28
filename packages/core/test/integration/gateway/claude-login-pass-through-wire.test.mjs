@@ -177,6 +177,8 @@ function filesHolding(dir, text) {
   const scan = (folder) => readdirSync(folder, { withFileTypes: true }).flatMap((item) => {
     const file = path.join(folder, item.name);
     if (item.isDirectory()) return scan(file);
+    // SQLite's wal-index holds no row data, and on Windows a read of it fails with EBUSY while a connection holds a lock.
+    if (item.name.endsWith("-shm")) return [];
     return item.isFile() && readFileSync(file).includes(text) ? [file] : [];
   });
   // A file can vanish between the listing and the read, as a SQLite checkpoint does to a -wal file after moving its pages into a database file the scan may have read already, so the whole scan starts over.

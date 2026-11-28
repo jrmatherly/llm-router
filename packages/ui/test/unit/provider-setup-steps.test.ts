@@ -5,9 +5,12 @@ import {
   createProviderDraft,
   createProviderDraftFromProvider,
   hasLocalAgentLoginKey,
+  importedLoginAddressChangedMessage,
+  importedLoginDraftFields,
   isClaudeLoginProviderDraft,
   isLocalAgentLoginDraft,
   localAgentProviderApiKey,
+  loginAddressChangedMessage,
   providerConnectivityProviderPlugins,
   providerSetupStepIds,
   providerSetupStepsForDraft,
@@ -86,4 +89,39 @@ test("a renamed draft does not borrow another provider's login", () => {
   const added = { ...createProviderDraft([]), apiKey: localAgentProviderApiKey, baseUrl: "https://typed.example.test/v1", name: "Codex" };
   assert.equal(isLocalAgentLoginDraft(added, plugins), true);
   assert.deepEqual(providerConnectivityProviderPlugins(added, plugins), plugins);
+});
+
+test("an import draft keeps its login to the address the import gave", () => {
+  const plugins = [{ key: "llmr-local-agent-__LLMR_PROVIDER_NAME_SLUG__-codex-oauth", providerName: "__LLMR_PROVIDER_NAME__" }];
+  const imported = {
+    ...createProviderDraft([]),
+    apiKey: localAgentProviderApiKey,
+    baseUrl: "https://login.example.test/backend",
+    name: "Stand-in login",
+    providerPlugins: plugins,
+    providerPluginsBaseUrl: "https://login.example.test/backend"
+  };
+  const moved = { ...imported, baseUrl: "https://typed.example.test/v1" };
+  assert.deepEqual(providerConnectivityProviderPlugins(moved, [], undefined), plugins);
+  assert.equal(savedLoginAddressChanged(imported, [], undefined), false);
+  assert.equal(savedLoginAddressChanged({ ...imported, baseUrl: " https://login.example.test/backend/ " }, [], undefined), false);
+  assert.equal(savedLoginAddressChanged(moved, [], undefined), true);
+  assert.equal(savedLoginAddressChanged({ ...moved, providerPlugins: [] }, [], undefined), false);
+  assert.equal(savedLoginAddressChanged({ ...imported, providerPluginsBaseUrl: "https://login.example.test/backend/ " }, [], undefined), false);
+});
+
+test("an import gives the draft its login and the address the login belongs to together", () => {
+  const plugins = [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }];
+  const draft = { ...createProviderDraft([]), ...importedLoginDraftFields({ provider: { baseUrl: "https://login.example.test/backend" }, providerPlugins: plugins }) };
+  assert.equal(draft.baseUrl, "https://login.example.test/backend");
+  assert.deepEqual(draft.providerPlugins, plugins);
+  assert.equal(savedLoginAddressChanged(draft, [], undefined), false);
+  assert.equal(savedLoginAddressChanged({ ...draft, baseUrl: "https://typed.example.test/v1" }, [], undefined), true);
+});
+
+test("the blocked check names the button the form shows", () => {
+  const draft = createProviderDraft([]);
+  assert.equal(loginAddressChangedMessage(draft), savedLoginAddressChangedMessage);
+  assert.equal(loginAddressChangedMessage({ ...draft, providerPlugins: [{ key: "stand-in" }] }), importedLoginAddressChangedMessage);
+  assert.equal(importedLoginAddressChangedMessage, "Add the provider to check the new address with your local login.");
 });

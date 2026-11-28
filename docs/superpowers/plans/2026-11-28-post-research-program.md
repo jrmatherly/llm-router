@@ -4,6 +4,8 @@
 
 > **Status, 2026-11-28: written, reconciled and audited by building, not built.** Five drafters on another model each wrote one group of phases from the code at `main` (`7bdb261c`), with the research as leads, and said task by task what they ran and what they only read. The lead wrote the header from their summaries. An audit then read the whole file against the code, rewrote the landing order, the graph and the table of shared files from the PRs' own file lists, asked each repeated question once in Phase G, and built from this text the tasks no drafter had built and one task of each PR a drafter had built: 3 Blockers, 17 Corrections, 5 design findings and 9 gaps, all applied below. Every branch it built passed the gate, apart from one test that its own copy of remediation Task 23's files carried in. Its note is under "Audit" below. Nothing here is approved to build: each PR waits on the owner's word at its GATE, and every GATE is in the table at the top of Phase G.
 
+> **The owner's answers, 2026-11-28.** GATE A-1: yes, build A1 and A2. GATE G-0: yes for both, so PRs E1 and D1 land before 9.2.0, B1 waits on them, and VM-60 joins the pass. GATEs G-1, G-2 and G-3: as recommended, recorded in the register and the remediation plan the same day. Every other gate is open. A merge still needs his word, once per PR.
+
 **Goal:** Capture every finding and recommendation of the research of 2026-11-28 as work an owner can run box by box: what lands before the release, the release and the VM pass, and what follows them.
 
 **Architecture:** Seven phases, each a set of pull requests with its own evidence. Phase A lands the second batch that is already planned and audited in the remediation plan. Phase B is the release and the VM checklist. Phases C to F are code, grouped by what a user sees: cost, Logs, agent configs, and the tests and dependencies under them. Phase G holds every decision that is the owner's, each asked once. No phase repeats another plan's text: it names the task and the file.
@@ -1685,7 +1687,7 @@ Branch `fix/import-draft-login-address`, from trunk.
 
 - [ ] **Depends on:** nothing. GATE G-0 asks whether it lands before 9.2.0.
 - [ ] **Files it may touch:** `packages/ui/src/pages/home/shared/types.ts`, `packages/ui/src/pages/home/shared/providers.ts`, `packages/ui/src/pages/home/components/providers.tsx`, `packages/ui/src/pages/home/App.tsx`, `packages/ui/test/unit/provider-setup-steps.test.ts`.
-- [ ] **The one change:** a provider draft made by "Import local agent provider" remembers the address the import returned. While the address in the form differs from it, the automatic probe, Refresh and Check Connection send nothing and the form says "Save the new address to check it with your local login."
+- [ ] **The one change:** a provider draft made by "Import local agent provider" remembers the address the import returned. While the address in the form differs from it, the automatic probe, Refresh and Check Connection send nothing and the form says "Add the provider to check the new address with your local login." (The wording for an import draft changed in PR 196's review round, 2026-11-28: the add form has no Save button.)
 - [ ] **Result you see:** import a local login, change the API endpoint field, and no request leaves the machine until the provider is saved.
 
 **What is real (read and run, mine).** The fault is real and wider than the row says.
@@ -1702,7 +1704,7 @@ Branch `fix/import-draft-login-address`, from trunk.
 **Not covered, on purpose.** A draft typed by hand with the placeholder key and the name of a saved login borrows that login's plugins (`provider-setup-steps.test.ts:86-88` pins it). It needs the user to type the placeholder, so it stays out.
 
 - [ ] **Unit:** Task E1.1's test, red then green. `npm run test:ui` passes.
-- [ ] **Live (VM pass, the owner's VM, never his Mac):** start a stub that logs requests, `python3 -m http.server 49123` in a terminal. In LLM Router open Providers, Add, Import local agent provider, and import the Codex login. Change the API endpoint to `http://127.0.0.1:49123/v1` and wait five seconds. Press Refresh, then Check Connection. Pass: the stub's log shows no request, and the form shows "Save the new address to check it with your local login." Then set the endpoint back to the imported one and press Refresh. Pass: the model list loads as before.
+- [ ] **Live (VM pass, the owner's VM, never his Mac):** start a stub that logs requests, `python3 -m http.server 49123` in a terminal. In LLM Router open Providers, Add, Import local agent provider, and import the Codex login. Change the API endpoint to `http://127.0.0.1:49123/v1` and wait five seconds. Press Refresh, then Check Connection. Pass: the stub's log shows no request, and the form shows "Add the provider to check the new address with your local login." Then set the endpoint back to the imported one and press Refresh. Pass: the model list loads as before. (The wording for an import draft changed in PR 196's review round, 2026-11-28: the add form has no Save button.)
 - [ ] **Perf:** none: no hot path. The change is one string comparison per probe.
 
 #### Task E1.1: The draft remembers the import's address, and the three senders ask it
