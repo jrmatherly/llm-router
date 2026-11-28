@@ -177,7 +177,7 @@ test("form primitives preserve native semantics, state, and caller styling", () 
 
   assert.match(inputHtml, /^<input /);
   assert.match(inputHtml, /placeholder="Example AI"/);
-  assert.match(inputHtml, /readonly=""/);
+  assert.match(inputHtml, /readonly=""/i);
   assert.match(inputHtml, /provider-input/);
 
   assert.match(labelHtml, /^<label /);
