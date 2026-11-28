@@ -352,6 +352,15 @@ export function resolveUndiciProxyAgentModule(): string {
   }
 }
 
+// Without the module the fetch preload leaves fetch alone, so only a proxy needs the resolve to succeed.
+export function findUndiciProxyAgentModule(): string | undefined {
+  try {
+    return resolveUndiciProxyAgentModule();
+  } catch {
+    return undefined;
+  }
+}
+
 function resolveBundledUndiciProxyAgentModule(): string | undefined {
   const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   return [
@@ -418,11 +427,8 @@ function createGatewayProcessEnv(
   env.NO_PROXY = noProxy;
   env.no_proxy = noProxy;
 
-  try {
-    env.LLMR_UNDICI_MODULE = resolveUndiciProxyAgentModule();
-  } catch {
-    // Without the module the preload leaves fetch alone.
-  }
+  const undiciModule = findUndiciProxyAgentModule();
+  if (undiciModule) env.LLMR_UNDICI_MODULE = undiciModule;
 
   if (!upstreamProxyUrl) {
     return env;
