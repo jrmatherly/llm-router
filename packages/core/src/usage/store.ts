@@ -660,7 +660,7 @@ export class UsageStore {
             logs.path,
             logs.model,
             logs.model,
-            ${hasResolvedModel ? "logs.resolved_model" : "''"},
+            ${hasResolvedModel ? "COALESCE(logs.resolved_model, '')" : "''"},
             logs.provider,
             logs.credential_id,
             logs.status_code,

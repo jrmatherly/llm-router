@@ -391,6 +391,23 @@ test("a row that states only a total token count is counted as a request without
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+test("a log row with a NULL resolved_model is still copied into the totals", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-copied-null-resolved-"));
+  const logFile = path.join(dir, "request-logs.sqlite");
+  try {
+    const legacy = createBetterSqliteDatabase(logFile);
+    try {
+      legacy.exec(`CREATE TABLE request_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, source_usage_id INTEGER, created_at TEXT NOT NULL, request_id TEXT NOT NULL DEFAULT '', client TEXT NOT NULL DEFAULT 'unknown', method TEXT NOT NULL, path TEXT NOT NULL, provider TEXT NOT NULL DEFAULT 'unknown', credential_id TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT 'unknown', resolved_model TEXT, status_code INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL)`);
+      legacy.prepare("INSERT INTO request_logs (created_at, request_id, method, path, provider, model, resolved_model, input_tokens, output_tokens, total_tokens) VALUES (?, 'null-resolved', 'POST', '/v1/messages', 'alpha', 'known-model', NULL, 10, 1, 11)").run(new Date().toISOString());
+    } finally {
+      legacy.close();
+    }
+    const store = new UsageStore(path.join(dir, "usage.sqlite"), { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => true, requestLogDbFile: logFile });
+    await store.getStats("24h", { includeProxy: true });
+    assert.deepEqual({ ...(await store.getDatabase()).prepare("SELECT model, price_model FROM usage_events WHERE request_id = 'null-resolved'").get() }, { model: "known-model", price_model: "" });
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
 test("a long prompt's log row whose tokens arrive after its price takes the tier its usage row takes, in every order of price update and trace", async () => {
   const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-late-tokens-tier-"));
   const logs = new RequestLogStore(path.join(dir, "request-logs.sqlite"));
