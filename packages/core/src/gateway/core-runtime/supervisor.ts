@@ -62,9 +62,7 @@ export function spawnGatewayProcess(
   const gatewayEntry = resolveGatewayEntry();
   const nodeRuntime = resolveGatewayNodeRuntime();
   const env = createGatewayProcessEnv(config, upstreamProxyUrl, runtimeId, coreAuthToken, nodeRuntime.electronRunAsNode);
-  const gatewayBootstrapEntry = resolveGatewayBootstrapEntry();
-  const args = [gatewayBootstrapEntry];
-  const child = spawn(nodeRuntime.command, args, {
+  const child = spawn(nodeRuntime.command, gatewayProcessArgs(resolveGatewayBootstrapEntry()), {
     cwd: CONFIGDIR,
     env,
     // JSON IPC, not "advanced": the child may be a system Node whose V8 cannot read this process's serialization format.
@@ -352,6 +350,20 @@ export function resolveUndiciProxyAgentModule(): string {
   }
 }
 
+// Without the module the fetch preload leaves fetch alone, so only a proxy needs the resolve to succeed.
+export function gatewayFetchPreloadModule(
+  upstreamProxyUrl: string | undefined,
+  resolveModule: () => string = resolveUndiciProxyAgentModule
+): string | undefined {
+  try {
+    return resolveModule();
+  } catch (error) {
+    if (upstreamProxyUrl) throw error;
+    console.warn(`[gateway] The fetch preload is off, so child processes use Node's own fetch: ${formatError(error)}`);
+    return undefined;
+  }
+}
+
 function resolveBundledUndiciProxyAgentModule(): string | undefined {
   const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   return [
@@ -418,6 +430,9 @@ function createGatewayProcessEnv(
   env.NO_PROXY = noProxy;
   env.no_proxy = noProxy;
 
+  const undiciModule = gatewayFetchPreloadModule(upstreamProxyUrl);
+  if (undiciModule) env.LLMR_UNDICI_MODULE = undiciModule;
+
   if (!upstreamProxyUrl) {
     return env;
   }
@@ -430,6 +445,14 @@ function createGatewayProcessEnv(
   env.all_proxy = upstreamProxyUrl;
   env[gatewayUpstreamProxyUrlEnv] = upstreamProxyUrl;
   return env;
+}
+
+function gatewayProcessArgs(bootstrapEntry: string): string[] {
+  return ["--require", writeGatewayFetchPreloadFile(), bootstrapEntry];
+}
+
+export function gatewayProcessArgsForTest(bootstrapEntry: string): string[] {
+  return gatewayProcessArgs(bootstrapEntry);
 }
 
 export function gatewayProcessEnvForTest(config: AppConfig, coreAuthToken: string): NodeJS.ProcessEnv {
@@ -561,7 +584,11 @@ export function writeGatewayFetchPreloadFile(configDir = CONFIGDIR): string {
   const file = pathJoin(configDir, "gateway-proxy-preload.cjs");
   mkdirSync(configDir, { mode: privateDirMode, recursive: true });
   securePathPermissions(configDir, privateDirMode);
-  writeFileSync(file, gatewayFetchPreloadScript(), { encoding: "utf8", mode: privateFileMode });
+  const script = gatewayFetchPreloadScript();
+  // A child that starts during a rewrite could load a truncated file, and the script rarely changes.
+  if (!existsSync(file) || readFileSync(file, "utf8") !== script) {
+    writeFileSync(file, script, { encoding: "utf8", mode: privateFileMode });
+  }
   securePathPermissions(file, privateFileMode);
   return file;
 }
@@ -589,11 +616,14 @@ function gatewayFetchPreloadScript(): string {
     "const rawTimeout = process.env.LLMR_UPSTREAM_TIMEOUT_MS;",
     "const parsedTimeout = rawTimeout === undefined || rawTimeout === '' ? NaN : Number(rawTimeout);",
     "const hasTimeout = Number.isFinite(parsedTimeout) && parsedTimeout >= 0;",
-    "if ((up || hasTimeout) && um) {",
+    "if (um) {",
+    // The preload runs in every child, so a module that fails to load leaves fetch alone and says so. With a proxy set it stops the child, since requests would otherwise bypass the proxy.
+    "  try {",
     "  const { Agent, ProxyAgent, fetch: bundledFetch } = require(um);",
-    // undici 8 defaults to HTTP/2 over TLS; keep the fusion MCP servers on HTTP/1.1, direct or through the proxy.
+    "  if (typeof bundledFetch !== 'function') throw new Error('the module at ' + um + ' has no fetch');",
+    // undici 8 and Node 26's fetch default to HTTP/2 over TLS; keep the children's own fetch on HTTP/1.1, direct or through the proxy.
     "  const dispatcherOptions = Object.assign({ allowH2: false }, hasTimeout ? { headersTimeout: Math.trunc(parsedTimeout), bodyTimeout: Math.trunc(parsedTimeout) } : {});",
-    "  const directAgent = hasTimeout ? new Agent(dispatcherOptions) : undefined;",
+    "  const directAgent = new Agent(dispatcherOptions);",
     "  const proxyAgent = up ? new ProxyAgent(Object.assign({ uri: up }, dispatcherOptions)) : undefined;",
     "  const realFetch = globalThis.fetch.bind(globalThis);",
     // The injected Agent/ProxyAgent come from the bundled undici module, so
@@ -636,11 +666,14 @@ function gatewayFetchPreloadScript(): string {
     "  const patched = function(input, init) {",
     "    if (init && init.dispatcher) return realFetch(input, init);",
     "    const dispatcher = dispatcherFor(input);",
-    "    if (!dispatcher) return realFetch(input, init);",
     "    return bundledFetch(input, Object.assign({}, init, { dispatcher }));",
     "  };",
     "  if (Object.getOwnPropertyDescriptor(globalThis, 'fetch')?.writable) {",
     "    globalThis.fetch = patched;",
+    "  }",
+    "  } catch (error) {",
+    "    if (up) throw error;",
+    "    process.stderr.write('llmr fetch preload: ' + String(error && error.message).split('\\n')[0] + '; using the built-in fetch\\n');",
     "  }",
     "}"
   ].join("\n");
