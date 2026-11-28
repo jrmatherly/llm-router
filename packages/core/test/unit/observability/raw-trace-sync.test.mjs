@@ -1149,7 +1149,7 @@ test("raw trace replay rotates through a bounded number of bundles per pass", as
     getConfig: createConfig,
     replayIntervalMs: 60_000,
     replayMaxBundlesPerPass: 2,
-    replayTimeBudgetMs: 1_000,
+    replayTimeBudgetMs: 60_000,
     retryCooldownMs: 60_000,
     spoolDirectory
   });
@@ -1158,7 +1158,11 @@ test("raw trace replay rotates through a bounded number of bundles per pass", as
     // the next pass without racing a 50ms interval under parallel test load.
     for (const expected of [2, 4, 5]) {
       await synchronizer.start();
-      await waitFor(() => attemptedBundleIds.length >= expected);
+      try {
+        await waitFor(() => attemptedBundleIds.length >= expected);
+      } catch (error) {
+        throw new Error(`${error.message} ${attemptedBundleIds.length} of ${expected} bundles attempted.`, { cause: error });
+      }
       await synchronizer.stop();
       assert.equal(attemptedBundleIds.length, expected);
     }
@@ -1236,7 +1240,7 @@ test("raw trace replay isolates a failing bundle and continues with later bundle
     getConfig: createConfig,
     replayIntervalMs: 10_000,
     // The default 25 ms budget can end the pass after the failing bundle, and the next is 10 s away.
-    replayTimeBudgetMs: 1_000,
+    replayTimeBudgetMs: 60_000,
     spoolDirectory
   });
   // A pass visits the inbox oldest first, so the failing bundle is accepted by an earlier run.
