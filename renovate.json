@@ -1,13 +1,13 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommits"],
-  "description": "Renovate moves what this repository pins. That is the workflow actions by commit, the Dockerfile base image by digest, the compose images of the Claude apps gateway harness, and the npm packages of the workspace and of docs. The Node major and the gateway fork tarball are raised by hand. The Node major lives in .node-version, engines, the workflows and the Dockerfile tag. Renovate raises no security fixes. Those are left to Dependabot security updates, a repository setting.",
+  "description": "Renovate moves what this repository pins. That is the workflow actions by commit, the Dockerfile base image by digest, the compose images of the Claude apps gateway harness, and the npm packages of the workspace and of docs. The Node major and the gateway fork tarball are raised by hand. The Node major lives in .node-version, engines, the workflows and the Dockerfile tag. Renovate also raises security fixes, from the repository's Dependabot alerts: each in its own PR, outside the Monday schedule and the 7-day wait. Dependabot security updates stay off.",
   "enabledManagers": ["github-actions", "npm", "dockerfile", "docker-compose", "custom.regex"],
   "forkProcessing": "enabled",
   "timezone": "America/New_York",
   "minimumReleaseAge": "7 days",
   "vulnerabilityAlerts": {
-    "enabled": false
+    "enabled": true
   },
   "labels": ["dependencies"],
   "schedule": ["before 7am on monday"],
@@ -64,6 +64,13 @@
       "matchManagers": ["npm"],
       "matchPackageNames": ["electron", "electron-builder", "better-sqlite3"],
       "groupName": "Electron",
+      "automerge": false
+    },
+    {
+      "description": "undici carries LLM Router's own HTTP requests and the fetch preload of the gateway child. Its own PR, so the proxy and preload tests and the e2e job on it test only it.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["undici"],
+      "groupName": "undici",
       "automerge": false
     },
     {

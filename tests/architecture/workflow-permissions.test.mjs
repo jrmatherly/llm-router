@@ -119,6 +119,10 @@ test("Renovate covers the lockfiles, the workflows and the images, and Dependabo
   assert.ok(off.some((rule) => rule.matchDatasources?.includes("node-version")), "engines keeps the Node major");
   assert.ok(off.some((rule) => rule.matchPackageNames?.includes("actions/node-versions")), "the workflows keep the Node major");
   assert.ok(off.some((rule) => rule.matchManagers?.includes("dockerfile") && rule.matchUpdateTypes?.includes("major")), "the Dockerfile tag keeps the Node major");
+  assert.notEqual(renovate.vulnerabilityAlerts?.enabled, false, "Dependabot security updates are off, so with this off no bot raises a security fix");
+  const npmGroup = renovate.packageRules.findIndex((rule) => rule.groupName === "npm dependencies");
+  const undici = renovate.packageRules.findIndex((rule) => rule.matchPackageNames?.includes("undici") && rule.groupName === "undici");
+  assert.ok(npmGroup >= 0 && undici > npmGroup, "undici has its own group, set after the rule that puts npm updates in one PR");
 });
 
 test("the package suites also run on Windows and an Intel Mac", () => {
@@ -145,4 +149,17 @@ test("the Tests workflow still reports the required platform check names", () =>
   assert.ok(template, "the job name is built from matrix.display_name");
   const names = [...platforms.matchAll(/^ {10}- display_name: (.+)$/gm)].map((match) => `${template[1]}${match[1]}${template[2]}`);
   assert.deepEqual(names, ["🧪 Unit (Windows)", "🧪 Unit (Intel Mac)"]);
+});
+
+test("the core suite also runs on Node 26, installed under the pinned Node", () => {
+  const job = jobBlocks(".github/workflows/test.yml").get("node26");
+  assert.ok(job, "test.yml has no node26 job");
+  assert.match(job, gatewayEntry);
+  assert.match(job, /^ {4}timeout-minutes: \d+$/m);
+  const install = job.indexOf("run: npm ci\n");
+  const switched = job.indexOf("node-version: 26\n");
+  assert.ok(install > 0 && switched > install, "npm ci runs under .node-version, before the switch to Node 26");
+  assert.ok(job.indexOf("npm run test:core\n") > switched, "the suite runs after the switch");
+  assert.doesNotMatch(job, /^ +(needs|if):/m);
+  assert.doesNotMatch(job, /continue-on-error|working-directory/);
 });
