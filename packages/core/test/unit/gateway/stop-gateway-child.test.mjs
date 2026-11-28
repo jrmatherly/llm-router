@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { gatewayService } from "@llmr/core/gateway/application/gateway-service.ts";
 import { stopGatewayChild } from "@llmr/core/gateway/core-runtime/supervisor.ts";
 
 async function childRunning(t, source) {
@@ -42,4 +43,17 @@ test("stopGatewayChild resolves at once for a child that has already exited", as
   await new Promise((resolve) => child.once("exit", resolve));
   await stopGatewayChild(child, 10000);
   assert.equal(child.exitCode, 3);
+});
+
+test("a gateway stop asks its child over IPC and returns after the child has exited", async (t) => {
+  const child = await childRunning(t, `
+    process.on("SIGTERM", () => undefined);
+    process.on("message", (message) => { if (message.type === "gateway:stop" && message.protocolVersion === 1) setTimeout(() => process.exit(0), 300); });
+    process.send("ready");
+  `);
+  const service = new gatewayService.constructor();
+  service.child = child;
+  service.status = { ...service.status, coreEndpoint: "" };
+  await service.stop();
+  assert.deepEqual({ code: child.exitCode, signal: child.signalCode }, { code: 0, signal: null });
 });

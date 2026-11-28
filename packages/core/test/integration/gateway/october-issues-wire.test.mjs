@@ -296,7 +296,9 @@ for (const layout of ["single", "compat"]) {
   test(`requests answered just before a stop keep their Logs rows and usage events (${layout})`, { skip, timeout: 60000 }, async (t) => {
     const { port, service } = await startWireService(t, layout);
     const sentAfter = await answerThreeMessages(port);
+    const child = service.child;
     await service.stop();
+    assert.deepEqual({ code: child.exitCode, signal: child.signalCode }, { code: 0, signal: null });
     await startWireService(t, layout);
     await untilThreeRowsAndEvents(sentAfter);
   });
