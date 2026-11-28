@@ -907,6 +907,20 @@ export async function waitForCoreGatewayStop(coreEndpoint: string): Promise<bool
   return false;
 }
 
+export async function stopGatewayChild(child: ChildProcess, graceMs = 2500): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  try {
+    if (child.connected) child.send({ protocolVersion: 1, type: "gateway:stop" }, () => undefined);
+    else child.kill();
+  } catch {
+    child.kill();
+  }
+  const timer = setTimeout(() => child.kill("SIGKILL"), graceMs);
+  await exited;
+  clearTimeout(timer);
+}
+
 function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
