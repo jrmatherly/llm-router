@@ -43,12 +43,12 @@ Counted by a script over the tables below.
 | LABEL | 0 | 1 | 6 | 0 | 7 | 14 |
 | RESTORE | 0 | 5 | 3 | 0 | 29 | 37 |
 | CODEX | 0 | 0 | 1 | 0 | 8 | 9 |
-| GATEWAY | 0 | 2 | 11 | 0 | 6 | 19 |
+| GATEWAY | 0 | 2 | 12 | 0 | 8 | 22 |
 | UI | 0 | 0 | 0 | 0 | 5 | 5 |
 | WIN | 0 | 0 | 0 | 0 | 2 | 2 |
-| TEST | 0 | 4 | 0 | 31 | 0 | 35 |
+| TEST | 0 | 4 | 0 | 33 | 0 | 37 |
 | DOCS | 0 | 1 | 0 | 0 | 2 | 3 |
-| Total | 2 | 22 | 29 | 31 | 91 | 175 |
+| Total | 2 | 22 | 30 | 33 | 93 | 180 |
 
 ## Before release
 
@@ -232,6 +232,9 @@ Question 17 of the delivery index, whether merges can go without his review line
 | F-GATEWAY-17 | An add draft from an import whose address is edited before the first save sends its saved login to the edited address on Refresh and Check. | Follow-ups plan, "Not verified" | old | read, with one stubbed run | none given | remediation |
 | F-GATEWAY-18 | The macOS activation option PR 156 uses to bring an agent app forward is deprecated since macOS 14, and nobody ran it against a background app. | Delivery index, "The end" | new | not run | The end pass. | remediation |
 | F-GATEWAY-19 | Phase 0 Task 4 Step 6, items 3 to 5 (a browser sign-in, an import, Sign out and Check Connection in the window), and whether the fork has a request path that skips the provider hook, were left for the end pass. | Batch 17 review | new | not run | The end pass. | remediation |
+| F-GATEWAY-20 | On Node 26 the gateway package's own side requests and the fusion MCP servers with no proxy set negotiate HTTP/2, on Node's bundled undici (8.12.4 in Node 26.13.1), which exits the process on an aborted fetch over a warm session (nodejs/undici#6143) and has no fix for nodejs/undici#6106. PR 192 pins only `fetchWithSystemProxy`. `engines` allows Node 26, and the desktop gateway child prefers the system `node`. | PR 192 research, 2026-11-28 | old | run for the crash on 8.13.1 and for the protocol, read for the rest | A global pin in the hook and fusion bundles, or a fork change, or `engines` below 26. The owner's choice. | limit |
+| F-GATEWAY-21 | `LLMR_UPSTREAM_TIMEOUT_MS` alone does nothing. The fetch preload acts only when `LLMR_UNDICI_MODULE` is set, which happens only with a proxy, and nothing outside `gateway-fetch-preload.test.mjs` sets the timeout variable. | PR 192 review | old | read | Delete the timeout branch and its tests, or set the module path whenever a timeout is set. | remediation |
+| F-GATEWAY-22 | When the proxy config fails to load, `fetchWithSystemProxy` carries on in system mode with a `console.warn`, so a user on a custom proxy gets the system or environment proxy without being told. | PR 192 review | old | read | Decide whether a failed load should fail the request. | remediation |
 
 ## UI
 
@@ -285,6 +288,8 @@ Question 17 of the delivery index, whether merges can go without his review line
 | F-TEST-35 | `a streamed response arrives event by event (single)` in `claude-login-pass-through-wire.test.mjs` failed once on the Intel Mac on PR 186's first head, "the first event is read before the second is sent", 1 failure in 2,554. The branch does not touch it and the job passed on the next head. The failed job's log could not be downloaded afterwards. | PR 186, run `46088543904` attempt 1 | unknown | the session's read of the job, not the lead's | Find the cause before the Intel Mac job becomes a required check. | test |
 | F-TEST-36 | In `raw-trace-sync.test.mjs` the caller for a key id that names no stored key is pinned only by an older test that happens to send a display-name header, and no key in that file has a name, so the name-over-id rule rests on the 52 second wire test. | PR 184 review | new | run by the reviewer | Add the header to the no-stored-key assertion, and give one unit key a name. | test |
 | F-TEST-37 | No test makes the Codex config file unreadable, so moving the headerless check above the `try` would pass. And the doubled-config test does not assert that the user's own line survives the switch-off. | PR 186 review | new | read | One test with an unreadable file, one assertion on the user's line. | test |
+| F-TEST-38 | `raw trace replay rotates through a bounded number of bundles per pass` (`raw-trace-sync.test.mjs`) failed on Windows on PR 191's head: "Timed out waiting for raw trace state" after 10 seconds, 1 failure in 2,559. PR 191 changes a build script, two architecture tests and the lockfile's js-yaml entries, and the same job passed on a rerun of the same commit. Cause not known. It restarts the count of green Windows runs that remediation Task 8 waits for. | PR 191, run `46122978245` attempt 1 | unknown | run, read from the job log | Find the cause before Windows becomes a required check. | test |
+| F-TEST-39 | No check starts a gateway behind a proxy in a container. The Docker smoke test asserts that `undici-proxy-agent.js` is in the image, and a `docker run` with `HTTPS_PROXY` on an image with no models proves nothing, since the gateway never starts there and the module resolver is never reached. | PR 192, the builder's run | new | run | A smoke step that sets a proxy after a provider is configured, as the OpenRouter step does. | test |
 
 ## DOCS
 

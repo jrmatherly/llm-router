@@ -1,4 +1,6 @@
-> Research for [`../plans/2026-11-28-major-updates.md`](../plans/2026-11-28-major-updates.md), Task 2, written by the researcher on 2026-11-28 and copied here unchanged. Its scripts and raw runs are outside the repo in `private/research/2026-11-28-major-updates/http2/`.
+> Research for [`../plans/completed/2026-11-28-major-updates.md`](../plans/completed/2026-11-28-major-updates.md), Task 2, written by the researcher on 2026-11-28 and copied here unchanged. Its scripts and raw runs are outside the repo in `private/research/2026-11-28-major-updates/http2/`.
+>
+> **Superseded in part, 2026-11-28.** A second research run the same day reproduced nodejs/undici#6143 as a process exit on Node 26.13.1 with undici 8.13.1 and found the Node 26 exposure is present today, not future. The advice in rows (a) and (a+) not to pin LLMR's own requests is withdrawn, and PR 192 pins them inside `fetchWithSystemProxy`. The protocol map, the load order and the advice to keep provider calls on HTTP/1.1 stand.
 
 # HTTP/1.1 or HTTP/2 to providers after undici 8 (2026-11-28)
 

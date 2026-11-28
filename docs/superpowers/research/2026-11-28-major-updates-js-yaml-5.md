@@ -1,4 +1,4 @@
-> Prototype notes for [`../plans/2026-11-28-major-updates.md`](../plans/2026-11-28-major-updates.md), written by the prototype's builder on 2026-11-28 and copied here unchanged. The patch and scripts it names are outside the repo in `private/research/2026-11-28-major-updates/js-yaml-5/`. Where these notes and the plan differ, the plan is right: it was audited and reviewed after them.
+> Prototype notes for [`../plans/completed/2026-11-28-major-updates.md`](../plans/completed/2026-11-28-major-updates.md), written by the prototype's builder on 2026-11-28 and copied here unchanged. The patch and scripts it names are outside the repo in `private/research/2026-11-28-major-updates/js-yaml-5/`. Where these notes and the plan differ, the plan is right: it was audited and reviewed after them.
 
 # js-yaml ^4.3.2 to ^5: prototype findings (2026-11-28)
 
