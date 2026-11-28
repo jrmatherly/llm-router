@@ -1590,44 +1590,51 @@ export class RequestLogStore {
     if (this.lastRetentionCleanupKey === cleanupKey) {
       return;
     }
-    pruneRawTraceEvents(database, now.getTime());
-    // Pruning does not bump revision, and another connection (the writer worker or another LLMR process) may have pruned too, so drop the cached analysis.
-    this.analysisCache = undefined;
-    // Pruning cannot be undone, so a database the app has not given a retention keeps every request log row.
-    if (days === undefined) {
-      this.lastRetentionCleanupKey = cleanupKey;
-      return;
-    }
+    try {
+      pruneRawTraceEvents(database, now.getTime());
+      // Pruning does not bump revision, and another connection (the writer worker or another LLMR process) may have pruned too, so drop the cached analysis.
+      this.analysisCache = undefined;
+      // Pruning cannot be undone, so a database the app has not given a retention keeps every request log row.
+      if (days === undefined) {
+        this.lastRetentionCleanupKey = cleanupKey;
+        return;
+      }
 
-    const cutoffDate = floorDay(now);
-    cutoffDate.setDate(cutoffDate.getDate() - days);
-    const cutoff = cutoffDate.toISOString();
-    const staleCount = firstNumber(
-      queryRows(
-        database,
-        "SELECT COUNT(*) AS total FROM request_logs WHERE source_usage_id IS NULL AND created_at < ?",
-        [cutoff]
-      ),
-      "total"
-    );
+      const cutoffDate = floorDay(now);
+      cutoffDate.setDate(cutoffDate.getDate() - days);
+      const cutoff = cutoffDate.toISOString();
+      const staleCount = firstNumber(
+        queryRows(
+          database,
+          "SELECT COUNT(*) AS total FROM request_logs WHERE source_usage_id IS NULL AND created_at < ?",
+          [cutoff]
+        ),
+        "total"
+      );
 
-    if (staleCount === 0) {
-      this.lastRetentionCleanupKey = cleanupKey;
-      return;
-    }
+      if (staleCount === 0) {
+        this.lastRetentionCleanupKey = cleanupKey;
+        return;
+      }
 
-    while (true) {
-      const removed = database.transaction(() => {
-        const rows = queryRows(database, `SELECT id, request_body_ref, response_body_ref FROM request_logs
-          WHERE source_usage_id IS NULL AND created_at < ? LIMIT 128`, [cutoff]);
-        const remove = database.prepare("DELETE FROM request_logs WHERE id = ?");
-        for (const row of rows) remove.run(row.id);
-        deleteRequestLogBodyRefs(database, this.bodyDir, rows.flatMap((row) =>
-          [String(row.request_body_ref ?? ""), String(row.response_body_ref ?? "")]).filter(Boolean));
-        return rows.length;
-      }).immediate();
-      flushRequestLogBodyDeletes(database, this.bodyDir);
-      if (removed === 0) break;
+      while (true) {
+        const removed = database.transaction(() => {
+          const rows = queryRows(database, `SELECT id, request_body_ref, response_body_ref FROM request_logs
+            WHERE source_usage_id IS NULL AND created_at < ? LIMIT 128`, [cutoff]);
+          const remove = database.prepare("DELETE FROM request_logs WHERE id = ?");
+          for (const row of rows) remove.run(row.id);
+          deleteRequestLogBodyRefs(database, this.bodyDir, rows.flatMap((row) =>
+            [String(row.request_body_ref ?? ""), String(row.response_body_ref ?? "")]).filter(Boolean));
+          return rows.length;
+        }).immediate();
+        flushRequestLogBodyDeletes(database, this.bodyDir);
+        if (removed === 0) break;
+      }
+    } catch (error) {
+      // A call meets another connection's write lock; leave the key unset so the next call prunes.
+      const code = (error as { code?: unknown } | undefined)?.code;
+      if (typeof code === "string" && /^SQLITE_(BUSY|LOCKED)/.test(code)) return;
+      throw error;
     }
     this.lastRetentionCleanupKey = cleanupKey;
   }
