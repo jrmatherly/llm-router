@@ -414,7 +414,12 @@ export class RequestLogRuntime {
     if (this.writerRestartTimer) clearTimeout(this.writerRestartTimer);
     this.writerRestartTimer = undefined;
     if (this.flushTimer) clearTimeout(this.flushTimer);
-    await this.flush(options).catch(() => undefined);
+    try {
+      const { pending } = await this.flush(options);
+      if (pending > 0) console.warn(`[request-log] Closed with ${pending} records not written.`);
+    } catch (error) {
+      console.warn(`[request-log] The last flush before closing failed: ${formatRuntimeError(error)}`);
+    }
     await Promise.all([
       this.shutdownWorker("query", this.queryWorker, this.queryRequests, options.timeoutMs),
       this.shutdownWorker("writer", this.writerWorker, this.writerRequests, options.timeoutMs)

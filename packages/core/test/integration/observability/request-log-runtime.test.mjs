@@ -2204,3 +2204,26 @@ async function startFlushFixture({ ackDelayMs = 0, ackOnlyWarmUp = false, flushD
   await waitForCondition(() => runtime.metrics().committed === 1, 10_000);
   return { dir, runtime };
 }
+
+test("RequestLogRuntime says how many records a close left unwritten", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-request-log-runtime-close-test-"));
+  const fixture = path.join(dir, "worker.cjs");
+  writeFileSync(fixture, `
+    const { parentPort } = require('node:worker_threads');
+    parentPort.postMessage({ type: 'ready' });
+    parentPort.on('message', () => undefined);
+  `);
+  const runtime = createRequestLogRuntime({ dbFile: path.join(dir, "request-logs.sqlite"), workerFile: fixture });
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (...args) => warned.push(args.join(" "));
+  try {
+    runtime.enqueueRecord(createRecord("lost-at-close-1"));
+    runtime.enqueueRecord(createRecord("lost-at-close-2"));
+    await runtime.close({ timeoutMs: 200 });
+    assert.deepEqual(warned.filter((line) => line.startsWith("[request-log] Closed with")), ["[request-log] Closed with 2 records not written."]);
+  } finally {
+    console.warn = warn;
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
