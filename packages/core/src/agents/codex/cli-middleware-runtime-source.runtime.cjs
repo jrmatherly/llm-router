@@ -2057,9 +2057,9 @@ function openCodeBotSessionStorePath() {
   return path.join(expandHome(stateDir), "opencode-bot-sessions.json");
 }
 
-function resolveOpenCodeBotCwd() {
-  const candidates = Array.from(arguments).concat([openCodeDesktopDefaultCwd(), os.homedir(), process.cwd()]);
-  for (const candidate of candidates) {
+function resolveOpenCodeBotCwd(...candidates) {
+  const directories = candidates.concat([openCodeDesktopDefaultCwd(), os.homedir(), process.cwd()]);
+  for (const candidate of directories) {
     if (!candidate) continue;
     const resolved = expandHome(candidate);
     try {
@@ -2567,7 +2567,7 @@ function processIsRunning(pid) {
 }
 
 function waitForTerminationSignal() {
-  return new Promise((resolve) => {
+  return /** @type {Promise<void>} */ (new Promise((resolve) => {
     const timer = setInterval(() => {}, 2147483647);
     const done = () => {
       clearInterval(timer);
@@ -2579,7 +2579,7 @@ function waitForTerminationSignal() {
     process.once("SIGINT", done);
     process.once("SIGTERM", done);
     process.once("SIGHUP", done);
-  });
+  }));
 }
 
 function parseAppServerOptions(args) {
