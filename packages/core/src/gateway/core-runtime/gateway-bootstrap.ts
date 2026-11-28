@@ -17,7 +17,7 @@ type MutableFs = {
   writeFileSync: (file: unknown, data: unknown, options?: unknown) => void;
 };
 
-type ClosableGateway = { close: () => Promise<unknown>; server: Server };
+type ClosableGateway = { close: () => Promise<unknown>; server?: Server };
 
 const requireFromHere = createRequire(__filename);
 const virtualConfigPath = path.resolve(process.cwd(), `.llmr-gateway-config-${process.pid}`);
@@ -72,7 +72,7 @@ function captureGatewayServer(gatewayEntry: string): void {
   const wrapped = Object.assign((options?: Record<string, unknown>) => {
     const server = createServer({ ...options, forceCloseConnections: true });
     // forceCloseConnections skips upgraded sockets, so an open WebSocket would hold close() until the grace ran out.
-    server.server.on("upgrade", (_request, socket: Duplex) => {
+    server.server?.on("upgrade", (_request, socket: Duplex) => {
       upgradedSockets.add(socket);
       socket.once("close", () => upgradedSockets.delete(socket));
     });
