@@ -1503,6 +1503,13 @@ function App() {
       setProviderProbeLoading(false);
       return;
     }
+    if (savedLoginAddressChanged(providerDraft, undefined)) {
+      providerProbeRequestId.current += 1;
+      setProviderProbe(undefined);
+      setProviderProbeError(savedLoginAddressChangedMessage);
+      setProviderProbeLoading(false);
+      return;
+    }
     // Local agent imports authenticate through their plugins, so their models can be discovered.
     // The Claude login provider holds no login of its own, so there is nothing to probe.
     if ((providerDraft.providerPlugins.length > 0 && !hasLocalAgentLoginKey(providerDraft)) || claudeLoginProviderDraft) {

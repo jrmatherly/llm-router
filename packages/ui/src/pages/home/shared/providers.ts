@@ -842,10 +842,12 @@ export function providerConnectivityProviderPlugins(
 export const savedLoginAddressChangedMessage = "Save the new address to check it with your local login.";
 
 export function savedLoginAddressChanged(draft: AddProviderDraft, providerPlugins: unknown[] | undefined, existingProvider?: GatewayProviderConfig): boolean {
-  return existingProvider !== undefined &&
-    draft.providerPlugins.length === 0 &&
-    providerConnectivityProviderPlugins(draft, providerPlugins, existingProvider).length > 0 &&
-    normalizeProviderBaseUrl(draft.baseUrl) !== normalizeProviderBaseUrl(providerBaseUrl(existingProvider));
+  const loginAddress = draft.providerPlugins.length > 0
+    ? draft.providerPluginsBaseUrl
+    : existingProvider !== undefined && providerConnectivityProviderPlugins(draft, providerPlugins, existingProvider).length > 0
+      ? providerBaseUrl(existingProvider)
+      : undefined;
+  return loginAddress !== undefined && normalizeProviderBaseUrl(draft.baseUrl) !== normalizeProviderBaseUrl(loginAddress);
 }
 
 export function isClaudeLoginProviderDraft(

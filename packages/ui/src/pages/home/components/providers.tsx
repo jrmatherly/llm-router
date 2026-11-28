@@ -1441,6 +1441,7 @@ function LocalAgentProviderImportPanel({
         name: result.provider.name?.trim() || inferProviderNameFromBaseUrl(result.provider.baseUrl),
         presetId: customProviderPresetId,
         providerPlugins: result.providerPlugins,
+        providerPluginsBaseUrl: result.provider.baseUrl,
         protocol,
         selectedModels: [],
         selectedProtocols: [protocol]
