@@ -220,5 +220,7 @@ test("a User-Agent names Codex only by the whole word", () => {
     assert.equal(inferGatewayClient(refused, { "user-agent": userAgent }), "Codex", userAgent);
   }
   assert.equal(inferGatewayClient(refused, { "user-agent": "mycodexwrapper/1.0" }), "mycodexwrapper");
+  assert.equal(inferGatewayClient(refused, { "user-agent": "mycodex/1.0" }), "mycodex");
+  assert.equal(inferGatewayClient(refused, { "user-agent": "codex2/1.0" }), "codex2");
   assert.equal(inferGatewayClient(refused, { "user-agent": "codexical/2.0 node" }), "Node.js");
 });
