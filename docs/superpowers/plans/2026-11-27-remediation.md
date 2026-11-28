@@ -502,6 +502,102 @@ Not in this task: the fork change for F-LOGS-1. In the single layout a refusal t
 
 ---
 
+## Tasks added on 2026-11-28, before the release and the VM pass
+
+The owner's word, 2026-11-28: the findings and recommendations of that day's research are fixed before a release or a VM pass. The research is four read-only runs on another model: TypeScript 7, Node 26 with the Monday updates, the history of the Windows and Intel Mac jobs, and the gateway phase 1 plan against `main`. The lead re-ran or re-read the claim each task rests on, and says where it did not.
+
+> **Audited by building, 2026-11-28.** A run on another model built Tasks 12 to 16 from this text in a scratch worktree, on Node 24.22.3 and 26.13.1: 1 Blocker, 9 Corrections, 3 design findings and 3 gaps, all applied below. With Tasks 12 and 16 built, typecheck, lint and the architecture suite pass and the core suite is 2,549 passed and 16 skipped (its run). Its patch is in the session's scratch folder, which a builder does not open. A reviewer diffs the branch against it.
+
+Two branches. Tasks 12 to 15 are one branch, `fix/pre-release-findings`, one commit each: no two change the same file. Task 8 Step 1 rides that branch as its own commit, `test(architecture): pin the platform check names the ruleset requires`. Task 16 is its own branch, `chore/typescript-7`. Task 17 is docs and goes straight to `main`. The Global Constraints hold. A builder may read anything under `private/` except the folder those constraints name.
+
+### Task 12: Every child LLM Router starts keeps its own `fetch` on HTTP/1.1 (F-GATEWAY-20)
+
+The gateway child runs on the Node that runs the `llmr` CLI, and in a source run under Electron on the first system Node that loads better-sqlite3 (`supervisor.ts`, `resolveGatewayNodeRuntime`, read). A packaged app cannot use a system Node, since that Node cannot read `app.asar`: on the installed 7.2.0 app a system Node failed to load better-sqlite3 and Electron run as Node loaded it (the audit's run; inferred for 9.1.0, whose `electron-builder.json` still sets `asar: true`). So every shipped build runs the gateway child on Node 24 today, and the exposure is a source run on Node 26 until Electron moves to Node 26. Electron 46 does, tentatively on 2027-01-05 (the research's read). This task lands before that update can. Node 26 is the active LTS, and its built-in `fetch` negotiates HTTP/2 where Node 24's uses HTTP/1.1 (the research's run on 24.22.3 and 26.13.1). An aborted fetch on a warm HTTP/2 session exits the process (nodejs/undici#6143, open on 2026-11-28 with its fix PR 6147, read). The gateway package calls the global `fetch` with no dispatcher at eight sites, six of which abort on a timer (the research's read of the bundle). PR 192 pinned only `fetchWithSystemProxy`.
+
+The fetch preload already holds the fix. `gatewayFetchPreloadScript()` in `supervisor.ts` replaces `globalThis.fetch` with the bundled undici's `fetch` on an agent built with `allowH2: false`, and leaves a call that carries its own dispatcher alone. Today it acts only when a proxy or a timeout is set and `LLMR_UNDICI_MODULE` is set, the module path is set only with a proxy, and only the fusion tool servers load it. This task makes it the one pin: it always acts, and both kinds of child always load it. It does not call `setGlobalDispatcher`, so the gateway package's own undici 6 and its provider calls are untouched. The audit ran the other design too: a `setGlobalDispatcher` call in `gateway-bootstrap.ts` also pins Node 26's `fetch`, but it moves every provider call onto undici 8 through a wrapper, so the preload is the narrower change.
+
+Three limits of the patched `fetch`, all measured by the audit on both Nodes and both undici majors. A global `Request` object passed to it throws `Failed to parse URL`. A global `FormData` body is sent as the text `[object FormData]`. Its requests carry `user-agent: undici` where Node's own carry `node`. The gateway bundle at `v1.0.22-llmr.4` has eight `fetch(` sites and passes neither a `Request` nor a `FormData` (the audit's read). A fork release that adds one must be checked against this. Provider calls reach the global `fetch` only when `API_TIMEOUT_MS` is 0 and no proxy is set; the default is 600000.
+
+**Files:**
+- Modify: `packages/core/src/gateway/core-runtime/supervisor.ts`: `gatewayFetchPreloadScript`, `spawnGatewayProcess` (the function that calls `resolveGatewayNodeRuntime`), `createGatewayProcessEnv`
+- Modify: `packages/core/src/gateway/core-runtime/config-compiler.ts`: the `proxyPreloadFile` and `proxyEnv` lines
+- Modify: `packages/core/test/unit/gateway/gateway-fetch-preload.test.mjs`
+
+- [ ] **Step 1: The failing test, in `gateway-fetch-preload.test.mjs`.** Name: `gateway fetch preload keeps a direct fetch on HTTP/1.1 with no proxy and no timeout`. Write the preload to a temp dir with `writeGatewayFetchPreloadFile(dir)`. Start an `https` server on `127.0.0.1` from `node:http2` `createSecureServer({ allowHTTP1: true, ... })` with a self-signed certificate made in the test, answering with `req.httpVersion`. Spawn `process.execPath` with `--require <preload>` and a one-line script that fetches the server and prints the body, with `LLMR_UNDICI_MODULE` set to `resolveUndiciProxyAgentModule()`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, and no proxy or timeout variable. Assert the output is `1.1`. On Node 24 this passes before the change too, since Node 24's own `fetch` does not offer HTTP/2, so add the assertion that fails today on every Node: the server also answers with the request's `user-agent`, and it is `undici`, where Node's own `fetch` sends `node`. The file's other tests run the script in `vm` with a mock, so nothing there shows how to spawn a child. Make the certificate with node-forge as `trustedTestCertificate` does in `test/integration/proxy/system-proxy-fetch.test.mjs`. In a test run `resolveUndiciProxyAgentModule()` gives the root `node_modules/undici`, which is 7; resolve `undici` from `packages/core/package.json` to test undici 8, as that file does near its line 108.
+- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/unit/gateway/gateway-fetch-preload.test.js`. Expected: FAIL on the `user-agent` assertion on Node 24, and on `1.1` on Node 26.
+- [ ] **Step 3: The script.** In `gatewayFetchPreloadScript`: the outer condition becomes `if (um)`; `directAgent` is always `new Agent(dispatcherOptions)`; `dispatcherFor` is unchanged, so it now always returns an agent; the `if (!dispatcher) return realFetch(input, init);` line goes, with `realFetch` kept for the caller-dispatcher line. Wrap everything inside `if (um)` in `try { ... } catch {}`, so a module that fails to load leaves `fetch` alone: the preload now runs in every child, a preload that throws exits the child before its entry runs (the audit's run), and undici 8 needs Node 22.19 or later. Nothing else in the script changes.
+- [ ] **Step 4: The fusion servers.** In `config-compiler.ts`, `proxyPreloadFile` is always `writeGatewayProxyPreloadFile()`, and `proxyEnv` always carries `LLMR_UNDICI_MODULE: resolveUndiciProxyAgentModule()` and adds the proxy URL only when one is set. `config-compiler.ts` may not persist to the filesystem itself (`gateway-service-architecture.test.mjs`); it already calls this writer, which lives in `supervisor.ts`, so the rule holds. Read that test before the edit.
+- [ ] **Step 5: The gateway child.** In `spawnGatewayProcess`, `args` becomes `["--require", writeGatewayFetchPreloadFile(), gatewayBootstrapEntry]`. In `createGatewayProcessEnv`, set `env.LLMR_UNDICI_MODULE` to `resolveUndiciProxyAgentModule()` before the early return for no proxy, and only when the resolve succeeds: it throws when no module is found, and it now runs on every start. `withoutLlmrSecretEnv` keeps the variable (the audit's read). The gateway starts each MCP server with its own environment under the server's, so every MCP server now inherits the variable, a user's own included; without `--require` it does nothing there. `--require` works for a system Node and for Electron 45.3.3 run as Node (the audit's run).
+- [ ] **Step 6: The tests the change moves, and two it lacks.** One existing test moves: in `gateway fetch preload keeps a proxy without a timeout on HTTP/1.1`, `agentOptions.length` goes from 0 to 1, and it gains an `allowH2` assertion on that agent. Add two: the gateway child's environment carries `LLMR_UNDICI_MODULE` with no proxy set, through `gatewayProcessEnvForTest`; and a fusion server's compiled `args` start with `--require` and its `env` carries the variable with no proxy set, beside the existing fusion config tests.
+- [ ] **Step 7: Run** the preload file, then the gate. Expected: PASS. Read the Electron e2e job in CI by hand: it starts the real gateway child under Electron with the preload.
+- [ ] **Step 8: Commit.** `fix(gateway): keep the gateway child and the fusion servers on HTTP/1.1 for their own fetch calls`
+
+Not in this task: F-GATEWAY-21, which stays open, since the script already acted on a timeout alone when the module path was set and nothing in `src` sets `LLMR_UPSTREAM_TIMEOUT_MS`; a Node 26 job in CI; a floor or ceiling on the system Node the gateway child may run on; F-GATEWAY-22 and F-TEST-39. Each stays a row in the register.
+
+### Task 13: Two raw trace replay tests are bounded by their counts, not by a clock (F-TEST-38)
+
+`raw trace replay rotates through a bounded number of bundles per pass` sets `replayTimeBudgetMs: 1_000` beside `replayIntervalMs: 60_000` (read). The pass loop in `raw-trace-sync.ts` stops once the budget has elapsed, so a pass slower than one second attempts fewer bundles than the test expects and the next pass is a minute away, past the test's ten second wait. In passing Windows runs the test's longest time is 1,164 ms (the research's read of 29 job logs). The failure took 10,027 ms. The cause is inferred: nobody saw which iteration ran late. The budget has its own test, which sets 5 ms. `raw trace replay isolates a failing bundle`, near line 1239, sets the same two values and has the same fault: a 1,100 ms delay on its bad bundle timed out after 12.5 s (the audit's run).
+
+**Files:**
+- Modify: `packages/core/test/unit/observability/raw-trace-sync.test.mjs`: those two tests only
+
+- [ ] **Step 1:** In both tests, `replayTimeBudgetMs: 1_000` becomes `60_000`. In the rotation test, the failure of its `waitFor` reports `attemptedBundleIds.length`, so a later failure says how far the pass got. If `waitFor` takes no message, wrap the call in a `try` that rethrows with the count.
+- [ ] **Step 2: Prove the cause.** The budget is checked after each bundle, so the delay must exceed it. With the old value and a temporary delay of 1,100 ms in the rotation test's `enqueueUpdate`, the test times out after about 10 s, as CI did. With `60_000` and the same delay it passes. Remove the delay. Say what you saw. If the old value does not fail under the delay, stop and report: the cause is then not this one.
+- [ ] **Step 3: Run the file.** Expected: PASS.
+- [ ] **Step 4: Commit.** `test(core): bound two raw trace replay tests by their bundle counts, not by one second`
+
+### Task 14: The streamed-response test waits for the first event, not for 200 ms (F-TEST-35)
+
+`a streamed response arrives event by event` in `claude-login-pass-through-wire.test.mjs` has the stub send its remaining events 200 ms after the first, and asserts the client read the first before then (read). On a runner that ran 1.9 times slow it failed once in about 140 runs (the research's read). The cause is inferred.
+
+**Files:**
+- Modify: `packages/core/test/integration/gateway/claude-login-pass-through-wire.test.mjs`: that test, in both layouts
+
+- [ ] **Step 1:** Replace the timer with a promise the test resolves in `onFirstChunk`. The stub writes the first event, awaits that promise, then ends the response with the rest. `firstReadBeforeSecond` and `secondSent` go, with their assertion: with the promise in place it could only be true. A gateway that buffers the stream now never delivers the first chunk, the stub never sends the rest, and the test ends on its own 60 second timeout. `onFirstChunk` fires on the client's first `data` chunk (the audit's run).
+- [ ] **Step 2: Prove it still catches buffering.** Temporarily make `onFirstChunk` never resolve the promise. Expected: each layout is reported as cancelled with 'test timed out after 60000ms', after about 60 s. Restore it.
+- [ ] **Step 3: Run the file** with `LLMR_TEST_GATEWAY_ENTRY` set as in the gate. Expected: PASS in both layouts.
+- [ ] **Step 4: Commit.** `test(core): release the stream's second event when the first is read, with no timer`
+
+### Task 15: The Logs-after-stop test says what it was waiting on (F-TEST-34)
+
+`Logs rows sent before the gateway stops are listed after it` in `october-issues-wire.test.mjs` timed out once on Windows. Its wait is about eight times the test's normal time, so something stalled, and the cause is not known (the research's read). This task finds nothing. It makes the next failure say enough.
+
+**Files:**
+- Modify: `packages/core/test/integration/gateway/october-issues-wire.test.mjs`: the `until` helper and that test
+
+- [ ] **Step 1:** `until(predicate, timeout, describe)` awaits an optional `describe` and adds its text to the timeout error. No other caller changes. The wait that timed out is the one near line 284, before `service.stop()`. There, pass a `describe` that reports the last `listed()` count, `(await requestLogRuntime.flush({ timeoutMs: 100 })).pending`, and the number of entries under `RAW_TRACE_SPOOL_DIR` and under its `.llmr-inbox`. All three are public and the file already imports the constant (the audit's read).
+- [ ] **Step 2: Run the file.** Expected: PASS, and a forced timeout (a predicate that returns false, run once and removed) prints the new text.
+- [ ] **Step 3: Commit.** `test(core): report the Logs rows and pending traces when the stop test times out`
+
+### Task 16: TypeScript 7
+
+7.0.2 is the only stable 7.x and is `latest` (read, npm). On it the main config has no error and `tsconfig.codex-runtime.json` has seven, all in the Codex runtime script (the lead's run). Six are one function, `resolveOpenCodeBotCwd`, which reads `arguments`: TypeScript 7 no longer treats such a function as taking any arguments. One is the bare `resolve()` in `waitForTerminationSignal`. No package in either lockfile depends on `typescript` and no source file imports it (the research's read).
+
+**Files:**
+- Modify: `packages/core/src/agents/codex/cli-middleware-runtime-source.runtime.cjs`: those two functions. This file ships as text and is edited only on purpose; this is the purpose.
+- Modify: `package.json` and `package-lock.json`, through npm
+
+- [ ] **Step 1: See it fail.** `npm install --save-dev typescript@^7.0.2`, then check that `package.json` reads `"typescript": "^7.0.2"` and put the caret back by hand if this machine's npm wrote the exact version (the audit's run did), then `npm install` again so the lockfile agrees. Then `npm run typecheck`. Expected: 7 errors, at lines 1200, 1281, 1421, 1504, 1711, 1730 (TS2554) and 2577 (TS2810). The install adds 20 `@typescript/*` packages, optional and one per platform, none with an install script, and `npm ci` works with `allowScripts` unchanged (the audit's run). If yours adds one with a script, stop and report.
+- [ ] **Step 2: The two edits.** `function resolveOpenCodeBotCwd(...candidates)` with the body's `Array.from(arguments)` replaced by the parameter, the local renamed if it collides. In `waitForTerminationSignal`, a JSDoc `/** @type {Promise<void>} */` on the promise, which clears the error (the audit's run). The script's behaviour does not change: each call site still passes what it passed.
+- [ ] **Step 3: Run** `npm run typecheck`, then the gate, then the tests that load the runtime script: `grep -rln "cli-middleware-runtime" packages/core/test tests/architecture` and run each file: `codex-cli-middleware-runtime.test.mjs`, `profile-service.test.mjs` and three architecture tests. Expected: PASS. `tests/architecture/package-scripts.test.mjs` pins the type-check script and runs `tsc --showConfig`; it must pass unchanged.
+- [ ] **Step 4: Check the built image and the installers do not need it.** `typescript` is a dev dependency: confirm with `npm ls typescript --omit=dev` that nothing in production resolves it.
+- [ ] **Step 5: Commit.** `chore(deps): move TypeScript to 7 and give two Codex runtime functions the signatures it checks`
+
+After the merge, Renovate's "Pending Approval" line for TypeScript 7 on issue 188 goes away by itself on its next run. Not in this task: the editor's checking of `.astro` files under `docs/`, which needs TypeScript 6 until the Astro plugin supports 7 (the release notes, read by the research). No build step uses it.
+
+### Task 17: Bring the register and this plan in line with what the research found. Docs only, straight to `main`
+
+- [ ] **Step 1: The register**, `2026-11-27-open-findings.md`.
+  - The "Before release" section still lists F-PRICE-1 and F-PRICE-2. PR 180 (`0500d2f3`) fixed both (finish-and-release Tasks 5 and 3), and `git tag --contains 0500d2f3` gives `v9.1.0`. The register's convention is that a closed row leaves its table and the counts track rows. Delete the two rows (lines 59 and 60) and rewrite line 55. Add a bullet under "Closed since found" naming the PR, the tasks and the tag. In the counts, the PRICE row becomes 0, 7, 3, 0, 23, 33 and the Total row 0, 22, 30, 33, 93, 178; recount both from the tables before writing them. Line 57 is stale too: F-PRICE-3 closed in PR 185.
+  - F-GATEWAY-20: its recommendation names `engines` below 26. The supervisor never reads `engines`, so that option does nothing. Point the row at Task 12, and say who is exposed: a source run on Node 26 today, and every build once Electron ships Node 26.
+  - F-TEST-34, 35, 38: add the likely cause and its label from Tasks 13 to 15.
+  - New rows, each with its evidence label: in a source run under Electron, and for the CLI, the gateway child runs on a Node with no floor or ceiling beyond what loads better-sqlite3, taken in the order `LLMR_NODE_BIN`, `NODE_BINARY`, `NODE`, `PATH`, then fixed paths (read); the patched `fetch` of Task 12 breaks a global `Request` or `FormData` argument and sends `user-agent: undici`, so a gateway fork release is checked for both (the audit's run); no CI job runs on Node 26 (read); three Windows first-attempt failures since 2026-11-26 that have no row, by commit and test (`9156ca87` an `EBUSY` in `claude-login-pass-through-wire`, `d2c2cacf` a 1,500 ms assertion in `october-issues-wire` that took 2,482 ms, `94dadde2` the locked-database case of `request-log-retention-save`) and one on the Intel Mac (`ebd4639a`, a toolhub stdio timeout), all the research's read of the job logs.
+- [ ] **Step 2: Task 8's row** in "What each task waits on". Three clean runs prove nothing at the measured rates: Windows failed 6 of 143 first attempts and the Intel Mac 2 of 141 since 2026-11-26 03:00 UTC, against 4 of 144 for Linux (the research's count over 377 run attempts). Record the figures and the recommendation that goes to the owner: the Intel Mac job can be required now, and Windows after Tasks 13 and 15 have merged and its rate is measured again. The setting stays his.
+- [ ] **Step 3: Tasks 8 and 10, done on the owner's word of 2026-11-28.** Record in their rows: the ruleset `main: tests must pass` requires `🧪 Unit (Intel Mac)` as its fourth check since 2026-11-28 15:04 UTC, read back from `rules/branches/main`, and Task 8 Step 1's test that pins the job names is built as a fifth commit on the branch of Tasks 12 to 15, since a rename would now leave every PR waiting; the fork branch `fastify-log-controller` is on `jrmatherly/llmr-gateway` at `d35913c` with no tag, and no workflow ran.
+- [ ] **Step 4:** Commit each file as its own docs commit.
+
+---
+
 ## When the VM pass has run
 
 The checklist is [`../research/2026-11-27-vm-pass-9.1.0-checklist.md`](../research/2026-11-27-vm-pass-9.1.0-checklist.md). The owner runs it on new installs, Claude Code first.
