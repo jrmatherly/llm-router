@@ -40,16 +40,16 @@ Counted by a script over the tables below.
 | Area | before release | decide | limit | test | remediation | Total |
 |---|---|---|---|---|---|---|
 | PRICE | 0 | 1 | 4 | 0 | 24 | 29 |
-| LOGS | 0 | 1 | 5 | 0 | 9 | 15 |
+| LOGS | 0 | 1 | 6 | 0 | 8 | 15 |
 | LABEL | 0 | 0 | 6 | 0 | 5 | 11 |
 | RESTORE | 0 | 1 | 3 | 0 | 29 | 33 |
 | CODEX | 0 | 0 | 1 | 0 | 8 | 9 |
 | GATEWAY | 0 | 2 | 13 | 0 | 7 | 22 |
 | UI | 0 | 0 | 0 | 0 | 5 | 5 |
 | WIN | 0 | 0 | 0 | 0 | 2 | 2 |
-| TEST | 0 | 2 | 0 | 31 | 0 | 33 |
+| TEST | 0 | 2 | 0 | 32 | 0 | 34 |
 | DOCS | 0 | 0 | 0 | 0 | 1 | 1 |
-| Total | 0 | 7 | 32 | 31 | 90 | 160 |
+| Total | 0 | 7 | 33 | 32 | 89 | 161 |
 
 ## Before release
 
@@ -124,7 +124,7 @@ Question 17 of the delivery index, whether merges can go without his review line
 | F-LOGS-14 | A closing request log never says that its last flush timed out or failed, so records still queued are lost with no log line. | PR 165 review | old | read | none given | remediation |
 | F-LOGS-15 | Three limits of the retention work. A failed retention write is not retried until the next save, the pending line does not show with request logs off, and Agent Analysis reads the config's value. | Logs plan Task 3, "Not in this task" | new | read | none given | limit |
 | F-LOGS-16 | In the compatibility layout with request logs on and body capture `none` no trace arrives, so the row and the event both keep `unknown`. | Logs plan Task 1, "Not in this task" | old | read | none given | limit |
-| F-LOGS-17 | In the single layout a stop within a moment of a request's answer loses that request's Logs row and usage event. Three requests, then `service.stop()` at once: 0 of 3 rows after the stop and 1 of 3 after a restart, with one bundle left incomplete and sent to the dead-letter folder at the 60 second grace. A stop tens of milliseconds later lost nothing in 6 of 6 runs. `stopGateway` kills the child with SIGTERM before it stops the synchronizer, and nothing in `packages/core/src/gateway` or the gateway bundle handles the signal (read). Not run: the compatibility layout, Windows, a slow disk, and whether a config save restarts the child. | Research of 2026-11-28, `test-failures.md` | unknown | run, the research's, 4 of 4 | Needs a design: the child finishing its open trace writes on SIGTERM, or the stop waiting for the spool. | remediation |
+| F-LOGS-18 | Since PR 199 the gateway child writes a trace bundle once: `maxAttempts: 1` at the top level of `buildRawTraceConfig` removes the retry around the part and manifest writes, not only around the notice. One failed write, such as EMFILE under load or a file a scanner holds on Windows, leaves the bundle with no manifest, and its Logs row and usage event are lost where 9.1.0 retried five times. A failed notice is recovered by the scan. | PR 199's review, 2026-11-28 | new | read, in the gateway bundle's `processWithRetry`. By reading, the outer retry cannot come back while the notice stays at one attempt: a notice that fails during a stop would wait a second and rewrite the bundle past the child's grace. Not measured | Measure with the top-level value at its default and the notice at 1, ten runs a layout: failed notices at a stop, stop time, rows kept, and whether a write error ever recovers on a second attempt. | limit |
 
 ## LABEL
 
@@ -270,6 +270,7 @@ Question 17 of the delivery index, whether merges can go without his review line
 | F-TEST-39 | No check starts a gateway behind a proxy in a container. The Docker smoke test asserts that `undici-proxy-agent.js` is in the image, and a `docker run` with `HTTPS_PROXY` on an image with no models proves nothing, since the gateway never starts there and the module resolver is never reached. | PR 192, the builder's run | new | run | A smoke step that sets a proxy after a provider is configured, as the OpenRouter step does. | test |
 | F-TEST-46 | `retries stop at the API_TIMEOUT_MS budget even with a huge retryCount` (`upstream-executor.test.mjs`) failed once on the Intel Mac job: 1,281 ms against its 1 second wall-clock bound, on PR 197's run `46192472970`, attempt 1. Its second attempt passed. | PR 197's CI, 2026-11-28 | unknown | run, read from the job logs: the same test took 105 to 135 ms in eight other job runs that day, on all three platforms. The cause, a pause of about a second on the runner, is inferred and not reproduced. The test calls a loopback address, which PR 197's change does not reach (read) | Bound the test by what it guards, the retry budget of 100 ms and the fetch count, and not by one second of wall clock. It counts as an Intel Mac first-attempt failure for GATE G-4's measure. | test |
 | F-TEST-47 | Two mutants of remediation Task 26's code pass every test: a clean load that keeps the old gateway host and port in the remembered settings, and a throw where `loadProxyConfig` returns nothing. | PR 197's review, 2026-11-28 | new | run, the reviewer's | Have the second test change `gateway.port` before the broken load and check the managed endpoint. That needs a test that reads the system proxy settings without touching the machine's. | test |
+| F-TEST-48 | Mutants of PR 199's stop that no test kills: the child's SIGTERM handler removed (tests stop over IPC), the grace timer removed or not `unref`'d, the wrapper's `default` and `fastify` properties removed, and `graceMs` ignored. The child's two log lines, for a failed close and for the grace running out, have no test. | PR 199's review, 2026-11-28 | new | run, the reviewer's | A unit test that forks the built bootstrap with a stub gateway entry, sends SIGTERM and asserts it waits for the close. | test |
 
 ## DOCS
 
@@ -313,6 +314,7 @@ Each was listed as open somewhere and is not a row above.
 - **F-GATEWAY-17.** PR 196 (`067e8092`), PR E1 of the program plan, merged 2026-11-28 on the owner's word. An import draft keeps its login to the address the import gave: the automatic probe, Refresh and Check Connection send nothing while the form's address differs, and the form says "Add the provider to check the new address with your local login." The automatic probe's guard has no test and waits for the VM pass's live check. What the build found beside it is F-GATEWAY-25.
 - **F-TEST-34, F-TEST-41, F-TEST-44, F-TEST-27, F-TEST-40 and F-TEST-45.** PR 198 (`e3ddc8c4`), remediation Tasks 18 to 23, merged 2026-11-28. All six jobs passed on their first attempt, and the new Node 26 job printed `v26.13.1` with 2,571 core tests, 2,552 passed and 19 skipped, the same skips as the Linux job on Node 24 (read from the logs). Task 23 Step 6, reading issue 188 after Renovate's next run, is still owed.
 - **F-LABEL-11, F-GATEWAY-21, F-GATEWAY-22 and F-GATEWAY-23.** PR 197 (`928277ff`), remediation Tasks 24 to 27, merged 2026-11-28. Task 26's message differs from the task's text on the owner's word of the same day: it names the `[config] Failed to load config` log line and leaves the load error out, because the message can reach a gateway client in a 502 body. `x-client-name` is still not masked, a decision left open by Task 24. What Task 27 leaves is F-GATEWAY-26, and the two mutants the review left alive are F-TEST-47. The Intel Mac job failed once on this PR in a test the change does not reach, which is F-TEST-46.
+- **F-LOGS-17.** PR 199 (`16eda64b`), PR D1 of the program plan, merged 2026-11-28 on the owner's word. A stop or a config save asks the gateway child to stop and waits for its exit, and the child closes the gateway's server so open trace bundles finish. Run on macOS, 3 requests then the action, 10 runs a cell: rows kept in the single layout went from 3 of 30 to 30 of 30 on a stop and from 10 of 30 to 30 of 30 on a save. A stop takes about 20 ms more in the single layout and about 200 ms more in the compatibility layout. The review round fixed an open WebSocket that held the stop for the child's whole 2 s grace. All six CI jobs passed on their first attempt, and the Windows job ran every new stop test. Not run: the packaged app, which is VM-60. What it leaves is F-LOGS-18 and F-TEST-48. A stop during a start now ends with `Core gateway stopped before accepting runtime config.`
 
 ## Not checked
 
