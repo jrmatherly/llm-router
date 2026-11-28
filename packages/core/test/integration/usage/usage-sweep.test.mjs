@@ -286,6 +286,60 @@ test("a log database with no resolved_model column is still copied into the tota
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+test("a waiting row is priced by a stats read when the catalog is due, with no later request", async () => {
+  let due = false;
+  let loads = 0;
+  const { dir, row, store } = open("llmr-usage-sweep-read-", { loadPriceCatalog: async () => { loads += 1; }, priceCatalogNeedsRefresh: () => due });
+  try {
+    let outcome = { state: "no-catalog" };
+    const sent = [];
+    store.connectPricing({ enqueueRequestLogPrices: (updates) => sent.push(...updates), resolvePrice: () => outcome });
+    await store.record({ ...event, requestId: "waiting" });
+    await store.getStats("24h");
+    await settle();
+    assert.equal(loads, 0);
+    assert.deepEqual(row("waiting"), { cost_source: "", cost_usd: null });
+    due = true;
+    outcome = price;
+    await store.getStats("24h");
+    await until(() => row("waiting").cost_usd !== null);
+    assert.equal(loads, 1);
+    assert.deepEqual(row("waiting"), { cost_source: "litellm", cost_usd: 1 });
+    assert.deepEqual(sent.map((update) => update.requestId), ["waiting"]);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a read of the totals since a date loads a due catalog too", async () => {
+  let loads = 0;
+  const { dir, store } = open("llmr-usage-sweep-totals-read-", { loadPriceCatalog: async () => { loads += 1; } });
+  try {
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => ({ state: "no-catalog" }) });
+    await store.getTotalsSince(new Date(0));
+    await settle();
+    assert.equal(loads, 1);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a row copied from Logs is priced by the read that copied it, with the catalog not due", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-copied-read-"));
+  const logFile = path.join(dir, "request-logs.sqlite");
+  try {
+    const legacy = createBetterSqliteDatabase(logFile);
+    try {
+      legacy.exec(`CREATE TABLE request_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, source_usage_id INTEGER, created_at TEXT NOT NULL, request_id TEXT NOT NULL DEFAULT '', client TEXT NOT NULL DEFAULT 'unknown', method TEXT NOT NULL, path TEXT NOT NULL, provider TEXT NOT NULL DEFAULT 'unknown', credential_id TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT 'unknown', resolved_model TEXT NOT NULL DEFAULT '', status_code INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL, cost_source TEXT NOT NULL DEFAULT '')`);
+      legacy.prepare("INSERT INTO request_logs (created_at, request_id, method, path, provider, model, input_tokens, output_tokens, total_tokens) VALUES (?, 'copied', 'POST', '/v1/messages', 'alpha', 'known-model', 10, 1, 11)").run(new Date().toISOString());
+    } finally {
+      legacy.close();
+    }
+    const store = new UsageStore(path.join(dir, "usage.sqlite"), { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => false, requestLogDbFile: logFile });
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => price });
+    await store.getStats("24h", { includeProxy: true });
+    const read = async () => ({ ...(await store.getDatabase()).prepare("SELECT cost_source, cost_usd FROM usage_events WHERE request_id = 'copied'").get() });
+    await until(async () => (await read()).cost_usd !== null);
+    assert.deepEqual(await read(), { cost_source: "litellm", cost_usd: 1 });
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
 test("a long prompt's log row whose tokens arrive after its price takes the tier its usage row takes, in every order of price update and trace", async () => {
   const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-late-tokens-tier-"));
   const logs = new RequestLogStore(path.join(dir, "request-logs.sqlite"));

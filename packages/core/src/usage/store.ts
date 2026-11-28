@@ -473,7 +473,7 @@ export class UsageStore {
     const now = new Date();
     const normalizedRange = normalizeUsageRange(range);
     const since = getRangeSince(normalizedRange, now);
-    this.backfillFromRequestLogs(database, since);
+    this.priceAfterRead(database, this.backfillFromRequestLogs(database, since));
     const query = buildUsageWhereClause(since, filter);
 
     return {
@@ -491,7 +491,7 @@ export class UsageStore {
 
   async getTotalsSince(since: Date, filter: UsageStatsFilter | null | undefined = {}, options: UsageStatsQueryOptions | null | undefined = {}): Promise<UsageTotals> {
     const database = await this.getDatabase();
-    this.backfillFromRequestLogs(database, since);
+    this.priceAfterRead(database, this.backfillFromRequestLogs(database, since));
     return readUsageTotals(database, buildUsageWhereClause(since, filter, options));
   }
 
@@ -574,29 +574,37 @@ export class UsageStore {
     return database;
   }
 
-  private backfillFromRequestLogs(database: SqlDatabase, since: Date): void {
+  // A read is the clock: a process that serves no request still prices its rows when the totals are read.
+  private priceAfterRead(database: SqlDatabase, copiedRows: number): void {
+    if (copiedRows > 0 || this.priceCatalogNeedsRefresh()) this.priceUnpricedEventsAfterCatalogLoads(database);
+  }
+
+  private backfillFromRequestLogs(database: SqlDatabase, since: Date): number {
     const requestLogDbFile = this.requestLogDbFile;
     if (!requestLogDbFile || Date.now() < this.requestLogBackfillRetryAt || !existsSync(requestLogDbFile)) {
-      return;
+      return 0;
     }
     const backfillSince = usageBackfillSinceAfterReset(database, since);
 
     let tempRequestLogDbFile: string | undefined;
     try {
+      let copied: number;
       try {
-        this.backfillFromAttachedRequestLog(database, requestLogDbFile, backfillSince);
+        copied = this.backfillFromAttachedRequestLog(database, requestLogDbFile, backfillSince);
       } catch {
         // The copy fallback duplicates the whole request-log database, so run it at most once per backoff window.
         this.requestLogBackfillRetryAt = Date.now() + requestLogBackfillBackoffMs;
         tempRequestLogDbFile = copySqliteDatabaseToTemp(requestLogDbFile);
-        this.backfillFromAttachedRequestLog(database, tempRequestLogDbFile, backfillSince);
+        copied = this.backfillFromAttachedRequestLog(database, tempRequestLogDbFile, backfillSince);
       }
       this.requestLogBackfillFailureLogged = false;
+      return copied;
     } catch (error) {
       if (!this.requestLogBackfillFailureLogged) {
         console.warn(`[usage] Failed to backfill usage from request logs: ${formatError(error)}`);
         this.requestLogBackfillFailureLogged = true;
       }
+      return 0;
     } finally {
       if (tempRequestLogDbFile) {
         cleanupSqliteTempCopy(tempRequestLogDbFile);
@@ -614,7 +622,7 @@ export class UsageStore {
     this.lastRetentionCleanupDay = dayKey;
   }
 
-  private backfillFromAttachedRequestLog(database: SqlDatabase, requestLogDbFile: string, since: Date): void {
+  private backfillFromAttachedRequestLog(database: SqlDatabase, requestLogDbFile: string, since: Date): number {
     database.exec(`ATTACH DATABASE ${sqlString(requestLogDbFile)} AS request_log_source`);
     try {
       // A log database the request log writer has not opened since the column was added lacks it.
@@ -622,7 +630,7 @@ export class UsageStore {
       const hasCostSource = sourceColumns.has("cost_source");
       const hasResolvedModel = sourceColumns.has("resolved_model");
       const hasForwardedIdentity = sourceColumns.has("forwarded_user_email") && sourceColumns.has("forwarded_user_id");
-      database.prepare(`
+      return Number(database.prepare(`
           INSERT INTO usage_events (
             created_at,
             request_id,
@@ -685,7 +693,7 @@ export class UsageStore {
                 AND existing.model = logs.model
               )
             )
-        `).run("%/count_tokens%", since.toISOString());
+        `).run("%/count_tokens%", since.toISOString()).changes);
     } finally {
       database.exec("DETACH DATABASE request_log_source");
     }
