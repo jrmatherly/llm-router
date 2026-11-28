@@ -174,8 +174,10 @@ export function formatCoreGatewayChildExit(
   signal: NodeJS.Signals | null = child.signalCode,
   phase?: string
 ): string {
-  const status = signal ?? code ?? (child.killed ? "killed" : "unknown status");
   const phaseSuffix = phase ? ` ${phase}` : "";
+  // The child exits 0 when asked to stop, as by SIGTERM, so its output is not the cause.
+  if (code === 0 && signal === null) return `Core gateway stopped${phaseSuffix}.`;
+  const status = signal ?? code ?? (child.killed ? "killed" : "unknown status");
   const message = `Core gateway exited with ${status}${phaseSuffix}.`;
   // LLM Router is what normally sends SIGTERM, so the child's output is not the cause.
   return signal === "SIGTERM" ? message : appendGatewayChildOutput(child, message);
