@@ -380,7 +380,7 @@ export class UsageStore {
           pricingSource: outcome.price.source,
           provider
         });
-        if (cost) outcomes.push({ ...base, cost, price: outcome });
+        outcomes.push(cost ? { ...base, cost, price: outcome } : { ...base, price: { state: "unpriced" } });
       }
       const sent: RequestLogPriceUpdate[] = [];
       database.transaction(() => {

@@ -222,18 +222,29 @@ test("a row recorded with no catalog after the catalog has landed is swept, and 
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
-test("a row whose resolved price gives no amount for its tokens stays waiting and sends nothing", async () => {
+test("a row whose resolved price gives no amount for its tokens is marked unpriced once, in both tables", async () => {
   const { dir, row, store } = open("llmr-usage-sweep-zero-amount-");
   try {
     const sent = [];
+    let resolved = 0;
     const outputOnly = { price: { pricing: { inputUsdPerMillionTokens: 0, outputUsdPerMillionTokens: 5 }, source: "models.dev" }, state: "priced" };
-    store.connectPricing({ enqueueRequestLogPrices: (updates) => sent.push(...updates), resolvePrice: (_provider, model) => model === "input-only" ? outputOnly : price });
+    store.connectPricing({
+      enqueueRequestLogPrices: (updates) => sent.push(...updates),
+      resolvePrice: (_provider, model) => {
+        if (model !== "input-only") return price;
+        resolved += 1;
+        return outputOnly;
+      }
+    });
     await store.record({ ...event, model: "input-only", requestId: "zero", usage: { inputTokens: 10 } });
     await store.record({ ...event, requestId: "marker" });
-    await until(() => row("marker").cost_usd !== null);
-    await settle();
-    assert.deepEqual(row("zero"), { cost_source: "", cost_usd: null });
-    assert.deepEqual(sent.map((update) => update.requestId), ["marker"]);
+    await until(() => row("zero").cost_source !== "");
+    assert.deepEqual(row("zero"), { cost_source: "unpriced", cost_usd: null });
+    assert.deepEqual(sent.filter((update) => update.requestId === "zero"), [{ price: { state: "unpriced" }, requestId: "zero" }]);
+    const before = resolved;
+    await store.record({ ...event, requestId: "again" });
+    await until(() => row("again").cost_usd !== null);
+    assert.equal(resolved, before);
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
