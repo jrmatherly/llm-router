@@ -45,8 +45,8 @@ process.on("message", (message: unknown) => {
     process.env.GATEWAY_CONFIG_PATH = virtualConfigPath;
     try {
       captureGatewayServer(start.gatewayEntry);
-    } catch {
-      // Reported below: the gateway still starts, and a stop then behaves as a kill.
+    } catch (error) {
+      console.error(`[gateway-bootstrap] The gateway made no server this process could capture, so a stop will not wait for open trace writes. ${formatError(error)}`);
     }
     requireFromHere(start.gatewayEntry);
     if (!gatewayServer) {
