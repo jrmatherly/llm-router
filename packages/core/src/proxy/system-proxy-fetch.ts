@@ -1,4 +1,4 @@
-import { Dispatcher1Wrapper, ProxyAgent, type Dispatcher } from "undici";
+import { Agent, Dispatcher1Wrapper, ProxyAgent, type Dispatcher } from "undici";
 import { loadAppConfig } from "@llmr/core/config/config";
 import {
   customUpstreamProxyFromConfig,
@@ -25,18 +25,21 @@ const fallbackManagedEndpointUrl = "http://127.0.0.1:65535";
 
 const proxyDispatchers = new Map<string, Dispatcher>();
 
+let directDispatcher: Dispatcher | undefined;
 let systemProxyCache: SystemProxyCache | undefined;
 let systemProxyReadPromise: Promise<SystemProxyCache> | undefined;
 
 export async function fetchWithSystemProxy(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = requestUrl(input);
-  if (!url || !isHttpUrl(url) || shouldBypassProxy(url)) {
+  if (!url || !isHttpUrl(url)) {
     return fetch(input, init);
   }
 
-  const proxyUrl = await configuredProxyUrlForRequest(url);
+  const proxyUrl = shouldBypassProxy(url) ? undefined : await configuredProxyUrlForRequest(url);
   if (!proxyUrl) {
-    return fetch(input, init);
+    // undici 8's HTTP/2 sessions can exit the process on an aborted fetch or fail every later request (nodejs/undici#6143, #6106).
+    directDispatcher ??= new Dispatcher1Wrapper(new Agent({ allowH2: false }));
+    return fetch(input, { ...init, dispatcher: (init as FetchInitWithDispatcher | undefined)?.dispatcher ?? directDispatcher } as FetchInitWithDispatcher);
   }
 
   return fetch(input, {
