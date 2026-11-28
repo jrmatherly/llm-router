@@ -529,6 +529,10 @@ export function gatewayNodeProbeScriptForTest(): string {
   return gatewayNodeProbeScript;
 }
 
+export function gatewayNodeProbeForTest(command: string, modulePath: string): boolean {
+  return canLoadGatewayNativeProbe({ command, electronRunAsNode: false }, modulePath);
+}
+
 function canLoadGatewayNativeProbe(candidate: GatewayNodeRuntime, modulePath: string): boolean {
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (candidate.electronRunAsNode) {

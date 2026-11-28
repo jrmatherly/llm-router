@@ -54,11 +54,14 @@ test("gateway fetch preload routes by the proxy and NO_PROXY", async () => {
   const harness = executePreload({
     LLMR_UNDICI_MODULE: "mock-undici",
     CCR_UPSTREAM_PROXY_URL: "http://127.0.0.1:8888",
+    LLMR_UPSTREAM_TIMEOUT_MS: "600000",
     NO_PROXY: "api.internal.test,.bypass.test"
   });
 
   assert.equal(harness.agentOptions.length, 1);
+  assert.deepEqual(Object.keys(harness.agentOptions[0]), ["allowH2"]);
   assert.equal(harness.proxyAgentOptions.length, 1);
+  assert.deepEqual(Object.keys(harness.proxyAgentOptions[0]), ["uri", "allowH2"]);
   assert.equal(harness.proxyAgentOptions[0].uri, "http://127.0.0.1:8888");
   assert.equal(harness.proxyAgentOptions[0].allowH2, false);
 
