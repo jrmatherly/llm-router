@@ -146,3 +146,16 @@ test("the Tests workflow still reports the required platform check names", () =>
   const names = [...platforms.matchAll(/^ {10}- display_name: (.+)$/gm)].map((match) => `${template[1]}${match[1]}${template[2]}`);
   assert.deepEqual(names, ["🧪 Unit (Windows)", "🧪 Unit (Intel Mac)"]);
 });
+
+test("the core suite also runs on Node 26, installed under the pinned Node", () => {
+  const job = jobBlocks(".github/workflows/test.yml").get("node26");
+  assert.ok(job, "test.yml has no node26 job");
+  assert.match(job, gatewayEntry);
+  assert.match(job, /^ {4}timeout-minutes: \d+$/m);
+  const install = job.indexOf("run: npm ci\n");
+  const switched = job.indexOf("node-version: 26\n");
+  assert.ok(install > 0 && switched > install, "npm ci runs under .node-version, before the switch to Node 26");
+  assert.ok(job.indexOf("npm run test:core\n") > switched, "the suite runs after the switch");
+  assert.doesNotMatch(job, /^ +(needs|if):/m);
+  assert.doesNotMatch(job, /continue-on-error/);
+});
