@@ -377,6 +377,20 @@ test("a row whose routed model has no price is priced by its own model", async (
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+test("a row that states only a total token count is counted as a request without a price", async () => {
+  const { dir, row, store } = open("llmr-usage-sweep-total-only-");
+  try {
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => price });
+    await store.record({ ...event, requestId: "total-only", usage: { totalTokens: 50 } });
+    await until(() => row("total-only").cost_source !== "");
+    assert.deepEqual(row("total-only"), { cost_source: "unpriced", cost_usd: null });
+    const stats = await store.getStats("24h");
+    assert.equal(stats.totals.unpricedRequestCount, 1);
+    assert.equal(stats.totals.pricedRequestCount, 0);
+    assert.equal(stats.recentRequests[0].unpricedRequestCount, 1);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
 test("a long prompt's log row whose tokens arrive after its price takes the tier its usage row takes, in every order of price update and trace", async () => {
   const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-late-tokens-tier-"));
   const logs = new RequestLogStore(path.join(dir, "request-logs.sqlite"));

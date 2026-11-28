@@ -45,7 +45,7 @@ test("the SQL totals and the per-request rows give every stored source, cost and
         try {
           const stats = await store.getStats("24h", { includeProxy: true });
           const label = JSON.stringify({ costSource, costUsd, tokens });
-          const billableTokens = (tokens.input ?? 0) + (tokens.output ?? 0) + (tokens.cacheRead ?? 0) + (tokens.cacheWrite ?? 0);
+          const billableTokens = Math.max((tokens.input ?? 0) + (tokens.output ?? 0) + (tokens.cacheRead ?? 0) + (tokens.cacheWrite ?? 0), tokens.total ?? 0);
           const basis = costBasisFor({ billableTokens, costSource, costUsd });
           const expected = {
             estimatedCostUsd: basis === "estimate" ? costUsd : 0,

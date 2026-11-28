@@ -346,7 +346,7 @@ export class UsageStore {
           WHERE id < ?
             AND cost_usd IS NULL
             AND cost_source <> '${unpricedCostSource}'
-            AND (cache_read_tokens + cache_write_tokens + input_tokens + output_tokens) > 0
+            AND ${billableTokensSql} > 0
           ORDER BY id DESC
           LIMIT ?
         `,
@@ -986,7 +986,7 @@ function toStoredUsageEvent(row: Record<string, SqlValue>): StoredUsageEvent {
     cacheWriteTokens,
     client: normalizeLabel(String(row.client ?? ""), "unknown"),
     costBasis: costBasisFor({
-      billableTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
+      billableTokens: Math.max(inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens, normalizeCount(row.total_tokens)),
       costSource,
       costUsd: row.cost_usd === null || row.cost_usd === undefined ? undefined : normalizeCost(row.cost_usd)
     }),
@@ -1009,7 +1009,7 @@ function toStoredUsageEvent(row: Record<string, SqlValue>): StoredUsageEvent {
   };
 }
 
-const billableTokensSql = "input_tokens + output_tokens + cache_read_tokens + cache_write_tokens";
+const billableTokensSql = "MAX(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens, total_tokens)";
 const usageTotalsSelect = `
             COUNT(*) AS request_count,
             COALESCE(SUM(CASE
