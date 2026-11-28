@@ -419,7 +419,7 @@ export function ProfileOpenDialog({
   const surfaces = profileOpenSurfaces(profile);
   const appActionLabel = appRunning ? "Stop" : "App";
   const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number>();
+  const timerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     setCopied(false);
