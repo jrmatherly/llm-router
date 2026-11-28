@@ -17,7 +17,7 @@ import {
   isGatewayProviderEnabled, isMacPlatform, isPlainRecord, isProfileDraftSubmittable, isProviderNameDuplicate, isProviderProbeCandidateReady,
   isRoutingRuleDraftSubmittable,
   hasLocalAgentLoginKey, isClaudeLoginProviderDraft, isLocalAgentLoginDraft, isLocalCodexProviderDraft, isTraySupportedPlatform,
-  LayoutGroup, mergeProviderModelLists, missingPluginDependenciesMessage, modelDescriptionsForModels, modelDisplayNamesForModels, modelMetadataForModels,
+  LayoutGroup, loginAddressChangedMessage, mergeProviderModelLists, missingPluginDependenciesMessage, modelDescriptionsForModels, modelDisplayNamesForModels, modelMetadataForModels,
   navigation, NavigationId, normalizeApiKeys, normalizeBotGatewaySavedConfigs, normalizeConfig, normalizeObservabilityConfig, normalizeOverviewWidgets, normalizeProxyConfig,
   normalizeProfileItem, normalizeProviderBaseUrl, normalizeRouterFallbackConfig, normalizeThemePreference, normalizeToolHubConfig, normalizeTrayBalanceProgressConfig, normalizeTrayIconPreference,
   normalizeTrayWidgets, normalizeTrayWindowModules, normalizeVirtualModelDraftPatch, OnboardingReadinessOptions, OnboardingStepId, onboardingStepOrder,
@@ -26,7 +26,7 @@ import {
   PluginInstallCandidate, PluginMarketplaceEntry, PluginSettingsDraft, presetCapabilitiesFromDraft,
   probeProviderCandidates, probeProviderDeepLinkPayload, profileAgentLabel, profileAgentOptions, profileDraftWithDetectedAppPath, profileEnvRowsForAgent, profileHasUsableModels, ProfileConfig, ProfileOpenSurface, ProfileRuntimeStatus, profileConfigFromDraft, providerAccountApiKeySafetyIssue,
   profileOpenCommandFallback, profileOpenSurfaces, ProviderAccountSnapshot, providerApiKeySafetyIssue, ProviderConnectivityCheckReport, ProviderDeepLinkPayload, ProviderDeepLinkRequest, providerIdentitySafetyIssue, providerProbeCandidates,
-  providerAutoFetchKnownModelsForSave, providerBaseUrl, providerCapabilitiesForProtocols, providerCapabilitiesForSave, providerConnectivityApiKeyFromDraft, providerConnectivityProbeAfterCheck, providerConnectivityProviderPlugins, providerGlobalBaseUrlForProbe, providerManualFieldsForSave, providerProbeCandidatesApiKeySafetyIssue, providerProbeHasSupportedProtocol, providerProbeInputKey, providerProtocolOptions, providerSelectableProtocolsFromProbe, providerSupportsDeferredToolsForSave, ProxyNetworkSnapshot, savedLoginAddressChanged, savedLoginAddressChangedMessage,
+  providerAutoFetchKnownModelsForSave, providerBaseUrl, providerCapabilitiesForProtocols, providerCapabilitiesForSave, providerConnectivityApiKeyFromDraft, providerConnectivityProbeAfterCheck, providerConnectivityProviderPlugins, providerGlobalBaseUrlForProbe, providerManualFieldsForSave, providerProbeCandidatesApiKeySafetyIssue, providerProbeHasSupportedProtocol, providerProbeInputKey, providerProtocolOptions, providerSelectableProtocolsFromProbe, providerSupportsDeferredToolsForSave, ProxyNetworkSnapshot, savedLoginAddressChanged,
   ProxyStatus, RequestLogListFilter, RequestLogPage,
   ResolvedTheme, resolvePluginInstallPlan, resolveProviderDeepLinkCatalogModels, removeLocalAgentProviderPluginsForProvider, RouterRule, routingRuleFromDraft, SettingsPageId,
   setProviderPresets, splitLines, appErrorMessage, TrayBalanceProgressConfig, TrayWidgetConfig,
@@ -1506,7 +1506,7 @@ function App() {
     if (savedLoginAddressChanged(providerDraft, undefined)) {
       providerProbeRequestId.current += 1;
       setProviderProbe(undefined);
-      setProviderProbeError(savedLoginAddressChangedMessage);
+      setProviderProbeError(loginAddressChangedMessage(providerDraft));
       setProviderProbeLoading(false);
       return;
     }
@@ -1602,7 +1602,7 @@ function App() {
     }
     const existingProvider = providerEditIndex === undefined ? undefined : draftConfig.Providers[providerEditIndex];
     if (savedLoginAddressChanged(providerDraft, draftConfig.providerPlugins, existingProvider)) {
-      setProviderProbeError(savedLoginAddressChangedMessage);
+      setProviderProbeError(loginAddressChangedMessage(providerDraft));
       return;
     }
 
@@ -1710,7 +1710,7 @@ function App() {
       .filter((candidate) => isProviderProbeCandidateReady(candidate) && candidate.protocols.length > 0);
 
     if (savedLoginAddressChanged(providerDraft, draftConfig.providerPlugins, existingProvider)) {
-      setProviderProbeError(savedLoginAddressChangedMessage);
+      setProviderProbeError(loginAddressChangedMessage(providerDraft));
       return emptyReport;
     }
     setProviderProbeError("");

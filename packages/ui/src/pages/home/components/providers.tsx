@@ -1,7 +1,7 @@
 import { ClaudeAppsGatewaySignInForm } from "./claude-apps-gateway-sign-in";
 import { useDraftClose } from "./unsaved-changes";
 import {
-  AddProviderDraft, isClaudeLoginProviderDraft, isLocalAgentLoginDraft, localAgentProviderApiKey, openExternalUrl, type ProviderSetupStepId, providerSetupStepsForDraft, savedLoginAddressChanged, AnimatedDisclosure, AnimatedIconSwap, AnimatedListItem, AnimatedPopover, AnimatePresence, AppConfig, Badge,
+  AddProviderDraft, importedLoginDraftFields, isClaudeLoginProviderDraft, isLocalAgentLoginDraft, localAgentProviderApiKey, openExternalUrl, type ProviderSetupStepId, providerSetupStepsForDraft, savedLoginAddressChanged, AnimatedDisclosure, AnimatedIconSwap, AnimatedListItem, AnimatedPopover, AnimatePresence, AppConfig, Badge,
   Box, Braces, Button, Card, CardContent, CardHeader, CardTitle,
   Check, Checkbox, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, cn,
   compareProviderAccountSnapshots, copyTextToClipboard, createDefaultProviderAccountDraft, createModelCatalogItems, createProviderAccountDraftFromConfig, createProviderCredentialDraft,
@@ -1427,8 +1427,8 @@ function LocalAgentProviderImportPanel({
       const protocol = result.provider.protocol ?? "openai_chat_completions";
       onChange({
         ...accountDraft,
+        ...importedLoginDraftFields(result),
         apiKey: result.provider.apiKey ?? "",
-        baseUrl: result.provider.baseUrl,
         capabilities: result.provider.capabilities ?? [],
         credentialMode: "apiKey",
         credentials: [],
@@ -1440,8 +1440,6 @@ function LocalAgentProviderImportPanel({
         modelsText: result.provider.models.join("\n"),
         name: result.provider.name?.trim() || inferProviderNameFromBaseUrl(result.provider.baseUrl),
         presetId: customProviderPresetId,
-        providerPlugins: result.providerPlugins,
-        providerPluginsBaseUrl: result.provider.baseUrl,
         protocol,
         selectedModels: [],
         selectedProtocols: [protocol]

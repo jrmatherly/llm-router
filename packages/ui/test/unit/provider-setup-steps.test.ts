@@ -5,9 +5,12 @@ import {
   createProviderDraft,
   createProviderDraftFromProvider,
   hasLocalAgentLoginKey,
+  importedLoginAddressChangedMessage,
+  importedLoginDraftFields,
   isClaudeLoginProviderDraft,
   isLocalAgentLoginDraft,
   localAgentProviderApiKey,
+  loginAddressChangedMessage,
   providerConnectivityProviderPlugins,
   providerSetupStepIds,
   providerSetupStepsForDraft,
@@ -104,4 +107,21 @@ test("an import draft keeps its login to the address the import gave", () => {
   assert.equal(savedLoginAddressChanged({ ...imported, baseUrl: " https://login.example.test/backend/ " }, [], undefined), false);
   assert.equal(savedLoginAddressChanged(moved, [], undefined), true);
   assert.equal(savedLoginAddressChanged({ ...moved, providerPlugins: [] }, [], undefined), false);
+  assert.equal(savedLoginAddressChanged({ ...imported, providerPluginsBaseUrl: "https://login.example.test/backend/ " }, [], undefined), false);
+});
+
+test("an import gives the draft its login and the address the login belongs to together", () => {
+  const plugins = [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }];
+  const draft = { ...createProviderDraft([]), ...importedLoginDraftFields({ provider: { baseUrl: "https://login.example.test/backend" }, providerPlugins: plugins }) };
+  assert.equal(draft.baseUrl, "https://login.example.test/backend");
+  assert.deepEqual(draft.providerPlugins, plugins);
+  assert.equal(savedLoginAddressChanged(draft, [], undefined), false);
+  assert.equal(savedLoginAddressChanged({ ...draft, baseUrl: "https://typed.example.test/v1" }, [], undefined), true);
+});
+
+test("the blocked check names the button the form shows", () => {
+  const draft = createProviderDraft([]);
+  assert.equal(loginAddressChangedMessage(draft), savedLoginAddressChangedMessage);
+  assert.equal(loginAddressChangedMessage({ ...draft, providerPlugins: [{ key: "stand-in" }] }), importedLoginAddressChangedMessage);
+  assert.equal(importedLoginAddressChangedMessage, "Add the provider to check the new address with your local login.");
 });
