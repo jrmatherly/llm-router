@@ -161,5 +161,5 @@ test("the core suite also runs on Node 26, installed under the pinned Node", () 
   assert.ok(install > 0 && switched > install, "npm ci runs under .node-version, before the switch to Node 26");
   assert.ok(job.indexOf("npm run test:core\n") > switched, "the suite runs after the switch");
   assert.doesNotMatch(job, /^ +(needs|if):/m);
-  assert.doesNotMatch(job, /continue-on-error/);
+  assert.doesNotMatch(job, /continue-on-error|working-directory/);
 });
