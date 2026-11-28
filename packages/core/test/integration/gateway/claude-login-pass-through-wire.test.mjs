@@ -277,13 +277,12 @@ for (const layout of ["single", "compat"]) {
   test(`a streamed response arrives event by event (${layout})`, { skip, timeout: 60000 }, async (t) => {
     const gateway = await startGateway(t, layout);
     const event = (name, data) => `event: ${name}\ndata: ${JSON.stringify({ type: name, ...data })}\n\n`;
-    let secondSent = false;
-    let firstReadBeforeSecond;
+    const { promise: firstRead, resolve: onFirstChunk } = Promise.withResolvers();
     gateway.stub.reply = (res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(event("message_start", { message: { content: [], id: "msg_1", model: "m", role: "assistant", type: "message", usage: { input_tokens: 1, output_tokens: 0 } } }));
-      setTimeout(() => {
-        secondSent = true;
+      // A gateway that buffers the stream never delivers the first event, so the rest is never sent and the deadline below fails the test.
+      void firstRead.then(() => {
         res.end(
           event("content_block_start", { content_block: { text: "", type: "text" }, index: 0 }) +
           event("content_block_delta", { delta: { text: "ok", type: "text_delta" }, index: 0 }) +
@@ -291,12 +290,17 @@ for (const layout of ["single", "compat"]) {
           event("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } }) +
           event("message_stop", {})
         );
-      }, 200);
+      });
     };
-    const response = await post(gateway, claudeCodeHeaders, { ...claudeCodeBody, stream: true }, { onFirstChunk: () => { firstReadBeforeSecond = !secondSent; } });
+    const firstEventDeadline = AbortSignal.timeout(10_000);
+    const response = await Promise.race([
+      post(gateway, claudeCodeHeaders, { ...claudeCodeBody, stream: true }, { onFirstChunk }),
+      new Promise((_, reject) => {
+        firstEventDeadline.addEventListener("abort", () => reject(new Error("the first event was not read within 10 s, so the stream was buffered")), { once: true });
+      })
+    ]);
 
     assert.equal(response.status, 200);
-    assert.equal(firstReadBeforeSecond, true, "the first event is read before the second is sent");
     assert.match(response.body, /message_start[\s\S]*message_stop/);
     assert.equal(gateway.recorded[0].headers.authorization === login, true, "the upstream gets the caller's login");
   });
