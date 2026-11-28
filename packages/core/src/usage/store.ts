@@ -356,7 +356,9 @@ export class UsageStore {
       for (const row of rows) {
         const model = String(row.model ?? "");
         const provider = String(row.provider ?? "");
-        const outcome = pricing.resolvePrice(provider, String(row.price_model ?? "") || model);
+        const priceModel = String(row.price_model ?? "");
+        const routed = pricing.resolvePrice(provider, priceModel || model);
+        const outcome = routed.state === "unpriced" && priceModel && priceModel !== model ? pricing.resolvePrice(provider, model) : routed;
         const base = { id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
         if (outcome.state === "unpriced") {
           outcomes.push({ ...base, price: outcome });

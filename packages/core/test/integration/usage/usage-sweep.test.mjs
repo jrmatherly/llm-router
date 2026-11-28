@@ -365,6 +365,18 @@ test("a waiting row older than seven days is priced when the catalog arrives", a
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+test("a row whose routed model has no price is priced by its own model", async () => {
+  const { dir, row, store } = open("llmr-usage-sweep-virtual-model-");
+  try {
+    const sent = [];
+    store.connectPricing({ enqueueRequestLogPrices: (updates) => sent.push(...updates), resolvePrice: (_provider, model) => model === "known-model" ? price : { state: "unpriced" } });
+    await store.record({ ...event, priceModel: "my-profile", requestId: "virtual" });
+    await until(() => row("virtual").cost_source !== "");
+    assert.deepEqual(row("virtual"), { cost_source: "litellm", cost_usd: 1 });
+    assert.deepEqual(sent, [{ price, requestId: "virtual" }]);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
 test("a long prompt's log row whose tokens arrive after its price takes the tier its usage row takes, in every order of price update and trace", async () => {
   const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-late-tokens-tier-"));
   const logs = new RequestLogStore(path.join(dir, "request-logs.sqlite"));
