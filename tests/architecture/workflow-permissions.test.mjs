@@ -137,3 +137,12 @@ test("the package suites also run on Windows and an Intel Mac", () => {
   assert.doesNotMatch(job, /^ +(needs|if|exclude):/m);
   assert.doesNotMatch(job, /continue-on-error|allowed_to_fail/);
 });
+
+test("the Tests workflow still reports the required platform check names", () => {
+  const platforms = jobBlocks(".github/workflows/test.yml").get("platforms");
+  assert.ok(platforms);
+  const template = /^ {4}name: (.*)\$\{\{ matrix\.display_name \}\}(.*)$/m.exec(platforms);
+  assert.ok(template, "the job name is built from matrix.display_name");
+  const names = [...platforms.matchAll(/^ {10}- display_name: (.+)$/gm)].map((match) => `${template[1]}${match[1]}${template[2]}`);
+  assert.deepEqual(names, ["🧪 Unit (Windows)", "🧪 Unit (Intel Mac)"]);
+});
