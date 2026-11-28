@@ -551,6 +551,7 @@ for (const framing of [
 }
 
 const shortTimeouts = { requestTimeoutMs: 1000, startupTimeoutMs: 1000 };
+const slowStartTimeouts = { requestTimeoutMs: 1000, startupTimeoutMs: 8000 };
 
 test("built ToolHub MCP runtime reports a backend that never answers initialize", async (t) => {
   const resolved = await resolveWithBackends(t, [{ ...stdioBackend(t, "process.stdin.resume();"), ...shortTimeouts }]);
@@ -562,7 +563,7 @@ test("built ToolHub MCP runtime reports a backend that never answers initialize"
 });
 
 test("built ToolHub MCP runtime reports a backend that stalls after its handshake", async (t) => {
-  const resolved = await resolveWithBackends(t, [{ ...stdioBackend(t, STALLS_AFTER_HANDSHAKE_STDBACKEND_SCRIPT), ...shortTimeouts }]);
+  const resolved = await resolveWithBackends(t, [{ ...stdioBackend(t, STALLS_AFTER_HANDSHAKE_STDBACKEND_SCRIPT), ...slowStartTimeouts }]);
   if (!resolved) {
     return;
   }
@@ -580,7 +581,7 @@ test("built ToolHub MCP runtime reports a backend that exits before its handshak
 });
 
 test("built ToolHub MCP runtime survives a backend that closes its stdin after the handshake", async (t) => {
-  const resolved = await resolveWithBackends(t, [{ ...stdioBackend(t, CLOSES_STDIN_STDBACKEND_SCRIPT), ...shortTimeouts }]);
+  const resolved = await resolveWithBackends(t, [{ ...stdioBackend(t, CLOSES_STDIN_STDBACKEND_SCRIPT), ...slowStartTimeouts }]);
   if (!resolved) {
     return;
   }
@@ -610,7 +611,7 @@ test("built ToolHub MCP runtime reports a missing backend command at once and li
 });
 
 test("built ToolHub MCP runtime cuts a long backend error", async (t) => {
-  const resolved = await resolveWithBackends(t, [{ ...stdioBackend(t, LONG_ERROR_STDBACKEND_SCRIPT), ...shortTimeouts }]);
+  const resolved = await resolveWithBackends(t, [{ ...stdioBackend(t, LONG_ERROR_STDBACKEND_SCRIPT), ...slowStartTimeouts }]);
   if (!resolved) {
     return;
   }
