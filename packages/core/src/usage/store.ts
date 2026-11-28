@@ -117,7 +117,7 @@ type UsageCostEstimator = (
 ) => UsageCostEstimate | undefined | Promise<UsageCostEstimate | undefined>;
 
 type UsagePricingConnection = {
-  enqueueRequestLogPrices: (updates: RequestLogPriceUpdate[]) => unknown;
+  enqueueRequestLogPrices: (updates: RequestLogPriceUpdate[]) => { accepted: boolean } | undefined;
   resolvePrice: (provider: string, model: string) => RequestPriceOutcome;
 };
 
@@ -335,13 +335,14 @@ export class UsageStore {
   private async priceUnpricedEvents(database: SqlDatabase, pricing: UsagePricingConnection): Promise<void> {
     const update = database.prepare("UPDATE usage_events SET cost_usd = ?, cost_source = ? WHERE id = ? AND cost_usd IS NULL");
     const markUnpriced = database.prepare(`UPDATE usage_events SET cost_source = '${unpricedCostSource}' WHERE id = ? AND cost_usd IS NULL`);
+    const putBack = database.prepare("UPDATE usage_events SET cost_usd = NULL, cost_source = ? WHERE id = ?");
     let beforeId = Number.MAX_SAFE_INTEGER;
     let updated = 0;
     for (;;) {
       const rows = queryRows(
         database,
         `
-          SELECT id, cache_read_tokens, cache_write_tokens, input_tokens, model, output_tokens, price_model, provider, request_id
+          SELECT id, cache_read_tokens, cache_write_tokens, cost_source, input_tokens, model, output_tokens, price_model, provider, request_id
           FROM usage_events
           WHERE id < ?
             AND cost_usd IS NULL
@@ -352,14 +353,14 @@ export class UsageStore {
         `,
         [beforeId, unpricedUsageSweepPageSize]
       );
-      const outcomes: Array<{ cost?: UsageCostEstimate; id: number; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
+      const outcomes: Array<{ cost?: UsageCostEstimate; costSource: string; id: number; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
       for (const row of rows) {
         const model = String(row.model ?? "");
         const provider = String(row.provider ?? "");
         const priceModel = String(row.price_model ?? "");
         const routed = pricing.resolvePrice(provider, priceModel || model);
         const outcome = routed.state === "unpriced" && priceModel && priceModel !== model ? pricing.resolvePrice(provider, model) : routed;
-        const base = { id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
+        const base = { costSource: String(row.cost_source ?? ""), id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
         if (outcome.state === "unpriced") {
           outcomes.push({ ...base, price: outcome });
           continue;
@@ -381,14 +382,22 @@ export class UsageStore {
         outcomes.push(cost ? { ...base, cost, price: outcome } : { ...base, price: { state: "unpriced" } });
       }
       const sent: RequestLogPriceUpdate[] = [];
+      const written: Array<{ costSource: string; id: number }> = [];
       database.transaction(() => {
-        for (const { cost, id, price, requestId } of outcomes) {
+        for (const { cost, costSource, id, price, requestId } of outcomes) {
           const changes = Number((cost ? update.run(cost.amountUsd, cost.source, id) : markUnpriced.run(id)).changes);
           updated += changes;
+          if (changes > 0) written.push({ costSource, id });
           if (changes > 0 && requestId) sent.push({ price, requestId });
         }
       })();
-      if (sent.length > 0) pricing.enqueueRequestLogPrices(sent);
+      // Rows are written before they are offered, so Logs never holds a price the usage row lacks.
+      if (sent.length > 0 && pricing.enqueueRequestLogPrices(sent)?.accepted === false) {
+        database.transaction(() => {
+          for (const { costSource, id } of written) putBack.run(costSource, id);
+        })();
+        return;
+      }
       if (rows.length < unpricedUsageSweepPageSize) break;
       beforeId = normalizeCount(rows[rows.length - 1]?.id);
       await new Promise((resolve) => setImmediate(resolve));
