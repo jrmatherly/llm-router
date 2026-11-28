@@ -31,6 +31,7 @@ The tables below are the proposal as first written. These answers came the same 
   - **An identity value that starts with a comma is dropped, and a quoted display name with a comma is cut** (run). The second is the comma limit Task 8 states for ids. It gets no row. It was a fault of Task 8's first-value rule, and that commit was dropped: `gateway/http/io.ts` is unchanged since PR 174 and reads the joined header whole (the lead's read and `git log`). What is left of it is F-LABEL-5.
   - **`usageSchemaColumns` can drift from `ensureUsageSchema`.** The fix round's test reads the columns from the schema itself, so a new column left out of the list fails it (run on the mutant).
   - **Already on `main`:** when the copy from Logs throws on a constraint, the fallback duplicates the whole log database and fails again (read, and seen in a run).
+- **The owner's answers of 2026-11-28, to gates of [`2026-11-28-post-research-program.md`](2026-11-28-post-research-program.md).** GATE A-1: build PRs A1 and A2, remediation Tasks 18 to 27. GATE G-0: PRs E1 and D1 land before 9.2.0. GATE G-1: the defaults of F-PRICE-4, F-PRICE-5, F-PRICE-8, F-LOGS-2, F-LABEL-2, F-RESTORE-4 and F-TEST-2 are accepted. GATE G-2: F-PRICE-6, F-PRICE-9 and F-RESTORE-5 are closed. GATE G-3: `llmr.5` is tagged with PR D2, in the release after 9.2.0. The ten rows of G-1 and G-2 are under "Closed since found" and out of the counts.
 
 ## Counts
 
@@ -38,17 +39,17 @@ Counted by a script over the tables below.
 
 | Area | before release | decide | limit | test | remediation | Total |
 |---|---|---|---|---|---|---|
-| PRICE | 0 | 6 | 4 | 0 | 24 | 34 |
-| LOGS | 0 | 2 | 5 | 0 | 9 | 16 |
-| LABEL | 0 | 1 | 6 | 0 | 6 | 13 |
-| RESTORE | 0 | 3 | 3 | 0 | 29 | 35 |
+| PRICE | 0 | 1 | 4 | 0 | 24 | 29 |
+| LOGS | 0 | 1 | 5 | 0 | 9 | 15 |
+| LABEL | 0 | 0 | 6 | 0 | 6 | 12 |
+| RESTORE | 0 | 1 | 3 | 0 | 29 | 33 |
 | CODEX | 0 | 0 | 1 | 0 | 8 | 9 |
 | GATEWAY | 0 | 2 | 14 | 0 | 8 | 24 |
 | UI | 0 | 0 | 0 | 0 | 5 | 5 |
 | WIN | 0 | 0 | 0 | 0 | 2 | 2 |
-| TEST | 0 | 3 | 0 | 35 | 0 | 38 |
+| TEST | 0 | 2 | 0 | 35 | 0 | 37 |
 | DOCS | 0 | 0 | 0 | 0 | 1 | 1 |
-| Total | 0 | 17 | 33 | 35 | 92 | 177 |
+| Total | 0 | 7 | 33 | 35 | 92 | 167 |
 
 ## Before release
 
@@ -63,21 +64,11 @@ Each question can be answered yes or no. The default is what happens with no ans
 
 | ID | Finding | Source | Since 9.0.0? | Evidence | Question | Default | Before release? |
 |---|---|---|---|---|---|---|---|
-| F-PRICE-4 | A request with no tokens shows `-` in Logs detail and the Agent requests panel, the same sign as an unknown cost, where it showed `$0.00`. | PR 177, audit F-4 | new | run | Keep the dash for a request with no tokens? | Yes, as built | No |
-| F-PRICE-5 | Logs counts a response chunk whose only figure is a reasoning count and the usage row skips it, so the two tables can name different models for one request (705 of 4,000 generated bodies). | PR 175 | old | run. No real provider stream was shown to send one (inferred) | Give both stores one rule now? | No, leave both rules | No |
-| F-PRICE-6 | A provider's reported cost does not survive the gateway fork, so pricing Task 6 cannot work. | Delivery index question 2 | old | read | Change the fork to carry the cost? | No, drop P-5 for now | No |
 | F-PRICE-7 | A priority or flex request has no price when the rule's price has no service-tier figure. Pricing Task 8 waits. | Delivery index question 3 | old | read | Accept the pricing plan's option C, mark such a cost as an estimate? | Yes | No |
-| F-PRICE-8 | A usage row from the gateway's billing counts as an estimate. A researcher's choice, built. | Delivery index, four choices | new | read | Keep it? | Yes | No |
-| F-PRICE-9 | A reported cost of 0 counts as absent. A researcher's choice that belongs to pricing Task 6, which is not built. | Delivery index, four choices | unknown | read | Keep it? | Yes | No |
 | F-LOGS-1 | The single layout's refusal body keeps the fork's prefix before the reason. | Delivery index question 14 | old | read | Keep the prefix? | Yes. Removing it needs a fork release. | No |
-| F-LOGS-2 | A trace names a provider only for a usage event with no tokens and no cost. Built so in PR 172. | Delivery index question 15 | new | read | Keep the narrow rule? | Yes | No |
-| F-LABEL-2 | Identity headers are stored as `[redacted]` in Logs for every key, a marked key's included. Built so in PR 174. | Delivery index question 4 | new | run | Keep it for every key? | Yes | No |
 | F-RESTORE-1 | With `v2/config.json` deleted during a ZCode takeover, a switch-off leaves LLM Router's entry in the model cache under an ok status, and the user's `defaultModel` stays only in the saved original. 9.0.0 restored the cache. | PR 171 | worse | run | May a cache entry be taken by its id when the config is gone and a saved original exists? | No, left as a stated limit | No |
-| F-RESTORE-4 | Workbuddy's `models.json` has no stripper. It holds a placeholder and no key. Built so in PR 169. | Delivery index question 11 | old | read | Leave it? | Yes | No |
-| F-RESTORE-5 | Two researcher's choices in the restore work, built. A profile's record is kept while a saved original exists, and a save's notice is set only by a profile's own restore. | Delivery index, four choices | new | read | Keep both? | Yes | No |
-| F-GATEWAY-1 | The fork commit of harness Task 5 has no release. | Delivery index question 13 | old | read | Hold it until another fork change needs a release? | Yes | No |
+| F-GATEWAY-1 | The fork commit of harness Task 5 has no release. | Delivery index question 13 | old | read | Hold it until another fork change needs a release? | Yes. His answer, 2026-11-28: `llmr.5` is tagged with PR D2 of the program plan, the fork change for F-LOGS-1, in the release after 9.2.0. Each push and tag still needs his word. | No |
 | F-GATEWAY-2 | Gateway phase 1 is built after the release, and nobody has said where it sits beside the remediation plan. | Delivery index, "After the release" | new | read | Remediation release first? | none given | No |
-| F-TEST-2 | One `npm run test` leaves 124 entries, about 38 MB, in the temp folder beside the temporary homes it removes. | Delivery index question 18 | old | run | Leave them? | Yes | No |
 | F-TEST-3 | The Windows and Intel Mac jobs are not required checks, so a red one does not block a merge and GitHub called PR 178 unstable. | Harness plan question 1, PR 178 | new | run | Leave them out of the required list? | Yes | No |
 | F-TEST-5 | Four of RS-5's six repository settings are not applied (Dependabot version updates, SHA pinning for actions, squash-only merges, the tag ruleset). The security fixes it left open are F-TEST-45 and remediation Task 23. What is left for the owner is SHA pinning and squash-only merges. | Delivery index, "The older plans" | old | read from the GitHub API | Leave them until after the release? | Yes. They gate nothing here. | No |
 
@@ -323,6 +314,9 @@ Each was listed as open somewhere and is not a row above.
 - **F-RESTORE-3.** Overtaken: remediation Task 11 Step 1 wrote "the installed version only" into the restore plan. That records the default, not a word from him. Whether to run restore Task 9 is scheduling.
 - **F-TEST-4.** Overtaken: it is VM-24 of the 9.1.0 checklist.
 - **F-DOCS-1.** Overtaken, and not a decision: the checklist carries the open steps as VM-24, VM-37 and OFF-3 to OFF-7, and he answers in its Results table.
+- **F-PRICE-4, F-PRICE-5, F-PRICE-8, F-LOGS-2, F-LABEL-2, F-RESTORE-4 and F-TEST-2.** The owner accepted each row's default on 2026-11-28 (GATE G-1 of the program plan). Each stays as built: the dash for a request with no tokens, the two usage rules, a gateway-billed row counted as an estimate, the narrow provider rule for a trace, identity headers redacted for every key, no stripper for Workbuddy's `models.json`, and the temp entries a test run leaves.
+- **F-PRICE-6 and F-PRICE-9.** Closed by the owner on 2026-11-28 (GATE G-2): P-5 is dropped, so pricing Task 6 is not built and a reported cost of 0 has no reader. What reopens them: a wish to show a provider's charged figure, and then the stream path first.
+- **F-RESTORE-5.** Closed by the owner on 2026-11-28 (GATE G-2). The notice rule stays: a save's notice is set only by a profile's own restore. The row's first half, "a profile's record is kept while a saved original exists", was never in the code: batch 9's review replaced it with a flag set on every finished restore (read, 2026-11-27).
 
 ## Not checked
 
