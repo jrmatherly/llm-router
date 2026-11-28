@@ -119,6 +119,10 @@ test("Renovate covers the lockfiles, the workflows and the images, and Dependabo
   assert.ok(off.some((rule) => rule.matchDatasources?.includes("node-version")), "engines keeps the Node major");
   assert.ok(off.some((rule) => rule.matchPackageNames?.includes("actions/node-versions")), "the workflows keep the Node major");
   assert.ok(off.some((rule) => rule.matchManagers?.includes("dockerfile") && rule.matchUpdateTypes?.includes("major")), "the Dockerfile tag keeps the Node major");
+  assert.notEqual(renovate.vulnerabilityAlerts?.enabled, false, "Dependabot security updates are off, so with this off no bot raises a security fix");
+  const npmGroup = renovate.packageRules.findIndex((rule) => rule.groupName === "npm dependencies");
+  const undici = renovate.packageRules.findIndex((rule) => rule.matchPackageNames?.includes("undici") && rule.groupName === "undici");
+  assert.ok(npmGroup >= 0 && undici > npmGroup, "undici has its own group, set after the rule that puts npm updates in one PR");
 });
 
 test("the package suites also run on Windows and an Intel Mac", () => {
