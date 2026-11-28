@@ -13,7 +13,7 @@ test("a process that has never loaded its config fails a request to an outside h
   await withStoredConfigBroken(async () => {
     const loadError = appConfigLoadError(await loadAppConfig());
     assert.ok(loadError, "the broken row did not fail the load");
-    await assert.rejects(fetchWithSystemProxy("https://192.0.2.1/models"), (error) => error.message.includes("config failed to load") && error.message.includes(loadError));
+    await assert.rejects(fetchWithSystemProxy("https://192.0.2.1/models"), (error) => error.message.includes("config failed to load") && error.message.includes("[config] Failed to load config") && !error.message.includes(loadError));
     assert.equal(inits.length, 0);
     await fetchWithSystemProxy("http://127.0.0.1:9/health");
     assert.equal(inits.length, 1);

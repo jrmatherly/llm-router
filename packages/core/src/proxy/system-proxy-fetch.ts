@@ -104,7 +104,7 @@ async function proxySettingsForRequest(): Promise<ProxySettings | undefined> {
     return lastLoadedProxySettings;
   }
   if (lastLoadedProxySettings) return lastLoadedProxySettings;
-  throw new Error(`LLMR did not send this request because its config failed to load, so its proxy setting is unknown: ${loadError}`);
+  throw new Error("LLMR did not send this request because its config failed to load, so its proxy setting is unknown. The cause is on the \"[config] Failed to load config\" line of LLMR's log.");
 }
 
 async function readSystemProxy(config?: ProxySettings): Promise<SystemProxyCache> {
