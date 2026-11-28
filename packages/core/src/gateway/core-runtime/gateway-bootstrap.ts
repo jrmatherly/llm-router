@@ -15,15 +15,26 @@ type MutableFs = {
   writeFileSync: (file: unknown, data: unknown, options?: unknown) => void;
 };
 
+type ClosableGateway = { close: () => Promise<unknown> };
+
 const requireFromHere = createRequire(__filename);
 const virtualConfigPath = path.resolve(process.cwd(), `.llmr-gateway-config-${process.pid}`);
+const gatewayStopGraceMs = 2000;
+let gatewayServer: ClosableGateway | undefined;
 let started = false;
+let stopping = false;
 
 process.once("disconnect", () => {
   process.exit(0);
 });
 
+process.on("SIGTERM", stopGatewayProcess);
+
 process.on("message", (message: unknown) => {
+  if (isObject(message) && message.type === "gateway:stop" && message.protocolVersion === 1) {
+    stopGatewayProcess();
+    return;
+  }
   if (started) {
     return;
   }
@@ -32,13 +43,47 @@ process.on("message", (message: unknown) => {
     started = true;
     installVirtualConfigFile(start.config);
     process.env.GATEWAY_CONFIG_PATH = virtualConfigPath;
+    try {
+      captureGatewayServer(start.gatewayEntry);
+    } catch {
+      // Reported below: the gateway still starts, and a stop then behaves as a kill.
+    }
     requireFromHere(start.gatewayEntry);
+    if (!gatewayServer) {
+      console.error("[gateway-bootstrap] The gateway made no server this process could capture, so a stop will not wait for open trace writes.");
+    }
     process.send?.({ protocolVersion: 1, type: "gateway:config-accepted" });
   } catch (error) {
     console.error(`[gateway-bootstrap] ${formatError(error)}`);
     process.exit(1);
   }
 });
+
+function captureGatewayServer(gatewayEntry: string): void {
+  const gatewayRequire = createRequire(gatewayEntry);
+  const fastifyPath = gatewayRequire.resolve("fastify");
+  const createServer = gatewayRequire(fastifyPath) as (options?: Record<string, unknown>) => ClosableGateway;
+  const cached = gatewayRequire.cache[fastifyPath];
+  if (!cached) return;
+  // Fastify closes its listener before it runs the gateway's onClose hooks, so an open connection would hold the trace drain.
+  const wrapped = Object.assign((options?: Record<string, unknown>) => {
+    gatewayServer = createServer({ ...options, forceCloseConnections: true });
+    return gatewayServer;
+  }, createServer, {});
+  Object.assign(wrapped, { default: wrapped, fastify: wrapped });
+  cached.exports = wrapped;
+}
+
+function stopGatewayProcess(): void {
+  if (stopping) return;
+  stopping = true;
+  if (!gatewayServer) {
+    process.exit(0);
+    return;
+  }
+  setTimeout(() => process.exit(0), gatewayStopGraceMs).unref();
+  gatewayServer.close().then(() => process.exit(0), () => process.exit(0));
+}
 
 function installVirtualConfigFile(config: Record<string, unknown>): void {
   const fs = requireFromHere("node:fs") as MutableFs;

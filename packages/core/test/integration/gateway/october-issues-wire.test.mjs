@@ -291,6 +291,27 @@ test("Logs rows sent before the gateway stops are listed after it", { skip, time
   assert.equal(await listed(), 3);
 });
 
+for (const layout of ["single", "compat"]) {
+  test(`requests answered just before a stop keep their Logs rows and usage events (${layout})`, { skip, timeout: 60000 }, async (t) => {
+    const { port, service } = await startWireService(t, layout);
+    const sentAfter = new Date().toISOString();
+    for (let index = 0; index < 3; index += 1) {
+      const response = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+        body: JSON.stringify({ max_tokens: 8, messages: [{ content: "hi", role: "user" }], model: "Provider/native" }),
+        headers: { "anthropic-version": "2023-06-01", authorization: "Bearer sk-wire-key-0001", "content-type": "application/json" },
+        method: "POST"
+      });
+      assert.equal(response.status, 200, await response.text());
+    }
+    await service.stop();
+    await startWireService(t, layout);
+    const database = await usageStore.getDatabase();
+    const events = () => database.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE created_at >= ? AND path = '/v1/messages' AND total_tokens > 0").get(sentAfter).count;
+    const rows = async () => (await requestLogRuntime.list({ pageSize: 100 })).items.filter(item => item.path === "/v1/messages" && item.statusCode === 200 && item.createdAt >= sentAfter).length;
+    await until(async () => await rows() === 3 && events() === 3, 15000, async () => `Listed ${await rows()} of 3 rows and ${events()} of 3 usage events.`);
+  });
+}
+
 test("a request with a wrong API key shows on the gateway status without the key", { skip, timeout: 60000 }, async (t) => {
   const { port, service } = await startWireService(t, "single");
   const wrongKey = "sk-wrong-key-9999";

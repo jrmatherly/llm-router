@@ -20,7 +20,7 @@ import { RawTraceSynchronizer, shouldRecordRequestLogs } from "@llmr/core/observ
 import { enqueueGatewayRequestLogPrices } from "@llmr/core/observability/request-log-store";
 import { GatewayBillingSynchronizer } from "@llmr/core/usage/billing-sync";
 import { connectUsagePricing } from "@llmr/core/usage/store";
-import { assertLoopbackCoreHost, endpoint, formatCoreGatewayChildExit, gatewayNetworkEndpoints, gatewayRuntimeSupportsRouterPlugin, generateCoreGatewayAuthToken, isCoreGatewayHealthy, loopbackCoreHostError, removeManagedCoreGatewayMarker, shouldRunGatewayRuntime, shouldRunUnifiedServer, spawnGatewayProcess, stopPreviousManagedCoreGateway, waitForCoreGatewayStop, waitForManagedCoreGatewayReady, writeManagedCoreGatewayMarker } from "@llmr/core/gateway/core-runtime/supervisor";
+import { assertLoopbackCoreHost, endpoint, formatCoreGatewayChildExit, gatewayNetworkEndpoints, gatewayRuntimeSupportsRouterPlugin, generateCoreGatewayAuthToken, isCoreGatewayHealthy, loopbackCoreHostError, removeManagedCoreGatewayMarker, shouldRunGatewayRuntime, shouldRunUnifiedServer, spawnGatewayProcess, stopGatewayChild, stopPreviousManagedCoreGateway, waitForCoreGatewayStop, waitForManagedCoreGatewayReady, writeManagedCoreGatewayMarker } from "@llmr/core/gateway/core-runtime/supervisor";
 import { coreGatewayAuthHeader } from "@llmr/core/gateway/internal/shared";
 import { foldChildRefusedKeyRequests, mergeChildRefusedKeyRequests, refusedKeyRequests } from "@llmr/core/gateway/auth/refused-key-requests";
 import type { BrowserAutomationMcpIntegration, BrowserWebSearchMcpIntegration, GatewayStopOptions } from "@llmr/core/gateway/internal/shared";
@@ -464,10 +464,8 @@ class GatewayService {
     setExternalLiveTokenRateSnapshot(coreGatewayLiveTokenRateSourceId);
     this.coreAuthToken = "";
     this.externalGatewayApiKey = undefined;
-    if (child && !child.killed) {
-      child.kill();
-    }
     if (child) {
+      await stopGatewayChild(child);
       await waitForCoreGatewayStop(childCoreEndpoint);
       await removeManagedCoreGatewayMarkerBestEffort();
     }
