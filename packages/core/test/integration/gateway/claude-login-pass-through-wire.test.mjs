@@ -281,7 +281,7 @@ for (const layout of ["single", "compat"]) {
     gateway.stub.reply = (res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(event("message_start", { message: { content: [], id: "msg_1", model: "m", role: "assistant", type: "message", usage: { input_tokens: 1, output_tokens: 0 } } }));
-      // A gateway that buffers the stream never delivers the first event, so the rest is never sent and the test times out.
+      // A gateway that buffers the stream never delivers the first event, so the rest is never sent and the deadline below fails the test.
       void firstRead.then(() => {
         res.end(
           event("content_block_start", { content_block: { text: "", type: "text" }, index: 0 }) +
@@ -292,7 +292,13 @@ for (const layout of ["single", "compat"]) {
         );
       });
     };
-    const response = await post(gateway, claudeCodeHeaders, { ...claudeCodeBody, stream: true }, { onFirstChunk });
+    const firstEventDeadline = AbortSignal.timeout(10_000);
+    const response = await Promise.race([
+      post(gateway, claudeCodeHeaders, { ...claudeCodeBody, stream: true }, { onFirstChunk }),
+      new Promise((_, reject) => {
+        firstEventDeadline.addEventListener("abort", () => reject(new Error("the first event was not read within 10 s, so the stream was buffered")), { once: true });
+      })
+    ]);
 
     assert.equal(response.status, 200);
     assert.match(response.body, /message_start[\s\S]*message_stop/);

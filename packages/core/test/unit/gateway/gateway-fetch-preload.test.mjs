@@ -105,7 +105,41 @@ test("gateway fetch preload preserves explicit fetch dispatchers", async () => {
 });
 
 test("gateway fetch preload keeps a direct fetch on HTTP/1.1 with no proxy and no timeout", async (t) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-gateway-preload-direct-"));
+  const wire = await startPreloadWire(t);
+  const undiciModules = [
+    resolveUndiciProxyAgentModule(),
+    createRequire(path.join(process.cwd(), "packages", "core", "package.json")).resolve("undici")
+  ];
+
+  for (const undiciModule of undiciModules) {
+    const { stdout } = await wire.fetchInChild({ LLMR_UNDICI_MODULE: undiciModule });
+    assert.deepEqual(JSON.parse(stdout), { userAgent: "undici", version: "1.1" }, undiciModule);
+  }
+});
+
+test("gateway fetch preload leaves fetch alone and says so when its module does not load", async (t) => {
+  const wire = await startPreloadWire(t);
+  const missing = path.join(wire.dir, "no-such-undici.js");
+  const moduleWithoutFetch = path.join(wire.dir, "no-fetch.cjs");
+  writeFileSync(moduleWithoutFetch, "module.exports = { Agent: class {}, ProxyAgent: class {} };");
+
+  for (const undiciModule of [missing, moduleWithoutFetch]) {
+    const { stderr, stdout } = await wire.fetchInChild({ LLMR_UNDICI_MODULE: undiciModule });
+    assert.equal(JSON.parse(stdout).userAgent, "node", undiciModule);
+    assert.match(stderr, /llmr fetch preload: .*; using the built-in fetch/, undiciModule);
+  }
+});
+
+test("gateway fetch preload stops the child when its module does not load and a proxy is set", async (t) => {
+  const wire = await startPreloadWire(t);
+  await assert.rejects(
+    wire.fetchInChild({ CCR_UPSTREAM_PROXY_URL: "http://127.0.0.1:9", LLMR_UNDICI_MODULE: path.join(wire.dir, "no-such-undici.js") }),
+    (error) => error.code === 1 && /Cannot find module/.test(error.stderr)
+  );
+});
+
+async function startPreloadWire(t) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-gateway-preload-wire-"));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   const preload = writeGatewayFetchPreloadFile(dir);
   const server = http2.createSecureServer({ allowHTTP1: true, ...selfSignedCertificate() }, (req, res) => {
@@ -116,20 +150,15 @@ test("gateway fetch preload keeps a direct fetch on HTTP/1.1 with no proxy and n
   const url = `https://127.0.0.1:${server.address().port}/`;
   const env = { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: "0" };
   for (const name of ["CCR_UPSTREAM_PROXY_URL", "LLMR_UPSTREAM_TIMEOUT_MS", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) delete env[name];
-  const undiciModules = [
-    resolveUndiciProxyAgentModule(),
-    createRequire(path.join(process.cwd(), "packages", "core", "package.json")).resolve("undici")
-  ];
-
-  for (const undiciModule of undiciModules) {
-    const { stdout } = await promisify(execFile)(process.execPath, [
+  return {
+    dir,
+    fetchInChild: (extraEnv) => promisify(execFile)(process.execPath, [
       "--require", preload,
       "-e", "fetch(process.argv[1]).then((r) => r.text()).then((body) => process.stdout.write(body));",
       url
-    ], { env: { ...env, LLMR_UNDICI_MODULE: undiciModule } });
-    assert.deepEqual(JSON.parse(stdout), { userAgent: "undici", version: "1.1" }, undiciModule);
-  }
-});
+    ], { env: { ...env, ...extraEnv }, timeout: 30_000 })
+  };
+}
 
 function selfSignedCertificate() {
   const keys = forge.pki.rsa.generateKeyPair(2048);

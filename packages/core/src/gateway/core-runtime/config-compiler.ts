@@ -15,7 +15,7 @@ import { claudeLoginProviderNames } from "@llmr/core/gateway/features/claude-log
 import { resolveGatewayPublicModelId } from "@llmr/core/gateway/features/model-discovery";
 import { activeProviderCredentials, inferProtocol, normalizedProviderCapabilities, normalizeProviderProtocol, providerCapabilityForClientProtocol, providerCapabilityInternalName, providerCapabilityNameMatches, providerCredentialInternalName, providerProtocolForClientProtocol, sortProviderCredentialsForConfig, toCoreGatewayProviders } from "@llmr/core/providers/runtime-topology";
 import { buildRawTraceConfig } from "@llmr/core/observability/raw-trace-sync";
-import { endpoint, findUndiciProxyAgentModule, gatewayRuntimeSupportsRouterPlugin, publicGatewayAuthTokens, resolveLocalAgentAuthProviderHookEntry, resolveRouterPluginEntry, resolveUndiciProxyAgentModule, resolveUpstreamHeaderSanitizerEntry, writeGatewayProxyPreloadFile } from "@llmr/core/gateway/core-runtime/supervisor";
+import { endpoint, gatewayFetchPreloadModule, gatewayRuntimeSupportsRouterPlugin, publicGatewayAuthTokens, resolveLocalAgentAuthProviderHookEntry, resolveRouterPluginEntry, resolveUpstreamHeaderSanitizerEntry, writeGatewayProxyPreloadFile } from "@llmr/core/gateway/core-runtime/supervisor";
 import { billingUsageSyncHeader, billingUsageSyncPath, coreGatewayAuthHeader, coreGatewayAuthTokenEnv, gatewayUpstreamProxyUrlEnv } from "@llmr/core/gateway/internal/shared";
 import type { BrowserWebSearchMcpIntegration, CoreGatewayProvider } from "@llmr/core/gateway/internal/shared";
 import { uniqueStrings } from "@llmr/core/gateway/internal/collections";
@@ -86,7 +86,7 @@ export async function compileCoreGatewayConfig(
   const runtimePort = options.runtimePort ?? config.gateway.corePort;
   const coreEndpoint = endpoint(runtimeHost, runtimePort);
   const proxyPreloadFile = writeGatewayProxyPreloadFile();
-  const undiciModule = upstreamProxyUrl ? resolveUndiciProxyAgentModule() : findUndiciProxyAgentModule();
+  const undiciModule = gatewayFetchPreloadModule(upstreamProxyUrl);
   const proxyEnv: Record<string, string> = {
     ...(undiciModule ? { LLMR_UNDICI_MODULE: undiciModule } : {}),
     ...(upstreamProxyUrl ? { [gatewayUpstreamProxyUrlEnv]: upstreamProxyUrl } : {})

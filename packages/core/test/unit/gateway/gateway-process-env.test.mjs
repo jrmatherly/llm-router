@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
-import { gatewayProcessEnvForTest, resolveUndiciProxyAgentModule } from "@llmr/core/gateway/core-runtime/supervisor.ts";
+import { gatewayFetchPreloadModule, gatewayProcessArgsForTest, gatewayProcessEnvForTest, resolveUndiciProxyAgentModule } from "@llmr/core/gateway/core-runtime/supervisor.ts";
 import { withEnv } from "../../support/with-env.mjs";
 
 test("the gateway child gets a manager key of its own and no inherited key names", (t) => {
@@ -48,6 +48,23 @@ test("the gateway child sends CORS headers only to LLMR's own origin", (t) => {
   const env = gatewayProcessEnvForTest(config, "core-token");
   assert.equal(env.GATEWAY_CORS_ORIGIN, "http://127.0.0.1:3456");
   assert.deepEqual(names.filter((name) => name !== "GATEWAY_CORS_ORIGIN" && name in env), []);
+});
+
+test("the gateway child is started with the fetch preload ahead of its entry", () => {
+  const args = gatewayProcessArgsForTest("bootstrap.js");
+  assert.equal(args.length, 3);
+  assert.equal(args[0], "--require");
+  assert.match(args[1], /gateway-proxy-preload\.cjs$/);
+  assert.equal(args[2], "bootstrap.js");
+});
+
+test("a fetch preload module that cannot be found is fatal only with a proxy set", (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const resolveModule = () => { throw new Error("no undici here"); };
+
+  assert.equal(gatewayFetchPreloadModule(undefined, resolveModule), undefined);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /fetch preload is off.*no undici here/);
+  assert.throws(() => gatewayFetchPreloadModule("http://127.0.0.1:9", resolveModule), /no undici here/);
 });
 
 test("the gateway child gets the undici module for its fetch preload with no proxy set", () => {

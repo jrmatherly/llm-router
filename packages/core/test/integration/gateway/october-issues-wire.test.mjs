@@ -784,7 +784,7 @@ function testJwt(payload) { const part = value => Buffer.from(JSON.stringify(val
 async function readJson(request) { let text = ""; for await (const chunk of request) text += chunk; return JSON.parse(text || "{}"); }
 async function listen(server) { await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); }); return `http://127.0.0.1:${server.address().port}`; }
 async function close(server) { if (server?.listening) await new Promise(resolve => server.close(resolve)); }
-async function until(predicate, timeout = 10000, describe) { const deadline = Date.now() + timeout; do { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 25)); } while (Date.now() < deadline); assert.fail(`Timed out waiting for gateway/logs.${describe ? ` ${await describe()}` : ""}`); }
+async function until(predicate, timeout = 10000, describe) { const deadline = Date.now() + timeout; do { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 25)); } while (Date.now() < deadline); assert.fail(`Timed out waiting for gateway/logs.${describe ? ` ${await describe().catch((error) => `(could not read the state: ${error})`)}` : ""}`); }
 async function startGateway(root, config, env = process.env) {
   const port = await reserveLoopbackPort(); const url = `http://127.0.0.1:${port}`;
   const file = path.join(root, "gateway.json");
