@@ -1,5 +1,5 @@
 import { Agent, Dispatcher1Wrapper, ProxyAgent, type Dispatcher } from "undici";
-import { loadAppConfig } from "@llmr/core/config/config";
+import { appConfigLoadError, loadAppConfig } from "@llmr/core/config/config";
 import {
   customUpstreamProxyFromConfig,
   readCurrentSystemUpstreamProxy,
@@ -13,6 +13,8 @@ import type { AppConfig } from "@llmr/core/contracts/app";
 type FetchInitWithDispatcher = RequestInit & {
   dispatcher?: Dispatcher;
 };
+
+type ProxySettings = Pick<AppConfig, "gateway" | "proxy">;
 
 type SystemProxyCache = {
   expiresAt: number;
@@ -28,6 +30,7 @@ const proxyDispatchers = new Map<string, Dispatcher>();
 let directDispatcher: Dispatcher | undefined;
 let systemProxyCache: SystemProxyCache | undefined;
 let systemProxyReadPromise: Promise<SystemProxyCache> | undefined;
+let lastLoadedProxySettings: ProxySettings | undefined;
 
 export async function fetchWithSystemProxy(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = requestUrl(input);
@@ -73,7 +76,7 @@ export async function getSystemProxyUrlForProtocol(protocol: "http" | "https" = 
 }
 
 async function configuredProxyUrlForRequest(url: URL): Promise<string | undefined> {
-  const proxyConfig = await loadProxyConfig();
+  const proxyConfig = await proxySettingsForRequest();
   const mode = proxyConfig?.proxy.upstream.mode ?? "system";
   if (mode === "none") {
     return undefined;
@@ -91,7 +94,20 @@ async function configuredProxyUrlForRequest(url: URL): Promise<string | undefine
   return readEnvProxyUrl();
 }
 
-async function readSystemProxy(config?: AppConfig): Promise<SystemProxyCache> {
+// A failed load returns the default config, whose proxy mode may not be the user's, so a request takes the last loaded settings or does not go out.
+async function proxySettingsForRequest(): Promise<ProxySettings | undefined> {
+  const config = await loadProxyConfig();
+  if (!config) return undefined;
+  const loadError = appConfigLoadError(config);
+  if (!loadError) {
+    lastLoadedProxySettings = { gateway: config.gateway, proxy: config.proxy };
+    return lastLoadedProxySettings;
+  }
+  if (lastLoadedProxySettings) return lastLoadedProxySettings;
+  throw new Error(`LLMR did not send this request because its config failed to load, so its proxy setting is unknown: ${loadError}`);
+}
+
+async function readSystemProxy(config?: ProxySettings): Promise<SystemProxyCache> {
   const now = Date.now();
   const activeManagedEndpointUrl = systemProxyManager.getManagedEndpointUrl();
   const configuredManagedEndpointUrl = config ? managedProxyEndpointUrl(config) : undefined;
@@ -122,7 +138,7 @@ async function readSystemProxy(config?: AppConfig): Promise<SystemProxyCache> {
   return systemProxyReadPromise;
 }
 
-async function readSystemProxyUncached(config?: AppConfig): Promise<Omit<SystemProxyCache, "expiresAt">> {
+async function readSystemProxyUncached(config?: ProxySettings): Promise<Omit<SystemProxyCache, "expiresAt">> {
   const { managedEndpointUrl, systemProxyActive } = await readManagedProxyEndpoint(config);
   if (systemProxyActive) {
     const managedUpstreamProxy = systemProxyManager.getUpstreamProxy();
@@ -145,7 +161,7 @@ async function readSystemProxyUncached(config?: AppConfig): Promise<Omit<SystemP
   }
 }
 
-async function readManagedProxyEndpoint(config?: AppConfig): Promise<{ managedEndpointUrl: string; systemProxyActive: boolean }> {
+async function readManagedProxyEndpoint(config?: ProxySettings): Promise<{ managedEndpointUrl: string; systemProxyActive: boolean }> {
   const activeManagedEndpointUrl = systemProxyManager.getManagedEndpointUrl();
   if (activeManagedEndpointUrl) {
     return {
@@ -185,7 +201,7 @@ async function loadProxyConfig(): Promise<AppConfig | undefined> {
   }
 }
 
-function managedProxyEndpointUrl(config: AppConfig): string {
+function managedProxyEndpointUrl(config: ProxySettings): string {
   const host = normalizeManagedProxyHost(config.gateway.host);
   return `http://${formatProxyHost(host)}:${config.gateway.port}`;
 }
