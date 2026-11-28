@@ -152,3 +152,22 @@ test("a page is listed while another connection holds the write lock, and pruned
     rmSync(dir, { force: true, recursive: true });
   }
 });
+
+test("a prune that fails for a reason other than a lock fails the read", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-request-log-retention-error-"));
+  const dbFile = path.join(dir, "request-logs.sqlite");
+  const store = new RequestLogStore(dbFile);
+  let other;
+  try {
+    await setDays(store, 30);
+    assert.equal((await store.list({})).total, 0);
+    other = createBetterSqliteDatabase(dbFile);
+    other.exec("DROP TABLE request_log_raw_trace_events");
+    other.prepare("UPDATE request_log_settings SET value = '1' WHERE key = 'retention_days'").run();
+    await assert.rejects(store.list({}), /no such table/);
+  } finally {
+    other?.close();
+    await store.close();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});

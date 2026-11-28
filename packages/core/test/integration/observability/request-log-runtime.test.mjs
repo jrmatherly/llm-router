@@ -2205,6 +2205,69 @@ async function startFlushFixture({ ackDelayMs = 0, ackOnlyWarmUp = false, flushD
   return { dir, runtime };
 }
 
+async function warningsOfClose(runtime) {
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (...args) => warned.push(args.join(" "));
+  try {
+    await runtime.close({ timeoutMs: 1_000 });
+  } finally {
+    console.warn = warn;
+  }
+  return warned.filter((line) => line.startsWith("[request-log]"));
+}
+
+test("RequestLogRuntime closes without a warning when every record is written", async () => {
+  const { dir, runtime } = await startFlushFixture({});
+  try {
+    assert.deepEqual(await warningsOfClose(runtime), []);
+  } finally {
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+test("RequestLogRuntime says why the last flush before a close failed", async () => {
+  const { dir, runtime } = await startFlushFixture({ flushError: "disk full" });
+  try {
+    const warned = await warningsOfClose(runtime);
+    assert.equal(warned.length, 1);
+    assert.match(warned[0], /^\[request-log\] The last flush before closing failed: Error: disk full/);
+  } finally {
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+test("RequestLogRuntime counts a batch the writer finishes during the close as written", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-request-log-runtime-close-test-"));
+  const fixture = path.join(dir, "worker.cjs");
+  // The batch is acked only when the shutdown arrives, after the flush has timed out.
+  writeFileSync(fixture, `
+    const { parentPort } = require('node:worker_threads');
+    const held = [];
+    parentPort.postMessage({ type: 'ready' });
+    parentPort.on('message', (message) => {
+      if (message.type === 'batch') held.push(message.batchId);
+      if (message.method !== 'shutdown') return;
+      for (const batchId of held) parentPort.postMessage({ batchId, type: 'ack' });
+      parentPort.postMessage({ requestId: message.requestId, result: true, type: 'response' });
+      parentPort.close();
+    });
+  `);
+  const runtime = createRequestLogRuntime({ dbFile: path.join(dir, "request-logs.sqlite"), workerFile: fixture });
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (...args) => warned.push(args.join(" "));
+  try {
+    runtime.enqueueRecord(createRecord("written-during-close"));
+    await runtime.close({ timeoutMs: 200 });
+    assert.equal(runtime.metrics().committed, 1);
+    assert.deepEqual(warned.filter((line) => line.startsWith("[request-log] Closed with")), []);
+  } finally {
+    console.warn = warn;
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
 test("RequestLogRuntime says how many records a close left unwritten", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "llmr-request-log-runtime-close-test-"));
   const fixture = path.join(dir, "worker.cjs");
@@ -2218,10 +2281,9 @@ test("RequestLogRuntime says how many records a close left unwritten", async () 
   const warn = console.warn;
   console.warn = (...args) => warned.push(args.join(" "));
   try {
-    runtime.enqueueRecord(createRecord("lost-at-close-1"));
-    runtime.enqueueRecord(createRecord("lost-at-close-2"));
+    runtime.enqueueRecord(createRecord("lost-at-close"));
     await runtime.close({ timeoutMs: 200 });
-    assert.deepEqual(warned.filter((line) => line.startsWith("[request-log] Closed with")), ["[request-log] Closed with 2 records not written."]);
+    assert.deepEqual(warned.filter((line) => line.startsWith("[request-log] Closed with")), ["[request-log] Closed with 1 record not written."]);
   } finally {
     console.warn = warn;
     rmSync(dir, { force: true, recursive: true });

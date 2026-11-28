@@ -414,16 +414,21 @@ export class RequestLogRuntime {
     if (this.writerRestartTimer) clearTimeout(this.writerRestartTimer);
     this.writerRestartTimer = undefined;
     if (this.flushTimer) clearTimeout(this.flushTimer);
+    let pending: number;
     try {
-      const { pending } = await this.flush(options);
-      if (pending > 0) console.warn(`[request-log] Closed with ${pending} records not written.`);
+      ({ pending } = await this.flush(options));
     } catch (error) {
       console.warn(`[request-log] The last flush before closing failed: ${formatRuntimeError(error)}`);
+      pending = this.queue.length + this.inFlightItemCount();
     }
+    const committed = this.committed;
     await Promise.all([
       this.shutdownWorker("query", this.queryWorker, this.queryRequests, options.timeoutMs),
       this.shutdownWorker("writer", this.writerWorker, this.writerRequests, options.timeoutMs)
     ]);
+    // The writer acks a batch it was still writing before it answers the shutdown, so count what is left after it.
+    const unwritten = pending - (this.committed - committed);
+    if (unwritten > 0) console.warn(`[request-log] Closed with ${unwritten} record${unwritten === 1 ? "" : "s"} not written.`);
     this.queryWorker = undefined;
     this.writerWorker = undefined;
     if (this.admissionHeartbeatTimer) clearInterval(this.admissionHeartbeatTimer);

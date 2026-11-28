@@ -1631,9 +1631,9 @@ export class RequestLogStore {
         if (removed === 0) break;
       }
     } catch (error) {
-      // A read meets another connection's write lock; leave the key unset so the next call prunes.
+      // A call meets another connection's write lock; leave the key unset so the next call prunes.
       const code = (error as { code?: unknown } | undefined)?.code;
-      if (code === "SQLITE_BUSY" || code === "SQLITE_LOCKED") return;
+      if (typeof code === "string" && /^SQLITE_(BUSY|LOCKED)/.test(code)) return;
       throw error;
     }
     this.lastRetentionCleanupKey = cleanupKey;
