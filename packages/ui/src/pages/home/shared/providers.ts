@@ -840,12 +840,23 @@ export function providerConnectivityProviderPlugins(
 }
 
 export const savedLoginAddressChangedMessage = "Save the new address to check it with your local login.";
+export const importedLoginAddressChangedMessage = "Add the provider to check the new address with your local login.";
+
+export function loginAddressChangedMessage(draft: AddProviderDraft): string {
+  return draft.providerPlugins.length > 0 ? importedLoginAddressChangedMessage : savedLoginAddressChangedMessage;
+}
+
+export function importedLoginDraftFields(result: { provider: { baseUrl: string }; providerPlugins: unknown[] }): Pick<AddProviderDraft, "baseUrl" | "providerPlugins" | "providerPluginsBaseUrl"> {
+  return { baseUrl: result.provider.baseUrl, providerPlugins: result.providerPlugins, providerPluginsBaseUrl: result.provider.baseUrl };
+}
 
 export function savedLoginAddressChanged(draft: AddProviderDraft, providerPlugins: unknown[] | undefined, existingProvider?: GatewayProviderConfig): boolean {
-  return existingProvider !== undefined &&
-    draft.providerPlugins.length === 0 &&
-    providerConnectivityProviderPlugins(draft, providerPlugins, existingProvider).length > 0 &&
-    normalizeProviderBaseUrl(draft.baseUrl) !== normalizeProviderBaseUrl(providerBaseUrl(existingProvider));
+  const loginAddress = draft.providerPlugins.length > 0
+    ? draft.providerPluginsBaseUrl
+    : existingProvider !== undefined && providerConnectivityProviderPlugins(draft, providerPlugins, existingProvider).length > 0
+      ? providerBaseUrl(existingProvider)
+      : undefined;
+  return loginAddress !== undefined && normalizeProviderBaseUrl(draft.baseUrl) !== normalizeProviderBaseUrl(loginAddress);
 }
 
 export function isClaudeLoginProviderDraft(
