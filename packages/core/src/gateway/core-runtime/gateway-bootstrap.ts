@@ -1,5 +1,7 @@
+import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
+import type { Duplex } from "node:stream";
 
 type GatewayStartMessage = {
   config: Record<string, unknown>;
@@ -15,15 +17,27 @@ type MutableFs = {
   writeFileSync: (file: unknown, data: unknown, options?: unknown) => void;
 };
 
+type ClosableGateway = { close: () => Promise<unknown>; server?: Server };
+
 const requireFromHere = createRequire(__filename);
 const virtualConfigPath = path.resolve(process.cwd(), `.llmr-gateway-config-${process.pid}`);
+const gatewayStopGraceMs = 2000;
+let gatewayServer: ClosableGateway | undefined;
+const upgradedSockets = new Set<Duplex>();
 let started = false;
+let stopping = false;
 
 process.once("disconnect", () => {
   process.exit(0);
 });
 
+process.on("SIGTERM", stopGatewayProcess);
+
 process.on("message", (message: unknown) => {
+  if (isObject(message) && message.type === "gateway:stop" && message.protocolVersion === 1) {
+    stopGatewayProcess();
+    return;
+  }
   if (started) {
     return;
   }
@@ -32,13 +46,63 @@ process.on("message", (message: unknown) => {
     started = true;
     installVirtualConfigFile(start.config);
     process.env.GATEWAY_CONFIG_PATH = virtualConfigPath;
+    try {
+      captureGatewayServer(start.gatewayEntry);
+    } catch (error) {
+      console.error(`[gateway-bootstrap] The gateway made no server this process could capture, so a stop will not wait for open trace writes. ${formatError(error)}`);
+    }
     requireFromHere(start.gatewayEntry);
+    if (!gatewayServer) {
+      console.error("[gateway-bootstrap] The gateway made no server this process could capture, so a stop will not wait for open trace writes.");
+    }
     process.send?.({ protocolVersion: 1, type: "gateway:config-accepted" });
   } catch (error) {
     console.error(`[gateway-bootstrap] ${formatError(error)}`);
     process.exit(1);
   }
 });
+
+function captureGatewayServer(gatewayEntry: string): void {
+  const gatewayRequire = createRequire(gatewayEntry);
+  const fastifyPath = gatewayRequire.resolve("fastify");
+  const createServer = gatewayRequire(fastifyPath) as (options?: Record<string, unknown>) => ClosableGateway;
+  const cached = gatewayRequire.cache[fastifyPath];
+  if (!cached) return;
+  // Fastify closes its listener before it runs the gateway's onClose hooks, so an open connection would hold the trace drain.
+  const wrapped = Object.assign((options?: Record<string, unknown>) => {
+    const server = createServer({ ...options, forceCloseConnections: true });
+    // forceCloseConnections skips upgraded sockets, so an open WebSocket would hold close() until the grace ran out.
+    server.server?.on("upgrade", (_request, socket: Duplex) => {
+      upgradedSockets.add(socket);
+      socket.once("close", () => upgradedSockets.delete(socket));
+    });
+    gatewayServer = server;
+    return server;
+  }, createServer, {});
+  Object.assign(wrapped, { default: wrapped, fastify: wrapped });
+  cached.exports = wrapped;
+}
+
+function stopGatewayProcess(): void {
+  if (stopping) return;
+  stopping = true;
+  if (!gatewayServer) {
+    process.exit(0);
+    return;
+  }
+  setTimeout(() => {
+    console.error(`[gateway-bootstrap] The stop ran out of its ${gatewayStopGraceMs} ms, so open trace bundles were cut.`);
+    process.exit(0);
+  }, gatewayStopGraceMs).unref();
+  for (const socket of upgradedSockets) socket.destroy();
+  gatewayServer.close().then(
+    () => process.exit(0),
+    (error: unknown) => {
+      console.error(`[gateway-bootstrap] The gateway's close failed, so open trace bundles may be cut. ${formatError(error)}`);
+      process.exit(0);
+    }
+  );
+}
 
 function installVirtualConfigFile(config: Record<string, unknown>): void {
   const fs = requireFromHere("node:fs") as MutableFs;

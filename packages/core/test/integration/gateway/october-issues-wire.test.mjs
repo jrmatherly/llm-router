@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
+import { createServer, request as httpRequest } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -290,6 +291,66 @@ test("Logs rows sent before the gateway stops are listed after it", { skip, time
   await service.stop();
   assert.equal(await listed(), 3);
 });
+
+for (const layout of ["single", "compat"]) {
+  test(`requests answered just before a stop keep their Logs rows and usage events (${layout})`, { skip, timeout: 60000 }, async (t) => {
+    const { port, service } = await startWireService(t, layout);
+    const sentAfter = await answerThreeMessages(port);
+    const child = service.child;
+    await service.stop();
+    assert.deepEqual({ code: child.exitCode, signal: child.signalCode }, { code: 0, signal: null });
+    await startWireService(t, layout);
+    await untilThreeRowsAndEvents(sentAfter);
+  });
+}
+
+test("a stop with a WebSocket open to the gateway still drains its trace writes", { skip, timeout: 60000 }, async (t) => {
+  const { port, service } = await startWireService(t, "single");
+  const socket = await openResponsesWebSocket(port);
+  t.after(() => socket.destroy());
+  const sentAfter = await answerThreeMessages(port);
+  const stopStarted = Date.now();
+  await service.stop();
+  const stopMs = Date.now() - stopStarted;
+  assert.ok(stopMs < 1000, `The stop took ${stopMs} ms, so the gateway's close waited on the WebSocket until the child's grace ran out.`);
+  await startWireService(t, "single");
+  await untilThreeRowsAndEvents(sentAfter);
+});
+
+async function answerThreeMessages(port) {
+  const sentAfter = new Date().toISOString();
+  for (let index = 0; index < 3; index += 1) {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+      body: JSON.stringify({ max_tokens: 8, messages: [{ content: "hi", role: "user" }], model: "Provider/native" }),
+      headers: { "anthropic-version": "2023-06-01", authorization: "Bearer sk-wire-key-0001", "content-type": "application/json" },
+      method: "POST"
+    });
+    assert.equal(response.status, 200, await response.text());
+  }
+  return sentAfter;
+}
+
+async function untilThreeRowsAndEvents(sentAfter) {
+  const database = await usageStore.getDatabase();
+  const events = () => database.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE created_at >= ? AND path = '/v1/messages' AND total_tokens > 0").get(sentAfter).count;
+  const rows = async () => (await requestLogRuntime.list({ pageSize: 100 })).items.filter(item => item.path === "/v1/messages" && item.statusCode === 200 && item.createdAt >= sentAfter).length;
+  await until(async () => await rows() === 3 && events() === 3, 15000, async () => `Listed ${await rows()} of 3 rows and ${events()} of 3 usage events.`);
+}
+
+function openResponsesWebSocket(port) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest({
+      headers: { authorization: "Bearer sk-wire-key-0001", connection: "Upgrade", "sec-websocket-key": randomBytes(16).toString("base64"), "sec-websocket-version": "13", upgrade: "websocket" },
+      host: "127.0.0.1",
+      path: "/v1/responses",
+      port
+    });
+    request.once("upgrade", (_response, socket) => resolve(socket));
+    request.once("response", (response) => reject(new Error(`The gateway answered the upgrade with ${response.statusCode}.`)));
+    request.once("error", reject);
+    request.end();
+  });
+}
 
 test("a request with a wrong API key shows on the gateway status without the key", { skip, timeout: 60000 }, async (t) => {
   const { port, service } = await startWireService(t, "single");

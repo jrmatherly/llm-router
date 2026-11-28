@@ -30,6 +30,7 @@ test("core gateway disables the full-trace billing webhook without disabling raw
     enabled: true,
     endpoint: `http://127.0.0.1:4567${rawTraceSyncPath}`,
     headers: { [rawTraceSyncHeader]: "raw-trace-token" },
+    maxAttempts: 1,
     timeoutMs: 5_000
   });
 });

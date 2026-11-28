@@ -174,8 +174,10 @@ export function formatCoreGatewayChildExit(
   signal: NodeJS.Signals | null = child.signalCode,
   phase?: string
 ): string {
-  const status = signal ?? code ?? (child.killed ? "killed" : "unknown status");
   const phaseSuffix = phase ? ` ${phase}` : "";
+  // The child exits 0 when asked to stop, as by SIGTERM, so its output is not the cause.
+  if (code === 0 && signal === null) return `Core gateway stopped${phaseSuffix}.`;
+  const status = signal ?? code ?? (child.killed ? "killed" : "unknown status");
   const message = `Core gateway exited with ${status}${phaseSuffix}.`;
   // LLM Router is what normally sends SIGTERM, so the child's output is not the cause.
   return signal === "SIGTERM" ? message : appendGatewayChildOutput(child, message);
@@ -905,6 +907,23 @@ export async function waitForCoreGatewayStop(coreEndpoint: string): Promise<bool
     await delay(100);
   }
   return false;
+}
+
+export async function stopGatewayChild(child: ChildProcess, graceMs = 2500): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  try {
+    if (child.connected) child.send({ protocolVersion: 1, type: "gateway:stop" }, () => undefined);
+    else child.kill();
+  } catch {
+    child.kill();
+  }
+  const timer = setTimeout(() => {
+    console.warn(`[gateway] The gateway child (pid ${child.pid}) did not exit within ${graceMs} ms of the stop, so it was killed and its open trace writes were cut.`);
+    child.kill("SIGKILL");
+  }, graceMs);
+  await exited;
+  clearTimeout(timer);
 }
 
 function isProcessAlive(pid: number): boolean {
