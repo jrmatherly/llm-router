@@ -1500,6 +1500,7 @@ export function buildRawTraceConfig(
   return {
     deleteLocalAfterUpload: false,
     enabled,
+    maxAttempts: 1,
     maxPartBytes: rawTraceMaxPartBytes,
     mode,
     spoolDir: RAW_TRACE_SPOOL_DIR,
@@ -1509,6 +1510,7 @@ export function buildRawTraceConfig(
       headers: {
         [rawTraceSyncHeader]: rawTraceSyncToken
       },
+      maxAttempts: 1,
       timeoutMs: 5000
     }
   };

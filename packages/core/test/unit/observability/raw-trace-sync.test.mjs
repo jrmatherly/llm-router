@@ -170,6 +170,12 @@ test("raw trace source keeps raw body parts unbounded for sidecar storage", () =
   assert.equal(buildRawTraceConfig(config, "sync-token").maxPartBytes, rawTraceMaxPartBytes);
 });
 
+test("the gateway child tries a trace bundle and its notice once", () => {
+  const rawTrace = buildRawTraceConfig(createConfig(), "sync-token");
+  assert.equal(rawTrace.maxAttempts, 1);
+  assert.equal(rawTrace.sync.maxAttempts, 1);
+});
+
 test("raw trace capture is metadata-only for standalone usage when body logging is disabled", () => {
   const config = createConfig();
   config.observability.requestLogBodyCapture = "none";
