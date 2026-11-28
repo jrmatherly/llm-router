@@ -351,6 +351,20 @@ test("a row copied from Logs is priced by the read that copied it, with the cata
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+test("a waiting row older than seven days is priced when the catalog arrives", async () => {
+  const { dir, row, store } = open("llmr-usage-sweep-old-row-");
+  try {
+    let outcome = { state: "no-catalog" };
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => outcome });
+    await store.record({ ...event, createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(), requestId: "old" });
+    await settle();
+    outcome = price;
+    await store.getStats("30d");
+    await until(() => row("old").cost_usd !== null);
+    assert.deepEqual(row("old"), { cost_source: "litellm", cost_usd: 1 });
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
 test("a long prompt's log row whose tokens arrive after its price takes the tier its usage row takes, in every order of price update and trace", async () => {
   const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-late-tokens-tier-"));
   const logs = new RequestLogStore(path.join(dir, "request-logs.sqlite"));

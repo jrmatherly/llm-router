@@ -159,8 +159,6 @@ type StoredUsageEvent = {
 const usageEvents = new EventEmitter();
 const usageStatsRanges = new Set<UsageStatsRange>(["today", "24h", "7d", "30d"]);
 const usageStatsResetAtKey = "usage_stats_reset_at";
-// Bounds the sweep so rows for models no catalog prices are not rescanned forever.
-const unpricedUsageSweepWindowMs = 7 * 24 * 60 * 60 * 1000;
 const unpricedUsageSweepPageSize = 500;
 // Longer than every stats range (30d) and local account window (monthly).
 const usageEventRetentionMs = 90 * 24 * 60 * 60 * 1_000;
@@ -335,7 +333,6 @@ export class UsageStore {
   }
 
   private async priceUnpricedEvents(database: SqlDatabase, pricing: UsagePricingConnection): Promise<void> {
-    const since = new Date(Date.now() - unpricedUsageSweepWindowMs).toISOString();
     const update = database.prepare("UPDATE usage_events SET cost_usd = ?, cost_source = ? WHERE id = ? AND cost_usd IS NULL");
     const markUnpriced = database.prepare(`UPDATE usage_events SET cost_source = '${unpricedCostSource}' WHERE id = ? AND cost_usd IS NULL`);
     let beforeId = Number.MAX_SAFE_INTEGER;
@@ -347,14 +344,13 @@ export class UsageStore {
           SELECT id, cache_read_tokens, cache_write_tokens, input_tokens, model, output_tokens, price_model, provider, request_id
           FROM usage_events
           WHERE id < ?
-            AND created_at >= ?
             AND cost_usd IS NULL
             AND cost_source <> '${unpricedCostSource}'
             AND (cache_read_tokens + cache_write_tokens + input_tokens + output_tokens) > 0
           ORDER BY id DESC
           LIMIT ?
         `,
-        [beforeId, since, unpricedUsageSweepPageSize]
+        [beforeId, unpricedUsageSweepPageSize]
       );
       const outcomes: Array<{ cost?: UsageCostEstimate; id: number; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
       for (const row of rows) {
