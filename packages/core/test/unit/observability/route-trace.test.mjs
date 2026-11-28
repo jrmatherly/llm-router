@@ -19,6 +19,23 @@ test("request log header redaction fails closed for custom authentication header
   }
 });
 
+test("request log header redaction masks a forwarded client certificate", () => {
+  for (const name of [
+    "client-cert",
+    "ssl-client-cert",
+    "x-client-cert",
+    "x-forwarded-client-cert",
+    "x-ssl-client-certificate",
+    "x-arr-clientcert",
+    "x-amzn-mtls-clientcert-leaf"
+  ]) {
+    assert.equal(isSensitiveRequestLogHeaderName(name), true, name);
+  }
+  for (const name of ["x-client-name", "x-concert-id", "x-certified-by"]) {
+    assert.equal(isSensitiveRequestLogHeaderName(name), false, name);
+  }
+});
+
 test("route trace records actively reported changes and never persists sensitive values", () => {
   const startedAt = Date.now();
   const recorder = new RequestRouteTraceRecorder(startedAt);

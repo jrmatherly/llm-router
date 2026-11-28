@@ -522,6 +522,17 @@ function resolveGatewayNativeProbeModule(): string | undefined {
   }
 }
 
+const minimumGatewayNodeMajor = 24;
+const gatewayNodeProbeScript = `if (Number(process.versions.node.split(".")[0]) < ${minimumGatewayNodeMajor}) process.exit(1); require(process.argv[1]);`;
+
+export function gatewayNodeProbeScriptForTest(): string {
+  return gatewayNodeProbeScript;
+}
+
+export function gatewayNodeProbeForTest(command: string, modulePath: string): boolean {
+  return canLoadGatewayNativeProbe({ command, electronRunAsNode: false }, modulePath);
+}
+
 function canLoadGatewayNativeProbe(candidate: GatewayNodeRuntime, modulePath: string): boolean {
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (candidate.electronRunAsNode) {
@@ -529,7 +540,7 @@ function canLoadGatewayNativeProbe(candidate: GatewayNodeRuntime, modulePath: st
   } else {
     delete env.ELECTRON_RUN_AS_NODE;
   }
-  const result = spawnSync(candidate.command, ["-e", "require(process.argv[1])", modulePath], {
+  const result = spawnSync(candidate.command, ["-e", gatewayNodeProbeScript, modulePath], {
     cwd: process.cwd(),
     encoding: "utf8",
     env,
@@ -613,16 +624,13 @@ function gatewayFetchPreloadScript(): string {
     "\"use strict\";",
     `const up = process.env.${gatewayUpstreamProxyUrlEnv};`,
     "const um = process.env.LLMR_UNDICI_MODULE;",
-    "const rawTimeout = process.env.LLMR_UPSTREAM_TIMEOUT_MS;",
-    "const parsedTimeout = rawTimeout === undefined || rawTimeout === '' ? NaN : Number(rawTimeout);",
-    "const hasTimeout = Number.isFinite(parsedTimeout) && parsedTimeout >= 0;",
     "if (um) {",
     // The preload runs in every child, so a module that fails to load leaves fetch alone and says so. With a proxy set it stops the child, since requests would otherwise bypass the proxy.
     "  try {",
     "  const { Agent, ProxyAgent, fetch: bundledFetch } = require(um);",
     "  if (typeof bundledFetch !== 'function') throw new Error('the module at ' + um + ' has no fetch');",
     // undici 8 and Node 26's fetch default to HTTP/2 over TLS; keep the children's own fetch on HTTP/1.1, direct or through the proxy.
-    "  const dispatcherOptions = Object.assign({ allowH2: false }, hasTimeout ? { headersTimeout: Math.trunc(parsedTimeout), bodyTimeout: Math.trunc(parsedTimeout) } : {});",
+    "  const dispatcherOptions = { allowH2: false };",
     "  const directAgent = new Agent(dispatcherOptions);",
     "  const proxyAgent = up ? new ProxyAgent(Object.assign({ uri: up }, dispatcherOptions)) : undefined;",
     "  const realFetch = globalThis.fetch.bind(globalThis);",

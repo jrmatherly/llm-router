@@ -32,15 +32,14 @@ test("gateway fetch preload file is stored with private permissions", { skip: pr
   }
 });
 
-test("gateway fetch preload applies API_TIMEOUT_MS to direct upstream fetches", async () => {
+test("gateway fetch preload ignores an inherited LLMR_UPSTREAM_TIMEOUT_MS", async () => {
   const harness = executePreload({
     LLMR_UNDICI_MODULE: "mock-undici",
     LLMR_UPSTREAM_TIMEOUT_MS: "600000"
   });
 
   assert.equal(harness.agentOptions.length, 1);
-  assert.equal(harness.agentOptions[0].headersTimeout, 600000);
-  assert.equal(harness.agentOptions[0].bodyTimeout, 600000);
+  assert.deepEqual(Object.keys(harness.agentOptions[0]), ["allowH2"]);
   assert.equal(harness.agentOptions[0].allowH2, false);
   assert.equal(harness.proxyAgentOptions.length, 0);
 
@@ -51,7 +50,7 @@ test("gateway fetch preload applies API_TIMEOUT_MS to direct upstream fetches", 
   assert.equal(harness.bundledFetchCalls[0].init.dispatcher.kind, "direct");
 });
 
-test("gateway fetch preload combines proxy routing with timeout dispatcher options", async () => {
+test("gateway fetch preload routes by the proxy and NO_PROXY", async () => {
   const harness = executePreload({
     LLMR_UNDICI_MODULE: "mock-undici",
     CCR_UPSTREAM_PROXY_URL: "http://127.0.0.1:8888",
@@ -60,10 +59,10 @@ test("gateway fetch preload combines proxy routing with timeout dispatcher optio
   });
 
   assert.equal(harness.agentOptions.length, 1);
+  assert.deepEqual(Object.keys(harness.agentOptions[0]), ["allowH2"]);
   assert.equal(harness.proxyAgentOptions.length, 1);
+  assert.deepEqual(Object.keys(harness.proxyAgentOptions[0]), ["uri", "allowH2"]);
   assert.equal(harness.proxyAgentOptions[0].uri, "http://127.0.0.1:8888");
-  assert.equal(harness.proxyAgentOptions[0].headersTimeout, 600000);
-  assert.equal(harness.proxyAgentOptions[0].bodyTimeout, 600000);
   assert.equal(harness.proxyAgentOptions[0].allowH2, false);
 
   await harness.context.fetch("https://api.external.test/v1/messages", {});
@@ -92,8 +91,7 @@ test("gateway fetch preload keeps a proxy without a timeout on HTTP/1.1", () => 
 
 test("gateway fetch preload preserves explicit fetch dispatchers", async () => {
   const harness = executePreload({
-    LLMR_UNDICI_MODULE: "mock-undici",
-    LLMR_UPSTREAM_TIMEOUT_MS: "600000"
+    LLMR_UNDICI_MODULE: "mock-undici"
   });
   const dispatcher = { kind: "caller" };
 
@@ -149,7 +147,7 @@ async function startPreloadWire(t) {
   t.after(() => server.close());
   const url = `https://127.0.0.1:${server.address().port}/`;
   const env = { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: "0" };
-  for (const name of ["CCR_UPSTREAM_PROXY_URL", "LLMR_UPSTREAM_TIMEOUT_MS", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) delete env[name];
+  for (const name of ["CCR_UPSTREAM_PROXY_URL", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) delete env[name];
   return {
     dir,
     fetchInChild: (extraEnv) => promisify(execFile)(process.execPath, [
