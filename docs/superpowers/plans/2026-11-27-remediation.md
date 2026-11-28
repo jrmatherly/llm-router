@@ -51,6 +51,17 @@ No task starts before the owner answers its row. A row he answers with "no" take
 | 9 | F-TEST-5 | Dependabot version updates, and close Renovate's PR 168 | Renovate, 2026-11-27, set up as in his other repositories. **Merged, PR 187, `07b165ef`**, which adds `renovate.json` and empties `.github/dependabot.yml`. Three reviewers and one fix round first. Open after the merge: Renovate's onboarding PR 168 was still open, Dependabot security updates are off so no bot raises a security fix, and no Renovate run or validator has read the config. Task 9's steps below are written for Dependabot and no longer apply |
 | 10 | F-GATEWAY-1 | Release the gateway fork as `llmr.5` | "not yet", 2026-11-27. Checked 2026-11-28: not done. `d35913c` is on no remote, and the fork's newest tag and release is `v1.0.22-llmr.4` **His answer, 2026-11-28: push the branch, no tag.** Done the same day: `fastify-log-controller` is on `jrmatherly/llmr-gateway` at `d35913c`, and no workflow ran. The `llmr.5` tag and release still wait on his word |
 | 11 | F-RESTORE-3, F-GATEWAY-2, F-PRICE-7 | Correct three plans' text | none needed, docs only. Steps 1 and 3 done on 2026-11-27, audited on another model first. Step 2 done the same day on his word that no other session owns that plan. Checked by the lead against the delivery index, not audited on another model |
+| 18 | F-TEST-34 | Raise the one wait that bounds the runner's disk | "plan the batch", 2026-11-28. Building waits on his word |
+| 19 | F-TEST-41 | The login scan skips SQLite's `-shm` files | "plan the batch", 2026-11-28. Building waits on his word |
+| 20 | F-TEST-44 | Three toolhub tests give a backend eight seconds to start | "plan the batch", 2026-11-28. Building waits on his word |
+| 21 | F-TEST-27 | The publish step fails on a missing asset under bash 3.2 too | "plan the batch", 2026-11-28. Building waits on his word |
+| 22 | F-TEST-40 | A CI job runs the core suite on Node 26. Not a required check, but a new gate on `npm run release`: a red run stops a release until a rerun passes | "plan the batch", 2026-11-28. Building waits on his word |
+| 23 | F-TEST-5, the security fixes left open after PR 187 | Renovate raises security fixes, and `undici` gets its own PR | "plan the batch", 2026-11-28. Building waits on his word |
+| 24 | F-LABEL-11 | Mask a forwarded client certificate header in Logs | "plan the batch", 2026-11-28. Building waits on his word |
+| 25 | F-GATEWAY-21 | Delete `LLMR_UPSTREAM_TIMEOUT_MS` from the fetch preload | "plan the batch", 2026-11-28. Building waits on his word |
+| 26 | F-GATEWAY-22 | A failed config load keeps the proxy setting this process last loaded, and an outside request fails only in a process that never loaded one | "plan the batch", 2026-11-28. **His answer, 2026-11-28, to "which version goes in the batch": the narrower rule.** Remember the proxy settings of the last config that loaded cleanly in this process and use them when a load fails; fail an outside request only when this process never loaded one. Building waits on his word. The task changes what 12 outside callers do in a process that has not loaded the config, and names the limits that come with it |
+| 27 | F-GATEWAY-23 | The gateway child's Node probe skips a Node below 24 | "plan the batch", 2026-11-28. Building waits on his word |
+| 28 | the register and this plan | Fourteen rows leave, six join, the counts follow | none needed, docs only |
 
 Already done on his word and not tasks here: the two ruleset changes of F-TEST-5, the rename of "Estimated cost" (PR 181) and three docs sentences.
 
@@ -72,6 +83,7 @@ What the tasks' tests do not exercise and a reviewer should try, most likely fir
 4. Task 8 after the branch of Tasks 5 and 7 is merged and has run green on Windows three times.
 5. Tasks 9 and 10 on his word, at any time.
 6. The VM pass results join as tasks when the pass has run. See "When the VM pass has run".
+7. Tasks 18 to 28, the second batch of 2026-11-28, before the release. Tasks 12 to 17 are merged. Task 28 is docs and goes straight to `main` at any time. Tasks 18 to 23 are one branch, `test/platform-bounds`, and Tasks 24 to 27 are another, `fix/pre-release-small`. The two branches share no file and can be open together. Inside the second, Task 25 is committed before Task 27, since both change `supervisor.ts`. The text was audited by building on 2026-11-28, and Task 26 built again after his answer, as the section's status note says. Building waits on the owner's word.
 
 The method for each branch is the one batch 10b set in the delivery index: a builder on Opus in a worktree from this text, one callers reviewer on Fable given the lead's guesses, one fix round, and a test for any mutant that survives. The text was audited by building on 2026-11-27, as the status line says. A task the VM pass adds later gets the same audit before it is built.
 
@@ -597,6 +609,504 @@ After the merge, Renovate's "Pending Approval" line for TypeScript 7 on issue 18
 - [x] **Step 2: Task 8's row** in "What each task waits on". Three clean runs prove nothing at the measured rates: Windows failed 6 of 143 first attempts and the Intel Mac 2 of 141 since 2026-11-26 03:00 UTC, against 4 of 144 for Linux (the research's count over 377 run attempts). Record the figures and the recommendation that goes to the owner: the Intel Mac job can be required now, and Windows after Tasks 13 and 15 have merged and its rate is measured again. The setting stays his.
 - [x] **Step 3: Tasks 8 and 10, done on the owner's word of 2026-11-28.** Record in their rows: the ruleset `main: tests must pass` requires `🧪 Unit (Intel Mac)` as its fourth check since 2026-11-28 15:04 UTC, read back from `rules/branches/main`, and Task 8 Step 1's test that pins the job names is built as a fifth commit on the branch of Tasks 12 to 15, since a rename would now leave every PR waiting; the fork branch `fastify-log-controller` is on `jrmatherly/llmr-gateway` at `d35913c` with no tag, and no workflow ran.
 - [x] **Step 4:** Commit each file as its own docs commit.
+
+---
+
+## Tasks added on 2026-11-28, second batch, before the release
+
+The owner's word, 2026-11-28: "plan the batch" of small confirmed fixes that day's second research round found. That round is five read-only runs on another model that checked all 185 rows of the register against `main` at `70fefd51`. Its notes are under `private/research/2026-11-28-register-review/`, which a builder may read, apart from the two patches the status note below names. The lead read every file each task names at `70fefd51` and says where it ran something and where it did not.
+
+> **Audited by building, 2026-11-28.** A run on another model built Tasks 18 to 28 from this text in a scratch worktree at `70fefd51`, on Node 24.22.3, with Task 22's suite and Task 25's file also on 26.13.1: 0 Blockers, 6 Corrections, 3 design findings and 4 gaps, all applied below. Both branches built in the text's order with no conflict. `test/platform-bounds`: typecheck and lint pass, the architecture suite is 221 of 221, and the core suite with the gateway entry is 2,571 tests, 2,555 passed, 16 skipped and none failed. `fix/pre-release-small`, with Task 26 as first written: typecheck and lint pass, architecture 220 of 220, core 2,576 tests, 2,560 passed, 16 skipped and none failed (its run). Its report is `private/research/2026-11-28-register-review/audit-batch-2.md` and its patch `audit-batch-2.patch` beside it. After the owner chose the narrower rule for Task 26, a second run rewrote that task and built it from the new text alone at `70fefd51`: its patch is `task-26-narrow.patch` in the same folder, and its gate is in the task. A builder does not open either patch. A reviewer diffs the branch against them and explains each difference.
+
+Two branches and one docs task. Tasks 18 to 23 are one branch, `test/platform-bounds`, one commit each: no two change the same file, and Tasks 22 and 23 both add to `tests/architecture/workflow-permissions.test.mjs`, in different tests. Tasks 24 to 27 are one branch, `fix/pre-release-small`, one commit each. Tasks 25 and 27 both change `packages/core/src/gateway/core-runtime/supervisor.ts`, in functions 80 lines apart, so Task 25 is committed first and Task 27 on top of it. No other two tasks of that branch share a file. The two branches share no file. Task 28 is docs and goes straight to `main`. The Global Constraints hold.
+
+Where the code and the research disagree, this text follows the code and says so in the task.
+
+### Task 18: The Logs-after-stop test waits 45 seconds for a slow disk (F-TEST-34)
+
+`Logs rows sent before the gateway stops are listed after it` in `october-issues-wire.test.mjs` sends three requests and waits 10 seconds for three Logs rows (read, line 286). In the single layout each row comes from a trace bundle, and the host fsyncs each bundle about 20 times in series (F-LOGS-12). With a 200 ms delay after each fsync the test fails after 11.2 s with the text CI gave (the research also saw five `Failed to read raw trace part` warnings, which the audit's run did not), and with the wait raised it passes in 12.5 s (the research's run, on a scratch copy of `70fefd51`). The audit's run agrees on the times: it failed after 11.5 s with `Listed 1 of 3, 0 pending in the request log, 3 entries in the raw trace spool and 1 in its inbox.`, passed in 12.5 s twice with the wait raised, and with no delay the test took 0.67 s. So the wait bounds the runner's disk, as the 1,500 ms bound did that PR 179 removed. Not known: the fsync times on that Windows runner, or whether a virus scanner held the files. The slowness itself stays F-LOGS-12.
+
+**Files:**
+- Modify: `packages/core/test/integration/gateway/october-issues-wire.test.mjs`: that one test
+
+- [ ] **Step 1: Prove the cause first.** In `packages/core/src/observability/raw-trace-sync.ts`, add `await new Promise((resolve) => setTimeout(resolve, 200));` as the line after `await handle.sync();` in `syncFile` and in `syncDirectory`. These are temporary. Run `node build/test.mjs core && LLMR_TEST_GATEWAY_ENTRY="$PWD/node_modules/@the-next-ai/ai-gateway/bin/next-ai-gateway.js" node --test --test-name-pattern="Logs rows sent before" .test-dist/core/test/integration/gateway/october-issues-wire.test.js`. Expected: FAIL after 11 to 12 s with `Timed out waiting for gateway/logs. Listed 1 of 3`, or another count below 3, followed by the pending and spool counts. The log need not hold any `Failed to read raw trace part` warning. If it passes, stop and report: the cause is then not this one. Keep the delay for Step 3.
+- [ ] **Step 2: Raise the wait and the test's own timeout.** In that test, the `10000` passed to `until` becomes `45000`, and the test's `timeout: 60000` becomes `timeout: 90000`. The second keeps the test's own report, with its counts, ahead of the runner's "test timed out" when the gateway's start is slow too: the research measured 22.9 s for the whole test at 400 ms a fsync, and at 2 s a fsync the audit's run ended on the test's own message, 102.6 s with teardown. Nothing else changes. A test that passes waits no longer than before.
+- [ ] **Step 3: Run it again with the delay.** Expected: PASS in about 12.5 s. Then remove both delay lines and check `git diff --stat` names only the test file.
+- [ ] **Step 4: Run the file** with no delay and no name pattern. Expected: PASS, the test in about a second.
+- [ ] **Step 5: Commit.** `test(core): give the Logs-after-stop test 45 seconds for a disk that stalls`
+
+Not in this task: fewer fsyncs (F-LOGS-12), and the rows a stop loses when it does not wait, which the research found beside this and Task 28 gives a row.
+
+### Task 19: The login scan skips SQLite's `-shm` files (F-TEST-41)
+
+`no file under the data folder holds the login (compat)` in `claude-login-pass-through-wire.test.mjs` failed once on Windows with `EBUSY: resource busy or locked, read`, from the `readFileSync` in `filesHolding` (the research's read of the job log). The cause is likely and not reproduced. The failed call is a read, not an open, and on Windows a read fails that way when it crosses a byte range another handle has locked. SQLite in WAL mode takes its locks as byte ranges of the `-shm` file, and its locks on the database file sit at the 1 GiB offset, past the end of a small file (the research's read of SQLite's and libuv's source). Six databases under `src` set `journal_mode = WAL` (run, `grep`). `filesHolding` reads every file under the test home and retries only `ENOENT` (read). macOS locks do not block a read, so the failure cannot be made here.
+
+Only `-shm` is skipped. That file is SQLite's wal-index: page numbers, frame numbers and checksums, and no row data, so it cannot hold a login. The `-wal` file and the database file hold rows and are still read, and neither holds a lock inside the bytes a read of a small file touches (inferred from SQLite's Windows design: the lock bytes are in `-shm` and at the 1 GiB offset of the database file, not re-read by the audit). Every database on the test home is in WAL mode, so no `-journal` file appears there (the audit's run).
+
+**Files:**
+- Modify: `packages/core/test/integration/gateway/claude-login-pass-through-wire.test.mjs`: `filesHolding`
+
+- [ ] **Step 1:** In `filesHolding`'s `scan`, a file whose name ends in `-shm` gives `[]` before the read. One comment line says why: SQLite's wal-index holds no row data, and on Windows a read of it fails with EBUSY while a connection holds a lock.
+- [ ] **Step 2: Check the scan still finds a login.** Temporarily, just before the two final `filesHolding(home, ...)` assertions of `no file under the data folder holds the login`, write the login into two files under the home: `writeFileSync(path.join(home, "planted.txt"), login)` and `writeFileSync(path.join(home, "planted.sqlite-wal"), login)`. The second proves the `-wal` file is still read, so a skip widened past `-shm` fails. Run the file as in Step 3. Expected: FAIL in both layouts, the first assertion listing both files. Remove the two lines. The audit planted only the first: both layouts failed, 32 passed and 2 failed (its run). The second is not run.
+- [ ] **Step 3: Run the file.** `node build/test.mjs core && LLMR_TEST_GATEWAY_ENTRY="$PWD/node_modules/@the-next-ai/ai-gateway/bin/next-ai-gateway.js" node --test .test-dist/core/test/integration/gateway/claude-login-pass-through-wire.test.js`. Expected: PASS.
+- [ ] **Step 4: Commit.** `test(core): leave SQLite's wal-index out of the scan for a stored login`
+
+Not proven by this task: that the file was a `-shm` file. The job log does not name it. If the test fails with `EBUSY` again after this, the cause is another one.
+
+### Task 20: Three toolhub tests give a backend eight seconds to start (F-TEST-44)
+
+`built ToolHub MCP runtime survives a backend that closes its stdin after the handshake` failed once on the Intel Mac with `MCP stdio request timed out (stdio-test): initialize` (the research's read of the job log). The request that timed out is the handshake, not the write the test is about. The backend is a fresh `node backend.mjs`, and the handshake's clock includes that Node's start. With a 1,100 ms wait at the top of the backend script the test fails with the same text, and with 900 ms it passes (the research's run). That a Node start took over a second on that runner is inferred: its neighbours ran 1.5 to 2 times slow in the same job.
+
+The research proposes a longer `requestTimeoutMs` off Windows. The code says otherwise. In `StdioMcpClient` the `initialize` request is bounded by `startupTimeoutMs` and `tools/list` and `tools/call` by `requestTimeoutMs` (`packages/core/src/mcp/toolhub-mcp.ts`, `ensureInitialized` and `listTools`, read). So the bound to raise is `startupTimeoutMs`, on every platform, and `requestTimeoutMs` stays at one second: on Windows the test ends at that timeout, since Windows reports no error to a writer whose child closed its stdin, and elsewhere it ends at once on `write EPIPE`. No platform test is needed.
+
+Three tests need a backend that answers `initialize`, and take `shortTimeouts` today: the stdin one, `reports a backend that stalls after its handshake`, and `cuts a long backend error`. The third was not in the research's list. It is less exposed: the runtime retries an empty catalog once, and its backend answers the retry, so it fails only past about two seconds of start (the audit's run). The other users of `shortTimeouts` do not: one backend never answers, one exits, and one command does not exist.
+
+**Files:**
+- Modify: `packages/core/test/integration/mcp/toolhub-mcp-runtime.test.mjs`: one new constant beside `shortTimeouts`, and those three tests
+
+- [ ] **Step 1: See it fail.** Temporarily add `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2100);` as a line of its own in `CLOSES_STDIN_STDBACKEND_SCRIPT`, `STALLS_AFTER_HANDSHAKE_STDBACKEND_SCRIPT` and `LONG_ERROR_STDBACKEND_SCRIPT`, before each script's first read of stdin. Run `node build/test.mjs core && node --test --test-name-pattern="closes its stdin|stalls after its handshake|cuts a long backend error" .test-dist/core/test/integration/mcp/toolhub-mcp-runtime.test.js`. Expected: all three FAIL, each message naming `timed out (stdio-test): initialize`. Keep the waits for Step 3. The build writes the runtime these tests start to `.test-dist/core/runtime/toolhub-mcp.js`, and a test that cannot find it skips, so a run that reports skips proves nothing.
+- [ ] **Step 2: The bound.** Add `const slowStartTimeouts = { requestTimeoutMs: 1000, startupTimeoutMs: 8000 };` under `shortTimeouts`, and use it in those three tests in place of `shortTimeouts`. Eight seconds is what the two framing tests above already give. The helper's own waits are longer: it gives the runtime 10 s through `TOOLHUB_REQUEST_TIMEOUT_MS` and waits 12 s for the answer.
+- [ ] **Step 3: Run again with the waits.** Expected: all three PASS. The stall test still reports `tools/list`, the stdin test still reports `write EPIPE` off Windows, and the long error is still cut. Remove the three waits.
+- [ ] **Step 4: Run the file.** Expected: PASS, no skip, and the three tests take what they took before.
+- [ ] **Step 5: Commit.** `test(core): give three toolhub backends eight seconds to start, apart from the request timeout`
+
+The lead did not run Steps 1 and 3. The audit did: at 2,100 ms all three fail before the change and pass after it, and at 1,100 ms the long-error test passes 3 runs of 3, for the retry above (its run; `toolhub-mcp.ts` lines 378 to 381, read). What each test proves does not change: every assertion and each one second request bound stay.
+
+### Task 21: The publish step fails on a missing asset under bash 3.2 too (F-TEST-27)
+
+Three tests of `tests/architecture/release-publish-step.test.mjs` fail on a Mac whose `PATH` puts `/bin/bash` first. That bash is 3.2.57. The last check of the publish step in `.github/workflows/release.yml` is `(( missing == 0 ))` (line 370), and bash 3.2 under `-e` does not stop on a false `(( ... ))`, so the step goes on to publish. With `PATH=/usr/bin:/bin` the three `keeps the draft` tests fail and the other four pass (the lead's run, 2026-11-28). `/bin/bash -e -c 'missing=1; (( missing == 0 )); echo on'` prints `on` and exits 0, and with `[ "$missing" -eq 0 ]` in its place it exits 1 and prints nothing (the lead's run). CI's Ubuntu bash is 5, so no release was at risk.
+
+**Files:**
+- Modify: `.github/workflows/release.yml`: line 370, in the `publish` job
+
+- [ ] **Step 1: See it fail.** `node build/test.mjs architecture && env PATH="/usr/bin:/bin" "$(command -v node)" --test .test-dist/architecture/test/release-publish-step.test.js`. Expected on a Mac: 4 pass and 3 fail, each failure on `notEqual(result.status, 0)`. On a machine whose `/bin/bash` is 4 or later all seven pass, and the step is skipped with a note saying so.
+- [ ] **Step 2:** `(( missing == 0 ))` becomes `[ "$missing" -eq 0 ]`. Nothing else in the step changes.
+- [ ] **Step 3: Run it both ways**, with the reduced `PATH` as in Step 1 and with the full one. Expected: 7 pass each time. Then `npm run test:architecture`. Two architecture files read `release.yml`, and both must pass unchanged: `release-publish-step.test.mjs`, and `workflow-permissions.test.mjs`, through its loop over every workflow and five tests of its own. The audit's run: 220 of 220, and bash 5.3 exits 1 on `missing=1` and 0 on `missing=0` with the new line, as bash 3.2 now does.
+- [ ] **Step 4: Commit.** `ci(release): fail the publish step on a missing asset under bash 3.2 as well`
+
+Not in this task: the other `(( ... ))` uses in the workflows. The three `create-draft` tests pass under bash 3.2 (the lead's run), and no other step has a test.
+
+### Task 22: A CI job runs the core suite on Node 26 (F-TEST-40)
+
+No CI job runs on Node 26, the active LTS, so Task 12's wire test proves the HTTP/1.1 pin only where a developer runs it on Node 26. With `npm ci` under Node 24.22.3 and the core suite under 26.13.1, 2,555 tests pass, none fails and 16 are skipped, the same 16 as on Node 24, in 55 s (the research's run). The job does the same: it installs under the Node `.node-version` names, then switches, so it tests the runtime and not Node 26's npm.
+
+**How the Node 26 version is pinned.** `node-version: 26`, the major alone, as `.node-version` holds `24` alone. setup-node resolves it to the newest 26 on each run. Renovate will not touch it: the rule in `renovate.json` that turns off `actions/node-versions` for the `github-actions` manager covers every `node-version` in a workflow, and the Renovate test in `workflow-permissions.test.mjs` asserts that rule stays. So an exact version here would never be raised by any bot, and the major follows new releases with no hand step. The cost is that two runs of one commit can use two Node 26 releases. The job is deleted in the change that raises the Node major to 26.
+
+**What it gates: a new gate on releases, for the owner.** The job is not added to the ruleset, so a red run does not block a merge. It does block a release. `scripts/release.mjs` reads the latest Tests run for `HEAD` and refuses any run whose conclusion is not `success` (lines 58 to 67 and 88, `testsRunFailure`, read by the lead and the audit), and one failed job fails the whole run. So after this task, a red or flaky Node 26 run stops `npm run release` until a rerun of that job passes. The Windows job stands the same way today. actionlint reports only `ubuntu-26.04` as an unknown label, which every existing job already uses (the audit's run). `continue-on-error` would remove that, and would also let the job fail unseen, so the job does not set it. This is the owner's to overrule.
+
+**Files:**
+- Modify: `.github/workflows/test.yml`: a new job between `platforms` and `e2e`
+- Modify: `tests/architecture/workflow-permissions.test.mjs`: one new test
+
+- [ ] **Step 1: The failing test**, after `the Tests workflow still reports the required platform check names`:
+
+```js
+test("the core suite also runs on Node 26, installed under the pinned Node", () => {
+  const job = jobBlocks(".github/workflows/test.yml").get("node26");
+  assert.ok(job, "test.yml has no node26 job");
+  assert.match(job, gatewayEntry);
+  assert.match(job, /^ {4}timeout-minutes: \d+$/m);
+  const install = job.indexOf("run: npm ci\n");
+  const switched = job.indexOf("node-version: 26\n");
+  assert.ok(install > 0 && switched > install, "npm ci runs under .node-version, before the switch to Node 26");
+  assert.ok(job.indexOf("npm run test:core\n") > switched, "the suite runs after the switch");
+  assert.doesNotMatch(job, /^ +(needs|if):/m);
+  assert.doesNotMatch(job, /continue-on-error/);
+});
+```
+
+- [ ] **Step 2: Run it.** `node build/test.mjs architecture && node --test .test-dist/architecture/test/workflow-permissions.test.js`. Expected: FAIL on `test.yml has no node26 job`, and every other test passes.
+- [ ] **Step 3: The job.**
+
+```yaml
+  node26:
+    name: 🧪 Core (Node 26)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      LLMR_TEST_GATEWAY_ENTRY: ${{ github.workspace }}/node_modules/@the-next-ai/ai-gateway/bin/next-ai-gateway.js
+    steps:
+      - name: 📥 Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ⚙️ Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: 📦 Install dependencies
+        run: npm ci
+
+      - name: ⚙️ Switch to Node 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: 🧪 Run the core suite on Node 26
+        run: node --version && npm run test:core
+```
+
+  Copy the two `uses:` lines from the `test` job as they stand on the branch, so a Renovate bump that lands first is not undone.
+- [ ] **Step 4: Run** `npm run test:architecture`. Expected: PASS. The assertions of the existing tests that reach the new job, all met by the text above: every `actions/checkout` has `persist-credentials: false`; `runs-on` names an image with its version; each `uses:` is a 40-character commit with a `# vX.Y.Z` comment. No existing assertion changes: no test lists the jobs of `test.yml`, `tests and releases run the locked gateway` reads only `test` and `e2e`, the platform tests read only `platforms`, and `package-scripts.test.mjs` reads only the `test` job's lint step.
+- [ ] **Step 5: Read the job in CI by hand** on the PR. Expected: the last step prints `v26.` and then the suite's totals, with the count of the `test` job's core suite, none failed and 16 skipped. The job cannot be run locally as CI runs it. Its local equivalent is `mise exec node@26 -- npm run test:core` with `LLMR_TEST_GATEWAY_ENTRY` set, after `npm ci` under Node 24.
+- [ ] **Step 6: Commit.** `ci(tests): run the core suite on Node 26, installed under the pinned Node`
+
+Not in this task: the job as a required check, which waits for a record of runs. The UI, CLI, Electron and architecture suites on Node 26.
+
+### Task 23: Renovate raises security fixes, and `undici` gets its own PR (F-TEST-5)
+
+No bot raises a security fix today. `renovate.json` sets `vulnerabilityAlerts.enabled` to `false` and its description says security fixes are left to Dependabot security updates. `gh api repos/jrmatherly/llm-router/automated-security-fixes` answers `{"enabled":false,"paused":false}` (the lead's run, 2026-11-28). Alerts themselves are on (the research's run). Separately, the "npm dependencies" group puts `undici`, which carries LLM Router's own HTTP path and the fetch preload, in one PR with the UI libraries, so a fault in one holds the other.
+
+**What a security PR looks like under these rules.** Confirmed in Renovate's configuration reference (read 2026-11-28 through a web fetch, the pages for Renovate 45.3.2): Renovate always ignores `schedule` and `prHourlyLimit` for a vulnerability alert, and that cannot be overridden, so the Monday schedule does not hold one. The wait before a security fix is `vulnerabilityAlerts.minimumReleaseAge`, which is `null` by default, so the 7 days do not hold one. Its PR is its own: `groupName` is `null` by default, and `{ "enabled": true }` keeps that default, since `vulnerabilityAlerts` is merged, not replaced. Its title ends in `[SECURITY]`, it takes the lowest fixed version, and it is raised from GitHub's alerts, which needs the dependency graph and Dependabot alerts on and the Renovate app allowed to read the alerts. Read in Renovate's source (45.1.0, `init/vulnerability.ts`, `config/utils.ts`, `util/package-rules/index.ts`): each alert becomes a package rule appended after this file's rules, carrying the `vulnerabilityAlerts` settings as `force`, which win over every rule. So a security fix is never pulled into "npm dependencies" or "undici", never waits on the dashboard even when it is a major, and ignores `prConcurrentLimit` as well. `allowedVersions` is not forced and still holds. A rule with `enabled: false` does not hold one: the alert rule comes last and turns the dependency back on, so a fix for the gateway package or an `overrides` entry, such as `glob` under the gateway, would get a PR. Not confirmed: whether a dependency that is only in the lockfile gets a PR, and anything about a fork. (The audit's read, not run. The docs add that security PRs also ignore `branchConcurrentLimit` and `commitHourlyLimit` and get their own concurrent budget, unlimited by default.) Not checked: that the installed app has the alerts permission. One alert is open on purpose, 144 for minimatch, which is only in the lockfile, and Renovate may raise a PR or a dashboard line for it on its first run after this merge. The owner closes that PR. A rule with `enabled: false` would not hold it, for the reason above.
+
+**How `renovate.json` is validated.** One test reads it: `Renovate covers the lockfiles, the workflows and the images, and Dependabot opens no version update` in `tests/architecture/workflow-permissions.test.mjs`. No script runs Renovate's own validator. The audit ran it on the edited file: `renovate-config-validator --strict` passes, in repo-config mode, from a temp dir (npx, a cached Renovate 45.1.0; the registry's latest is 45.3.2). After the merge the check is the dashboard, issue 188: it shows a config error when Renovate cannot read the file.
+
+**Files:**
+- Modify: `renovate.json`
+- Modify: `tests/architecture/workflow-permissions.test.mjs`: that Renovate test
+
+- [ ] **Step 1: The failing assertions**, at the end of that test:
+
+```js
+  assert.notEqual(renovate.vulnerabilityAlerts?.enabled, false, "Dependabot security updates are off, so with this off no bot raises a security fix");
+  const npmGroup = renovate.packageRules.findIndex((rule) => rule.groupName === "npm dependencies");
+  const undici = renovate.packageRules.findIndex((rule) => rule.matchPackageNames?.includes("undici") && rule.groupName === "undici");
+  assert.ok(npmGroup >= 0 && undici > npmGroup, "undici has its own group, set after the rule that puts npm updates in one PR");
+```
+
+  The `npmGroup >= 0` is there because `findIndex` gives -1 when the "npm dependencies" rule is gone, and the order check alone would then pass (the audit's gap G4).
+
+- [ ] **Step 2: Run it.** `node build/test.mjs architecture && node --test .test-dist/architecture/test/workflow-permissions.test.js`. Expected: FAIL on the first new assertion.
+- [ ] **Step 3: The config.** `"vulnerabilityAlerts": { "enabled": true }`. In `description`, the last two sentences, "Renovate raises no security fixes. Those are left to Dependabot security updates, a repository setting.", become "Renovate also raises security fixes, from the repository's Dependabot alerts: each in its own PR, outside the Monday schedule and the 7-day wait. Dependabot security updates stay off." Add this rule directly after the "Electron" rule, since a later rule wins over the "npm dependencies" rule above it:
+
+```json
+    {
+      "description": "undici carries LLM Router's own HTTP requests and the fetch preload of the gateway child. Its own PR, so the proxy and preload tests and the e2e job on it test only it.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["undici"],
+      "groupName": "undici",
+      "automerge": false
+    },
+```
+
+  A major version update of `undici` still waits on the dashboard. A security fix does not.
+- [ ] **Step 4: Run** `npm run test:architecture`, and `node -e 'JSON.parse(require("fs").readFileSync("renovate.json","utf8"))'`. Expected: PASS, and no output.
+- [ ] **Step 5: Commit.** `chore(renovate): raise security fixes, and give undici its own PR`
+- [ ] **Step 6: After the merge**, read issue 188 after Renovate's next run. Expected: no config error, and `undici` listed under its own group. Report what Renovate did with alert 144.
+
+Not in this task: SHA pinning and squash-only merges, the two repository settings left of F-TEST-5, which are the owner's clicks. `lucide-astro`, which is deprecated and for which Renovate will never open a PR (the research's read).
+
+### Task 24: A forwarded client certificate header is masked in Logs (F-LABEL-11)
+
+`isSensitiveRequestLogHeaderName` in `packages/core/src/observability/sensitive-headers.ts` masks a header by a list of names and by a pattern over name segments: `auth`, `bearer`, `cookie`, `credential`, `csrf`, `jwt`, `key`, `pass`, `secret`, `signature`, `token`. Neither has `cert` (read). So a proxy that terminates mutual TLS in front of LLM Router and forwards the client's certificate has it stored whole in a Logs row (the client label plan's run, finding 2).
+
+One function decides for every store LLM Router writes. Its callers, all read: `sanitizeHeaders` in `request-log-store.ts`, which every Logs row passes through in both layouts, a row built from a trace included; `plainHeaderRecord` in `request-log-runtime.ts`, for a record in the queue; `cloneCapturedHeaders` in `proxy/service.ts`, for the proxy's captures; and `isSensitiveName` in `route-trace.ts`, which also applies it to the names in a recorded change's path, so a body field named `cert` is masked there too. Not covered: the trace bundle the gateway child writes to the spool. The fork masks it with its own copy of the pattern, which has no `cert` either (read in the bundle at `v1.0.22-llmr.4`), so the header sits whole on disk until the import removes the bundle. That is F-LABEL-10's limit and a fork change. Also not covered, on purpose: `x-client-name`, which the row names too. It is a label that Agent Analysis reads, and whether to mask it is the owner's decision.
+
+**Files:**
+- Modify: `packages/core/src/observability/sensitive-headers.ts`: `sensitiveRequestLogHeaderPattern`
+- Modify: `packages/core/test/unit/observability/route-trace.test.mjs`: one new test beside `request log header redaction fails closed for custom authentication headers`
+
+- [ ] **Step 1: The failing test.**
+
+```js
+test("request log header redaction masks a forwarded client certificate", () => {
+  for (const name of [
+    "client-cert",
+    "ssl-client-cert",
+    "x-client-cert",
+    "x-forwarded-client-cert",
+    "x-ssl-client-certificate",
+    "x-arr-clientcert",
+    "x-amzn-mtls-clientcert-leaf"
+  ]) {
+    assert.equal(isSensitiveRequestLogHeaderName(name), true, name);
+  }
+  for (const name of ["x-client-name", "x-concert-id", "x-certified-by"]) {
+    assert.equal(isSensitiveRequestLogHeaderName(name), false, name);
+  }
+});
+```
+
+- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/unit/observability/route-trace.test.js`. Expected: FAIL on `client-cert`.
+- [ ] **Step 3: The rule.** Add `(?:client)?cert(?:ificate)?` to the pattern's alternation, in its alphabetical place after `bearer`. It matches a whole segment, as the others do, so `cert`, `certificate`, `clientcert` and `clientcertificate` match and `concert` and `certified` do not. The name list does not change.
+
+  Because the rule is per segment, it also masks status headers that carry no secret: `x-client-cert-verified`, `x-ssl-client-cert-present`, `x-client-certificate-verified`, `x-cert-expires` and `certificate-transparency` (the audit's run). Someone debugging mutual TLS would want to read those. It does not mask `x-ssl-client-verify`, or `x-ssl-client-s-dn`, the certificate's subject name. Over the 273 header names in the repository's tests and fixtures, exactly seven change, all certificate names: `ssl-client-cert`, `x-amzn-mtls-clientcert-leaf`, `x-arr-clientcert`, `x-certificate`, `x-client-cert`, `x-forwarded-client-cert` and `x-ssl-client-certificate` (the audit's run).
+- [ ] **Step 4: Run** the file, then `upstream-header-sanitizer.test.js` under `unit/gateway`, which uses the same function. Expected: PASS.
+- [ ] **Step 5: Commit.** `fix(logs): mask a forwarded client certificate header in Logs`
+
+Not in this task: rows already stored, which keep the value until the retention removes them. `x-client-name`. Unmasking the status headers above, and masking `x-ssl-client-s-dn`. The two other patterns: `route-trace.ts` has its own `sensitiveNames` pattern at line 40, which is not changed (it is ORed with this one at line 355, so route traces mask `cert` through this rule), and the gateway fork has its own copy for the trace bundle, which does not gain `cert` (the audit's read). No other copy is under `packages/*/src`.
+
+### Task 25: The fetch preload reads no timeout variable (F-GATEWAY-21)
+
+`gatewayFetchPreloadScript` in `supervisor.ts` reads `LLMR_UPSTREAM_TIMEOUT_MS` and, for a value of 0 or more, sets it as `headersTimeout` and `bodyTimeout` on the agents it builds (read, lines 616 to 618 and 625). Nothing under `packages/*/src` sets the variable and no file outside `docs/superpowers/` names it (the lead's `grep`, 2026-11-28). Upstream removed its one writer on 2026-09-02 and left the reader (the research's read of the history). Since PR 195 the preload acts in every child with or without a proxy, and `withoutLlmrSecretEnv` does not remove the name, so a value in the user's environment now acts by itself on the gateway child's side requests and on every `fetch` of the fusion servers (read). Provider calls are bounded by `API_TIMEOUT_MS` on the gateway's own dispatcher and never reach it.
+
+The research says to delete the test at line 35 of `gateway-fetch-preload.test.mjs`. This task keeps it and turns it into the failing test: it is the only test in the mock harness of a direct fetch with no proxy, and with the variable still set it now proves the variable is ignored. No test is deleted.
+
+**Files:**
+- Modify: `packages/core/src/gateway/core-runtime/supervisor.ts`: `gatewayFetchPreloadScript`
+- Modify: `packages/core/test/unit/gateway/gateway-fetch-preload.test.mjs`
+
+- [ ] **Step 1: The failing test.** `gateway fetch preload applies API_TIMEOUT_MS to direct upstream fetches` is renamed `gateway fetch preload ignores an inherited LLMR_UPSTREAM_TIMEOUT_MS`. It keeps its environment, the variable included. Its two timeout assertions become `assert.deepEqual(Object.keys(harness.agentOptions[0]), ["allowH2"]);`, which reads the keys because the options object is made inside `vm` and has another realm's prototype. Every other line of it stays: one agent, `allowH2` false, no proxy agent, and the fetch sent through the bundled `fetch` on the direct agent.
+- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/unit/gateway/gateway-fetch-preload.test.js`. Expected: FAIL on that assertion, with `headersTimeout` and `bodyTimeout` in the actual keys.
+- [ ] **Step 3: The script.** Delete the three lines that define `rawTimeout`, `parsedTimeout` and `hasTimeout`. The `dispatcherOptions` line becomes `"  const dispatcherOptions = { allowH2: false };",`. The `ProxyAgent` line is unchanged.
+- [ ] **Step 4: The other tests of the file.**
+  - `gateway fetch preload combines proxy routing with timeout dispatcher options` loses its `LLMR_UPSTREAM_TIMEOUT_MS` line and its two timeout assertions and is renamed `gateway fetch preload routes by the proxy and NO_PROXY`. It still proves the proxy agent's address and `allowH2`, and which of four addresses go to the proxy.
+  - `gateway fetch preload preserves explicit fetch dispatchers` loses its `LLMR_UPSTREAM_TIMEOUT_MS` line. It still proves a call with its own dispatcher goes to the real `fetch`.
+  - `startPreloadWire` drops the name from the list of variables it deletes from the child's environment.
+  - Unchanged: the permissions test, `keeps a proxy without a timeout on HTTP/1.1`, the wire test of a direct fetch on both undici majors, and the two tests of a module that does not load.
+- [ ] **Step 5: Run** the file, then `grep -rn LLMR_UPSTREAM_TIMEOUT_MS packages tests build scripts docs/src`. Expected: PASS, and hits only in the renamed test.
+- [ ] **Step 6: Commit.** `fix(gateway): stop the fetch preload reading a timeout variable nothing sets`
+
+Not in this task: a timeout for the side requests and the fusion servers, which keep undici's own 300 s. Nobody has asked for one.
+
+### Task 26: A failed config load keeps the proxy setting this process last loaded (F-GATEWAY-22)
+
+The register's row describes a catch that almost never runs. `loadProxyConfig` in `packages/core/src/proxy/system-proxy-fetch.ts` catches a rejection of `loadAppConfig()`, but `loadAppConfig` (`packages/core/src/config/config.ts`, line 261) catches every error in its own body, logs `[config] Failed to load config`, and resolves to `DEFAULT_CONFIG` with the stored API keys, tagged with the error's text under the `configLoadError` symbol, which `appConfigLoadError` reads. Only `AppConfigConflictError` is not tagged: the load runs again (read). The default's proxy mode is `system`. `fetchWithSystemProxy` never calls `appConfigLoadError`, so with a config that did not load it takes the operating system's proxy, then `HTTPS_PROXY` or `HTTP_PROXY`, then goes direct (read). A user whose only proxy setting is LLM Router's custom one then sends every outside request direct. `applyProfileConfigNow` and `reloadPersistedRuntimeConfig` already refuse the tagged config (read).
+
+**The owner's answer, 2026-11-28.** Asked which version goes in the batch, the one first written here, which failed every outside request while the config could not be loaded, or the narrower rule the audit proposed (its D1), he chose **the narrower rule**: remember the proxy settings of the last config that loaded cleanly in this process and use them when a load fails; fail an outside request only when this process never loaded one. This task builds that rule and nothing wider.
+
+**When the tag is set: on every failure of that load, a transient one included.** The whole body is one `try`. It covers the open and the read of `config.sqlite`, a stored value that does not parse, the read of the stored keys, and a write: a load whose source is not the database, or that has keys or a provider to repair, saves the config before it returns. So a lock can set the tag only on a load that writes or opens the database. The connection is opened once per process and kept, and a WAL reader does not wait on a writer. The audit measured it: a process that had loaded once sent about 1,350 requests while a second process held a write lock, held an exclusive lock, checkpointed 13,866 times or saved 221,928 times, and none failed. A fresh process whose first load met a lock held for 6 s failed its first request after 5.5 s, and so did a load that had keys to save. A value that does not parse, or a file that cannot be opened, fails every request. Not run: Windows, a virus scanner. Nothing caches the result: the next request loads the config again. (Those runs were of the first version of this task, which failed every tagged load. They measure how often a load is tagged, which this version does not change. Under this rule the warm process with keys to save keeps its remembered settings and does not fail.)
+
+**What the rule remembers.** After each load that `fetchWithSystemProxy` makes for an outside request, an untagged config replaces the remembered settings, and a tagged one is answered from them. The remembered value is the config's `proxy` section (the upstream mode, and the custom server with its user name and password) and its `gateway` section (the host and ports, which the system mode reads to tell LLM Router's own managed proxy from the system's). It is held in one module variable, in memory, and is never written anywhere. A newer clean load replaces it, so a setting the user saves is taken up by the next request that loads cleanly. Nothing else in the config is kept. A loopback address and a `NO_PROXY` host are decided by `shouldBypassProxy` before the config is loaded, so neither ever reaches the rule. So is a URL that is not `http` or `https`.
+
+**What each user gets.** "Has loaded" means a load made by `fetchWithSystemProxy` itself in this process; any earlier outside request on a clean config is one.
+
+| The user's upstream proxy | The config loads | It fails, and this process has loaded it | It fails, and this process never has |
+|---|---|---|---|
+| custom | through the custom proxy, as today | through the custom proxy, from the last clean load. Today: the system's route, so it can leave without the proxy | the request fails with an error that names the load failure. Today: the system's route |
+| none | direct, as today | direct, from the last clean load. Today: the system's route | fails, as above. Today: the system's route |
+| system, the default | the system's route, as today | the system's route, with the gateway address of the last clean load. Today: the system's route, with the default's gateway address | fails, as above. Today: the system's route, which was right |
+
+The desktop app and the background service are long-running: once one outside request has loaded the config, they stay in the middle column through any later failure. A fresh process (a CLI command, a service just started, the app at launch) reaches the last column only when its first outside request meets a failed load. The audit measured how rare a transient one is: a fresh process failed only when its first load met a write lock held for more than 5 s, 1 of 5 fresh processes started during a 6 s lock, and 0 of 5 under checkpoint churn. A lasting failure, a value that does not parse or a file that cannot be opened, fails the first load of every fresh process.
+
+> **The limits, for the owner** (the audit's D1 and D2).
+> - The default-mode user in a fresh process with a config that cannot load now gets a failed request where today's route was right. With a lasting failure the fallback config has no providers anyway, so the app is already degraded.
+> - None of the 12 outside callers retries on a thrown error (the audit's read, partly). `models/pricing-service.ts` `fetchJson` throws through. The three login refreshes (`codex.ts` 592, `grok.ts` 714, `kimi.ts` 408) throw from inside a `try` that also handles their own timeout. Whether a thrown refresh marks a login as failed in the UI was not traced, and it is the one a user would notice. No caller caches the error: the next request loads the config again.
+> - A process that loaded the config elsewhere, but whose first outside request meets a failed load, fails that request: the rule remembers only loads `fetchWithSystemProxy` makes.
+
+**Who could get the error.** `fetchWithSystemProxy` has 15 callers under `packages/core/src` (the lead's `grep`). Three only ever ask for a loopback address and are not changed: the gateway child's health check in `supervisor.ts`, `gateway/request/pipeline.ts`, which calls the gateway child, and `gateway/upstream/executor.ts`, whose URL is built from the core endpoint in `pipeline.ts` and `context-archive-continuation.ts` (the audit's read: `loadAppConfig` forces `coreHost` to `127.0.0.1`, `config.ts` lines 134 and 311). Twelve can ask for an outside host: `plugins/marketplace.ts`, `providers/probe.ts`, `providers/account-service.ts`, `providers/icons.ts`, `agents/claude-apps-gateway/session-store.ts`, the `kimi`, `grok` and `codex` local providers, `mcp/tool-discovery.ts`, `models/pricing-service.ts`, `gateway/features/hosted-web-search/discovery.ts` and `media/executors.ts`.
+
+**Files:**
+- Modify: `packages/core/src/proxy/system-proxy-fetch.ts`: the import from `config/config`, one type, one module variable, a new `proxySettingsForRequest`, the first line of `configuredProxyUrlForRequest`, and the parameter type of `readSystemProxy`, `readSystemProxyUncached`, `readManagedProxyEndpoint` and `managedProxyEndpointUrl`
+- Create: `packages/core/test/integration/proxy/system-proxy-fetch-config-failure.test.mjs`
+
+No other task on `fix/pre-release-small` touches either file.
+
+- [ ] **Step 1: The failing tests, in a new file.** The first case needs a process in which no request has loaded the config, and each test file is its own process, so the test is first in a file of its own and no export is added for it. `system-proxy-fetch.test.mjs` does not change. The file in full:
+
+```js
+import assert from "node:assert/strict";
+import test from "node:test";
+import Database from "better-sqlite3";
+import { appConfigLoadError, loadAppConfig } from "@llmr/core/config/config.ts";
+import { replacePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
+import { APP_CONFIG_DB_FILE } from "@llmr/core/config/constants.ts";
+import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch.ts";
+
+// First in the file: each test file is its own process, and no request has loaded the config in it yet.
+test("a process that has never loaded its config fails a request to an outside host, and a loopback request goes out", async (t) => {
+  await loadAppConfig();
+  const inits = stubFetch(t);
+  await withStoredConfigBroken(async () => {
+    const loadError = appConfigLoadError(await loadAppConfig());
+    assert.ok(loadError, "the broken row did not fail the load");
+    await assert.rejects(fetchWithSystemProxy("https://192.0.2.1/models"), (error) => error.message.includes("config failed to load") && error.message.includes(loadError));
+    assert.equal(inits.length, 0);
+    await fetchWithSystemProxy("http://127.0.0.1:9/health");
+    assert.equal(inits.length, 1);
+  });
+  await fetchWithSystemProxy("https://192.0.2.1/models");
+  assert.equal(inits.length, 2);
+});
+
+test("a failed config load keeps the proxy setting of the last config that loaded, and a newer one replaces it", async (t) => {
+  const config = await loadAppConfig();
+  t.after(() => replacePersistedAppConfig(config));
+  const inits = stubFetch(t);
+  const outside = "https://192.0.2.1/models";
+
+  await replacePersistedAppConfig({
+    ...config,
+    proxy: { ...config.proxy, upstream: { custom: { password: "", port: 9, server: "127.0.0.1", username: "" }, mode: "custom" } }
+  });
+  await fetchWithSystemProxy(outside);
+  await withStoredConfigBroken(() => fetchWithSystemProxy(outside));
+  assert.equal(inits[1].dispatcher, inits[0].dispatcher, "the failed load did not keep the custom proxy");
+
+  await replacePersistedAppConfig({ ...config, proxy: { ...config.proxy, upstream: { ...config.proxy.upstream, mode: "none" } } });
+  await fetchWithSystemProxy(outside);
+  assert.notEqual(inits[2].dispatcher, inits[0].dispatcher, "the newer config's direct route was not taken");
+  await withStoredConfigBroken(() => fetchWithSystemProxy(outside));
+  assert.equal(inits[3].dispatcher, inits[2].dispatcher, "the failed load used an older config's proxy");
+});
+
+async function withStoredConfigBroken(run) {
+  const database = new Database(APP_CONFIG_DB_FILE);
+  const { value_json: stored } = database.prepare("SELECT value_json FROM app_config WHERE key = 'default'").get();
+  database.prepare("UPDATE app_config SET value_json = '{' WHERE key = 'default'").run();
+  try {
+    return await run();
+  } finally {
+    database.prepare("UPDATE app_config SET value_json = ? WHERE key = 'default'").run(stored);
+    database.close();
+  }
+}
+
+function stubFetch(t) {
+  const inits = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (_input, init) => {
+    inits.push(init);
+    return new Response("stub");
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+  return inits;
+}
+```
+
+  The second test tells the routes apart by the dispatcher the stubbed `fetch` is handed: `proxyDispatcher` keeps one per proxy URL and the direct route has one of its own, so two requests that went the same way carry the same object. The broken row is the one `a config load that fails with no stored key stores the key it hands out` in `test/unit/config/config-credential-writes.test.mjs` makes. The first `loadAppConfig()` creates the database; it is not made through `fetchWithSystemProxy`, so it is not remembered.
+- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/integration/proxy/system-proxy-fetch-config-failure.test.js`. Expected: both FAIL, the first with `Missing expected rejection` and the second with `the failed load did not keep the custom proxy`, since a tagged config takes the default's system mode. The run prints `[config] Failed to load config` lines, which is the fault being made. Before the change the system mode reads this machine's proxy setting; the second test fails whatever it finds, since that route is not the custom proxy at `127.0.0.1:9`.
+- [ ] **Step 3: The rule.** Import `appConfigLoadError` beside `loadAppConfig`. Add the type above `SystemProxyCache` and the variable after `systemProxyReadPromise`:
+
+```ts
+type ProxySettings = Pick<AppConfig, "gateway" | "proxy">;
+
+let lastLoadedProxySettings: ProxySettings | undefined;
+```
+
+  Add this function directly after `configuredProxyUrlForRequest`, and change that function's first line to `const proxyConfig = await proxySettingsForRequest();`:
+
+```ts
+// A failed load returns the default config, whose proxy mode may not be the user's, so a request takes the last loaded settings or does not go out.
+async function proxySettingsForRequest(): Promise<ProxySettings | undefined> {
+  const config = await loadProxyConfig();
+  if (!config) return undefined;
+  const loadError = appConfigLoadError(config);
+  if (!loadError) {
+    lastLoadedProxySettings = { gateway: config.gateway, proxy: config.proxy };
+    return lastLoadedProxySettings;
+  }
+  if (lastLoadedProxySettings) return lastLoadedProxySettings;
+  throw new Error(`LLMR did not send this request because its config failed to load, so its proxy setting is unknown: ${loadError}`);
+}
+```
+
+  In `readSystemProxy`, `readSystemProxyUncached` and `readManagedProxyEndpoint`, `config?: AppConfig` becomes `config?: ProxySettings`, and in `managedProxyEndpointUrl`, `config: AppConfig` becomes `config: ProxySettings`. They read only those two sections, and an `AppConfig` still fits each. Nothing else changes. `fetchWithSystemProxy` still decides loopback and `NO_PROXY` before it asks for a proxy. `getSystemProxyUrlForProtocol` still calls `loadProxyConfig` itself: its one caller passes the config it starts the gateway with. The `undefined` that `loadProxyConfig` returns after its own catch keeps today's behaviour: that catch needs `loadAppConfig` to reject, which only an error inside its fallback could cause.
+- [ ] **Step 4: Run** the new file and `system-proxy-fetch.test.js` beside it, then the gate. Expected: 2 of 2 and 4 of 4. The prototype's gate with this task alone at `70fefd51`, on Node 24.22.3: typecheck and lint pass, the architecture suite is 220 of 220, and the core suite with the gateway entry is 2,573 tests, 2,557 passed, 16 skipped and none failed, with the new message in its log 0 times (the second run's). A test elsewhere that fails with the new message was sending to an outside host from a process that had never loaded the config: report it, do not loosen the rule.
+- [ ] **Step 5: Prove the tests catch the rule's faults.** Make each change below in `system-proxy-fetch.ts` on its own, rebuild, run the new file, and put the line back. Each must fail where the table says (the second run's, each run once).
+
+| The fault | The change | The test that fails, and on what |
+|---|---|---|
+| A clean load is not remembered | the clean branch returns `{ gateway: config.gateway, proxy: config.proxy }` without assigning it | the second test: its broken load throws the new error |
+| The remembered settings win over a newer clean load | a second `if (lastLoadedProxySettings) return lastLoadedProxySettings;` added above the `appConfigLoadError` line | the second test: `the newer config's direct route was not taken` |
+| Only the first clean load is remembered | `lastLoadedProxySettings ??= ...` and `return config;` in the clean branch | the second test: `the failed load did not keep the custom proxy` when the file runs whole, since the first test's last request is a clean load; `the failed load used an older config's proxy` when it runs alone with `--test-name-pattern="keeps the proxy setting"` |
+| A loopback request is failed | in `fetchWithSystemProxy`, `configuredProxyUrlForRequest(url)` is awaited before `shouldBypassProxy(url)` is checked | the first test: its loopback request throws the new error |
+| Nothing ever loaded, and the request goes out | `return config;` in place of the `throw` | the first test: `Missing expected rejection` |
+
+- [ ] **Step 6: Commit.** `fix(network): keep the last loaded proxy setting through a failed config load, and fail an outside request only when none was loaded`
+
+Not in this task, each for the register: the message reaches the user only where the caller shows its error, and a background service started with no terminal still logs nowhere (the research's read). Whether the gateway child can be started on a tagged default config, and with which proxy, was not traced: `GatewayService` takes its proxy from the config it is handed. A check that tells a transient failure from a lasting one. Remembering a clean load made outside `fetchWithSystemProxy`, which would need `config.ts` to keep it.
+
+### Task 27: The gateway child's Node probe skips a Node below 24 (F-GATEWAY-23)
+
+`resolveGatewayNodeRuntime` in `supervisor.ts` takes the first candidate that passes `canLoadGatewayNativeProbe`: `LLMR_NODE_BIN`, then, only under Electron, `NODE_BINARY`, `NODE`, `node` on `PATH` and three fixed paths, then the process's own Node. The probe runs `require(process.argv[1])` on better-sqlite3 and checks nothing else (read). better-sqlite3 13 loads on Node 22.23.5 (the research's run), so a source run under Electron takes a system Node 22 where one is first on the list. `engines` says `>=24`, and the bundled undici 8 needs 22.19.
+
+Two things do not change, and the brief for this task should not be read to say they do. When no candidate passes, the function still returns the first candidate, as today, so a CLI started from source on Node 22 still runs its child on Node 22. And a packaged app is unaffected: Electron run as Node reports Node 24.
+
+No existing test reaches the probe. `resolveGatewayNodeRuntime` and `canLoadGatewayNativeProbe` are private, and only the tests that start a real gateway child run them, through `spawnGatewayProcess`, with the test's own Node as the one candidate. So this task exports the probe's script for a unit test, as `gatewayFetchPreloadScriptForTest` does for the preload.
+
+**Before.** Task 25 is committed on the branch.
+
+**Files:**
+- Modify: `packages/core/src/gateway/core-runtime/supervisor.ts`: `canLoadGatewayNativeProbe`, one constant and one export
+- Create: `packages/core/test/unit/gateway/gateway-node-probe.test.mjs`
+
+- [ ] **Step 1: The failing test.** It imports `gatewayNodeProbeScriptForTest` from `@llmr/core/gateway/core-runtime/supervisor.ts` and has three tests.
+  - `the gateway Node probe refuses a Node below 24 before it loads the module`: run the script with `vm.runInNewContext` and a fake `process` whose `versions.node` is `"22.23.5"`, then `"23.11.0"`, whose `argv` is `["node", "module-path"]`, and whose `exit` records its code and throws; and a `require` that records its argument. Expected for each: `exit` was called with 1 and `require` was not called.
+  - `the gateway Node probe loads the module on Node 24 and later`: the same with `"24.0.0"` and `"26.13.1"`. Expected: `require` was called with `"module-path"` and `exit` was not called.
+  - `the gateway Node probe's floor is the engines floor, and the test's own Node passes it`: the root `package.json`'s `engines.node` is `>=24` and the script contains `< 24`; and `spawnSync(process.execPath, ["-e", script, modulePath])` exits 0, with `modulePath` resolved for `better-sqlite3` from `packages/core/package.json` through `createRequire`.
+- [ ] **Step 2: Run it.** `node build/test.mjs core`. Expected: the build fails with `No matching export in "packages/core/src/gateway/core-runtime/supervisor.ts" for import "gatewayNodeProbeScriptForTest"`, so no test file is rebuilt, and a `node --test` run now would run whatever `.test-dist` held before. That build error is this step's failure. Run the test only after Step 3 (the audit's run).
+- [ ] **Step 3: The probe.** Add beside the function:
+
+```ts
+const minimumGatewayNodeMajor = 24;
+const gatewayNodeProbeScript = `if (Number(process.versions.node.split(".")[0]) < ${minimumGatewayNodeMajor}) process.exit(1); require(process.argv[1]);`;
+
+export function gatewayNodeProbeScriptForTest(): string {
+  return gatewayNodeProbeScript;
+}
+```
+
+  In `canLoadGatewayNativeProbe`, the `"require(process.argv[1])"` argument becomes `gatewayNodeProbeScript`. Nothing else in the function changes: the 3 second timeout, the environment, and `status === 0` as the answer.
+- [ ] **Step 4: Run** the new file, then the gate with `LLMR_TEST_GATEWAY_ENTRY` set, since every wire test starts a gateway child through this probe. Expected: PASS. Read the Electron e2e job in CI by hand: it runs the probe with Electron as Node.
+- [ ] **Step 5: Commit.** `fix(gateway): skip a Node below 24 when choosing the gateway child's runtime`
+
+Stated, not fixed: an `LLMR_NODE_BIN` that names a Node below 24 is now passed over with no message, as one that cannot load better-sqlite3 already is. Not in this task: a startup error in the CLI for a Node below 24, the research's second option. A ceiling: Task 12 covers Node 26.
+
+### Task 28: Bring the register and this plan in line with the second round. Docs only, straight to `main`
+
+Written to be done now, before Tasks 18 to 27 are built. When one of those merges, its row moves to "Closed since found" in the same way and its count drops by one. That is not part of the counts below.
+
+- [ ] **Step 1: Fourteen rows leave their tables in `2026-11-27-open-findings.md`.** Each gets a bullet under "Closed since found" with the evidence given here.
+  - **F-PRICE-11, F-PRICE-28, F-LOGS-5, F-LABEL-4.** PR 180 (`0500d2f3`), Tasks 4, 2, 7 and 6 of the finish-and-release plan, in `v9.1.0` (`git tag --contains 0500d2f3`, the lead's run). The copy from Logs carries `resolved_model` into `price_model`, a tier's 0 is dropped, the pending line compares with the page's own retention, and both stores add columns under an immediate transaction (the research's read at `70fefd51`). "The owner's answers" already says so and the rows stayed. Reword that bullet's "The last five are listed below as `remediation`": four are closed, and F-LABEL-5 stays, since Task 8's commit was dropped.
+  - **F-DOCS-3.** PR 174 (`1768107e`), in `v9.1.0`. The gateway guide now says usage events keep the id and e-mail 90 days whether or not request logs are on (the research's read of `guides/claude-apps-gateway.md`, line 32).
+  - **F-TEST-35 and F-TEST-38.** PR 195 (`89d4135c`), Tasks 14 and 13 above. Each cause stays inferred.
+  - **F-TEST-42.** PR 179 (`f54c83a4`). The row says the failure came after PR 179. It did not: `git merge-base --is-ancestor f54c83a4 d2c2cacf` exits 1 (the lead's run), so the failing commit predates the merge, and the bound it failed on is the one PR 179 removed.
+  - **F-TEST-43.** PR 180. `94dadde2` does not contain `0500d2f3` (the lead's run), and the research reproduced the failure with the old condition and a 300 ms delay, and saw it pass with `main`'s condition. This is the fault of Task 6 above, found a second time.
+  - **F-PRICE-34.** Answered by the owner on 2026-11-27 and merged as PR 181 (`26bd76c6`).
+  - **F-RESTORE-2.** Answered by the owner on 2026-11-27, Group A. The docs sentence is on `main` as `fca8e250`.
+  - **F-RESTORE-3.** Overtaken: Task 11 Step 1 wrote "the installed version only" into the restore plan. That records the default, not a word from him. Whether to run restore Task 9 is scheduling.
+  - **F-TEST-4.** Overtaken: it is VM-24 of the 9.1.0 checklist.
+  - **F-DOCS-1.** Overtaken, and not a decision: the checklist carries the open steps as VM-24, VM-37 and OFF-3 to OFF-7, and he answers in its Results table.
+- [ ] **Step 2: Six new rows**, with the next free ids.
+  - **F-LOGS-17**, `remediation`, since 9.0.0 `unknown`, evidence "run, the research's, 4 of 4". In the single layout a stop within a moment of a request's answer loses that request's Logs row and usage event. Three requests, then `service.stop()` at once: 0 of 3 rows after the stop and 1 of 3 after a restart, with one bundle left incomplete and sent to the dead-letter folder at the 60 second grace. A stop tens of milliseconds later lost nothing in 6 of 6 runs. `stopGateway` kills the child with SIGTERM before it stops the synchronizer, and nothing in `packages/core/src/gateway` or the gateway bundle handles the signal (read). Not run: the compatibility layout, Windows, a slow disk, and whether a config save restarts the child. Recommendation: needs a design, the child finishing its open trace writes on SIGTERM or the stop waiting for the spool. Source: research of 2026-11-28, `test-failures.md`.
+  - **F-TEST-45**, `test`, `old`, evidence "run, `gh api`". No bot raised a security fix: Dependabot security updates are off and `renovate.json` turned `vulnerabilityAlerts` off. Recommendation: Task 23.
+  - **F-PRICE-38**, `remediation`, `new`, run by PR 180's build. A virtual model profile's row copied from Logs stays unpriced, because the copy prices by `resolved_model`, which holds the profile's name. Recommendation: the sweep tries `model` when `price_model` gives no price.
+  - **F-PRICE-39**, `remediation`, `new`, run over `models.json`, not the live catalogs. A base entry's cache price of 0 replaces nothing a tier can restore: the ten tiers F-PRICE-28 named sit on base entries that also list 0. Recommendation: decide whether a base entry's 0 reads as absent.
+  - **F-PRICE-40**, `limit`, `new`, run. A Logs row written with tiers and then traced by 9.0.0 code is priced at its base price. Recommendation: one line in the release notes if downgrades are supported.
+  - **F-PRICE-41**, `remediation`, `new`, run. A NULL `resolved_model` fails the whole copy from Logs with a NOT NULL error. Only a hand-built database has one. Recommendation: `COALESCE(logs.resolved_model, '')`, at `usage/store.ts` line 657.
+  - The fifth item the research lists from PR 180, an identity value that starts with a comma, gets no row. It was a fault of Task 8's first-value rule, and that commit was dropped: `gateway/http/io.ts` is unchanged since PR 174 and reads the joined header whole (the lead's read and `git log`). Say so in the bullet under "The owner's answers", and point each of the other four bullets there at its new id.
+- [ ] **Step 3: Rows that gain a cause or a wider reach.**
+  - F-TEST-34: confirmed by reproduction with a 200 ms delay on each fsync. Task 18. F-TEST-41: likely, a Windows byte-range lock on a `-shm` file, not reproduced. Task 19. F-TEST-44: the text reproduced with a 1,100 ms start delay for the stdin test, and with 2,100 ms for all three tests (the audit's run), the slow start on the runner inferred. Task 20. F-TEST-27: run, bash 3.2 under `-e` goes on past a false `(( ... ))`. Task 21. F-TEST-40: Task 22, with the research's local run on 26.13.1.
+  - F-CODEX-6 is wider since PR 186: its two new refusals, a headerless provider and one written inline at the root, are two more ways to a refused first apply (the research's read).
+  - F-RESTORE-6: add the side finding, read and unverified. `resolveZcodeConfigFile` in `agents/zcode/profile-config.ts` takes only `codexHome` and `configFile` and has no branch on scope, so a generated-scope ZCode profile with no `configFile` resolves to `~/.zcode` itself. Whether the UI always sets `configFile` for that scope was not checked.
+  - F-LABEL-8 is wider since PR 184: a key's name now names rows in both layouts. F-PRICE-10 is narrower since PR 180: the copied row is no longer marked `unpriced` for good, and the back-fill still starts no sweep. F-RESTORE-14 and F-RESTORE-35: the UI cannot produce either state, so each needs a hand-edited config (the research's read).
+- [ ] **Step 4: Corrections.**
+  - F-GATEWAY-22's text: the catch it names almost never runs. The path is the tagged default config, as Task 26's first paragraph says. Point the row at Task 26 and its rule, the owner's choice of 2026-11-28: a failed load keeps the proxy settings this process last loaded, and an outside request, from any of the 12 callers that can send one, fails only in a process that never loaded the config. Add the two limits Task 26 states: a default-mode user in such a process now gets a failed request where today's route was right, and no caller retries.
+  - F-GATEWAY-21's text: since PR 195 the variable acts by itself when inherited. Point it at Task 25. F-GATEWAY-23: point it at Task 27, and say what Task 27 leaves. F-LABEL-11: point it at Task 24, and say `x-client-name` is left as a decision.
+  - F-TEST-20's count. The row says 10 test files and the research says 5. Neither was reproduced. `GatewayService` is not exported: one is built when the module is imported, at `gateway-service.ts` line 1073, and 22 test files import that module or the `gateway/service` facade by name (the lead's `grep -rlE "gateway/application/gateway-service|gateway/service(\.ts)?[\"']" packages/*/test | wc -l`). Write the row from that, and say that a file that reaches the module through another import is not counted.
+  - F-TEST-5, the decide row: the security fixes it left open are F-TEST-45 and Task 23, and what is left for him is SHA pinning and squash-only merges.
+  - Duplicates. Note each in both rows and merge none: F-PRICE-18, 20, 10 and 19 share one root, that the catalog load and the sweep run only from a request. F-PRICE-12 and F-PRICE-33. F-PRICE-14 and F-PRICE-23. F-LABEL-3 and F-LABEL-9. F-LABEL-12 and F-LABEL-14. F-LABEL-5 and the dropped Task 8 bullet. F-GATEWAY-3 and F-UI-6. F-CODEX-6 and F-CODEX-9. F-RESTORE-22 and the raw-list half of F-RESTORE-31. F-RESTORE-8 and F-RESTORE-34. F-RESTORE-16 and F-RESTORE-17. F-RESTORE-23 and F-RESTORE-24.
+- [ ] **Step 5: The counts table**, after Steps 1 and 2. Fourteen rows out and six in takes 185 to 177.
+
+| Area | before release | decide | limit | test | remediation | Total |
+|---|---|---|---|---|---|---|
+| PRICE | 0 | 6 | 4 | 0 | 24 | 34 |
+| LOGS | 0 | 2 | 5 | 0 | 9 | 16 |
+| LABEL | 0 | 1 | 6 | 0 | 6 | 13 |
+| RESTORE | 0 | 3 | 3 | 0 | 29 | 35 |
+| CODEX | 0 | 0 | 1 | 0 | 8 | 9 |
+| GATEWAY | 0 | 2 | 14 | 0 | 8 | 24 |
+| UI | 0 | 0 | 0 | 0 | 5 | 5 |
+| WIN | 0 | 0 | 0 | 0 | 2 | 2 |
+| TEST | 0 | 3 | 0 | 35 | 0 | 38 |
+| DOCS | 0 | 0 | 0 | 0 | 1 | 1 |
+| Total | 0 | 17 | 33 | 35 | 92 | 177 |
+
+  Recount before writing it, with this command, which gave the table's 185 at `70fefd51` (the lead's run). A row of the Decide table counts as `decide`, and any other row by its last cell:
+
+```sh
+awk -F'|' '/^## /{sec=$0} /^\| F-[A-Z]+-[0-9]+ /{id=$2; gsub(/ /,"",id); split(id,a,"-"); if (sec=="## Decide") d="decide"; else {d=$(NF-1); gsub(/ /,"",d)} c[a[2]" "d]++; t[d]++; n++} END{for(k in c) print k, c[k]; for(k in t) print k, t[k]; print "total", n}' docs/superpowers/plans/2026-11-27-open-findings.md | sort
+```
+
+  If the command and this table disagree, the command is right: find the row that differs and say which.
+- [ ] **Step 6: This plan.** Under "Not in this plan", "The 91 `remediation` and 31 `test` rows of the register" becomes "The 92 `remediation` and 35 `test` rows", from Step 5's table. In "What each task waits on", Task 9's row says no bot raises a security fix: add that Task 23 is the fix.
+- [ ] **Step 7:** Commit each file as its own docs commit.
+
+Not checked by the lead: the four PR 180 fixes and F-DOCS-3 in the code beyond `usage/store.ts` lines 623 and 657. They rest on the research's read.
 
 ---
 
