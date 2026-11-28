@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import http2 from "node:http2";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 import vm from "node:vm";
-import { gatewayFetchPreloadScriptForTest, writeGatewayFetchPreloadFile } from "@llmr/core/gateway/core-runtime/supervisor.ts";
+import forge from "node-forge";
+import { gatewayFetchPreloadScriptForTest, resolveUndiciProxyAgentModule, writeGatewayFetchPreloadFile } from "@llmr/core/gateway/core-runtime/supervisor.ts";
 
 test("gateway fetch preload file is stored with private permissions", { skip: process.platform === "win32" }, () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "llmr-gateway-preload-permissions-"));
@@ -80,7 +85,8 @@ test("gateway fetch preload keeps a proxy without a timeout on HTTP/1.1", () => 
     CCR_UPSTREAM_PROXY_URL: "http://127.0.0.1:8888"
   });
 
-  assert.equal(harness.agentOptions.length, 0);
+  assert.equal(harness.agentOptions.length, 1);
+  assert.equal(harness.agentOptions[0].allowH2, false);
   assert.equal(harness.proxyAgentOptions[0].allowH2, false);
 });
 
@@ -97,6 +103,47 @@ test("gateway fetch preload preserves explicit fetch dispatchers", async () => {
   assert.equal(harness.fetchCalls[0].init.dispatcher, dispatcher);
   assert.equal(harness.bundledFetchCalls.length, 0);
 });
+
+test("gateway fetch preload keeps a direct fetch on HTTP/1.1 with no proxy and no timeout", async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-gateway-preload-direct-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const preload = writeGatewayFetchPreloadFile(dir);
+  const server = http2.createSecureServer({ allowHTTP1: true, ...selfSignedCertificate() }, (req, res) => {
+    res.end(JSON.stringify({ userAgent: req.headers["user-agent"], version: req.httpVersion }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = `https://127.0.0.1:${server.address().port}/`;
+  const env = { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: "0" };
+  for (const name of ["CCR_UPSTREAM_PROXY_URL", "LLMR_UPSTREAM_TIMEOUT_MS", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) delete env[name];
+  const undiciModules = [
+    resolveUndiciProxyAgentModule(),
+    createRequire(path.join(process.cwd(), "packages", "core", "package.json")).resolve("undici")
+  ];
+
+  for (const undiciModule of undiciModules) {
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "--require", preload,
+      "-e", "fetch(process.argv[1]).then((r) => r.text()).then((body) => process.stdout.write(body));",
+      url
+    ], { env: { ...env, LLMR_UNDICI_MODULE: undiciModule } });
+    assert.deepEqual(JSON.parse(stdout), { userAgent: "undici", version: "1.1" }, undiciModule);
+  }
+});
+
+function selfSignedCertificate() {
+  const keys = forge.pki.rsa.generateKeyPair(2048);
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = keys.publicKey;
+  cert.serialNumber = "01";
+  cert.validity.notBefore = new Date(Date.now() - 60_000);
+  cert.validity.notAfter = new Date(Date.now() + 3_600_000);
+  cert.setSubject([{ name: "commonName", value: "127.0.0.1" }]);
+  cert.setIssuer([{ name: "commonName", value: "127.0.0.1" }]);
+  cert.setExtensions([{ altNames: [{ ip: "127.0.0.1", type: 7 }], name: "subjectAltName" }]);
+  cert.sign(keys.privateKey, forge.md.sha256.create());
+  return { cert: forge.pki.certificateToPem(cert), key: forge.pki.privateKeyToPem(keys.privateKey) };
+}
 
 function executePreload(env) {
   const agentOptions = [];

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
-import { gatewayProcessEnvForTest } from "@llmr/core/gateway/core-runtime/supervisor.ts";
+import { gatewayProcessEnvForTest, resolveUndiciProxyAgentModule } from "@llmr/core/gateway/core-runtime/supervisor.ts";
 import { withEnv } from "../../support/with-env.mjs";
 
 test("the gateway child gets a manager key of its own and no inherited key names", (t) => {
@@ -48,4 +48,10 @@ test("the gateway child sends CORS headers only to LLMR's own origin", (t) => {
   const env = gatewayProcessEnvForTest(config, "core-token");
   assert.equal(env.GATEWAY_CORS_ORIGIN, "http://127.0.0.1:3456");
   assert.deepEqual(names.filter((name) => name !== "GATEWAY_CORS_ORIGIN" && name in env), []);
+});
+
+test("the gateway child gets the undici module for its fetch preload with no proxy set", () => {
+  const env = gatewayProcessEnvForTest(createDefaultAppConfig(), "core-token");
+  assert.equal(env.LLMR_UNDICI_MODULE, resolveUndiciProxyAgentModule());
+  assert.equal(env.CCR_UPSTREAM_PROXY_URL, undefined);
 });

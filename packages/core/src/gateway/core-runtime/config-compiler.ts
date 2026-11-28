@@ -85,10 +85,11 @@ export async function compileCoreGatewayConfig(
   const runtimeHost = options.runtimeHost ?? config.gateway.coreHost;
   const runtimePort = options.runtimePort ?? config.gateway.corePort;
   const coreEndpoint = endpoint(runtimeHost, runtimePort);
-  const proxyPreloadFile = upstreamProxyUrl ? writeGatewayProxyPreloadFile() : undefined;
-  const proxyEnv = upstreamProxyUrl
-    ? { [gatewayUpstreamProxyUrlEnv]: upstreamProxyUrl, LLMR_UNDICI_MODULE: resolveUndiciProxyAgentModule() }
-    : undefined;
+  const proxyPreloadFile = writeGatewayProxyPreloadFile();
+  const proxyEnv: Record<string, string> = {
+    LLMR_UNDICI_MODULE: resolveUndiciProxyAgentModule(),
+    ...(upstreamProxyUrl ? { [gatewayUpstreamProxyUrlEnv]: upstreamProxyUrl } : {})
+  };
   const builtinToolArtifacts = await fusionBuiltinToolArtifacts(
     virtualModelProfiles,
     coreEndpoint,

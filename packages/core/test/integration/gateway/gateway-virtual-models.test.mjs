@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { PassThrough, Readable } from "node:stream";
 import test from "node:test";
+import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
+import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config-compiler.ts";
+import { resolveUndiciProxyAgentModule } from "@llmr/core/gateway/core-runtime/supervisor.ts";
 import { createHostedWebSearchProtocolContext } from "@llmr/core/gateway/features/hosted-web-search/index.ts";
 import {
   fusionFallbackToolDefinitions,
@@ -357,6 +360,33 @@ test("gateway config passes proxy preload to Fusion built-in MCP runtimes", asyn
   assert.equal(server.env.LLMR_UNDICI_MODULE, proxyEnv.LLMR_UNDICI_MODULE);
   assert.equal(server.env.LLMR_FUSION_USAGE_SYNC_ENDPOINT, undefined);
   assert.equal(server.env.TAVILY_API_KEY, "tavily-key");
+});
+
+test("compiled Fusion built-in MCP runtimes load the fetch preload with no proxy set", async () => {
+  const config = createDefaultAppConfig();
+  config.virtualModelProfiles = [
+    {
+      enabled: true,
+      id: "fusion-tavily",
+      key: "fusion-tavily",
+      metadata: {
+        fusionWebSearch: {
+          env: { TAVILY_API_KEY: "tavily-key" },
+          provider: "tavily",
+          toolName: "tavily_web_search"
+        }
+      }
+    }
+  ];
+
+  const compiled = await compileCoreGatewayConfig(config, "raw-trace-token", "billing-token", "core-token");
+  const server = compiled.agent.mcpServers.find((item) => item.name === "fusion-web-search-fusion-tavily");
+
+  assert.ok(server);
+  assert.equal(server.args[0], "--require");
+  assert.equal(server.args[1].endsWith("gateway-proxy-preload.cjs"), true);
+  assert.equal(server.env.LLMR_UNDICI_MODULE, resolveUndiciProxyAgentModule());
+  assert.equal(server.env.CCR_UPSTREAM_PROXY_URL, undefined);
 });
 
 test("gateway ignores non-Gemini capabilities on Gemini preset providers", () => {

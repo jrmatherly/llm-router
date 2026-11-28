@@ -63,7 +63,7 @@ export function spawnGatewayProcess(
   const nodeRuntime = resolveGatewayNodeRuntime();
   const env = createGatewayProcessEnv(config, upstreamProxyUrl, runtimeId, coreAuthToken, nodeRuntime.electronRunAsNode);
   const gatewayBootstrapEntry = resolveGatewayBootstrapEntry();
-  const args = [gatewayBootstrapEntry];
+  const args = ["--require", writeGatewayFetchPreloadFile(), gatewayBootstrapEntry];
   const child = spawn(nodeRuntime.command, args, {
     cwd: CONFIGDIR,
     env,
@@ -418,6 +418,12 @@ function createGatewayProcessEnv(
   env.NO_PROXY = noProxy;
   env.no_proxy = noProxy;
 
+  try {
+    env.LLMR_UNDICI_MODULE = resolveUndiciProxyAgentModule();
+  } catch {
+    // Without the module the preload leaves fetch alone.
+  }
+
   if (!upstreamProxyUrl) {
     return env;
   }
@@ -589,11 +595,13 @@ function gatewayFetchPreloadScript(): string {
     "const rawTimeout = process.env.LLMR_UPSTREAM_TIMEOUT_MS;",
     "const parsedTimeout = rawTimeout === undefined || rawTimeout === '' ? NaN : Number(rawTimeout);",
     "const hasTimeout = Number.isFinite(parsedTimeout) && parsedTimeout >= 0;",
-    "if ((up || hasTimeout) && um) {",
+    "if (um) {",
+    // The preload runs in every child; a module that fails to load must leave fetch alone rather than exit the child.
+    "  try {",
     "  const { Agent, ProxyAgent, fetch: bundledFetch } = require(um);",
-    // undici 8 defaults to HTTP/2 over TLS; keep the fusion MCP servers on HTTP/1.1, direct or through the proxy.
+    // undici 8 and Node 26's fetch default to HTTP/2 over TLS; keep the children's own fetch on HTTP/1.1, direct or through the proxy.
     "  const dispatcherOptions = Object.assign({ allowH2: false }, hasTimeout ? { headersTimeout: Math.trunc(parsedTimeout), bodyTimeout: Math.trunc(parsedTimeout) } : {});",
-    "  const directAgent = hasTimeout ? new Agent(dispatcherOptions) : undefined;",
+    "  const directAgent = new Agent(dispatcherOptions);",
     "  const proxyAgent = up ? new ProxyAgent(Object.assign({ uri: up }, dispatcherOptions)) : undefined;",
     "  const realFetch = globalThis.fetch.bind(globalThis);",
     // The injected Agent/ProxyAgent come from the bundled undici module, so
@@ -636,12 +644,12 @@ function gatewayFetchPreloadScript(): string {
     "  const patched = function(input, init) {",
     "    if (init && init.dispatcher) return realFetch(input, init);",
     "    const dispatcher = dispatcherFor(input);",
-    "    if (!dispatcher) return realFetch(input, init);",
     "    return bundledFetch(input, Object.assign({}, init, { dispatcher }));",
     "  };",
     "  if (Object.getOwnPropertyDescriptor(globalThis, 'fetch')?.writable) {",
     "    globalThis.fetch = patched;",
     "  }",
+    "  } catch {}",
     "}"
   ].join("\n");
 }
