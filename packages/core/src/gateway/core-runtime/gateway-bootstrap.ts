@@ -1,5 +1,7 @@
+import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
+import type { Duplex } from "node:stream";
 
 type GatewayStartMessage = {
   config: Record<string, unknown>;
@@ -15,12 +17,13 @@ type MutableFs = {
   writeFileSync: (file: unknown, data: unknown, options?: unknown) => void;
 };
 
-type ClosableGateway = { close: () => Promise<unknown> };
+type ClosableGateway = { close: () => Promise<unknown>; server: Server };
 
 const requireFromHere = createRequire(__filename);
 const virtualConfigPath = path.resolve(process.cwd(), `.llmr-gateway-config-${process.pid}`);
 const gatewayStopGraceMs = 2000;
 let gatewayServer: ClosableGateway | undefined;
+const upgradedSockets = new Set<Duplex>();
 let started = false;
 let stopping = false;
 
@@ -67,8 +70,14 @@ function captureGatewayServer(gatewayEntry: string): void {
   if (!cached) return;
   // Fastify closes its listener before it runs the gateway's onClose hooks, so an open connection would hold the trace drain.
   const wrapped = Object.assign((options?: Record<string, unknown>) => {
-    gatewayServer = createServer({ ...options, forceCloseConnections: true });
-    return gatewayServer;
+    const server = createServer({ ...options, forceCloseConnections: true });
+    // forceCloseConnections skips upgraded sockets, so an open WebSocket would hold close() until the grace ran out.
+    server.server.on("upgrade", (_request, socket: Duplex) => {
+      upgradedSockets.add(socket);
+      socket.once("close", () => upgradedSockets.delete(socket));
+    });
+    gatewayServer = server;
+    return server;
   }, createServer, {});
   Object.assign(wrapped, { default: wrapped, fastify: wrapped });
   cached.exports = wrapped;
@@ -82,6 +91,7 @@ function stopGatewayProcess(): void {
     return;
   }
   setTimeout(() => process.exit(0), gatewayStopGraceMs).unref();
+  for (const socket of upgradedSockets) socket.destroy();
   gatewayServer.close().then(() => process.exit(0), () => process.exit(0));
 }
 
