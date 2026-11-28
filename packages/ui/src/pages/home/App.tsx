@@ -730,8 +730,8 @@ function App() {
     [agentAnalysisEnabled, networkCaptureEnabled]
   );
   const autoSaveRequestId = useRef(0);
-  const autoSaveTimer = useRef<number>();
-  const explicitSaveKey = useRef<string>();
+  const autoSaveTimer = useRef<number | undefined>(undefined);
+  const explicitSaveKey = useRef<string | undefined>(undefined);
   const explicitConfigSaves = useRef(0);
   const configSaveQueue = useRef(createConfigSaveQueue());
   const apiKeySaveBusy = useRef(false);
@@ -743,7 +743,7 @@ function App() {
   const onboardingProfileDraftSource = useRef("");
   const providerProbeRequestId = useRef(0);
   const providerConnectivityRequestId = useRef(0);
-  const toastTimer = useRef<number>();
+  const toastTimer = useRef<number | undefined>(undefined);
   const failingPolls = useRef(new Set<string>());
 
   const shouldReduceMotion = useReducedMotion();

@@ -356,7 +356,7 @@ export function EndpointTitleBar({
 }) {
   const [open, setOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState("");
-  const copyResetTimer = useRef<number>();
+  const copyResetTimer = useRef<number | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const running = gatewayStatus.state === "running";
   const statusLabel = running ? "running" : "not running";

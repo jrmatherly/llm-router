@@ -1605,7 +1605,7 @@ function useLogBodyWorkerView(
 ): LogBodyPanelView {
   const debouncedQuery = useDebouncedValue(query, logBodyWorkerFilterDebounceMs);
   const latestQueryRef = useRef(debouncedQuery);
-  const workerRef = useRef<Worker>();
+  const workerRef = useRef<Worker | undefined>(undefined);
   const formatRequestIdRef = useRef(0);
   const filterRequestIdRef = useRef(0);
   const [bodyView, setBodyView] = useState<LogBodyPanelView>(() => createInitialLogBodyPanelView(body, bodyKey, mode, query));

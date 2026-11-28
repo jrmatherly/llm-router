@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import {
   AppCopy, AppUpdateStatus, Button, Check, CircleAlert, cn, Dialog, DialogBody,
   DialogContent, DialogFooter, DialogHeader, DialogTitle, Download, LoaderCircle, RefreshCw, X
