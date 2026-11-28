@@ -522,6 +522,13 @@ function resolveGatewayNativeProbeModule(): string | undefined {
   }
 }
 
+const minimumGatewayNodeMajor = 24;
+const gatewayNodeProbeScript = `if (Number(process.versions.node.split(".")[0]) < ${minimumGatewayNodeMajor}) process.exit(1); require(process.argv[1]);`;
+
+export function gatewayNodeProbeScriptForTest(): string {
+  return gatewayNodeProbeScript;
+}
+
 function canLoadGatewayNativeProbe(candidate: GatewayNodeRuntime, modulePath: string): boolean {
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (candidate.electronRunAsNode) {
@@ -529,7 +536,7 @@ function canLoadGatewayNativeProbe(candidate: GatewayNodeRuntime, modulePath: st
   } else {
     delete env.ELECTRON_RUN_AS_NODE;
   }
-  const result = spawnSync(candidate.command, ["-e", "require(process.argv[1])", modulePath], {
+  const result = spawnSync(candidate.command, ["-e", gatewayNodeProbeScript, modulePath], {
     cwd: process.cwd(),
     encoding: "utf8",
     env,
