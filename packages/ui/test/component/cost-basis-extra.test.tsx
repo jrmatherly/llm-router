@@ -132,3 +132,10 @@ test("both share cards that print a cost mark an approximate total, and only the
   assert.match(receipt, /<div class="text-\[40px\][^>]*>-<\/div>/);
   assert.match(receipt, /2 requests without a price/);
 });
+
+test("the Overview renders a snapshot that has no price sources", () => {
+  const { priceSources: _omitted, ...older } = usageStats("7d", {});
+  assert.doesNotThrow(() => renderToStaticMarkup(
+    <OverviewView overviewWidgets={[]} providerAccounts={[]} setUsageRange={() => undefined} usageRange="7d" usageStats={older as ReturnType<typeof usageStats>} onWidgetsChange={() => undefined} />
+  ));
+});
