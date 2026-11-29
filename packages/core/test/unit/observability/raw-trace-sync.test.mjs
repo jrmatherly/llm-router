@@ -657,6 +657,104 @@ test("raw trace durable ACK waits for every part fsync and refuses ACK when fsyn
   }
 });
 
+test("raw trace flushes a bundle's part files together", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-parallel-fsync-test-"));
+  const spoolDirectory = path.join(dir, "spool");
+  const bundleDirectory = path.join(spoolDirectory, "bundle");
+  mkdirSync(bundleDirectory, { recursive: true });
+  const parts = ["client_request_metadata", "upstream_request", "upstream_response"].map((partType) => {
+    const filePath = path.join(bundleDirectory, `${partType}.json`);
+    writeFileSync(filePath, "{}");
+    return { filePath, partType, storedBytes: 2 };
+  });
+  let calls = 0;
+  let open = 0;
+  let mostOpenAtOnce = 0;
+  let releaseAll;
+  const allOpen = new Promise((resolve) => {
+    releaseAll = resolve;
+  });
+  const synchronizer = new RawTraceSynchronizer({
+    enqueueUpdate: async () => ({ accepted: false, degraded: false, reason: "record_dropped" }),
+    getConfig: createConfig,
+    spoolDirectory,
+    syncPartFile: async () => {
+      calls += 1;
+      open += 1;
+      mostOpenAtOnce = Math.max(mostOpenAtOnce, open);
+      if (open === parts.length) releaseAll();
+      // Each part is stat-ed before its flush, so a flush held for one tick can end before the last one starts.
+      let fallback;
+      await Promise.race([allOpen, new Promise((resolve) => {
+        fallback = setTimeout(resolve, 2_000);
+      })]);
+      clearTimeout(fallback);
+      open -= 1;
+    }
+  });
+  try {
+    const result = await sendRawTrace(synchronizer, {
+      parts,
+      requestId: "parallel-fsync-bundle",
+      turnKey: "parallel-fsync-request"
+    });
+    assert.equal(result.statusCode, 202);
+    assert.equal(calls, 3);
+    assert.equal(mostOpenAtOnce, 3);
+  } finally {
+    await synchronizer.stop();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+test("raw trace refuses a bundle only after every part's flush has ended", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-settled-fsync-test-"));
+  const spoolDirectory = path.join(dir, "spool");
+  const bundleDirectory = path.join(spoolDirectory, "bundle");
+  mkdirSync(bundleDirectory, { recursive: true });
+  const parts = ["upstream_request", "upstream_response"].map((partType) => {
+    const filePath = path.join(bundleDirectory, `${partType}.json`);
+    writeFileSync(filePath, "{}");
+    return { filePath, partType, storedBytes: 2 };
+  });
+  let slowFlushOpen = false;
+  let releaseSlowFlush;
+  const failed = new Promise((resolve) => {
+    releaseSlowFlush = resolve;
+  });
+  const synchronizer = new RawTraceSynchronizer({
+    enqueueUpdate: async () => ({ accepted: false, degraded: false, reason: "record_dropped" }),
+    getConfig: createConfig,
+    spoolDirectory,
+    syncPartFile: async (filePath) => {
+      if (filePath.endsWith("upstream_response.json")) {
+        setImmediate(releaseSlowFlush);
+        throw new Error("fsync failed in fixture");
+      }
+      slowFlushOpen = true;
+      await failed;
+      // Longer than the refusal takes, so a refusal that does not wait finds this flush open.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      slowFlushOpen = false;
+    }
+  });
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const result = await sendRawTrace(synchronizer, {
+      parts,
+      requestId: "settled-fsync-bundle",
+      turnKey: "settled-fsync-request"
+    });
+    assert.equal(result.statusCode, 503);
+    assert.equal(slowFlushOpen, false);
+  } finally {
+    console.warn = warn;
+    await synchronizer.stop();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
 test("raw trace publishes a fully durable staging directory atomically", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-atomic-publish-test-"));
   const spoolDirectory = path.join(dir, "spool");

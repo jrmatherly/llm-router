@@ -1107,9 +1107,10 @@ async function syncRawTracePartFiles(
   directory: string,
   syncPartFile?: (filePath: string) => Promise<void>
 ): Promise<void> {
-  for (const part of rawTraceManifestParts(manifest)) {
+  // Every flush ends before a failure is reported: the caller moves the folder back, and Windows refuses that while a file in it is open.
+  const flushed = await Promise.allSettled(rawTraceManifestParts(manifest).map(async (part) => {
     const filePath = stringValue(part.filePath);
-    if (!filePath) continue;
+    if (!filePath) return;
     if (pathResolve(dirname(filePath)) !== pathResolve(directory)) {
       throw new Error(`Raw trace part is outside its durable bundle: ${filePath}`);
     }
@@ -1120,7 +1121,9 @@ async function syncRawTracePartFiles(
     }
     if (syncPartFile) await syncPartFile(filePath);
     else await syncFile(filePath);
-  }
+  }));
+  const failed = flushed.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
   await syncDirectory(directory);
 }
 
