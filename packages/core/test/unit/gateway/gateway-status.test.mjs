@@ -14,6 +14,7 @@ import { NO_AVAILABLE_GATEWAY_MODELS_MESSAGE } from "@llmr/core/contracts/app.ts
 import { endpoint } from "@llmr/core/gateway/core-runtime/supervisor.ts";
 import { gatewayService } from "@llmr/core/gateway/service.ts";
 import { mediaService } from "@llmr/core/media/service.ts";
+import { rememberProfileApplyFailures } from "@llmr/core/profiles/apply-failures.ts";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 
 test("gateway endpoints normalize wildcard and IPv6 hosts", () => {
@@ -479,3 +480,15 @@ async function waitForFile(file, timeoutMs = 5000) {
   }
   assert.fail(`Timed out waiting for gateway entry sentinel: ${file}`);
 }
+
+test("the gateway status carries the latest apply's failures and drops the field once there are none", () => {
+  const failed = { client: "codex", enabled: true, message: "refused", ok: false, path: "/x/config.toml" };
+  try {
+    rememberProfileApplyFailures([failed, { client: "pi", enabled: true, message: "fine", ok: true, path: "/x/models.json" }]);
+    assert.deepEqual(gatewayService.getStatus().profileApplyFailures, [failed]);
+    rememberProfileApplyFailures([]);
+    assert.equal(Object.hasOwn(gatewayService.getStatus(), "profileApplyFailures"), false);
+  } finally {
+    rememberProfileApplyFailures([]);
+  }
+});

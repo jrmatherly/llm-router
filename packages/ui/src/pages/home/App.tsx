@@ -37,7 +37,7 @@ import {
 import { preserveEqualPollingSnapshot, startVisiblePolling } from "./shared/polling";
 import { configsEqual, createConfigSaveQueue, mergeSavedApiKeys, reconcileRecoveredProfileConfig, reconcileSavedConfig } from "./shared/config-persistence";
 import { onboardingProfileIndex, withOnboardingProfile } from "./shared/onboarding-profile";
-import { profileStatusNotices } from "./shared/profile-status-notices";
+import { profileErrorText, profileStatusNotices } from "./shared/profile-status-notices";
 import { renameProviderReferences } from "./shared/provider-references";
 import {
   AppDialogStack, FeedbackStack, LightToast, MainLayout, OnboardingLayout, PersistenceFeedback, shouldCheckForUpdateOnOpen
@@ -3125,6 +3125,7 @@ function App() {
   }
 
   function updateProfileItem(index: number, patch: Partial<ProfileConfig>) {
+    setProfileActionError("");
     updateConfig((next) => {
       const profiles = [...next.profile.profiles];
       const current = profiles[index];
@@ -3350,7 +3351,7 @@ function App() {
               profile: {
                 addProfile: openAddProfileDialog,
                 agentOptions: profileAgentOptions,
-                applyError: profileActionError,
+                applyError: profileErrorText(profileActionError, gatewayStatus.profileApplyFailures),
                 copyProfileCliCommand: (index) => void copyProfileCliCommand(index),
                 config: draftConfig,
                 editProfile: openEditProfileDialog,

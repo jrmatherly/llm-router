@@ -34,6 +34,7 @@ import {
 } from "@llmr/core/gateway/core-runtime/router-plugin-contract";
 import { GatewayRequestPipeline } from "@llmr/core/gateway/request/pipeline";
 import { preloadUsagePriceCatalog, resolveRequestPrice } from "@llmr/core/models/pricing-service";
+import { latestProfileApplyFailures } from "@llmr/core/profiles/apply-failures";
 import { GatewayHttpRequestHandler } from "@llmr/core/gateway/http/request-handler";
 import { gatewayRuntimeConfigRevision } from "@llmr/core/gateway/runtime-config-control";
 import { runtimeGatewayConfigSignature } from "@llmr/core/gateway/runtime-change";
@@ -503,9 +504,11 @@ class GatewayService {
   getStatus(): GatewayStatus {
     const refusedForKey = refusedKeyRequests();
     // this.status can hold an earlier getStatus() copy (start() spreads one in), so its refusedForKey gives way to the live one.
-    const { refusedForKey: _stale, ...status } = this.status;
+    const { profileApplyFailures: _staleFailures, refusedForKey: _stale, ...status } = this.status;
+    const applyFailures = latestProfileApplyFailures();
     return {
       ...status,
+      ...(applyFailures.length > 0 ? { profileApplyFailures: applyFailures } : {}),
       networkEndpoints: this.config
         ? gatewayNetworkEndpoints(this.config.gateway.host, this.config.gateway.port)
         : this.status.networkEndpoints,

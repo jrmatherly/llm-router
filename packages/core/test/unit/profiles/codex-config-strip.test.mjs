@@ -4,6 +4,7 @@ import {
   codexProfileTableBody,
   collapseBlankStatements,
   decideCodexRootLines,
+  headerlessCodexProviderTable,
   isManagedCodexConfigContent,
   isRootKeyInsideManagedBlock,
   managedConfiguredModel,
@@ -724,4 +725,17 @@ test("a provider id that only starts with LLMR's id is another table", () => {
   const others = "[model_providers.llm-router2]\nname = \"x\"\n\n[model_providers.llm-router-old]\nname = \"y\"\n";
   assert.equal(removeCodexProviderTable(others, "llm-router"), others);
   assert.equal(readCodexDisplacedConfig(others, ["llm-router"]).providerTables, undefined);
+});
+
+test("a marker after a blank line inside LLMR's table does not keep the blank lines below it", () => {
+  const content = [
+    "approval_policy = \"never\"", "",
+    managedProviderStart, "[model_providers.llm-router]", "name = \"LLM Router\"", "experimental_bearer_token = \"llmr-profile-TEST\"", "",
+    managedProviderEnd, "", "[projects.\"/tmp/own\"]", "trust_level = \"trusted\"", ""
+  ].join("\n");
+  assert.equal(strip(content), "approval_policy = \"never\"\n\n[projects.\"/tmp/own\"]\ntrust_level = \"trusted\"\n");
+});
+
+test("an array of tables of LLMR's provider id is found below other statements", () => {
+  assert.equal(headerlessCodexProviderTable("model = \"o3\"\n\n[[model_providers.llm-router]]\nname = \"Mine\"\n", "llm-router"), "array-of-tables");
 });
