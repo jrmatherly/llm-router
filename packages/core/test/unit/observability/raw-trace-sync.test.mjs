@@ -263,6 +263,8 @@ test("a trace records the developer only when its key is a trusted forwarder", a
     assert.deepEqual(await clientFor(headers, [key("gw", true)]), ["gw", "dev@example.com"]);
     assert.deepEqual(await clientFor(headers, [key("gw", false)]), ["gw", undefined]);
     assert.deepEqual(await clientFor(headers, []), ["Claude", undefined]);
+    assert.deepEqual(await clientFor({ ...headers, "x-llmr-client": "Named" }, []), ["Named", undefined]);
+    assert.deepEqual(await clientFor(headers, [{ ...key("gw", true), name: "Gateway box" }]), ["Gateway box", "dev@example.com"]);
     assert.deepEqual(await clientFor({ ...headers, "x-auth-sub": "profile:codex" }, [key("profile:codex", true)]), ["profile:codex", undefined]);
     const { "x-auth-sub": _sub, ...withoutKey } = headers;
     assert.deepEqual(await clientFor({ ...withoutKey, "x-llmr-client": "Spoof" }, [key("gw", true)]), ["Claude", undefined]);
