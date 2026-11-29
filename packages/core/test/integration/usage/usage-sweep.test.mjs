@@ -158,6 +158,24 @@ test("a usage database made before the service_tier column gains it, and its old
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+test("the raw trace's tier reaches a usage row the client's translated reply left without one, and never replaces a stored tier", async () => {
+  const { dir, query, store } = open("llmr-usage-sweep-trace-tier-", { priceCatalogNeedsRefresh: () => false });
+  try {
+    const capture = (requestId, bodyText) => ({ bodyText, config: { Providers: [] }, durationMs: 1, fallbackModel: "known-model", method: "POST", path: "/v1/messages", price, providerName: "alpha", requestId, responseHeaders: new Headers(), statusCode: 200 });
+    const upstream = (tier) => JSON.stringify({ model: "known-model", service_tier: tier, usage: { completion_tokens: 1, prompt_tokens: 10 } });
+    await store.recordCapture(capture("translated", JSON.stringify({ model: "known-model", type: "message", usage: { input_tokens: 10, output_tokens: 1 } })));
+    await store.recordCapture(capture("stored", upstream("flex")));
+    assert.equal((await store.getStats("24h", { includeProxy: true })).totals.estimatedCostUsd, 1);
+    await store.recordCaptureIfMissing(capture("translated", upstream("priority")));
+    await store.recordCaptureIfMissing(capture("stored", upstream("priority")));
+    assert.deepEqual(query("SELECT request_id, service_tier, cost_usd, cost_source FROM usage_events ORDER BY id"), [
+      { cost_source: "litellm", cost_usd: 1, request_id: "translated", service_tier: "priority" },
+      { cost_source: "litellm", cost_usd: 1, request_id: "stored", service_tier: "flex" }
+    ]);
+    assert.equal((await store.getStats("24h", { includeProxy: true })).totals.estimatedCostUsd, 2);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
 test("a Logs row keeps the tier a response reports, and a trace without one leaves it in place", async () => {
   const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-log-tier-"));
   const logs = new RequestLogStore(path.join(dir, "request-logs.sqlite"));

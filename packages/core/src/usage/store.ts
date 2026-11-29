@@ -464,6 +464,25 @@ export class UsageStore {
     });
   }
 
+  async recordCaptureIfMissing(input: UsageCaptureInput): Promise<void> {
+    const requestId = input.requestId?.trim();
+    if (requestId && await this.hasRequestId(requestId)) {
+      await this.setProviderIfUnknown(requestId, resolveUsagePricingTarget(input.config, input).provider);
+      await this.setServiceTierIfMissing(requestId, extractUsageFromBody(input.bodyText, false)?.serviceTier);
+      return;
+    }
+    await this.recordCapture(input);
+  }
+
+  // The client's body loses the tier when the gateway translates a reply; the raw trace's upstream body keeps it.
+  private async setServiceTierIfMissing(requestId: string, serviceTier: string | undefined): Promise<void> {
+    const tier = normalizeLabel(serviceTier, "");
+    if (!tier) return;
+    const database = await this.getDatabase();
+    const result = database.prepare("UPDATE usage_events SET service_tier = ? WHERE request_id = ? AND service_tier = ''").run(tier, requestId);
+    if (Number(result.changes) > 0) usageEvents.emit("recorded");
+  }
+
   async setProviderIfUnknown(requestId: string, provider: string | undefined): Promise<void> {
     const normalizedRequestId = requestId.trim();
     const normalizedProvider = normalizeLabel(provider, "unknown");
@@ -835,12 +854,7 @@ export async function recordGatewayUsageCapture(input: UsageCaptureInput): Promi
 
 export async function recordGatewayUsageCaptureIfMissing(input: UsageCaptureInput): Promise<void> {
   try {
-    const requestId = input.requestId?.trim();
-    if (requestId && await usageStore.hasRequestId(requestId)) {
-      await usageStore.setProviderIfUnknown(requestId, resolveUsagePricingTarget(input.config, input).provider);
-      return;
-    }
-    await usageStore.recordCapture(input);
+    await usageStore.recordCaptureIfMissing(input);
   } catch (error) {
     console.warn(`[usage] Failed to record usage: ${formatError(error)}`);
   }
