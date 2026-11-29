@@ -1,10 +1,10 @@
 # Final review: program-wide coherence
 
-Unedited report from one read-only pass on 2026-11-16, at commit `136ad730`. It is input to [the audit remediation spec](../../specs/2026-11-16-audit-remediation.md), not a decision record. Its confirmed findings were applied to the plans before they were committed. Paths under `<session scratchpad>` no longer exist.
+Unedited report from one read-only pass on 2026-11-16, at commit `136ad730`. It is input to [the audit remediation spec](../../specs/completed/2026-11-16-audit-remediation.md), not a decision record. Its confirmed findings were applied to the plans before they were committed. Paths under `<session scratchpad>` no longer exist.
 
 ---
 
-Goal: the finished audit-remediation plans validated once more before commit. Lens: program-wide coherence. All paths are under `docs/superpowers/` (`specs/2026-11-16-audit-remediation.md`, `plans/2026-11-16-audit-*.md`).
+Goal: the finished audit-remediation plans validated once more before commit. Lens: program-wide coherence. All paths are under `docs/superpowers/` (`specs/completed/2026-11-16-audit-remediation.md`, `plans/2026-11-16-audit-*.md`).
 
 **Verdict.** The program is coherent (no orphan finding, no cycle, no decision violated), but six cross-plan gaps will cause rework and the index owner list is incomplete.
 

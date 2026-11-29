@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript on Node 24, `node:test` with `node:assert/strict`, esbuild, React for the one UI change.
 
-**Spec:** `docs/superpowers/specs/2026-11-16-audit-remediation.md`
+**Spec:** `docs/superpowers/specs/completed/2026-11-16-audit-remediation.md`
 
 ## Decisions made after the spec
 

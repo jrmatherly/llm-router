@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript 6.0.3, esbuild 0.28.2, `node:test`.
 
-**Spec:** `docs/superpowers/specs/2026-11-16-audit-remediation.md` (findings F-G1 and F-G2, decisions D-7 and D-8).
+**Spec:** `docs/superpowers/specs/completed/2026-11-16-audit-remediation.md` (findings F-G1 and F-G2, decisions D-7 and D-8).
 
 ## Global Constraints
 
@@ -52,7 +52,7 @@ Run on 2026-11-16 at `136ad730` with the repo's own esbuild and TypeScript, agai
 ## ST-1: Move the Codex runtime script into a .cjs source file
 
 **Fixes:** F-G1 (first half)
-**Depends on:** UL-2, for ordering only, as the [program index](../2026-11-16-audit-remediation-index.md) orders it. See the ordering note below.
+**Depends on:** UL-2, for ordering only, as the [program index](2026-11-16-audit-remediation-index.md) orders it. See the ordering note below.
 **Branch:** `refactor/codex-runtime-source-file`
 **Size:** M (7,343 moved lines, about 60 new)
 **Owner steps:** Optional. After the next Windows release build, open `bin\llmr-codex-cli-middleware.js` under the LLMR config directory (`CONFIGDIR`) and confirm it has no carriage returns. Nobody has checked whether the Windows runner checks files out with CRLF.
@@ -509,7 +509,7 @@ Expected: `<N> declarations compared, 0 problems`, with N given in each PR below
 ## ST-3: Extract the shared profile apply helpers
 
 **Fixes:** F-G2 (first of three moves)
-**Depends on:** UL-2, for ordering only, as the [program index](../2026-11-16-audit-remediation-index.md) orders it. UL-1 and UL-2 edit `profiles/service.ts`.
+**Depends on:** UL-2, for ordering only, as the [program index](2026-11-16-audit-remediation-index.md) orders it. UL-1 and UL-2 edit `profiles/service.ts`.
 **Branch:** `refactor/profile-apply-support`
 **Size:** S (25 declarations, 141 lines)
 **Owner steps:** None

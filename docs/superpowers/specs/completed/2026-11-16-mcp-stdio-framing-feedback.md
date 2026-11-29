@@ -47,7 +47,7 @@ Three reviewers on different models tried to break this spec and its plan on 202
 
 | ID | Decision | Status |
 |---|---|---|
-| D-1 | No migration rewrites a saved server's mode. The project has no consumers (decision D-9 of `specs/2026-11-16-audit-remediation.md`). | Standing. |
+| D-1 | No migration rewrites a saved server's mode. The project has no consumers (decision D-9 of `specs/completed/2026-11-16-audit-remediation.md`). | Standing. |
 | D-2 | Option C is rejected. | Decided by the reasoning above; the owner has not objected. |
 | OD-1 | Should every stdio server that LLMR's own clients talk to, user-configured or plugin-supplied, always use newline JSON (option B)? | Yes. Decided by the owner on 2026-11-16. |
 | OD-2 | Should discovery time out sooner than server startup, and after how long (option D)? | Yes, after 60000 ms. Decided by the owner on 2026-11-16. |

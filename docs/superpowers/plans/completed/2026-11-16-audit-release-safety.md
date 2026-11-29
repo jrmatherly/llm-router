@@ -8,7 +8,7 @@
 
 **Tech Stack:** GitHub Actions, `gh` CLI, Node 24, `node:test`, electron-builder, Docker Buildx, Dependabot.
 
-**Spec:** `docs/superpowers/specs/2026-11-16-audit-remediation.md`. This plan fixes F-A1 to F-A13 and the `README.md:216` item of F-B9. The program index is `docs/superpowers/plans/2026-11-16-audit-remediation-index.md`.
+**Spec:** `docs/superpowers/specs/completed/2026-11-16-audit-remediation.md`. This plan fixes F-A1 to F-A13 and the `README.md:216` item of F-B9. The program index is `docs/superpowers/plans/completed/2026-11-16-audit-remediation-index.md`.
 
 ## Global Constraints
 
@@ -924,7 +924,20 @@ Expected: `📚 Build` runs on the PR, because the PR touches `docs/**` and the 
 **Size:** S
 **Owner steps:** every step.
 
-**Status on 2026-11-25, read with `gh api` and `gh secret list`. Two of six are applied.**
+**Status on 2026-11-29, read with `gh api` and `gh secret list`: RS-5 is closed. Five of the six settings are applied and the first was replaced.** The plan moved to `completed/` on the owner's word the same day.
+
+| # | Setting | Read on 2026-11-29 |
+|---|---|---|
+| 1 | Dependabot version updates | Replaced. The owner chose Renovate on 2026-11-27 (PR 187). `renovate.json` does the version updates, `.github/dependabot.yml` has `updates: []`, and no Dependabot PR exists. `automated-security-fixes` reads `false` |
+| 2 | Required checks on `main` | Applied. The ruleset `main: tests must pass` requires `🧪 Unit and architecture`, `🎭 End to end`, `🐳 Docker smoke`, `🧪 Unit (Intel Mac)` and `🧪 Unit (Windows)`, with the Admin bypass unchanged |
+| 3 | SHA pinning for actions | Applied. `sha_pinning_required` is `true` |
+| 4 | Merge methods | Applied. Squash only; merge and rebase read `false` |
+| 5 | Apple signing secrets | Applied. The `release` environment holds the five names behind a `v*` tag policy, and no secret is left at repository level |
+| 6 | Tag ruleset | Applied on the owner's word, 2026-11-27. `tags: only the owner creates or moves a release tag` is active with the rules `creation`, `update`, `deletion` and `non_fast_forward` and the Admin bypass. The `creation` rule is more than this plan asked for |
+
+The steps below keep their text and their boxes as written; the table above is the record. HP-3's copyright line: `LICENSE` carries both lines (`2025 musistudio`, `2026 Jason Matherly`).
+
+**Status on 2026-11-25, read with `gh api` and `gh secret list`. Two of six were applied then.**
 
 | # | Setting | Read on 2026-11-25 |
 |---|---|---|
@@ -948,7 +961,7 @@ The values in the "Now" column were read with `gh api` on 2026-11-16. Run each c
 
 - [ ] **Step 1: Turn on Dependabot version updates**
 
-Run this step only after RS-4 and EU-2 in the [Electron upgrade plan](completed/2026-11-16-audit-electron-upgrade.md) have merged. `.github/dependabot.yml` groups `"*"` with no `ignore`, so an earlier first run would put Electron, better-sqlite3 and the majors the spec defers into one grouped npm PR.
+Run this step only after RS-4 and EU-2 in the [Electron upgrade plan](2026-11-16-audit-electron-upgrade.md) have merged. `.github/dependabot.yml` groups `"*"` with no `ignore`, so an earlier first run would put Electron, better-sqlite3 and the majors the spec defers into one grouped npm PR.
 
 In the browser, open **Settings**, then **Advanced Security**, then **Dependabot**, and select **Enable** beside **Dependabot version updates**. GitHub documents no API for this toggle on a fork.
 

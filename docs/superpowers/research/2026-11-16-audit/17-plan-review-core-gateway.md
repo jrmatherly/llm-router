@@ -1,6 +1,6 @@
 # Plan review: the core gateway plan
 
-Unedited report from one read-only pass on 2026-11-16, at commit `136ad730`. It is input to [the audit remediation spec](../../specs/2026-11-16-audit-remediation.md), not a decision record. Later passes corrected some of its claims; where this report and the spec or a plan disagree, the spec and the plan win. Paths under `<session scratchpad>` no longer exist.
+Unedited report from one read-only pass on 2026-11-16, at commit `136ad730`. It is input to [the audit remediation spec](../../specs/completed/2026-11-16-audit-remediation.md), not a decision record. Later passes corrected some of its claims; where this report and the spec or a plan disagree, the spec and the plan win. Paths under `<session scratchpad>` no longer exist.
 
 ---
 
@@ -62,4 +62,4 @@ Not verified:
 
 Files:
 - `docs/superpowers/plans/completed/2026-11-16-audit-core-gateway.md`
-- `docs/superpowers/plans/2026-11-16-audit-remediation-index.md`
+- `docs/superpowers/plans/completed/2026-11-16-audit-remediation-index.md`

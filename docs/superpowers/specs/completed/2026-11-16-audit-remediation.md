@@ -1,6 +1,6 @@
 # Audit remediation spec
 
-This spec records the project audit of 2026-11-16, the research that followed it, and the decisions Jason made. The plans under `docs/superpowers/plans/2026-11-16-audit-*.md` implement it. Start with the [program index](../plans/2026-11-16-audit-remediation-index.md).
+This spec records the project audit of 2026-11-16, the research that followed it, and the decisions Jason made. The plans under `docs/superpowers/plans/2026-11-16-audit-*.md` implement it. Start with the [program index](../../plans/completed/2026-11-16-audit-remediation-index.md).
 
 ## Goal
 
@@ -11,7 +11,7 @@ Fix the defects, security weaknesses and maintenance costs the audit confirmed, 
 - Base commit `136ad730` (tag `v7.2.1`), CI green.
 - Six read-only audit passes covered dependencies, CI and release, gateway security, core correctness, the desktop app and UI, and tests, guardrails and docs.
 - Ten research passes then settled open questions by reading code, running tools on scratch copies, and checking current primary sources (npm, GitHub, vendor docs) as of 2026-11-16.
-- The unedited reports from every pass are in [`docs/superpowers/research/2026-11-16-audit/`](../research/2026-11-16-audit/). Later passes corrected some of their claims. Where a report and this spec disagree, this spec wins.
+- The unedited reports from every pass are in [`docs/superpowers/research/2026-11-16-audit/`](../../research/2026-11-16-audit). Later passes corrected some of their claims. Where a report and this spec disagree, this spec wins.
 - Nobody ran the repo's test suites or the app during the audit. Behaviour claims come from reading code unless a line says "measured".
 
 Each finding carries a status:

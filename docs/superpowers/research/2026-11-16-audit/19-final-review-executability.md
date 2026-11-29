@@ -1,6 +1,6 @@
 # Final review: executability dry run
 
-Unedited report from one read-only pass on 2026-11-16, at commit `136ad730`. It is input to [the audit remediation spec](../../specs/2026-11-16-audit-remediation.md), not a decision record. Its confirmed findings were applied to the plans before they were committed. Paths under `<session scratchpad>` no longer exist.
+Unedited report from one read-only pass on 2026-11-16, at commit `136ad730`. It is input to [the audit remediation spec](../../specs/completed/2026-11-16-audit-remediation.md), not a decision record. Its confirmed findings were applied to the plans before they were committed. Paths under `<session scratchpad>` no longer exist.
 
 ---
 

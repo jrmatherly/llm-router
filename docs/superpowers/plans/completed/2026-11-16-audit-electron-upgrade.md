@@ -8,7 +8,7 @@
 
 **Tech Stack:** Electron 45, better-sqlite3 13 (N-API), electron-builder 26.18.1, TypeScript, `node:test`, Playwright over CDP.
 
-**Spec:** `docs/superpowers/specs/2026-11-16-audit-remediation.md`. This plan fixes F-D1, F-D2 and F-D3.
+**Spec:** `docs/superpowers/specs/completed/2026-11-16-audit-remediation.md`. This plan fixes F-D1, F-D2 and F-D3.
 
 ## Evidence
 
@@ -64,7 +64,7 @@ Each line names the task that pins it.
 ## EU-1: Move to better-sqlite3 13 and delete the Electron sqlite sidecar
 
 - **Fixes:** F-D2.
-- **Depends on:** RS-1 and RS-2 in the [release safety plan](../2026-11-16-audit-release-safety.md), as the [program index](../2026-11-16-audit-remediation-index.md) orders it. Nothing in the code depends on them. EU-1 changes packaging, and Windows and Linux packaging first run in a release, so that release should go through the draft flow.
+- **Depends on:** RS-1 and RS-2 in the [release safety plan](2026-11-16-audit-release-safety.md), as the [program index](2026-11-16-audit-remediation-index.md) orders it. Nothing in the code depends on them. EU-1 changes packaging, and Windows and Linux packaging first run in a release, so that release should go through the draft flow.
 - **Branch:** `chore/better-sqlite3-13`.
 - **Size:** M.
 - **Owner steps:** Approve `--min-release-age=0` for the one install in Task 1 if work starts before 2026-11-21. Approve the edit to `permissions.deny` in `.claude/settings.json` (Task 4). Run the Windows and Linux packaging checks in Task 5 if a machine is available.
@@ -326,7 +326,7 @@ Delete the whole `permissions` block (lines 3-5). Its two `deny` entries block a
 
 - [ ] **Step 3: `README.md:216`**
 
-Replace only the first sentence with: "Windows app packaging runs on Windows x64 only. The preflight check rejects other hosts." Leave the second sentence alone. Its `windows-latest` wording belongs to RS-4 in the [release safety plan](../2026-11-16-audit-release-safety.md).
+Replace only the first sentence with: "Windows app packaging runs on Windows x64 only. The preflight check rejects other hosts." Leave the second sentence alone. Its `windows-latest` wording belongs to RS-4 in the [release safety plan](2026-11-16-audit-release-safety.md).
 
 - [ ] **Step 4: `main.ts:78`**
 
@@ -398,7 +398,7 @@ On Windows x64: `npm ci && npm run build:app:win`. On Linux x64: `npm ci && npm 
 ## EU-2: Upgrade to Electron 45
 
 - **Fixes:** F-D1, F-D3.
-- **Depends on:** EU-1 (merged). Ship it after RS-1 and RS-2 from the [release safety plan](../2026-11-16-audit-release-safety.md) (see the [program index](../2026-11-16-audit-remediation-index.md)), so the upgrade goes out through a release path that tests what it ships. Nothing in the code depends on them. They are an ordering rule for the release.
+- **Depends on:** EU-1 (merged). Ship it after RS-1 and RS-2 from the [release safety plan](2026-11-16-audit-release-safety.md) (see the [program index](2026-11-16-audit-remediation-index.md)), so the upgrade goes out through a release path that tests what it ships. Nothing in the code depends on them. They are an ordering rule for the release.
 - **Branch:** `chore/electron-45`.
 - **Size:** S.
 - **Owner steps:** Approve `--min-release-age=0` if the chosen Electron patch is younger than 7 days and waiting is not acceptable. Run the Windows and Linux checklists in Task 8.

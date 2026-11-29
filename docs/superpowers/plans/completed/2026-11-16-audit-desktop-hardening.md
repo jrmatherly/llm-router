@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Electron 42, `node:test`, esbuild, a Manifest V3 Chrome extension in plain JavaScript, `tldts` (new, DH-2 only), npm workspaces, Astro for the docs site.
 
-**Spec:** `docs/superpowers/specs/2026-11-16-audit-remediation.md`
+**Spec:** `docs/superpowers/specs/completed/2026-11-16-audit-remediation.md`
 
 ## Global Constraints
 
@@ -34,7 +34,7 @@ Specific to this plan:
 - Electron tests are `*.test.ts` under `packages/electron/test/unit` or `packages/electron/test/integration`. They import sources as `@llmr/electron/main/<file>.ts`.
 - `tsconfig.json` sets `noUnusedLocals`. When a move or a delete leaves a helper or an import unused, delete it. Do not silence the error.
 - DH-1 and DH-2 are independent of each other and can be open at the same time.
-- DH-2 adds one dependency, so it edits `packages/electron/package.json` and `package-lock.json`. DH-3 and EU-1 and EU-2 in the [Electron upgrade plan](2026-11-16-audit-electron-upgrade.md) edit `package.json` and the lockfile too. Do not have DH-3 and an EU PR open at the same time. The [program index](../2026-11-16-audit-remediation-index.md) puts DH-3 after EU-2. When DH-2 meets either of them, merge one, rebase the other, and regenerate the lockfile with `npm install`. Never resolve a lockfile conflict by hand.
+- DH-2 adds one dependency, so it edits `packages/electron/package.json` and `package-lock.json`. DH-3 and EU-1 and EU-2 in the [Electron upgrade plan](2026-11-16-audit-electron-upgrade.md) edit `package.json` and the lockfile too. Do not have DH-3 and an EU PR open at the same time. The [program index](2026-11-16-audit-remediation-index.md) puts DH-3 after EU-2. When DH-2 meets either of them, merge one, rebase the other, and regenerate the lockfile with `npm install`. Never resolve a lockfile conflict by hand.
 
 ## Review Focus
 
@@ -903,7 +903,7 @@ Open the PR from `fix/chrome-login-import-hardening`. Squash-merge title: `fix: 
 ## DH-3: UI dependency cleanup
 
 **Fixes:** F-D9, F-D10, F-D11.
-**Depends on:** EU-2, for ordering only, as the [program index](../2026-11-16-audit-remediation-index.md) orders it. Nothing in the code depends on it. DH-3 and the EU PRs both edit `package.json` and `package-lock.json`, so they must not be open at the same time. Branch DH-3 from the `main` that contains EU-2.
+**Depends on:** EU-2, for ordering only, as the [program index](2026-11-16-audit-remediation-index.md) orders it. Nothing in the code depends on it. DH-3 and the EU PRs both edit `package.json` and `package-lock.json`, so they must not be open at the same time. Branch DH-3 from the `main` that contains EU-2.
 **Branch:** `chore/ui-dependency-cleanup`
 **Size:** S
 **Owner steps:** None.

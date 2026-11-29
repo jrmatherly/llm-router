@@ -15,7 +15,7 @@ Checked that day at `main` `b504d153` against GitHub's list of merged PRs and th
 - **Merged.** 18 of the 19 batches, both Windows PRs, and three PRs of test faults outside the batches (163, 165, 179). The Tests run for `b504d153` passed, Windows and the Intel Mac included (read).
 - **Released on 2026-11-27 as `v9.1.0`** (`6596e807`), with PRs 149 to 181: the batches below, six of the seven pre-release fixes (PR 180) and the cost label (PR 181). The line that follows is the state before that release. Before it: none of it was released. The last release is `v9.0.0`, cut on 2026-11-24 with PRs up to 148. PRs 149 to 179 are on `main` and in no release, and `main` is 125 commits past the tag (run).
 - **Not merged.** Batch 5. Its fork commit is built and waits on the owner's word, as its row says.
-- **Not built, and not a PR.** Restore Task 9, a prototype with no product code. Pricing Tasks 6 and 8, which wait on the owner's answers to questions 2 and 3 below.
+- **Not built, and not a PR.** Restore Task 9, a prototype with no product code. Pricing Tasks 6 and 8, which waited on the owner's answers to questions 2 and 3 below. *Since: Task 8 is built and merged as PR 213 (`0e00c698`), and Task 6 is closed with its rows by GATE G-2, answered 2026-11-28.*
 - **Findings nobody fixed.** They are listed by PR under "Findings with no task" below. [`2026-11-27-open-findings.md`](2026-11-27-open-findings.md) is the same list as one register, by area, with a proposed disposition for each.
 - **What is left to do**, in order, is in [`2026-11-27-finish-and-release.md`](2026-11-27-finish-and-release.md). That plan takes over from the "Order" and "The end" sections of this file. This file stays as the record of how the batches landed.
 
@@ -78,8 +78,8 @@ Nineteen PRs. The plans hold 49 tasks that are not built: 44 in the nine plans t
 Not a PR:
 
 - **Restore 9**, the Codex token command prototype. It changes no product code. Its result goes to the owner.
-- **Pricing 8**, the service tier price. It waits on the owner's answer in the pricing plan.
-- **Pricing 6**, the cost OpenRouter reports. The gateway fork's usage type has no cost field, so the figure does not reach LLM Router (read in gateway `1.0.22-llmr.4`). It waits on the owner's answer on a fork change.
+- **Pricing 8**, the service tier price. It waited on the owner's answer in the pricing plan. *Since: built and merged as PR 213 (`0e00c698`).*
+- **Pricing 6**, the cost OpenRouter reports. The gateway fork's usage type has no cost field, so the figure does not reach LLM Router (read in gateway `1.0.22-llmr.4`). It waited on the owner's answer on a fork change. *Since: closed by GATE G-2, answered 2026-11-28.*
 
 ## After the release
 
@@ -298,6 +298,6 @@ Four older plans sat in this folder and were not ordered here. None holds a code
 
 - **The v8 plan** is in [`completed/`](completed/2026-11-21-v8-clean-vm-fixes.md). Every code task is merged and released. Its VM checks are a line of the end pass above, and its Open items became the backlog plans this file batches.
 - **The audit program's hygiene and upstream leftovers plans** are in `completed/`. Their five PRs (69, 70, 71, 90, 91) are merged, read from GitHub.
-- **The audit program's release safety plan** stays open for RS-5, which is repository settings and not a PR. Its PRs 64 to 67 are merged. Four of RS-5's six settings are not applied, read from the GitHub API: Dependabot version updates, SHA pinning for actions, squash-only merges and the tag ruleset. They are the owner's steps and gate nothing here.
+- **The audit program's release safety plan** stays open for RS-5, which is repository settings and not a PR. Its PRs 64 to 67 are merged. Four of RS-5's six settings are not applied, read from the GitHub API: Dependabot version updates, SHA pinning for actions, squash-only merges and the tag ruleset. They are the owner's steps and gate nothing here. *Since: RS-5 is closed. Read on 2026-11-29, SHA pinning, squash-only merges and the tag ruleset are applied and Renovate replaced Dependabot; the plan is in `completed/`.*
 - **Four plans of this program moved to `completed/` on 2026-11-27**, every task of each being merged: the keys plan (PRs 149 to 151, 153, 154 and batch 1), the VM findings plan (PRs 152, 155 and batches 1 and 2), the pass-through plan (PR 146, released in 9.0.0) and its follow-ups plan (PRs 147 and 148, released in 9.0.0, and batch 2). Their VM checks are lines of the end pass. Still in this folder, each with something not built: the harness plan (Task 5), the restore plan (Task 9), the pricing plan (Tasks 6 and 8), and gateway phase 1. The gateway phase 0 plan is built in full (PRs 160 and 174) and moved to `completed/` on 2026-11-28, once its status line was corrected.
 - **The audit program's index** stays with it. Its list "Steps only the owner can do" holds manual checks and release notes that nobody has recorded as done. Which of them the owner ran was not checked.
