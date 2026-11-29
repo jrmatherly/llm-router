@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -4483,9 +4483,9 @@ test("restoring a Codex config whose LLMR markers were deleted by hand still rem
   });
 });
 
-// The record is keyed by the path in lower case on Windows, where two spellings name one file.
+// The record is keyed by the folder's real path, and in lower case on Windows, where two spellings name one file.
 function codexRecordedPath(codexConfigFile) {
-  const resolved = path.resolve(codexConfigFile);
+  const resolved = path.join(realpathSync(path.dirname(path.resolve(codexConfigFile))), path.basename(codexConfigFile));
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
@@ -8881,5 +8881,30 @@ test("a Codex config.toml the user deleted during the takeover comes back from i
   }, ({ codexDir }) => {
     mkdirSync(codexDir, { recursive: true });
     writeFileSync(path.join(codexDir, "config.toml"), original);
+  });
+});
+
+test("a config deleted during a takeover comes back when the profile is switched off through a linked folder", { skip: process.platform === "win32" || !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = `${JSON.stringify({ theme: "dark" }, null, 2)}\n`;
+  await withProviderJsonRoot(async (root) => {
+    const real = path.join(root, "real");
+    const link = path.join(root, "link");
+    mkdirSync(real);
+    symlinkSync(real, link);
+    const file = path.join(real, "opencode.jsonc");
+    const linked = path.join(link, "opencode.jsonc");
+    writeFileSync(file, original);
+    const run = (configFile, enabled) => {
+      const profile = { ...providerJsonProfile("opencode", configFile), enabled };
+      return applyProfileRuntimeConfig(providerJsonConfig([profile]), profile, providerJsonKey);
+    };
+    run(file, true);
+    assert.equal(run(linked, false).ok, true);
+    assert.equal(readFileSync(file, "utf8"), original);
+    run(file, true);
+    rmSync(file);
+    assert.equal(run(linked, false).ok, true);
+    assert.equal(existsSync(file), true, "the original comes back");
+    assert.equal(readFileSync(file, "utf8"), original);
   });
 });

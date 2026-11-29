@@ -813,7 +813,7 @@ function applyCodexProfile(config: AppConfig, profile: ProfileConfig, token: str
       mkdirSync(path.dirname(recordFile), { recursive: true });
       writeFileAtomic(recordFile, `${JSON.stringify({
         edited: previous ? previous.edited || sha256Hex(source) !== previous.sha256 : sourceManaged,
-        file: normalizedFileKey(configFile),
+        file: recordFileKey(configFile),
         ...built.written,
         sha256: sha256Hex(nextConfig)
       } satisfies CodexWrittenRecord, null, 2)}\n`, { mode: privateFileMode });
@@ -1658,7 +1658,7 @@ function writeConfigRecord(file: string, source: string | undefined, sourceManag
   mkdirSync(path.dirname(recordFile), { recursive: true });
   writeFileAtomic(recordFile, `${JSON.stringify({
     edited: previous ? previous.edited || sha256Hex(source ?? "") !== previous.sha256 : sourceManaged,
-    file: normalizedFileKey(file),
+    file: recordFileKey(file),
     sha256: sha256Hex(readFileSync(file, "utf8"))
   } satisfies CodexWrittenRecord, null, 2)}\n`, { mode: privateFileMode });
 }
@@ -1714,8 +1714,18 @@ function isAsWritten(record: CodexWrittenRecord | undefined, content: string): b
   return record !== undefined && !record.edited && record.sha256 === sha256Hex(content);
 }
 
+// By the folder's real path, so a linked folder names one record. A linked file keeps its own path: deleting the link is deleting that file.
+function recordFileKey(file: string): string {
+  const resolved = path.resolve(file);
+  try {
+    return normalizedFileKey(path.join(realpathSync(path.dirname(resolved)), path.basename(resolved)));
+  } catch {
+    return normalizedFileKey(resolved);
+  }
+}
+
 function codexWrittenRecordFile(file: string): string {
-  const key = createHash("sha256").update(normalizedFileKey(file)).digest("hex").slice(0, 16);
+  const key = createHash("sha256").update(recordFileKey(file)).digest("hex").slice(0, 16);
   return path.join(CONFIGDIR, "agent-config-state", key, "written.json");
 }
 
@@ -1724,7 +1734,7 @@ function readCodexWrittenRecord(file: string): CodexWrittenRecord | undefined {
   const record = readJsonObject(codexWrittenRecordFile(file));
   const optionalLine = (value: unknown) => value === undefined || typeof value === "string";
   return typeof record.edited === "boolean" &&
-    record.file === normalizedFileKey(file) &&
+    record.file === recordFileKey(file) &&
     typeof record.sha256 === "string" &&
     optionalLine(record.modelLine) &&
     optionalLine(record.showAllSessionsLine)
