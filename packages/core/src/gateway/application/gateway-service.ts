@@ -19,7 +19,7 @@ import { closeServer, formatError, sendGatewayError } from "@llmr/core/gateway/h
 import { RawTraceSynchronizer, shouldRecordRequestLogs } from "@llmr/core/observability/raw-trace-sync";
 import { enqueueGatewayRequestLogPrices } from "@llmr/core/observability/request-log-store";
 import { GatewayBillingSynchronizer } from "@llmr/core/usage/billing-sync";
-import { connectUsagePricing } from "@llmr/core/usage/store";
+import { connectUsagePricing, retryUnlistedUsagePrices } from "@llmr/core/usage/store";
 import { assertLoopbackCoreHost, endpoint, formatCoreGatewayChildExit, gatewayNetworkEndpoints, gatewayRuntimeSupportsRouterPlugin, generateCoreGatewayAuthToken, isCoreGatewayHealthy, loopbackCoreHostError, removeManagedCoreGatewayMarker, shouldRunGatewayRuntime, shouldRunUnifiedServer, spawnGatewayProcess, stopGatewayChild, stopPreviousManagedCoreGateway, waitForCoreGatewayStop, waitForManagedCoreGatewayReady, writeManagedCoreGatewayMarker } from "@llmr/core/gateway/core-runtime/supervisor";
 import { coreGatewayAuthHeader } from "@llmr/core/gateway/internal/shared";
 import { foldChildRefusedKeyRequests, mergeChildRefusedKeyRequests, refusedKeyRequests } from "@llmr/core/gateway/auth/refused-key-requests";
@@ -525,6 +525,7 @@ class GatewayService {
   private holdConfig(config: AppConfig): void {
     this.config = config;
     this.runtimeConfigSignature = runtimeGatewayConfigSignature(config);
+    retryUnlistedUsagePrices();
   }
 
   async updateConfig(config: AppConfig): Promise<void> {

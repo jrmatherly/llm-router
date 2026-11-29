@@ -1072,3 +1072,33 @@ test("a retry the log refuses part way resumes at the refused page: no row read 
     assert.deepEqual(resolved, { listed: 1_200, never: 501, waiting: 1_000 }, "a sweep after the retry finished reads no marked row");
   } finally { console.warn = warn; removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
+
+test("a change to the user's prices has the next read retry the rows no catalog listed, once", async () => {
+  const { dir, row, store } = open("llmr-usage-sweep-unlisted-user-price-", { priceCatalogNeedsRefresh: () => false, priceCatalogVersion: () => "only" });
+  try {
+    const userPrice = { price: { pricing: { inputUsdPerMillionTokens: 100_000, outputUsdPerMillionTokens: 0 }, source: "custom" }, state: "priced" };
+    let priced = false;
+    let resolved = 0;
+    store.connectPricing({
+      enqueueRequestLogPrices: () => undefined,
+      resolvePrice: (_provider, model) => {
+        resolved += 1;
+        return priced && model === "private-model" ? userPrice : { state: "unpriced" };
+      }
+    });
+    await store.record({ ...event, model: "private-model", price: { state: "unpriced" }, requestId: "private" });
+    await store.record({ ...event, model: "other-model", price: { state: "unpriced" }, requestId: "other" });
+    await store.getStats("24h");
+    await settle();
+    assert.equal(resolved, 0, "with the same catalog no read retries a marked row");
+    priced = true;
+    store.retryUnlistedPrices();
+    await store.getStats("24h");
+    await until(() => row("private").cost_usd !== null);
+    await settle();
+    assert.deepEqual([resolved, row("private"), row("other")], [2, { cost_source: "custom", cost_usd: 1 }, { cost_source: "unpriced", cost_usd: null }]);
+    await store.getStats("24h");
+    await settle();
+    assert.equal(resolved, 2, "the next read does not retry them again");
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});

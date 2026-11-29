@@ -199,7 +199,7 @@ export class UsageStore {
   private requestLogBackfillFailureLogged = false;
   private requestLogBackfillRetryAt = 0;
   // The retry of the rows no catalog listed, for one catalog version: every marked row at or above `before` has been read. A refused page leaves it in place, so the next sweep resumes there. It starts at the version the process starts with, so only a load retries them.
-  private unlistedRetry: { before: number; version: string };
+  private unlistedRetry: { before: number; version: string | undefined };
 
   constructor(private readonly dbFile: string, options: UsageStoreOptions = {}) {
     this.estimateCost = options.estimateCost ?? estimateUsageCost;
@@ -212,6 +212,11 @@ export class UsageStore {
 
   connectPricing(dependencies: UsagePricingConnection): void {
     this.pricing = dependencies;
+  }
+
+  // A config can add the user's price for a model no catalog listed, so the next read retries those rows.
+  retryUnlistedPrices(): void {
+    this.unlistedRetry = { before: 0, version: undefined };
   }
 
   async record(event: UsageEventInput): Promise<void> {
@@ -772,6 +777,10 @@ export const usageStore = new UsageStore(USAGE_DB_FILE, { requestLogDbFile: REQU
 
 export function connectUsagePricing(dependencies: Parameters<UsageStore["connectPricing"]>[0]): void {
   usageStore.connectPricing(dependencies);
+}
+
+export function retryUnlistedUsagePrices(): void {
+  usageStore.retryUnlistedPrices();
 }
 
 export function onUsageRecorded(listener: () => void): () => void {
