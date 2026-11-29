@@ -168,3 +168,15 @@ test("a script rule's result that names the Claude login provider is not applied
   assert.deepEqual({ matched: testedDrop.matched, ok: testedDrop.ok }, { matched: true, ok: false });
   assert.deepEqual(testedDrop.diagnostics.map((diagnostic) => diagnostic.code), ["claude-login-target"]);
 });
+
+test("the Routing page is given the compile's diagnostics, whatever their code", () => {
+  const diagnostics = gatewayService.routeDiagnostics(loginConfig((config) => {
+    config.Router.rules = [rule("claude-code-api/claude-sonnet-5"), rule("Provider/missing", { id: "to-missing", name: "To missing" })];
+    config.Router.fallback = chain(loginTarget);
+  }));
+  assert.deepEqual(diagnostics.map(({ code, ruleId, source }) => ({ code, ruleId, source })), [
+    { code: "claude-login-target", ruleId: "to-target", source: "rule" },
+    { code: "rule-model-not-configured", ruleId: "to-missing", source: "rule" },
+    { code: "claude-login-target", ruleId: undefined, source: "default" }
+  ]);
+});

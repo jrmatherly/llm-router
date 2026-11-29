@@ -43,7 +43,7 @@ test("the fallback picker leaves the Claude login provider out", () => {
   const fallback = { mode: "model-chain" as const, models: [], retryCount: 0 };
   const base = appConfigFixture();
   const view = renderToStaticMarkup(
-    <RoutingView addRule={() => undefined} config={{ ...base, Providers: providers, Router: { ...base.Router, fallback }, providerPlugins }} editRule={() => undefined} moveRule={() => undefined} providers={providers} removeRule={() => undefined} updateFallback={() => undefined} updateRule={() => undefined} />
+    <RoutingView addRule={() => undefined} config={{ ...base, Providers: providers, Router: { ...base.Router, fallback }, providerPlugins }} diagnostics={[]} editRule={() => undefined} moveRule={() => undefined} providers={providers} removeRule={() => undefined} updateFallback={() => undefined} updateRule={() => undefined} />
   );
   assert.match(view, /Fixture\/first-model/);
   assert.doesNotMatch(view, /Claude Code API\/claude-sonnet-5/);
@@ -117,4 +117,22 @@ test("a script test that matched with a fallback target skipped shows the match,
   assert.match(fine, />Matched · 3ms\n\{\n {2}&quot;model&quot;: &quot;Provider\/spare&quot;\n\}<\/pre>$/);
   assert.match(fine, /emerald/);
   assert.doesNotMatch(fine, /amber|destructive/);
+});
+
+test("the Routing page shows each diagnostic under its rule or under the default chain, whatever its code", () => {
+  const base = appConfigFixture();
+  const rules = ["a", "b"].map((id) => ({ condition: { left: "request.url", operator: "contains" as const, right: "/v1" }, enabled: true, id, name: id, rewrites: [], type: "condition" as const }));
+  const view = renderToStaticMarkup(
+    <RoutingView addRule={() => undefined} config={{ ...base, Router: { ...base.Router, rules } }} diagnostics={[
+      { code: "claude-login-target", message: "Rule a is off.", ruleId: "a", source: "rule" },
+      { code: "rule-model-not-configured", message: "Rule a has no such model.", ruleId: "a", source: "rule" },
+      { code: "claude-login-target", message: "A default target is skipped.", source: "default" },
+      { code: "claude-login-target", message: "A profile route is off.", ruleId: "a", source: "profile" }
+    ]} editRule={() => undefined} moveRule={() => undefined} providers={[]} removeRule={() => undefined} updateFallback={() => undefined} updateRule={() => undefined} />
+  );
+  const at = (text: string) => view.indexOf(text);
+  assert.equal(view.match(/Rule a is off\./g)?.length, 1);
+  assert.ok(at("Default on failure") < at("A default target is skipped.") && at("A default target is skipped.") < at("Router: a"), "the default chain's note sits under its control, above the rules");
+  assert.ok(at("Router: a") < at("Rule a is off.") && at("Rule a is off.") < at("Rule a has no such model.") && at("Rule a has no such model.") < at("Router: b"), "both of rule a's notes sit in its row, above rule b");
+  assert.doesNotMatch(view, /A profile route is off/);
 });

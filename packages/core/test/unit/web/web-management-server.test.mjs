@@ -412,6 +412,26 @@ test("web RPC routes the Claude apps gateway login triplet", async () => {
   }
 });
 
+test("web RPC answers routeDiagnostics with the routing compile's diagnostics for the config it is sent", async () => {
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const config = {
+      Providers: [{ id: "provider", models: ["native"], name: "Provider", type: "anthropic_messages" }],
+      Router: {
+        fallback: { mode: "off", models: [], retryCount: 0 },
+        rules: [{ condition: { left: "request.url", operator: "contains", right: "/v1" }, enabled: true, id: "to-missing", name: "To missing", rewrites: [{ key: "request.body.model", operation: "set", value: "Provider/missing" }], type: "condition" }]
+      }
+    };
+    const payload = await rpc(runtime.url, authToken, "routeDiagnostics", [config]);
+    assert.equal(payload.ok, true);
+    assert.deepEqual(payload.value, [{ code: "rule-model-not-configured", message: 'Router rule "To missing" references unconfigured model "Provider/missing".', model: "Provider/missing", ruleId: "to-missing", source: "rule" }]);
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("startGateway reuses an already healthy LLMR gateway on the configured port", async () => {
   const { loadAppConfig, saveAppConfig } = await import("@llmr/core/config/config.ts");
   const { gatewayRuntimeConfigRevision } = await import("@llmr/core/gateway/runtime-config-control.ts");

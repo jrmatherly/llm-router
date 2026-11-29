@@ -306,6 +306,9 @@ handle(IPC_CHANNELS.appResetCodexRateLimitCredit, (_event, request: ProviderAcco
 handle(IPC_CHANNELS.appResetOverviewStatistics, () => {
   return resetOverviewStatistics();
 });
+handle(IPC_CHANNELS.appRouteDiagnostics, (_event, config: AppConfig) => {
+  return gatewayService.routeDiagnostics(config);
+});
 handle(IPC_CHANNELS.appTestProviderAccountConnector, (_event, request: ProviderAccountTestRequest) => {
   return testProviderAccountConnector(request);
 });

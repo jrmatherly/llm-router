@@ -41,6 +41,7 @@ import { runtimeGatewayConfigSignature } from "@llmr/core/gateway/runtime-change
 import { RouteScriptRuntime } from "@llmr/core/routing/route-script-runtime";
 import { buildRouteScriptInput } from "@llmr/core/routing/route-script-context";
 import { compileRouterConfig } from "@llmr/core/routing/config-compiler";
+import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 import { normalizeRouteScriptResult, scriptResultPreview } from "@llmr/core/routing/route-script-result";
 import { mediaService } from "@llmr/core/media/service";
 import { mediaToolsGatewayEndpoint } from "@llmr/core/mcp/grok-media-config";
@@ -566,6 +567,10 @@ class GatewayService {
       networkEndpoints: gatewayNetworkEndpoints(config.gateway.host, config.gateway.port)
     };
     this.sendCoreGatewayLiveTokenRateConfig(config.trayShowTokenRate);
+  }
+
+  routeDiagnostics(config: AppConfig): RouteDiagnostic[] {
+    return compileRouterConfig(config).diagnostics;
   }
 
   validateRouteScript(request: RouteScriptValidationRequest): Promise<RouteScriptValidationResult> {

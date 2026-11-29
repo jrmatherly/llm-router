@@ -18,6 +18,7 @@ import {
   type RouteScriptTestResult,
   type RouterRuleScript
 } from "@llmr/core/contracts/app";
+import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 
 type RouteScriptMessageState = { ok: boolean; text: string; warning?: boolean };
 
@@ -39,9 +40,19 @@ export function RouteScriptMessage({ message }: { message: RouteScriptMessageSta
   );
 }
 
+function RouteDiagnosticNotes({ diagnostics }: { diagnostics: RouteDiagnostic[] }) {
+  return diagnostics.map((diagnostic, index) => (
+    <div className="col-span-full mt-1 flex items-start gap-2 text-[11px] leading-4 text-amber-700 dark:text-amber-300" key={`${diagnostic.code}-${index}`}>
+      <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>{diagnostic.message}</span>
+    </div>
+  ));
+}
+
 export function RoutingView({
   addRule,
   config,
+  diagnostics,
   editRule,
   moveRule,
   providers,
@@ -51,6 +62,7 @@ export function RoutingView({
 }: {
   addRule: () => void;
   config: AppConfig;
+  diagnostics: RouteDiagnostic[];
   editRule: (index: number) => void;
   moveRule: (index: number, direction: -1 | 1) => void;
   providers: GatewayProviderConfig[];
@@ -100,6 +112,7 @@ export function RoutingView({
               providerPlugins={config.providerPlugins}
               providers={providers}
             />
+            <RouteDiagnosticNotes diagnostics={diagnostics.filter((diagnostic) => diagnostic.source === "default")} />
           </div>
           {rows.length === 0 ? (
             <div className="m-4 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-10 text-center">
@@ -199,6 +212,7 @@ export function RoutingView({
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
+                      <RouteDiagnosticNotes diagnostics={diagnostics.filter((diagnostic) => diagnostic.source === "rule" && diagnostic.ruleId === row.ruleId)} />
                       </AnimatedListItem>
                     );
                   })}

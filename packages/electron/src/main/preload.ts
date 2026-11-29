@@ -98,6 +98,7 @@ import type {
   UsageStatsSnapshot
 } from "@llmr/core/contracts/app";
 import type { ProviderPreset } from "@llmr/core/providers/presets/types";
+import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 
 function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
   return ipcRenderer.invoke(channel, ...args).catch((error) => {
@@ -180,6 +181,7 @@ contextBridge.exposeInMainWorld("llmr", {
   resetOverviewStatistics: () => invoke(IPC_CHANNELS.appResetOverviewStatistics) as Promise<UsageStatsResetResult>,
   restartGateway: () => invoke(IPC_CHANNELS.appRestartGateway) as Promise<GatewayStatus>,
   restartProxy: () => invoke(IPC_CHANNELS.appRestartProxy) as Promise<ProxyStatus>,
+  routeDiagnostics: (config: AppConfig) => invoke(IPC_CHANNELS.appRouteDiagnostics, config) as Promise<RouteDiagnostic[]>,
   saveApiKeys: (apiKeys: ApiKeyConfig[], base: ApiKeyConfig[]) => invoke(IPC_CHANNELS.appSaveApiKeys, apiKeys, base) as Promise<AppSaveResult>,
   saveConfig: (config: AppConfig, options?: AppSaveConfigOptions) => invoke(IPC_CHANNELS.appSaveConfig, config, options) as Promise<AppSaveResult>,
   selectPluginDirectory: () => invoke(IPC_CHANNELS.appSelectPluginDirectory) as Promise<PluginDirectorySelection | undefined>,

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { RouteDiagnostic } from "@llmr/core/routing/contracts.ts";
 import {
   buildRoutingRuleRows,
   normalizeRouteScriptSampleRequest,
-  normalizeRouterRules
+  normalizeRouterRules,
+  watchRouteDiagnostics
 } from "@llmr/ui/pages/home/shared/routing.ts";
 import {
   createRoutingRuleDraft,
@@ -171,4 +173,30 @@ test("a script rule's unreadable prefilter stays flagged through the editor's co
   assert.equal(rule.conditionInvalid, true);
   assert.equal(normalizeRouterRules([rule])?.[0].conditionInvalid, true);
   assert.equal(routingRuleFromDraft(createRoutingRuleDraftFromRule(rule), [], rule).conditionInvalid, undefined);
+});
+
+test("the Routing page's diagnostics follow the draft config: core's answer is shown, a failed call clears it, and an answer for an older draft is dropped", async () => {
+  const config = appConfigFixture();
+  const note: RouteDiagnostic = { code: "claude-login-target", message: "off", ruleId: "a", source: "rule" };
+  const asked: unknown[] = [];
+  const shown: RouteDiagnostic[][] = [];
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  watchRouteDiagnostics({ routeDiagnostics: async (value) => { asked.push(value); return [note]; } }, config, (diagnostics) => shown.push(diagnostics));
+  await settled();
+  assert.deepEqual(asked, [config]);
+  assert.deepEqual(shown, [[note]]);
+
+  watchRouteDiagnostics({ routeDiagnostics: () => Promise.reject(new Error("gone")) }, config, (diagnostics) => shown.push(diagnostics));
+  await settled();
+  assert.deepEqual(shown, [[note], []]);
+
+  const stop = watchRouteDiagnostics({ routeDiagnostics: async () => [note] }, config, (diagnostics) => shown.push(diagnostics));
+  stop();
+  await settled();
+  assert.equal(shown.length, 2);
+
+  watchRouteDiagnostics(undefined, config, (diagnostics) => shown.push(diagnostics))();
+  await settled();
+  assert.equal(shown.length, 2);
 });
