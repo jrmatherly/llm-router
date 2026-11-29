@@ -2372,6 +2372,7 @@ export type RequestLogEntry = {
   responseBody?: RequestLogBody;
   responseModel?: string;
   responseHeaders: Record<string, string | string[]>;
+  serviceTier?: string;
   statusCode: number;
   streamSpeedSampleStatus?: StreamSpeedSampleStatus;
   tailMs?: number;

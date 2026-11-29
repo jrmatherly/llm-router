@@ -103,6 +103,7 @@ type UsageNumbers = {
 
 type UsageSnapshot = UsageNumbers & {
   model?: string;
+  serviceTier?: string;
 };
 
 type RequestLogUsageContext = {
@@ -725,8 +726,9 @@ export class RequestLogStore {
           stream_metrics_json,
           error,
           forwarded_user_email,
-          forwarded_user_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          forwarded_user_id,
+          service_tier
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       let inserted = false;
@@ -782,7 +784,8 @@ export class RequestLogStore {
           streamMetrics ? JSON.stringify(streamMetrics) : "",
           responseError ?? "",
           input.forwardedUserEmail ?? "",
-          input.forwardedUserId ?? ""
+          input.forwardedUserId ?? "",
+          usage.serviceTier ?? ""
         );
         if (result.changes === 0) return;
         inserted = true;
@@ -998,6 +1001,7 @@ export class RequestLogStore {
         pushValue("total_tokens", totalTokens);
         pushValue("cost_usd", cost?.amountUsd);
         pushValue("cost_source", cost?.source);
+        pushValue("service_tier", usage.serviceTier);
         if (usage.model && !modelFromTrace) {
           pushValue("model", model);
         }
@@ -1141,6 +1145,7 @@ export class RequestLogStore {
             total_tokens,
             cost_usd,
             cost_source,
+            service_tier,
             request_headers,
             response_headers,
             ${requestLogBodyMetadataSelect},
@@ -1308,6 +1313,7 @@ export class RequestLogStore {
             total_tokens,
             cost_usd,
             cost_source,
+            service_tier,
             request_headers,
             response_headers,
             request_body_text,
@@ -1491,7 +1497,8 @@ export class RequestLogStore {
         stream_metrics_json TEXT NOT NULL DEFAULT '',
         error TEXT NOT NULL DEFAULT '',
         forwarded_user_email TEXT NOT NULL DEFAULT '',
-        forwarded_user_id TEXT NOT NULL DEFAULT ''
+        forwarded_user_id TEXT NOT NULL DEFAULT '',
+        service_tier TEXT NOT NULL DEFAULT ''
       );
 
       CREATE TABLE IF NOT EXISTS request_route_traces (
@@ -4680,6 +4687,7 @@ function ensureRequestLogColumns(database: SqlDatabase): boolean {
   addColumn("error", "TEXT NOT NULL DEFAULT ''");
   addColumn("forwarded_user_email", "TEXT NOT NULL DEFAULT ''");
   addColumn("forwarded_user_id", "TEXT NOT NULL DEFAULT ''");
+  addColumn("service_tier", "TEXT NOT NULL DEFAULT ''");
   return needsModelSummaryMigration;
 }
 
@@ -5297,6 +5305,7 @@ function readRequestLogById(database: SqlDatabase, id: number): StoredRequestLog
         total_tokens,
         cost_usd,
         cost_source,
+        service_tier,
         request_headers,
         response_headers,
         request_body_text,
@@ -5391,6 +5400,7 @@ function toRequestLogEntry(row: Record<string, SqlValue>): StoredRequestLogEntry
     responseBody,
     responseHeaders,
     responseModel: normalizeLabel(String(row.response_model ?? ""), ""),
+    ...(row.service_tier ? { serviceTier: String(row.service_tier) } : {}),
     statusCode: normalizeCount(row.status_code),
     ...(streamMetrics ? { streamSpeedSampleStatus: streamMetrics.sampleStatus } : {}),
     ...(streamMetrics?.tailMs !== undefined ? { tailMs: streamMetrics.tailMs } : {}),

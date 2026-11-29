@@ -140,6 +140,48 @@ test("a usage database made before the price_model column gains it, and its old 
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+test("a usage database made before the service_tier column gains it, and its old rows have no tier", async () => {
+  const { dir, file, query } = open("llmr-usage-sweep-old-tier-database-");
+  try {
+    await new UsageStore(file).record({ ...event, requestId: "old" });
+    const legacy = createBetterSqliteDatabase(file);
+    try {
+      legacy.exec("ALTER TABLE usage_events DROP COLUMN service_tier");
+    } finally {
+      legacy.close();
+    }
+    await new UsageStore(file).record({ ...event, requestId: "new", usage: { ...event.usage, serviceTier: "fast" } });
+    assert.deepEqual(query("SELECT request_id, service_tier FROM usage_events ORDER BY id"), [
+      { request_id: "old", service_tier: "" },
+      { request_id: "new", service_tier: "fast" }
+    ]);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a Logs row keeps the tier a response reports, and a trace without one leaves it in place", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-log-tier-"));
+  const logs = new RequestLogStore(path.join(dir, "request-logs.sqlite"));
+  try {
+    const now = new Date().toISOString();
+    const message = (usage) => JSON.stringify({ model: "known-model", type: "message", usage: { input_tokens: 10, output_tokens: 1, ...usage } });
+    const record = (requestId, responseBodyText, sequence) => ({ eventId: requestId, input: { completedAt: now, durationMs: 1, method: "POST", model: "known-model", path: "/v1/messages", providerName: "alpha", requestBody: Buffer.from("{}"), requestHeaders: {}, requestId, responseBodyText, responseHeaders: {}, startedAt: now, statusCode: 200, url: "http://127.0.0.1:3456/v1/messages" }, kind: "record", sequence });
+    await logs.writeBatch([record("fast", message({ speed: "fast" }), 1), record("standard", message({ speed: "standard" }), 2), record("traced", "{}", 3)]);
+    const entries = new Map((await logs.list()).items.map((entry) => [entry.requestId, entry]));
+    assert.equal(entries.get("fast").serviceTier, "fast");
+    assert.equal("serviceTier" in entries.get("standard"), false);
+
+    const tier = async () => (await logs.getDatabase()).prepare("SELECT service_tier FROM request_logs WHERE request_id = 'traced'").get().service_tier;
+    assert.equal(await tier(), "");
+    await logs.writeBatch([{ input: { requestId: "traced", responseBodyText: JSON.stringify({ model: "known-model", service_tier: "priority", usage: { completion_tokens: 1, prompt_tokens: 10 } }) }, kind: "raw-trace-update", sequence: 4 }]);
+    assert.equal(await tier(), "priority");
+    await logs.writeBatch([{ input: { requestId: "traced", responseBodyText: JSON.stringify({ model: "known-model", usage: { completion_tokens: 2, prompt_tokens: 10 } }) }, kind: "raw-trace-update", sequence: 5 }]);
+    assert.equal(await tier(), "priority");
+  } finally {
+    await logs.close();
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+
 test("a waiting request ends with the same cost and source in its usage row and its log row, whichever store hears of the price first", async () => {
   const { dir, row, store } = open("llmr-usage-sweep-both-stores-");
   const logs = new RequestLogStore(path.join(dir, "request-logs.sqlite"));
@@ -256,7 +298,7 @@ test("a waiting log row copied into the totals is priced by the routed model the
     const now = new Date().toISOString();
     await logs.writeBatch([{
       eventId: "event",
-      input: { completedAt: now, durationMs: 1, method: "POST", model: "Vendor/some-model", path: "/v1/messages", price: { state: "no-catalog" }, providerName: "ProviderA", requestBody: Buffer.from("{}"), requestHeaders: {}, requestId: "copied", resolvedModel: "Vendor/some-model", responseBodyText: '{"model":"my-alias","usage":{"input_tokens":10,"output_tokens":1}}', responseHeaders: {}, startedAt: now, statusCode: 200, url: "http://127.0.0.1:3456/v1/messages" },
+      input: { completedAt: now, durationMs: 1, method: "POST", model: "Vendor/some-model", path: "/v1/messages", price: { state: "no-catalog" }, providerName: "ProviderA", requestBody: Buffer.from("{}"), requestHeaders: {}, requestId: "copied", resolvedModel: "Vendor/some-model", responseBodyText: '{"model":"my-alias","service_tier":"priority","usage":{"input_tokens":10,"output_tokens":1}}', responseHeaders: {}, startedAt: now, statusCode: 200, url: "http://127.0.0.1:3456/v1/messages" },
       kind: "record",
       sequence: 1
     }]);
@@ -271,7 +313,7 @@ test("a waiting log row copied into the totals is priced by the routed model the
     const read = (database, table) => ({ ...database.prepare(`SELECT cost_source, cost_usd FROM ${table} WHERE request_id = 'copied'`).get() });
     await until(async () => read(await store.getDatabase(), "usage_events").cost_source !== "");
     await writes;
-    assert.deepEqual({ ...(await store.getDatabase()).prepare("SELECT price_model FROM usage_events WHERE request_id = 'copied'").get() }, { price_model: "Vendor/some-model" });
+    assert.deepEqual({ ...(await store.getDatabase()).prepare("SELECT price_model, service_tier FROM usage_events WHERE request_id = 'copied'").get() }, { price_model: "Vendor/some-model", service_tier: "priority" });
     assert.deepEqual(read(await store.getDatabase(), "usage_events"), { cost_source: "litellm", cost_usd: 1 });
     assert.deepEqual(read(await logs.getDatabase(), "request_logs"), { cost_source: "litellm", cost_usd: 1 });
   } finally {
