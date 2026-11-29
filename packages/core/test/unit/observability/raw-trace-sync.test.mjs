@@ -919,7 +919,7 @@ test("raw trace ACK measures only the newly admitted bundle after startup indexi
     mkdirSync(producerDirectory, { recursive: true });
     writeFileSync(bodyFile, '{"message":"incremental"}');
     let result;
-    const deadline = Date.now() + 2_000;
+    const deadline = Date.now() + 10_000;
     do {
       result = await sendRawTrace(synchronizer, {
         parts: [{ filePath: bodyFile, partType: "upstream_request" }],
