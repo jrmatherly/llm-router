@@ -6,3 +6,7 @@ export function profileStatusNotices(statuses: ProfileClientApplyStatus[]): { er
     notices: statuses.filter((status) => status.ok && (status.copy || (!status.enabled && status.changed))).map((status) => status.message)
   };
 }
+
+export function profileErrorText(actionError: string, applyFailures: ProfileClientApplyStatus[] = []): string {
+  return actionError || applyFailures.map((status) => status.message).join(" ");
+}
