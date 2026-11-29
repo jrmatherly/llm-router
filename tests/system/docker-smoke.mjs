@@ -211,7 +211,9 @@ try {
   const processEnv = dockerExec(containerId, ["sh", "-c", "cat /proc/[0-9]*/environ 2>/dev/null | tr '\\0' '\\n'"]).split("\n");
   assert.ok(processEnv.includes("CCR_UPSTREAM_PROXY_URL=http://127.0.0.1:9"), "the running gateway child must hold the proxy");
   assert.ok(processEnv.some((line) => /^LLMR_UNDICI_MODULE=\/app\/packages\/core\/dist\/.*undici-proxy-agent\.js$/.test(line)), "the child's fetch preload must load the image's own module");
-  assert.doesNotMatch(run("docker", ["logs", containerId]), /llmr fetch preload:|The fetch preload is off/, "a child must not have fallen back to Node's own fetch");
+  // pm2-runtime writes the server's stderr to its own log files, not to the container log.
+  const serverLogs = run("docker", ["logs", containerId]) + dockerExec(containerId, ["sh", "-c", "cat /data/.pm2/logs/*.log"]);
+  assert.doesNotMatch(serverLogs, /llmr fetch preload:|The fetch preload is off/, "a child must not have fallen back to Node's own fetch");
 
   const configStorage = dockerConfigStorage(containerId);
   assert.equal(configStorage.configDatabase, true);
