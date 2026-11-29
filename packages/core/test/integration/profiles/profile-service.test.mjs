@@ -14,6 +14,7 @@ import { loadAppConfig } from "@llmr/core/config/config.ts";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { loadPersistedApiKeys, replacePersistedAppConfig, updatePersistedApiKeys } from "@llmr/core/config/config-repository.ts";
 import { CONFIGDIR } from "@llmr/core/config/constants.ts";
+import { resolveClaudeCodeSettingsFile } from "@llmr/core/profiles/launch-core.ts";
 import { latestProfileApplyFailures, rememberProfileApplyFailures } from "@llmr/core/profiles/apply-failures.ts";
 import { openProfileFromLlmr } from "@llmr/core/profiles/launch-service.ts";
 import { applyProfileConfig, applyProfileRuntimeConfig, cleanupGeneratedBinBackups, mergeProfileStatuses, profileApplyFailure, reconcileProfileApiKeys, recoverGlobalAgentProfile, applyTakeoversAfterGatewayReplaced, restoreInactiveGlobalProfileConfigs, restoreGlobalProfileConfigsOnExit, restoreTakeoversWhenNoGatewayServes, warnProfileApplyFailures } from "@llmr/core/profiles/service.ts";
@@ -8457,6 +8458,18 @@ test("the Open guard finds only an enabled failure of the profile's own agent on
   assert.equal(find({ ...failed, enabled: false }), undefined);
   assert.equal(find({ ...failed, ok: true }), undefined);
   assert.equal(find({ ...failed, ok: true, message: "fine" }, failed), failed);
+});
+
+test("the Open guard lets the Claude app open after a failed Claude Code apply, and no other app", () => {
+  const claude = { agent: "claude-code", enabled: true, env: {}, id: "claude-guard", model: "", name: "Claude", scope: "global", surface: "app" };
+  const claudeFailed = { client: "claude-code", enabled: true, message: "pinned", ok: false, path: resolveClaudeCodeSettingsFile(CONFIGDIR, claude) };
+  assert.equal(profileApplyFailure({ clients: [claudeFailed] }, claude, "cli"), claudeFailed);
+  assert.equal(profileApplyFailure({ clients: [claudeFailed] }, claude), claudeFailed);
+  assert.equal(profileApplyFailure({ clients: [claudeFailed] }, claude, "app"), undefined);
+  const file = path.join(os.tmpdir(), "llmr-open-guard", "config.toml");
+  const codex = { agent: "codex", configFile: file, enabled: true, env: {}, id: "codex-guard", model: "", name: "Codex", scope: "global", surface: "app" };
+  const codexFailed = { client: "codex", enabled: true, message: "refused", ok: false, path: file };
+  assert.equal(profileApplyFailure({ clients: [codexFailed] }, codex, "app"), codexFailed);
 });
 
 test("a Codex apply over a config that cannot be read reports it and does not throw", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {

@@ -164,7 +164,7 @@ export async function openProfileFromLlmr(config: AppConfig, request: ProfileOpe
   const surface = resolveProfileOpenSurface(profile, request.surface);
   const applied = await applyProfileConfig(config);
   warnProfileApplyFailures(applied);
-  const failure = profileApplyFailure(applied, profile);
+  const failure = profileApplyFailure(applied, profile, surface);
   if (failure) {
     throw new Error(failure.message);
   }

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY_ENV, NO_AVAILABLE_GATEWAY_MODELS_MESSAGE, claudeAppTakesOverDirectLaunches, claudeCodeUsesSharedHome, enforceSingleEnabledGlobalProfilePerAgent, hasAvailableGatewayModels, isEnabledGlobalProfile, isGatewayProviderEnabled, type AppConfig, type GlobalProfileRecoveryResult, type ProfileApplyResult, type ProfileClientApplyStatus, type ProfileClientKind, type ProfileConfig } from "@llmr/core/contracts/app";
+import { CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY_ENV, NO_AVAILABLE_GATEWAY_MODELS_MESSAGE, claudeAppTakesOverDirectLaunches, claudeCodeUsesSharedHome, enforceSingleEnabledGlobalProfilePerAgent, hasAvailableGatewayModels, isEnabledGlobalProfile, isGatewayProviderEnabled, type AppConfig, type GlobalProfileRecoveryResult, type ProfileApplyResult, type ProfileClientApplyStatus, type ProfileClientKind, type ProfileConfig, type ProfileOpenSurface } from "@llmr/core/contracts/app";
 import { resolveClaudeCodeGatewayAuthMode, type ClaudeCodeGatewayAuthMode } from "@llmr/core/agents/claude-code/auth-mode";
 import { claudeCodeManagedSettingsFiles, readClaudeCodeGatewayLoginPolicy } from "@llmr/core/agents/claude-code/gateway-login-policy";
 import { appConfigLoadError, disableGlobalAgentProfile, loadAppConfig } from "@llmr/core/config/config";
@@ -1094,7 +1094,11 @@ function withSentence(message: string, sentence: string): string {
   return `${message}${/[.!?]$/.test(message.trimEnd()) ? "" : "."} ${sentence}`;
 }
 
-export function profileApplyFailure(result: Pick<ProfileApplyResult, "clients">, profile: ProfileConfig): ProfileClientApplyStatus | undefined {
+export function profileApplyFailure(result: Pick<ProfileApplyResult, "clients">, profile: ProfileConfig, surface?: ProfileOpenSurface): ProfileClientApplyStatus | undefined {
+  // Claude Desktop is routed by the config LLMR writes when it opens, not by the Claude Code settings the apply writes.
+  if (profile.agent === "claude-code" && surface === "app") {
+    return undefined;
+  }
   const file = profilePath(profile);
   return result.clients.find((status) => !status.ok && status.enabled && status.client === profile.agent && sameFile(status.path, file));
 }
