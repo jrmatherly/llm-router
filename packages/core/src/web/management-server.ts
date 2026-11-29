@@ -321,7 +321,7 @@ async function handleRpcRequest(request: IncomingMessage, response: ServerRespon
   }
 }
 
-const webConfigMethods = new Set(["applyClaudeAppGateway", "saveConfig"]);
+const webConfigMethods = new Set(["applyClaudeAppGateway", "routeDiagnostics", "saveConfig"]);
 const webImportMethods = new Set(["fetchProviderManifest", "importLocalAgentProvider"]);
 const webProbeMethods = new Set(["checkProviderConnectivity", "getOpenRouterProviderCatalog", "probeProvider", "probeProviderCandidates", "testProviderAccountConnector"]);
 
