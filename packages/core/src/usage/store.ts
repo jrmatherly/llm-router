@@ -19,6 +19,7 @@ import {
   type UsageCostEstimate,
   type UsageCostInput
 } from "@llmr/core/models/pricing-service";
+import type { RequestLogEnqueueResult } from "@llmr/core/observability/request-log-runtime";
 import type { RequestLogPriceUpdate } from "@llmr/core/observability/request-log-store";
 import { createBetterSqliteDatabase, type BetterSqliteDatabase } from "@llmr/core/storage/sqlite-native";
 import { normalizeUsageInputTokens } from "@llmr/core/usage/normalization";
@@ -117,7 +118,7 @@ type UsageCostEstimator = (
 ) => UsageCostEstimate | undefined | Promise<UsageCostEstimate | undefined>;
 
 type UsagePricingConnection = {
-  enqueueRequestLogPrices: (updates: RequestLogPriceUpdate[]) => { accepted: boolean } | undefined;
+  enqueueRequestLogPrices: (updates: RequestLogPriceUpdate[]) => Pick<RequestLogEnqueueResult, "accepted" | "reason"> | undefined;
   resolvePrice: (provider: string, model: string) => RequestPriceOutcome;
 };
 
@@ -186,6 +187,7 @@ export class UsageStore {
   private readonly loadPriceCatalog: () => Promise<void>;
   private readonly priceCatalogNeedsRefresh: () => boolean;
   private pricing?: UsagePricingConnection;
+  private pricesRefused = false;
   private pricingSweep?: Promise<void>;
   private pricingSweepQueued = false;
   private readonly requestLogDbFile?: string;
@@ -392,16 +394,25 @@ export class UsageStore {
         }
       })();
       // Rows are written before they are offered, so Logs never holds a price the usage row lacks.
-      if (sent.length > 0 && pricing.enqueueRequestLogPrices(sent)?.accepted === false) {
+      const offer = sent.length > 0 ? pricing.enqueueRequestLogPrices(sent) : undefined;
+      if (offer?.accepted === false) {
+        // A refused update would leave the usage row priced and its Logs row without a cost.
         database.transaction(() => {
           for (const { costSource, id } of written) putBack.run(costSource, id);
         })();
+        updated -= written.length;
+        if (!this.pricesRefused) {
+          console.warn(`[usage] The request log refused ${sent.length} price update${sent.length === 1 ? "" : "s"} (${offer.reason ?? "unknown"}); the rows wait for the next read.`);
+        }
+        this.pricesRefused = true;
+        if (updated > 0) usageEvents.emit("recorded");
         return;
       }
       if (rows.length < unpricedUsageSweepPageSize) break;
       beforeId = normalizeCount(rows[rows.length - 1]?.id);
       await new Promise((resolve) => setImmediate(resolve));
     }
+    this.pricesRefused = false;
     if (updated > 0) usageEvents.emit("recorded");
   }
 
@@ -581,9 +592,10 @@ export class UsageStore {
     return database;
   }
 
-  // A read is the clock: a process that serves no request still prices its rows when the totals are read.
+  // A read is the clock: an idle gateway prices its waiting rows on a read, and a process with no config only loads the catalog.
+  // A refused page is retried here, never from the sweep itself, so a log that keeps refusing cannot loop.
   private priceAfterRead(database: SqlDatabase, copiedRows: number): void {
-    if (copiedRows > 0 || this.priceCatalogNeedsRefresh()) this.priceUnpricedEventsAfterCatalogLoads(database);
+    if (copiedRows > 0 || this.pricesRefused || this.priceCatalogNeedsRefresh()) this.priceUnpricedEventsAfterCatalogLoads(database);
   }
 
   private backfillFromRequestLogs(database: SqlDatabase, since: Date): number {

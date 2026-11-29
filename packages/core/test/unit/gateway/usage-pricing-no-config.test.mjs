@@ -11,7 +11,8 @@ test("a process that serves no gateway loads the catalog on a stats read and pri
     if (url.includes("models.dev")) return Response.json({ lab: { models: { "known-model": { cost: { input: 1, output: 1 } } } } });
     return Response.json({ data: [{ id: "lab/known-model", pricing: { completion: "0.000001", prompt: "0.000001" } }] });
   };
-  await usageStore.record({ durationMs: 1, method: "POST", model: "known-model", path: "/v1/messages", price: { state: "no-catalog" }, provider: "lab", requestId: "waiting", statusCode: 200, usage: { inputTokens: 10, outputTokens: 1 } });
+  // Inserted by SQL, not record(): record() would start the catalog load itself, and this test is about the read.
+  (await usageStore.getDatabase()).prepare("INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, output_tokens, total_tokens) VALUES (?, 'waiting', 'POST', '/v1/messages', 'known-model', 'lab', 10, 1, 11)").run(new Date().toISOString());
   const deadline = performance.now() + 2_000;
   while (usagePriceCatalogStatus().length === 0 && performance.now() < deadline) {
     await usageStore.getStats("24h");
