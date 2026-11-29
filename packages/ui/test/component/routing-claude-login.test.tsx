@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GatewayProviderConfig } from "@llmr/core/contracts/app.ts";
-import { AddRoutingRuleDialog, RouterFallbackControl } from "@llmr/ui/pages/home/components/routing.tsx";
+import { AddRoutingRuleDialog, RouterFallbackControl, RoutingView } from "@llmr/ui/pages/home/components/routing.tsx";
 import { ToolHubSettingsPage } from "@llmr/ui/pages/home/components/settings.tsx";
+import { VirtualModelDialog } from "@llmr/ui/pages/home/components/virtual-models.tsx";
 import { appCopy } from "@llmr/ui/pages/home/shared/i18n.tsx";
 import { createRouteModelOptions, createRoutingRuleDraft, withoutClaudeLoginProviders } from "@llmr/ui/pages/home/shared/providers.ts";
-import { createVirtualModelDraft } from "@llmr/ui/pages/home/shared/virtual-models.ts";
+import { createVirtualModelDraft, createVirtualModelDraftFromProfile } from "@llmr/ui/pages/home/shared/virtual-models.ts";
 import { appConfigFixture } from "../fixtures/index.ts";
 
 const providers: GatewayProviderConfig[] = [
@@ -21,6 +22,16 @@ test("the Claude login provider is not offered as a routing or virtual-model tar
   assert.deepEqual(createRouteModelOptions(providers, []).map((option) => option.value), ["Claude Code API/claude-sonnet-5", "Fixture/first-model"]);
   const config = { ...appConfigFixture(), Providers: providers, providerPlugins };
   assert.equal(createVirtualModelDraft(config).fixedModel, "Fixture/first-model");
+  assert.equal(createVirtualModelDraftFromProfile({ key: "fusion", name: "Fusion" } as never, config).visionModel, "Fixture/first-model");
+});
+
+test("the Fusion dialog's model pickers leave the Claude login provider out", () => {
+  const config = { ...appConfigFixture(), Providers: providers, providerPlugins };
+  const html = renderToStaticMarkup(
+    <VirtualModelDialog canSubmit draft={createVirtualModelDraft(config)} error="" mcpServers={[]} mode="add" onChange={() => undefined} onClose={() => undefined} onSubmit={() => undefined} providerPlugins={providerPlugins} providers={providers} />
+  );
+  assert.match(html, /Fixture\/first-model/);
+  assert.doesNotMatch(html, /Claude Code API\/claude-sonnet-5/);
 });
 
 test("the fallback picker leaves the Claude login provider out", () => {
@@ -29,6 +40,19 @@ test("the fallback picker leaves the Claude login provider out", () => {
   );
   assert.match(picker(providerPlugins), /Fixture\/first-model/);
   assert.doesNotMatch(picker(providerPlugins), /Claude Code API/);
+  const fallback = { mode: "model-chain" as const, models: [], retryCount: 0 };
+  const base = appConfigFixture();
+  const view = renderToStaticMarkup(
+    <RoutingView addRule={() => undefined} config={{ ...base, Providers: providers, Router: { ...base.Router, fallback }, providerPlugins }} editRule={() => undefined} moveRule={() => undefined} providers={providers} removeRule={() => undefined} updateFallback={() => undefined} updateRule={() => undefined} />
+  );
+  assert.match(view, /Fixture\/first-model/);
+  assert.doesNotMatch(view, /Claude Code API\/claude-sonnet-5/);
+  const draft = createRoutingRuleDraft();
+  const ruleDialog = renderToStaticMarkup(
+    <AddRoutingRuleDialog canSubmit draft={{ ...draft, fallback }} mode="add" onChange={() => undefined} onClose={() => undefined} onSubmit={() => undefined} providerPlugins={providerPlugins} providers={providers} />
+  );
+  assert.match(ruleDialog, /Fixture\/first-model/);
+  assert.doesNotMatch(ruleDialog, /Claude Code API\/claude-sonnet-5/);
 });
 
 test("a typed model rewrite that names the Claude login provider is warned about", () => {
@@ -41,6 +65,7 @@ test("a typed model rewrite that names the Claude login provider is warned about
   assert.match(dialog("Claude Code API/claude-sonnet-5"), warning);
   assert.match(dialog("claude code api,claude-sonnet-5"), warning);
   assert.doesNotMatch(dialog("Fixture/first-model"), warning);
+  assert.doesNotMatch(dialog("Fixture/claude code api/x"), warning);
   assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { key: "request.body.metadata" }), warning);
   assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { operation: "delete" }), warning);
   assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { plugins: [] }), warning);
