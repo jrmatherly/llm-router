@@ -123,6 +123,7 @@ test("Renovate covers the lockfiles, the workflows and the images, and Dependabo
   const npmGroup = renovate.packageRules.findIndex((rule) => rule.groupName === "npm dependencies");
   const undici = renovate.packageRules.findIndex((rule) => rule.matchPackageNames?.includes("undici") && rule.groupName === "undici");
   assert.ok(npmGroup >= 0 && undici > npmGroup, "undici has its own group, set after the rule that puts npm updates in one PR");
+  assert.ok(renovate.packageRules.some((rule) => rule.matchManagers?.includes("docker-compose") && rule.matchUpdateTypes?.includes("major") && rule.dependencyDashboardApproval === true), "no CI job starts the compose harness, so a major of one of its images waits on the dashboard");
 });
 
 test("the package suites also run on Windows and an Intel Mac", () => {
