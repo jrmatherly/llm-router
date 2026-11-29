@@ -196,6 +196,25 @@ try {
   assert.equal(typeof runningGatewayHealthPayload.runtimeId, "string");
   assert.ok(runningGatewayHealthPayload.runtimeId.length > 0);
 
+  const beforeProxy = await (await rpc(baseUrl, "getConfig", token)).json();
+  const savedProxy = await (await rpc(baseUrl, "saveConfig", token, [{
+    ...beforeProxy.value,
+    proxy: { ...beforeProxy.value.proxy, upstream: { custom: { password: "", port: 9, server: "127.0.0.1", username: "" }, mode: "custom" } }
+  }, { applyProfile: false }])).json();
+  assert.equal(savedProxy.ok, true, `the proxy config must save: ${JSON.stringify(savedProxy)}`);
+  const proxiedGateway = await (await rpc(baseUrl, "startGateway", token)).json();
+  assert.equal(proxiedGateway.value?.state, "running", `the gateway must start behind a proxy: ${JSON.stringify(proxiedGateway)}`);
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const proxiedStatus = await (await rpc(baseUrl, "getGatewayStatus", token)).json();
+  assert.equal(proxiedStatus.value?.state, "running", JSON.stringify(proxiedStatus));
+  assert.equal((await fetch(`${baseUrl}/health`)).status, 200);
+  const proxiedEnv = dockerExec(containerId, ["sh", "-c", "for f in /proc/[0-9]*/environ; do tr '\\0' '\\n' < \"$f\" 2>/dev/null | grep -q '^CCR_UPSTREAM_PROXY_URL=http://127.0.0.1:9$' && tr '\\0' '\\n' < \"$f\"; done; true"]).split("\n");
+  assert.ok(proxiedEnv.includes("CCR_UPSTREAM_PROXY_URL=http://127.0.0.1:9"), "the running gateway child must hold the proxy");
+  assert.ok(proxiedEnv.some((line) => /^LLMR_UNDICI_MODULE=\/app\/packages\/core\/dist\/.*undici-proxy-agent\.js$/.test(line)), "the proxied child's fetch preload must load the image's own module");
+  // pm2-runtime writes the server's stderr to its own log files, not to the container log.
+  const serverLogs = run("docker", ["logs", containerId]) + dockerExec(containerId, ["sh", "-c", "cat /data/.pm2/logs/*.log"]);
+  assert.doesNotMatch(serverLogs, /llmr fetch preload:|The fetch preload is off/, "a child must not have fallen back to Node's own fetch");
+
   const configStorage = dockerConfigStorage(containerId);
   assert.equal(configStorage.configDatabase, true);
   assert.equal(configStorage.legacyConfigJson, false);
