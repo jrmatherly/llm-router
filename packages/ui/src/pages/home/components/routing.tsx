@@ -20,20 +20,20 @@ import {
 } from "@llmr/core/contracts/app";
 import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 
-type RouteScriptMessageState = { ok: boolean; text: string; warning?: boolean };
+type RouteScriptMessageState = { text: string; tone: "error" | "ok" | "warning" };
 
 export function routeScriptTestMessage(result: RouteScriptTestResult): RouteScriptMessageState {
   const notes = result.diagnostics.map((diagnostic) => diagnostic.message).join("\n");
-  if (!result.ok && !result.matched) return { ok: false, text: notes };
+  if (!result.ok && !result.matched) return { text: notes, tone: "error" };
   const output = result.output === undefined ? "" : `\n${JSON.stringify(result.output, null, 2)}`;
-  return { ok: result.ok, text: `${result.matched ? "Matched" : "Not matched"} · ${Math.round(result.durationMs ?? 0)}ms${notes ? `\n${notes}` : ""}${output}`, warning: !result.ok };
+  return { text: `${result.matched ? "Matched" : "Not matched"} · ${Math.round(result.durationMs ?? 0)}ms${notes ? `\n${notes}` : ""}${output}`, tone: result.ok ? "ok" : "warning" };
 }
 
 export function RouteScriptMessage({ message }: { message: RouteScriptMessageState }) {
   return (
     <pre className={cn(
       "sm:col-span-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border px-3 py-2 text-xs",
-      message.ok ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : message.warning ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-destructive/30 bg-destructive/10 text-destructive"
+      message.tone === "ok" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : message.tone === "warning" ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-destructive/30 bg-destructive/10 text-destructive"
     )}>
       {message.text}
     </pre>
@@ -472,7 +472,7 @@ export function AddRoutingRuleDialog({
     if (!file) return;
     const filePath = window.llmr?.getFilePath?.(file);
     if (!filePath) {
-      setScriptMessage({ ok: false, text: "Selecting a local script file requires LLMR Desktop. Enter the server-local path manually when using the web UI." });
+      setScriptMessage({ text: "Selecting a local script file requires LLMR Desktop. Enter the server-local path manually when using the web UI.", tone: "error" });
       return;
     }
     onChange({ scriptFile: filePath });
@@ -489,11 +489,11 @@ export function AddRoutingRuleDialog({
       const message = result.ok
         ? "Script validation passed"
         : result.diagnostics.map((diagnostic) => diagnostic.message).join("\n");
-      setScriptMessage({ ok: result.ok, text: message });
+      setScriptMessage({ text: message, tone: result.ok ? "ok" : "error" });
       if (result.ok && action === "submit") onSubmit();
       return result.ok;
     } catch (error) {
-      setScriptMessage({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      setScriptMessage({ text: error instanceof Error ? error.message : String(error), tone: "error" });
       return false;
     } finally {
       setScriptBusy(undefined);
@@ -510,7 +510,7 @@ export function AddRoutingRuleDialog({
       const request = normalizeRouteScriptSampleRequest(parsed);
       setScriptMessage(routeScriptTestMessage(await llmr.testRouteScript({ request, script: scriptFromDraft() })));
     } catch (error) {
-      setScriptMessage({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      setScriptMessage({ text: error instanceof Error ? error.message : String(error), tone: "error" });
     } finally {
       setScriptBusy(undefined);
     }
@@ -590,7 +590,7 @@ export function AddRoutingRuleDialog({
                       href={routeScriptDocsUrl}
                       onClick={(event) => {
                         event.preventDefault();
-                        openExternalUrl(routeScriptDocsUrl, (text) => setScriptMessage({ ok: false, text }));
+                        openExternalUrl(routeScriptDocsUrl, (text) => setScriptMessage({ text, tone: "error" }));
                       }}
                       rel="noreferrer"
                       target="_blank"

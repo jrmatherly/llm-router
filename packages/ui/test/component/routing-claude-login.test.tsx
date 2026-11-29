@@ -100,20 +100,25 @@ test("the ToolHub page hands its model picker the filtered list, so a saved logi
   assert.doesNotMatch(page, /Login Sonnet/);
 });
 
-test("a script test that matched with a fallback target skipped shows the match, the note and the output in amber", () => {
+test("a script test box is amber for a match with a fallback target skipped, red for a refused result, and green for a clean match", () => {
   const note = "Script fallback names \"claude-sonnet-5\", so this fallback target is skipped.";
   const box = (result: RouteScriptTestResult) => renderToStaticMarkup(<RouteScriptMessage message={routeScriptTestMessage(result)} />);
   const skipped: RouteScriptTestResult = { diagnostics: [{ code: "claude-login-target", message: note }], durationMs: 3, matched: true, ok: false, output: { model: "Provider/spare" } };
+  assert.equal(routeScriptTestMessage(skipped).tone, "warning");
   assert.equal(routeScriptTestMessage(skipped).text, `Matched · 3ms\n${note}\n{\n  "model": "Provider/spare"\n}`);
   assert.match(box(skipped), /amber/);
   assert.doesNotMatch(box(skipped), /destructive|emerald/);
 
-  const refused = box({ diagnostics: [{ code: "claude-login-target", message: "This result is not applied." }], durationMs: 3, matched: false, ok: false, output: { model: "x" } });
+  const refusedResult: RouteScriptTestResult = { diagnostics: [{ code: "claude-login-target", message: "This result is not applied." }], durationMs: 3, matched: false, ok: false, output: { model: "x" } };
+  assert.equal(routeScriptTestMessage(refusedResult).tone, "error");
+  const refused = box(refusedResult);
   assert.match(refused, />This result is not applied\.<\/pre>$/);
   assert.match(refused, /destructive/);
   assert.doesNotMatch(refused, /amber|emerald/);
 
-  const fine = box({ diagnostics: [], durationMs: 3, matched: true, ok: true, output: { model: "Provider/spare" } });
+  const fineResult: RouteScriptTestResult = { diagnostics: [], durationMs: 3, matched: true, ok: true, output: { model: "Provider/spare" } };
+  assert.equal(routeScriptTestMessage(fineResult).tone, "ok");
+  const fine = box(fineResult);
   assert.match(fine, />Matched · 3ms\n\{\n {2}&quot;model&quot;: &quot;Provider\/spare&quot;\n\}<\/pre>$/);
   assert.match(fine, /emerald/);
   assert.doesNotMatch(fine, /amber|destructive/);
