@@ -1715,7 +1715,7 @@ export class RequestLogStore {
     return isRecord(parsed) ? parsed as RequestLogRawTraceUpdateInput : undefined;
   }
 
-  // A row with no cost and no source waits for this. With no row yet, the update
+  // A row with no cost, and no source or the mark of one no catalog listed, waits for this. With no row yet, the update
   // is parked in a table, not memory: an acked command is never resent.
   private applyPriceUpdate(database: SqlDatabase, update: RequestLogPriceUpdate): void {
     const requestId = update.requestId.trim();
