@@ -9,7 +9,9 @@ import { CdpClient } from "@llmr/core/agents/cdp-client.ts";
 async function cdpServer(t, onMessage) {
   const upgrades = [];
   const sockets = [];
+  const connections = new Set();
   const server = createServer();
+  server.on("connection", (connection) => connections.add(connection));
   server.on("upgrade", (request, socket) => {
     upgrades.push(request.headers);
     sockets.push(socket);
@@ -50,7 +52,7 @@ async function cdpServer(t, onMessage) {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
-    for (const socket of sockets) socket.destroy();
+    for (const connection of connections) connection.destroy();
     server.close();
   });
   return { sockets, upgrades, url: `ws://127.0.0.1:${server.address().port}/devtools/page/1` };
@@ -150,18 +152,22 @@ test("a CDP connect to a port nothing listens on fails with the app's label", { 
 });
 
 test("a CDP connect the app never answers times out and closes its socket", { timeout: 2_000 }, async (t) => {
-  const sockets = [];
+  const connections = new Set();
   const server = createServer();
-  server.on("upgrade", (_request, socket) => {
-    sockets.push(socket);
-    socket.on("error", () => {});
-    socket.resume();
+  server.on("connection", (connection) => connections.add(connection));
+  const upgraded = new Promise((resolve) => {
+    server.on("upgrade", (_request, socket) => {
+      socket.on("error", () => {});
+      socket.resume();
+      resolve(socket);
+    });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
-    for (const socket of sockets) socket.destroy();
+    for (const connection of connections) connection.destroy();
     server.close();
   });
-  await assert.rejects(CdpClient.connect(`ws://127.0.0.1:${server.address().port}/`, { connectTimeoutMs: 50, label: "Test" }), /Timed out connecting to Test CDP WebSocket\./);
-  if (!sockets[0].readableEnded) await once(sockets[0], "end");
+  await assert.rejects(CdpClient.connect(`ws://127.0.0.1:${server.address().port}/`, { connectTimeoutMs: 200, label: "Test" }), /Timed out connecting to Test CDP WebSocket\./);
+  const socket = await upgraded;
+  if (!socket.readableEnded) await once(socket, "end");
 });
