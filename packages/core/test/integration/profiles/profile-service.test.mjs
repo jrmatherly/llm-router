@@ -14,6 +14,7 @@ import { loadAppConfig } from "@llmr/core/config/config.ts";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { loadPersistedApiKeys, replacePersistedAppConfig, updatePersistedApiKeys } from "@llmr/core/config/config-repository.ts";
 import { CONFIGDIR } from "@llmr/core/config/constants.ts";
+import { openProfileFromLlmr } from "@llmr/core/profiles/launch-service.ts";
 import { applyProfileConfig, applyProfileRuntimeConfig, cleanupGeneratedBinBackups, mergeProfileStatuses, reconcileProfileApiKeys, recoverGlobalAgentProfile, applyTakeoversAfterGatewayReplaced, restoreInactiveGlobalProfileConfigs, restoreGlobalProfileConfigsOnExit, restoreTakeoversWhenNoGatewayServes, warnProfileApplyFailures } from "@llmr/core/profiles/service.ts";
 import { assertCodexFilesParse } from "../../support/codex-toml.mjs";
 
@@ -8220,6 +8221,25 @@ test("a Codex apply goes ahead over an array of tables of another id", { skip: !
     const codex = (await applyProfileConfig(config)).clients.find((client) => client.client === "codex");
     assert.equal(codex?.ok, true, codex?.message);
   }, plantCodexOriginal(original));
+});
+
+test("opening a Codex profile whose apply was refused reports the refusal", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-codex"], async ({ config }) => {
+    // An earlier test's launcher would be started by today's code. With none on disk it stops at its own check.
+    rmSync(path.join(CONFIGDIR, "bin", "llmr-codex-cli-stdio-default-codex"), { force: true });
+    await assert.rejects(
+      openProfileFromLlmr(config, { profileId: "default-codex", surface: "cli" }),
+      /^Error: Codex does not start with a config that defines its built-in provider "openai"\./
+    );
+  }, plantCodexOriginal(), {
+    applied: false,
+    configure: (config) => {
+      const profile = config.profile.profiles.find((item) => item.id === "default-codex");
+      profile.providerId = "openai";
+      // The launcher path is then absolute, so today's code stops at its own check and starts nothing.
+      profile.cliMiddleware = true;
+    }
+  });
 });
 
 test("a config 9.1.0 already doubled is refused on the next apply, and the switch-off removes LLMR's table", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {

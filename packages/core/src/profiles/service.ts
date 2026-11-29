@@ -1076,6 +1076,11 @@ function withSentence(message: string, sentence: string): string {
   return `${message}${/[.!?]$/.test(message.trimEnd()) ? "" : "."} ${sentence}`;
 }
 
+export function profileApplyFailure(result: Pick<ProfileApplyResult, "clients">, profile: ProfileConfig): ProfileClientApplyStatus | undefined {
+  const file = profilePath(profile);
+  return result.clients.find((status) => !status.ok && status.enabled && status.client === profile.agent && sameFile(status.path, file));
+}
+
 export function warnProfileApplyFailures(result: Pick<ProfileApplyResult, "clients">, log: (line: string) => void = console.warn): void {
   for (const status of result.clients.filter((item) => !item.ok)) {
     log(`[profile:${status.client}] ${status.message}`);
