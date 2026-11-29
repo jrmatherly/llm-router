@@ -104,7 +104,7 @@ Also seen and given no row: fork PR approval is `first_time_contributors`, of lo
 
 ## Second round: PR GF2, PR GF3 and three reviews (2026-11-28)
 
-Done later the same day, at `main` `80f8a18d`, after [`../plans/2026-11-28-gate-followups.md`](../plans/2026-11-28-gate-followups.md) was drafted and audited. One researcher took the two questions the plan left open, one reviewer read the fork branch `refusal-reason`, and two reviewers took PR 213 at `e74fdd0c`. Each claim keeps its label, and the recorder repeated no run unless a line says so. He was shown the recommendations for PR GF3 and PR GF2 and said "Yes, as recommended". The push of the fork branch and the third refusal sender were not put to him.
+Done later the same day, at `main` `80f8a18d`, after [`../plans/completed/2026-11-28-gate-followups.md`](../plans/completed/2026-11-28-gate-followups.md) was drafted and audited. One researcher took the two questions the plan left open, one reviewer read the fork branch `refusal-reason`, and two reviewers took PR 213 at `e74fdd0c`. Each claim keeps its label, and the recorder repeated no run unless a line says so. He was shown the recommendations for PR GF3 and PR GF2 and said "Yes, as recommended". The push of the fork branch and the third refusal sender were not put to him.
 
 ### PR GF3: which rows carry the mark
 
