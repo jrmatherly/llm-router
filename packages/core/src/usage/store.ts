@@ -361,83 +361,89 @@ export class UsageStore {
     const retry = this.unlistedRetry;
     let beforeId = Number.MAX_SAFE_INTEGER;
     let updated = 0;
-    for (;;) {
-      const rows = queryRows(
-        database,
-        `
-          SELECT id, cache_read_tokens, cache_write_tokens, cost_source, input_tokens, model, output_tokens, price_model, provider, request_id
-          FROM usage_events
-          WHERE id < ?
-            AND cost_usd IS NULL
-            AND cost_source <> '${noAmountCostSource}'
-            AND (cost_source <> '${unpricedCostSource}' OR id < ?)
-            AND ${billableTokensSql} > 0
-          ORDER BY id DESC
-          LIMIT ?
-        `,
-        [beforeId, retry.before, unpricedUsageSweepPageSize]
-      );
-      const outcomes: Array<{ cost?: UsageCostEstimate; costSource: string; id: number; noAmount?: boolean; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
-      for (const row of rows) {
-        const model = String(row.model ?? "");
-        const provider = String(row.provider ?? "");
-        const priceModel = String(row.price_model ?? "");
-        const routed = pricing.resolvePrice(provider, priceModel || model);
-        const outcome = routed.state === "unpriced" && priceModel && priceModel !== model ? pricing.resolvePrice(provider, model) : routed;
-        const base = { costSource: String(row.cost_source ?? ""), id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
-        if (outcome.state === "unpriced") {
-          if (base.costSource !== unpricedCostSource) outcomes.push({ ...base, price: outcome });
-          continue;
+    // A page that throws ends the retry, so the row that threw is not read again before the next catalog load.
+    try {
+      for (;;) {
+        const rows = queryRows(
+          database,
+          `
+            SELECT id, cache_read_tokens, cache_write_tokens, cost_source, input_tokens, model, output_tokens, price_model, provider, request_id
+            FROM usage_events
+            WHERE id < ?
+              AND cost_usd IS NULL
+              AND cost_source <> '${noAmountCostSource}'
+              AND (cost_source <> '${unpricedCostSource}' OR id < ?)
+              AND ${billableTokensSql} > 0
+            ORDER BY id DESC
+            LIMIT ?
+          `,
+          [beforeId, retry.before, unpricedUsageSweepPageSize]
+        );
+        const outcomes: Array<{ cost?: UsageCostEstimate; costSource: string; id: number; noAmount?: boolean; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
+        for (const row of rows) {
+          const model = String(row.model ?? "");
+          const provider = String(row.provider ?? "");
+          const priceModel = String(row.price_model ?? "");
+          const routed = pricing.resolvePrice(provider, priceModel || model);
+          const outcome = routed.state === "unpriced" && priceModel && priceModel !== model ? pricing.resolvePrice(provider, model) : routed;
+          const base = { costSource: String(row.cost_source ?? ""), id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
+          if (outcome.state === "unpriced") {
+            if (base.costSource !== unpricedCostSource) outcomes.push({ ...base, price: outcome });
+            continue;
+          }
+          if (outcome.state !== "priced") continue;
+          const tokens = {
+            cacheReadTokens: normalizeCount(row.cache_read_tokens),
+            cacheWriteTokens: normalizeCount(row.cache_write_tokens),
+            inputTokens: normalizeCount(row.input_tokens)
+          };
+          const cost = await this.estimateCost({
+            ...tokens,
+            model,
+            outputTokens: normalizeCount(row.output_tokens),
+            pricing: pricingForPrompt(outcome.price, tierPromptTokens(tokens)),
+            pricingSource: outcome.price.source,
+            provider
+          });
+          outcomes.push(cost ? { ...base, cost, price: outcome } : { ...base, noAmount: true, price: { state: "unpriced" } });
         }
-        if (outcome.state !== "priced") continue;
-        const tokens = {
-          cacheReadTokens: normalizeCount(row.cache_read_tokens),
-          cacheWriteTokens: normalizeCount(row.cache_write_tokens),
-          inputTokens: normalizeCount(row.input_tokens)
-        };
-        const cost = await this.estimateCost({
-          ...tokens,
-          model,
-          outputTokens: normalizeCount(row.output_tokens),
-          pricing: pricingForPrompt(outcome.price, tierPromptTokens(tokens)),
-          pricingSource: outcome.price.source,
-          provider
-        });
-        outcomes.push(cost ? { ...base, cost, price: outcome } : { ...base, noAmount: true, price: { state: "unpriced" } });
-      }
-      const sent: RequestLogPriceUpdate[] = [];
-      const written: Array<{ costSource: string; id: number }> = [];
-      database.transaction(() => {
-        for (const { cost, costSource, id, noAmount, price, requestId } of outcomes) {
-          const changes = Number((cost ? update.run(cost.amountUsd, cost.source, new Date().toISOString(), id) : (noAmount ? markNoAmount : markUnpriced).run(id)).changes);
-          updated += changes;
-          if (changes > 0) written.push({ costSource, id });
-          // Logs already holds a row that carried the mark as one without a price.
-          if (changes > 0 && requestId && (cost || costSource !== unpricedCostSource)) sent.push({ price, requestId });
-        }
-      })();
-      // Rows are written before they are offered, so Logs never holds a price the usage row lacks.
-      const offer = sent.length > 0 ? pricing.enqueueRequestLogPrices(sent) : undefined;
-      if (offer?.accepted === false) {
-        // A refused update would leave the usage row priced and its Logs row without a cost.
+        const sent: RequestLogPriceUpdate[] = [];
+        const written: Array<{ costSource: string; id: number }> = [];
         database.transaction(() => {
-          for (const { costSource, id } of written) putBack.run(costSource, id);
+          for (const { cost, costSource, id, noAmount, price, requestId } of outcomes) {
+            const changes = Number((cost ? update.run(cost.amountUsd, cost.source, new Date().toISOString(), id) : (noAmount ? markNoAmount : markUnpriced).run(id)).changes);
+            updated += changes;
+            if (changes > 0) written.push({ costSource, id });
+            // Logs already holds a row that carried the mark as one without a price.
+            if (changes > 0 && requestId && (cost || costSource !== unpricedCostSource)) sent.push({ price, requestId });
+          }
         })();
-        updated -= written.length;
-        if (!this.pricesRefused) {
-          console.warn(`[usage] The request log refused ${sent.length} price update${sent.length === 1 ? "" : "s"} (${offer.reason ?? "unknown"}); the rows wait for the next read.`);
+        // Rows are written before they are offered, so Logs never holds a price the usage row lacks.
+        const offer = sent.length > 0 ? pricing.enqueueRequestLogPrices(sent) : undefined;
+        if (offer?.accepted === false) {
+          // A refused update would leave the usage row priced and its Logs row without a cost.
+          database.transaction(() => {
+            for (const { costSource, id } of written) putBack.run(costSource, id);
+          })();
+          updated -= written.length;
+          if (!this.pricesRefused) {
+            console.warn(`[usage] The request log refused ${sent.length} price update${sent.length === 1 ? "" : "s"} (${offer.reason ?? "unknown"}); the rows wait for the next read.`);
+          }
+          this.pricesRefused = true;
+          if (updated > 0) usageEvents.emit("recorded");
+          return;
         }
-        this.pricesRefused = true;
-        if (updated > 0) usageEvents.emit("recorded");
-        return;
+        if (rows.length < unpricedUsageSweepPageSize) {
+          retry.before = 0;
+          break;
+        }
+        beforeId = normalizeCount(rows[rows.length - 1]?.id);
+        retry.before = Math.min(retry.before, beforeId);
+        await new Promise((resolve) => setImmediate(resolve));
       }
-      if (rows.length < unpricedUsageSweepPageSize) {
-        retry.before = 0;
-        break;
-      }
-      beforeId = normalizeCount(rows[rows.length - 1]?.id);
-      retry.before = Math.min(retry.before, beforeId);
-      await new Promise((resolve) => setImmediate(resolve));
+    } catch (error) {
+      retry.before = 0;
+      throw error;
     }
     this.pricesRefused = false;
     if (updated > 0) usageEvents.emit("recorded");
