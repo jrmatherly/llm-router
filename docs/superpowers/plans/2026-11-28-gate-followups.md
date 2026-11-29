@@ -6,6 +6,8 @@
 
 > **Audit, 2026-11-28, applied in place.** One auditor built each PR from the prototype patch in scratch worktrees: GF1 and GF2 on `main` (`80f8a18d`), GF3 on PR 213's head (`e74fdd0c`). What changed in this text: GF3 now builds after PR 213 merges (213 is C3, built and open), with its anchors and counts moved to that base; the patch applies to it without a conflict. GF1 gains two tests, because no test failed when the `stripBeforeSnapshot` gate was removed, and the one that now does is Claude Code's. GF2.2's failing test now renders the dialog, so its red is a failed assertion and not a build error. GF2 names a fifth render site it leaves alone. GF3 says what a log that keeps refusing costs. What was run: `profile-service.test.mjs` with GF1 (431 of 431), on `main` (426 of 431, the 5 new ones fail) and with the gate removed (430 of 431); the GF2 file in each of its three states, `npm run typecheck` after GF2.1 and after GF2.2, `npm run test:ui` (351 of 351); on PR 213, the two GF3 files before (28 of 35, 13 of 14) and after (35 of 35, 14 of 14), the drafter's three mutants and one more, six neighbouring files, `npm run typecheck`, `npm run test:core` with the gateway entry set (2661 tests, 2645 pass, 0 fail, 16 skipped), and two probes of the retry. Not run: lint, the architecture tests, the docs build, and the full core suite for GF1.
 
+> **Revision, 2026-11-28, second round, applied in place to PR GF2 and PR GF3. Prototyped by the reviser, not audited by a second model.** The owner accepted a second research round the same day (his words to the list: "Yes, as recommended"), in [`../research/2026-11-28-gate-research.md`](../research/2026-11-28-gate-research.md) under "Second round". PR GF1 is not touched: it is being built. What changed in PR GF2: a third task, GF2.3, filters the ToolHub resolver model picker with the same rule; the warning's text and Task GF2.2 Step 4's reasoning are corrected, because every request a rule sends to the Claude login provider is refused; the docs sentence names ToolHub. What changed in PR GF3: the store remembers the catalog version when a retry starts, so a retry that is refused or throws waits for the next catalog load and not for the next read; the refused-page test is rewritten for that and a test of a throwing retry is added; open question 1 is answered and the three questions are closed; the retry's cost with the real price rule is added. PR 213 merged as `0e00c698` during the revision, and the GF3 patch was then applied and its two files run on the merge (38 of 38 and 14 of 14). What was run by the reviser: GF2 on `main` (`4592c1b4`) on top of the audit's GF2 state, the file in each state (the red of GF2.3, 4 of 4 after it, three mutants), `npm run typecheck`, `rtk bypass npm run lint` and `npm run test:ui` (352 of 352); GF3 on PR 213's pushed head (`e74fdd0c`) on top of the audit's GF3 state, the audit's two probe tests before and after the change, the two files (36 of 36 and 14 of 14), five mutants, `npm run typecheck`, lint and `npm run test:core` with the gateway entry set. Not run: the architecture tests, the docs build, anything in a window. The two prototype patches are outside the repo and are not part of this plan.
+
 **Goal:** Write the three fixes the owner approved on 2026-11-28 as work a builder can run box by box: a config file the user deleted stays deleted (GATE E-3), the Claude login provider is not offered as a routing or virtual-model target (GATE E-4), and a usage row that no catalog listed gets a price after a later catalog load (the wider case of F-PRICE-42).
 
 **The owner's decisions this plan rests on.**
@@ -16,10 +18,15 @@
 - "A request is priced by rule and once" (PR 144). PR GF3 says under its boxes how the retry keeps to it.
 - ZCode work is deferred by the owner. PR GF1 adds no ZCode code. Its one rule covers ZCode because ZCode already uses the same writer and the same restore.
 - No consumers yet (2026-11-16): a breaking change needs no migration code.
+- 2026-11-28, second round, "Yes, as recommended":
+  - PR GF3 keeps `unpriced` for "not listed" and retries those rows, and `no-amount` is the new final mark. One change before it is built: the store remembers the catalog version after a failed or refused retry too, so a sweep that keeps failing does not repeat the retry on every read.
+  - PR GF2 gains the ToolHub model picker filter, and its warning and this plan's reasoning are corrected. It still warns and does not block. Matching by the provider's name only stays a stated limit.
+  - A check in core's routing compile, which switches off a rule that targets the login provider and drops the provider from fallback chains, is its own task after PR GF2. It is register row F-GATEWAY-31 and is not in this plan.
+  - PR GF1 and PR GF2 are built now. PR GF3 is built after PR 213 merges.
 
 **Global Constraints.** The "Global Constraints" of [`2026-11-28-post-research-program.md`](2026-11-28-post-research-program.md) hold here word for word: npm only and `npm ci` first in a fresh worktree, never Electron, Playwright or `npm run test:e2e`, never `claude`, `codex` or `llmr`, nothing read or written under the real home, the single-file test command, the gate before a PR, one commit per task, a merge only on the owner's word, and decision 9 (a task builds what its text says and nothing else).
 
-**Landing order.** The three PRs share no file and need no order among themselves. PR GF3 shares `usage/store.ts`, `request-log-store.ts` and `usage-sweep.test.mjs` with PR C3 of the program plan, which is built and open as PR 213 (`feat/service-tier-estimate`, head `e74fdd0c`). GF3 is written for the order "after PR 213 merges": its anchors and counts below are PR 213's. The audit applied GF3's part of the prototype patch on `e74fdd0c` with `git apply --3way`: every hunk applied, nothing conflicted, because PR 213 changes the insert, the schema, the reads and the totals, and GF3 changes the sweep, `priceAfterRead` and `applyPriceUpdate` (run, audit). If GF3 is built first after all, its `store.ts` anchors on `main` are two or three lines earlier (247 where this text says 248, 340 where it says 343) and the sweep file has 33 tests where this text says 35.
+**Landing order.** The three PRs share no file and need no order among themselves. PR GF3 shares `usage/store.ts`, `request-log-store.ts` and `usage-sweep.test.mjs` with PR C3 of the program plan, which is built and open as PR 213 (`feat/service-tier-estimate`, head `e74fdd0c`). GF3 is written for the order "after PR 213 merges": its anchors and counts below are PR 213's. The audit applied GF3's part of the prototype patch on `e74fdd0c` with `git apply --3way`: every hunk applied, nothing conflicted, because PR 213 changes the insert, the schema, the reads and the totals, and GF3 changes the sweep, `priceAfterRead` and `applyPriceUpdate` (run, audit). If GF3 is built first after all, its `store.ts` anchors on `main` are two or three lines earlier (247 where this text says 248, 340 where it says 343) and the sweep file has 34 tests where this text says 36. PR 213's review round was adding commits while this text was revised: the local branch held one more commit, `b5731e0d`, not pushed when read, which changes `usage/store.ts` and adds one test to the sweep file. The revised GF3 patch applies on it with `git apply --3way` and no conflict (run, the reviser's; applied only, not built there). On that commit the anchors below sit about 20 lines later and the sweep file has 37 tests where this text says 36. **PR 213 then merged, as `0e00c698`, before the revision was finished.** The revised GF3 patch applies on it with no conflict, and there the two files give 38 of 38 and 14 of 14 and `npm run typecheck` passes (run, the reviser's; the full core suite, lint and the mutants were not run on the merge). So on `main` the sweep file has 38 tests with GF3 where this text says 36, and by the same count 30 pass and 8 fail before the change where Step 2 says 28 and 8 (inferred, not run). The `store.ts` anchors sit about 20 lines later than this text's, and the two edited tests are near lines 312 and 469. The builder takes each anchor from `main` by the name this text gives.
 
 **How this was built.** One scratch worktree at `487592a3`, outside the repo, with `npm ci`, removed afterwards. All three changes together passed `npm run typecheck`, `rtk bypass npm run lint`, `npm run test:architecture`, `npm run test:ui` (351 of 351) and `npm run test:core` with the gateway entry set (2659 tests, 2643 pass, 0 fail, 16 skipped) (run, mine). Each PR was not built alone on its own branch: the three touch disjoint files, so I take the combined run as covering each, and the builder's own gate per branch is the check.
 
@@ -177,15 +184,15 @@ Not in this task: removing `<file>.llmr-original` or the backups beside a delete
 
 ---
 
-### PR GF2: The Claude login provider is not offered as a routing or virtual-model target (F-GATEWAY-16, GATE E-4). **Review-gated**
+### PR GF2: The Claude login provider is not offered as a routing, virtual-model or ToolHub model target (F-GATEWAY-16, GATE E-4). **Review-gated**
 
 - [ ] **Depends on:** nothing. Branch `fix/routing-claude-login-target` from `main`.
-- [ ] **Files:** `packages/ui/src/pages/home/shared/providers.ts`, `packages/ui/src/pages/home/shared/virtual-models.ts`, `packages/ui/src/pages/home/components/routing.tsx`, `packages/ui/src/pages/home/components/virtual-models.tsx`, `packages/ui/src/pages/home/App.tsx`, `packages/ui/test/component/routing-claude-login.test.tsx` (new), `docs/src/content/docs/en/configuration/routing.md`.
-- [ ] **The one change:** `createRouteModelOptions` leaves the Claude login provider out, and the rule dialog says so when a typed model rewrite names it.
-- [ ] **Result you see:** with a Claude Code API provider on, the two **Fallback target** pickers on the Routing page and the model pickers of the Fusion dialog list every other provider's models and none of its. A rule whose `request.body.model` rewrite is typed as `Claude Code API/claude-sonnet-5` shows one line under its rewrite rows.
-- [ ] **Unit:** `node build/test.mjs ui && node --test .test-dist/ui/test/component/routing-claude-login.test.js`. Expected: 3 tests, 3 pass. Then `npm run test:ui` (351 of 351 with this PR, run, mine) and the full gate.
-- [ ] **Live:** the owner's look, since this changes what he sees. In the app with a Claude Code API provider on: Routing, **Default on failure**, **Fallback targets**, open **Fallback target**. Pass: no `Claude Code API/...` entry. Then **Add**, type `Claude Code API/claude-sonnet-5` as the value of the `request.body.model` row. Pass: the warning line appears, and goes when the value is cleared. Not run by me: it needs the app, and I looked at nothing in a window.
-- [ ] **Perf:** none: one more predicate per provider in a memo.
+- [ ] **Files:** `packages/ui/src/pages/home/shared/providers.ts`, `packages/ui/src/pages/home/shared/virtual-models.ts`, `packages/ui/src/pages/home/components/routing.tsx`, `packages/ui/src/pages/home/components/virtual-models.tsx`, `packages/ui/src/pages/home/components/settings.tsx`, `packages/ui/src/pages/home/App.tsx`, `packages/ui/test/component/routing-claude-login.test.tsx` (new), `docs/src/content/docs/en/configuration/routing.md`.
+- [ ] **The one change:** `createRouteModelOptions` and the ToolHub resolver model picker leave the Claude login provider out, and the rule dialog says so when a typed model rewrite names it.
+- [ ] **Result you see:** with a Claude Code API provider on, the two **Fallback target** pickers on the Routing page and the model pickers of the Fusion dialog list every other provider's models and none of its, and so does **Resolver model** under Settings, ToolHub. A rule whose `request.body.model` rewrite is typed as `Claude Code API/claude-sonnet-5` shows one line under its rewrite rows, which says every request the rule sends there is refused.
+- [ ] **Unit:** `node build/test.mjs ui && node --test .test-dist/ui/test/component/routing-claude-login.test.js`. Expected: 4 tests, 4 pass. Then `npm run test:ui` (352 of 352 with this PR, run, the reviser's, on `4592c1b4`) and the full gate.
+- [ ] **Live:** the owner's look, since this changes what he sees. In the app with a Claude Code API provider on: Routing, **Default on failure**, **Fallback targets**, open **Fallback target**. Pass: no `Claude Code API/...` entry. Then **Add**, type `Claude Code API/claude-sonnet-5` as the value of the `request.body.model` row. Pass: the warning line appears, and goes when the value is cleared. Then Settings, ToolHub, with ToolHub on, open **Resolver model**. Pass: no `Claude Code API` provider in the list. Not run by me: it needs the app, and I looked at nothing in a window.
+- [ ] **Perf:** none: one more predicate per provider in a memo, in three places.
 
 **What is there today** (read, mine, except where marked run). Every line number in this PR was read at `487592a3`; the audit read each again at `80f8a18d` and found them unchanged, since the commit between the two changes only docs.
 
@@ -196,9 +203,18 @@ Not in this task: removing `<file>.llmr-original` or the backups beside a delete
 - The rule dialog's rewrite value is a plain `Input` (`components/routing.tsx` lines 661 to 666). Nothing checks what is typed.
 - A `<select>` renders its options in `renderToStaticMarkup` (run, mine), so the picker's content can be asserted without a browser. The dialog renders in static markup too (run, mine).
 
-**A finding, not built: the ToolHub model picker.** `components/settings.tsx` line 738 is a `ModelSelector` fed `providers` directly. It does not go through `createRouteModelOptions`, so this PR does not change it, and it still offers the login provider. It goes to the register with this evidence.
+**What a target on the login provider does today** (run, the research of the second round: a real gateway child under the test harness's isolated home, eight scenarios; the table is in the research note). No rule and no fallback reaches the login provider with a request that works. A virtual model whose base model is the login provider was not run. A request that carries the login is routed straight to the provider before any rule runs, and a request that reaches the rules carries no login and is refused.
 
-**Also not covered, to the register:** the rule list's **Request action** column and a script rule's returned model can still name the login provider with no warning, and a fallback target saved earlier still shows with none.
+- A rule that rewrites the model to the login provider, written by name, by id or as a bare model id that only that provider lists: 400.
+- A fallback target on the login provider, when the first provider answers 500: 400 after a 1 s retry delay.
+- A rule to the login provider with a working provider in the fallback chain: 200 after a 1 s delay on every request. The rule never applies and nothing says so.
+- A request from a Claude Code profile in login mode, with a matching rule present: 200, the rule is bypassed.
+
+So the first draft's reason for not blocking the save, "a rule that matches only that profile's requests is a valid rule", was false: that profile's requests do not reach the rule. The save is still not blocked, on the owner's word of 2026-11-28. The profile form warns and does not block either (`components/profiles.tsx` line 935).
+
+**The ToolHub model picker, Task GF2.3.** `components/settings.tsx` line 738 is a `ModelSelector` fed `providers` directly. It does not go through `createRouteModelOptions`. A pick there stores the provider's address, the placeholder key `llmr-local-agent-login` and the model, not a route, so ToolHub's model call cannot work: through the gateway it is refused as above, and sent directly it carries the placeholder key. ToolHub then falls back to local matching with no message, or fails when that finds nothing (read, the research's, `toolhub-mcp.ts` line 485; not run). `ModelSelector`'s other callers are the nine pickers of the profile form, which list the login provider on purpose (read, the research's).
+
+**Not covered, register row F-GATEWAY-31:** the rule list's **Request action** column and a script rule's returned model can still name the login provider with no warning, a fallback target saved earlier still shows with none, and a hand-edited config is checked by nothing. Core resolves a target by the provider's name, its id, the `provider` field, the runtime id and a bare model id (read, the research's, `routing/model-registry.ts` lines 25 and 242; run for the id and the bare model). The UI's warning matches the name only, and core's resolver cannot go into the browser bundle. The owner's answer of 2026-11-28: the check belongs in core's routing compile, as its own task after this PR, and name-only matching stays a stated limit here.
 
 #### Task GF2.1: The filter
 
@@ -262,10 +278,10 @@ export function createRouteModelOptions(providers: GatewayProviderConfig[], prov
 - [ ] **Step 5: Run it again.** Expected (run, mine): 2 tests, 2 pass. `npm run typecheck` passes (run, audit, with this task alone in place, so the commit gate is green between the two tasks).
 - [ ] **Step 6: Commit.** `fix(ui): leave the Claude login provider out of routing and virtual-model targets`
 
-#### Task GF2.2: The warning on a typed rewrite, and the docs sentence
+#### Task GF2.2: The warning on a typed rewrite
 
 **Files:**
-- Modify: `packages/ui/src/pages/home/shared/providers.ts`, `components/routing.tsx`, `packages/ui/test/component/routing-claude-login.test.tsx`, `docs/src/content/docs/en/configuration/routing.md`
+- Modify: `packages/ui/src/pages/home/shared/providers.ts`, `components/routing.tsx`, `packages/ui/test/component/routing-claude-login.test.tsx`
 
 - [ ] **Step 1: The failing test.** In the test file, the import lines become
 
@@ -279,7 +295,7 @@ import { createRouteModelOptions, createRoutingRuleDraft } from "@llmr/ui/pages/
   a constant goes under `providerPlugins`
 
 ```tsx
-const warning = /This rule sends requests to a Claude Code API model\./;
+const warning = /This rule sends requests to a Claude Code API model, and each one is refused\./;
 ```
 
   and this test goes at the end:
@@ -301,7 +317,7 @@ test("a typed model rewrite that names the Claude login provider is warned about
 });
 ```
 
-- [ ] **Step 2: Run it.** Expected (run, audit, on top of Task GF2.1): the file builds, 3 tests, 2 pass, 1 fail, the new one, on its first `assert.match`: `The input did not match the regular expression /This rule sends requests to a Claude Code API model\./`. The drafter's first version of this test imported the function and failed the build instead (`No matching export ... for import "routingRewritesNameClaudeLogin"`), which proves nothing about the dialog.
+- [ ] **Step 2: Run it.** Expected (run, audit, on top of Task GF2.1): the file builds, 3 tests, 2 pass, 1 fail, the new one, on its first `assert.match`: `The input did not match the regular expression /This rule sends requests to a Claude Code API model, and each one is refused\./`, followed by the whole markup. The audit ran this red with the first draft's pattern, and the reviser ran it with this one, with the line of Step 4 taken out and the function left in. The drafter's first version of this test imported the function and failed the build instead (`No matching export ... for import "routingRewritesNameClaudeLogin"`), which proves nothing about the dialog.
 - [ ] **Step 3: The function**, in `shared/providers.ts`, above `routeTargetOptions`. `RoutingRewriteDraftRow` and `normalizeProviderModelSelector` are already imported there.
 
 ```ts
@@ -324,35 +340,90 @@ export function routingRewritesNameClaudeLogin(
 
 ```tsx
                 {routingRewritesNameClaudeLogin(draft.rewrites, providers, providerPlugins) ? (
-                  <p className="text-xs text-muted-foreground">This rule sends requests to a Claude Code API model. Those work only from a Claude Code profile with Sign in with my Claude login on. A request from any other caller is refused.</p>
+                  <p className="text-xs text-muted-foreground">This rule sends requests to a Claude Code API model, and each one is refused. Only a Claude Code profile with Sign in with my Claude login on can use that provider, and its requests go there before any routing rule runs.</p>
                 ) : null}
 ```
 
-  The wording follows the profile form's line (`components/profiles.tsx` line 936). The save is not blocked: a rule that matches only that profile's requests is a valid rule.
-- [ ] **Step 5: Run it again.** Expected (run, audit): 3 tests, 3 pass, and `npm run typecheck` passes. One mutant was run: with `rewrite.operation !== "delete" &&` replaced by `true &&`, the test fails on the `delete` case. Put it back.
-- [ ] **Step 6: The docs sentence**, in `docs/src/content/docs/en/configuration/routing.md`, as its own paragraph after the paragraph that starts "Use **Retry** for transient timeout" (line 484). Read, not built: I did not run the docs build.
+  The wording says what the wire runs above show: no request such a rule sends can work. The first draft's line said such requests "work only from a Claude Code profile" with the login on, which reads as if a rule could send that profile's requests there. It cannot. The save is not blocked, on the owner's word of 2026-11-28, as the profile form's own line warns and does not block (`components/profiles.tsx` line 936). A rule whose target is typed with the provider's id, or as a bare model id, gets no warning and the same refusal: that is F-GATEWAY-31's.
+- [ ] **Step 5: Run it again.** Expected (run, audit, with the first draft's wording; run again by the reviser with this wording and Task GF2.3 in place, 4 of 4): 3 tests, 3 pass, and `npm run typecheck` passes. One mutant was run: with `rewrite.operation !== "delete" &&` replaced by `true &&`, the test fails on the `delete` case. Put it back.
+- [ ] **Step 6: The gate, then commit.** `fix(ui): warn when a routing rule's typed model names the Claude login provider`
 
-```md
-A Claude Code API provider, the one that forwards your Claude login, is not offered as a fallback target or as a Fusion model: only a Claude Code profile with **Sign in with my Claude login** on can use it, and a request any other caller sends there is refused.
+#### Task GF2.3: The ToolHub resolver model picker, and the docs sentence
+
+Added by the revision of 2026-11-28 and prototyped by the reviser on `4592c1b4`, on top of Tasks GF2.1 and GF2.2. Not audited by a second model.
+
+**Files:**
+- Modify: `packages/ui/src/pages/home/shared/providers.ts`, `packages/ui/src/pages/home/components/settings.tsx`, `packages/ui/test/component/routing-claude-login.test.tsx`, `docs/src/content/docs/en/configuration/routing.md`
+
+`ModelSelector` renders its list only while it is open, and it starts closed (`components/model-selector.tsx`, read). The UI tests render static markup, so no test can open it. The filter is therefore a function of its own, and the test reaches the page only for what a closed picker shows: the saved value.
+
+- [ ] **Step 1: The failing test.** In the test file, two imports are added and one changes, each in alphabetical place:
+
+```tsx
+import { ToolHubSettingsPage } from "@llmr/ui/pages/home/components/settings.tsx";
+import { appCopy } from "@llmr/ui/pages/home/shared/i18n.tsx";
+import { createRouteModelOptions, createRoutingRuleDraft, withoutClaudeLoginProviders } from "@llmr/ui/pages/home/shared/providers.ts";
 ```
 
-  Then `cd docs && npm ci && npm run build`. Expected: the page count the build prints on `main`, and `Complete!`. The repo's rule asks for a browser look at a docs change: one sentence of plain Markdown, looked at on the built page.
-- [ ] **Step 7: The gate, then commit.** `fix(ui): warn when a routing rule's typed model names the Claude login provider`
+  and this test goes at the end:
 
-Not in this PR: the ToolHub model picker. A warning on a saved fallback target or in the rule list. Blocking the save. A check of what a script rule returns. Any change in core: a request that reaches the login provider from another caller is still refused there with "no login", which is the behaviour this PR stops the UI from inviting.
+```tsx
+test("the ToolHub resolver model picker is fed no Claude login provider, and a saved model of one stays on show", () => {
+  assert.deepEqual(withoutClaudeLoginProviders(providers, providerPlugins).map((provider) => provider.name), ["Fixture"]);
+  assert.deepEqual(withoutClaudeLoginProviders(providers, []).map((provider) => provider.name), ["Claude Code API", "Fixture"]);
+  const toolHub = { browserAutomation: false, enabled: true, llm: { apiKey: "llmr-local-agent-login", baseUrl: "", model: "claude-sonnet-5" }, maxTools: 10, mcpServers: [], requestTimeoutMs: 60000 };
+  const page = renderToStaticMarkup(
+    <ToolHubSettingsPage copy={appCopy} onChange={() => undefined} providerPlugins={providerPlugins} providers={providers} toolHub={toolHub} />
+  );
+  assert.match(page, /Claude Code API\/claude-sonnet-5/);
+});
+```
+
+- [ ] **Step 2: Run it.** `node build/test.mjs ui && node --test .test-dist/ui/test/component/routing-claude-login.test.js`. Expected (run, the reviser's): the build fails with two errors, `No matching export in "packages/ui/src/pages/home/components/settings.tsx" for import "ToolHubSettingsPage"` and `No matching export in "packages/ui/src/pages/home/shared/providers.ts" for import "withoutClaudeLoginProviders"`. This red is a missing export and not a failed assertion, which the audit faulted in Task GF2.2. Here there is no rendered line to assert on before the change: the page is not exported and a closed picker shows no list. Step 5's mutants are what show the assertions can fail.
+- [ ] **Step 3: The function**, in `shared/providers.ts`, directly above `providerNameSlug`, which follows `isClaudeLoginProvider`:
+
+```ts
+export function withoutClaudeLoginProviders(providers: GatewayProviderConfig[], providerPlugins: unknown[] | undefined): GatewayProviderConfig[] {
+  return providers.filter((provider) => !isClaudeLoginProvider(provider, providerPlugins));
+}
+```
+
+- [ ] **Step 4: The page**, in `components/settings.tsx`. `App.tsx` needs no change: `AppSettingsDialog` already takes `config`.
+  - Add `withoutClaudeLoginProviders` to the import list from `"../shared/index"`, in the last line, between `uniqueStrings` and `X`.
+  - `AppSettingsDialog` passes `providerPlugins={config.providerPlugins}` to `ToolHubSettingsPage`, between `onChange` and `providers` (line 154).
+  - `ToolHubSettingsPage` (line 591) becomes `export function`, takes a prop `providerPlugins?: unknown[]` (destructured and typed, before `providers`), and gains as its first line
+
+```tsx
+  const modelProviders = useMemo(() => withoutClaudeLoginProviders(providers, providerPlugins), [providerPlugins, providers]);
+```
+
+  - The `ModelSelector` (line 738) takes `providers={modelProviders}`.
+  - Nothing else changes. `selectedToolHubProviderModelValue` and `selectProviderModel` keep reading `providers`, so a model of the login provider saved before this PR is still shown with its provider's name and can be cleared or replaced.
+- [ ] **Step 5: Run it again.** Expected (run, the reviser's): 4 tests, 4 pass, `npm run typecheck` and `rtk bypass npm run lint` pass, and `npm run test:ui` gives 352 of 352. Three mutants were run. With the function's filter replaced by `providers.filter(() => true)`, the new test fails on its first `deepEqual`, where the actual list is `[ 'Claude Code API', 'Fixture' ]`. With `selectedToolHubProviderModelValue` fed `modelProviders`, it fails on `assert.match`: the saved model is shown without its provider. With the `ModelSelector` fed `providers` again, every test passes: **no test fails when the page does not use the function.** That is the limit of a test that cannot open the picker, and the owner's look in the Live box is its only check. Put each back.
+- [ ] **Step 6: The docs sentence**, in `docs/src/content/docs/en/configuration/routing.md`, as its own paragraph after the paragraph that starts "Use **Retry** for transient timeout" (line 484). Read, not built: nobody ran the docs build.
+
+```md
+A Claude Code API provider, the one that forwards your Claude login, is not offered as a fallback target, as a Fusion model or as the ToolHub resolver model. Only a Claude Code profile with **Sign in with my Claude login** on can use it, and its requests go there before any routing rule runs. A request that a rule or a fallback sends there is refused.
+```
+
+  Then `cd docs && npm ci && npm run build`. Expected: the page count the build prints on `main`, and `Complete!`. The repo's rule asks for a browser look at a docs change: one paragraph of plain Markdown, looked at on the built page.
+- [ ] **Step 7: The gate, then commit.** `fix(ui): leave the Claude login provider out of the ToolHub model picker`
+
+Not in this PR: the check in core's routing compile, F-GATEWAY-31. A warning on a saved fallback target, in the rule list or on a saved ToolHub model. Blocking the save. A check of what a script rule returns. A warning for a target typed by the provider's id or as a bare model id. Any change in core: a request that reaches the login provider from a rule or a fallback is still refused there with "no login", which is the behaviour this PR stops the UI from inviting.
 
 ---
 
 ### PR GF3: A usage row no catalog listed gets a price after a later catalog load (F-PRICE-42, the wider case)
 
-- [ ] **Depends on:** PR 213 (C3, `feat/service-tier-estimate`) merged. It shares `usage/store.ts`, `request-log-store.ts` and `usage-sweep.test.mjs` with it, and every anchor and count below is taken on its head, `e74fdd0c` (run, audit: the prototype's GF3 hunks apply there with no conflict). Branch `fix/price-unlisted-after-load` from `main` after that merge. If PR 213 is still open when this is built, see "Landing order" at the top for the anchors on `main`.
+- [ ] **Depends on:** PR 213 (C3, `feat/service-tier-estimate`), which merged as `0e00c698` on 2026-11-28. It shares `usage/store.ts`, `request-log-store.ts` and `usage-sweep.test.mjs` with it, and every anchor and count below is taken on its head, `e74fdd0c` (run, audit: the prototype's GF3 hunks apply there with no conflict). Branch `fix/price-unlisted-after-load` from `main`. See "Landing order" at the top for how the merge differs from `e74fdd0c`.
 - [ ] **Files:** `packages/core/src/models/pricing-service.ts`, `packages/core/src/usage/store.ts`, `packages/core/src/observability/request-log-store.ts`, `packages/core/test/integration/usage/usage-sweep.test.mjs`, `packages/core/test/integration/observability/request-log-price-update.test.mjs`.
 - [ ] **The one change:** the usage store keeps two marks, one for a row no catalog listed and one for a row whose price gives no amount, and the first sweep after each catalog load reads the first kind again.
 - [ ] **Result you see:** a request to a model no price list had on the day shows "No price found" in Logs. After the lists are fetched again and one of them has the model, the next read of the Overview or of Logs' totals gives that request its cost, in both places.
-- [ ] **Unit:** `node build/test.mjs core && node --test .test-dist/core/test/integration/usage/usage-sweep.test.js .test-dist/core/test/integration/observability/request-log-price-update.test.js`. Expected: 35 of 35 and 14 of 14 (run, audit, on `e74fdd0c`). Then the full gate.
+- [ ] **Unit:** `node build/test.mjs core && node --test .test-dist/core/test/integration/usage/usage-sweep.test.js .test-dist/core/test/integration/observability/request-log-price-update.test.js`. Expected: 36 of 36 and 14 of 14 (run, the reviser's, on `e74fdd0c`). Then the full gate.
 - [ ] **Live (joins the VM pass list; the PR does not wait for it):** none that can be staged in a day, since it needs a model that is unlisted and then listed. The tests drive both stores with an injected catalog version. Not run against the real catalogs.
-- [ ] **Perf:** the retry sweep. Probe: a temporary test with 20,000 marked rows and a resolver that answers at once, timing a stats read until every row was read. Result (run, mine, one machine, three loads in a row): 102, 90 and 77 ms for the 20,000 rows, in pages of 500 with a yield between pages. It measures the store's own work, not the real rule, whose lookup per row I did not time. Fails above 2 s for 20,000 rows.
-- [ ] **Perf, the case the bound does not cover** (run, audit, two probe tests not kept). The version is stored only by a sweep that ends without a refusal and without a throw. While the log keeps refusing price updates, every read sweeps again (that part is today's rule, `priceAfterRead`), and now each such sweep also reads every unlisted row above the refused page: 50 unlisted rows and one priceable row, four reads, gave 50 resolves per read. A sweep that throws after a load (a resolver that throws) leaves the version unstored too, so every read sweeps again and logs `[usage] Failed to price usage events` each time: four reads gave four sweeps and four warnings, where `main` sweeps only on a due catalog, a copied row or a refusal. In Electron the tray reads today's totals after every recorded request and every 15 s (`tray-controller.ts` lines 79 to 90), in the process that also connects pricing (`gateway-service.ts` line 1075 is imported by Electron's main), so in both cases the re-read runs once per request until the refusal or the fault ends. It does not loop on its own: no sweep starts another. It is not fixed in this task; the builder keeps the code as written, and the case goes to the register.
+- [ ] **Perf:** the retry sweep. Probe: a temporary test with 20,000 marked rows and a resolver that answers at once, timing a stats read until every row was read. Result (run, mine, one machine, three loads in a row): 102, 90 and 77 ms for the 20,000 rows, in pages of 500 with a yield between pages. It measures the store's own work, not the real rule. Fails above 2 s for 20,000 rows.
+- [ ] **Perf, with the real price rule** (run, the research of the second round, one machine, warm, one run per row, on the first draft's prototype; the real LiteLLM and models.dev catalogs from a saved copy, OpenRouter a one-entry stand-in). `resolveRequestPrice` alone: 5 to 7 µs a call over 3,000 distinct names, listed or not, and 14 µs for the 50 bare names with the most offers. The whole retry: 20,000 marked rows in a table of 200,000, all still unlisted, finished in 447 ms with a longest event-loop stall of 33 ms; the same rows now listed, 19,810 priced and sent, 537 ms and 37 ms; 100,000 marked rows in a table of 500,000, still unlisted, 1.8 s and 59 ms. The stall includes the stats read itself, about 20 to 50 ms at these sizes. That is about 20 µs a marked row, inside the 2 s bar. Not repeated by the reviser.
+- [ ] **Perf, a retry that fails** (run, the audit's two probe tests, then the reviser's run of the same two after the change; the probes are not kept). The first draft stored the version only when a sweep ended without a refusal and without a throw. The audit measured what that cost: with a log that kept refusing, 50 unlisted rows and one priceable row gave 50 resolves on each of four reads, and with a resolver that throws, four reads gave four sweeps and four `[usage] Failed to price usage events` warnings. In Electron the tray reads today's totals after every recorded request and every 15 s (`tray-controller.ts` lines 79 to 90), in the process that also connects pricing, so that re-read would have run once per request. The owner's decision of 2026-11-28 removes it: the version is stored when the retry starts. The same probes then gave 50, 0, 0 and 0 resolves over the four reads, and one sweep with one warning. What stays is today's rule: while the log refuses, every read sweeps again (`priceAfterRead`), now without the unlisted rows.
 
 **What happens today** (read, mine).
 
@@ -364,33 +435,32 @@ Not in this PR: the ToolHub model picker. A warning on a saved fallback target o
 **The design, built and run.**
 
 - **Two marks.** `unpriced` keeps its name and now means only "no catalog listed it". A new mark, `no-amount`, is written by the sweep where line 384 used `unpriced`. The query skips `no-amount` always. It skips `unpriced` unless this is the first sweep since a catalog load.
-- **When a load happened.** The store compares a catalog version, by default each source and the time it was last loaded, taken from `usagePriceCatalogStatus()`, which the store already imports. The store remembers the version of the last sweep that read the marked rows, starting from the version the process starts with. A sweep whose version differs reads them, and stores the version when it ends without a refusal. A read notices a new version as well (`priceAfterRead`), so a load no sweep follows today prices the rows at the next read. That load is the request pipeline's: a request whose price was resolved while the catalog is due calls `refreshUsagePriceCatalog` (`gateway/request/pipeline.ts` lines 291 to 296), which `gateway-service.ts` lines 125 to 127 point at `preloadUsagePriceCatalog`. It runs on the first such request after a start, not at the start itself (read, audit).
+- **When a load happened.** The store compares a catalog version, by default each source and the time it was last loaded, taken from `usagePriceCatalogStatus()`, which the store already imports. The store remembers the version of the last sweep that tried the marked rows, starting from the version the process starts with. A sweep whose version differs reads them, and stores the version before it reads the first row, so a retry that is refused or throws counts as tried. A read notices a new version as well (`priceAfterRead`), so a load no sweep follows today prices the rows at the next read. That load is the request pipeline's: a request whose price was resolved while the catalog is due calls `refreshUsagePriceCatalog` (`gateway/request/pipeline.ts` lines 291 to 296), which `gateway-service.ts` lines 125 to 127 point at `preloadUsagePriceCatalog`. It runs on the first such request after a start, not at the start itself (read, audit).
 - **A failed load retries nothing.** A source that fails keeps its old load time (`loadPriceCatalog`, line 470), so the version does not move. While any source is failing, the rule answers "no-catalog" for a model it cannot find, and the sweep leaves such a row as it is.
-- **The bound.** Once per catalog version when the sweep ends cleanly (a refusal or a throw keeps it from storing the version, see the second Perf box): at most once per source load, so about once a day per source and once per process start. The rows are the table's, which the daily prune holds to 90 days (`usageEventRetentionMs`). Pages of 500 with a yield, as the sweep already works. A marked row that is still unlisted is read and not written, and nothing is sent for it.
+- **The bound.** Once per catalog version, whatever the retry's end: at most once per catalog load, so about once a day (`catalogTtlMs` is 24 hours, `pricing-service.ts` line 104, read) and once per process start, since a start's first load is a new version. The rows are the table's, which the daily prune holds to 90 days (`usageEventRetentionMs`). Pages of 500 with a yield, as the sweep already works. A marked row that is still unlisted is read and not written, and nothing is sent for it.
 - **Logs.** A Logs row held as `unpriced` now takes a later price. The usage store is the only sender of price updates, and it sends a price for a marked row only from the retry. An "unpriced" update for a row that already has the mark changes nothing. Logs never holds `no-amount`: for a row whose price gives no amount the sweep sends "unpriced", as today, and for a row that already carried the mark it sends nothing, since Logs has it. So the Logs page and its "No price found" label need no change, and no UI file is touched.
-- **A refusal.** The sweep already puts back each row's own cost source when the log refuses a page (`putBack`, line 404). For a retried row that is the mark, and the version is not stored, so the next read offers the page again.
+- **A refusal or a throw.** The sweep already puts back each row's own cost source when the log refuses a page (`putBack`, line 404). For a retried row that is the mark. The version is already stored, so no read retries those rows: they wait for the next catalog load, as do the older pages the refused sweep never reached. The same holds for a sweep that throws.
+- **Next load, not a delay** (the reviser's choice, by running). The other way to bound a failed retry is a timer: try again some minutes after the failure. Run on the prototype: a log that refuses once and then accepts leaves the row unpriced through three further reads with no resolve, and the next version prices it; a resolver that throws twice and then recovers does the same, with one warning. So what "next load" costs is a wait of up to a day, or until the next start, for a row that has already waited from its request to a later catalog load. What a timer costs is a clock in the store, a constant to choose, and a retry that repeats for as long as the fault lasts, about 450 ms each time at 20,000 marked rows by the research's figure. The log's two refusals are `queue_full`, which passes, and `closed`, which lasts until the process ends (`request-log-runtime.ts` lines 454 and 460, read), and a new process retries on its first load. One retry of 20,000 rows is 40 queue items against a limit of 2,000 (line 198, read), so the retry does not fill the queue on its own. "Next load" is also his sentence as he gave it. The refused-page test and the throwing-retry test of Step 1 pin it.
+- **A load that rejects** is not covered and cannot happen with the real loader: `loadPriceCatalog` catches each source's error and `preloadUsagePriceCatalog` awaits only that (`pricing-service.ts` lines 123 to 129 and 449 to 473, read). An injected loader that rejects would leave the version unstored and be called again on each read.
+- **An API client sees the new mark.** The management server's `getUsageStats` returns `recentRequests` (`web/management-server.ts` line 419, read, audit), so a client of that API now gets `costSource: "no-amount"` with `costBasis: "unknown"` for a row whose price gives no amount. The UI never reads that field.
 
 **How this keeps "priced by rule and once".** The retry asks the same rule, `resolveRequestPrice`, through the same connection, with the row's own provider and routed model. It writes only where `cost_usd IS NULL` (the `update` statement's own guard), so a row that has a price is never priced again. A row the rule can price but that yields no amount gets the final mark and is never read again. What changes is only how often the rule is asked about a row it had no answer for: once per catalog load, where it was once ever.
 
-**Databases that hold the old mark** (run, mine, the fourth test of Step 1). No migration code. Every `unpriced` row from before this PR counts as "not listed": the first sweep after the next catalog load reads each one once. A row a list now has is priced. A row whose price gives no amount becomes `no-amount`, with nothing sent to Logs. A row still unlisted stays as it is.
+**Databases that hold the old mark** (run, mine, the fourth test of Step 1). In every release `unpriced` has only meant "not listed": the mark is written at request time since v8.1.0 (PR 144, read), by the sweep for "not listed" since v9.1.0 (PR 176, read), and in v9.1.0 a row whose price gives no amount is never marked and keeps an empty source (run, the research's, a store built at the tag). The no-amount use of `unpriced` exists only on unreleased `main`, since PR 203. So the fourth test covers a state only a database written by unreleased `main` can hold, and a 9.1.0 user's marked rows are all "not listed", the oldest from 2026-11-22. The research opened a database written by 9.1.0 with the first draft's prototype: its marked rows, one 60 days old, were priced after one catalog version change and not read on a third (run). No migration code. Every `unpriced` row from before this PR counts as "not listed": the first sweep after the next catalog load reads each one once. A row a list now has is priced. A row whose price gives no amount becomes `no-amount`, with nothing sent to Logs. A row still unlisted stays as it is.
 
 **Existing tests that change, and why** (run, mine).
 
 - `usage-sweep.test.mjs`, `a row whose resolved price gives no amount for its tokens is marked unpriced once, in both tables`, and `a row that states only a total token count is counted as a request without a price`: the usage row's mark is `no-amount`. The totals they assert do not change, since a row without a cost is counted by its NULL cost.
 - `request-log-price-update.test.mjs`, `a price update never replaces a price or an unpriced mark the row already has, ...`: the half about the mark is the behaviour this PR changes.
-- Nothing else in `packages/core/test` fails. On PR 213's head with GF3 (run, audit): `usage-store` 38 of 38, `cost-basis-extra` 10 of 10, `request-log-pricing-transaction` 10 of 10, `usage-pricing-no-config` 1 of 1, `usage-pricing-connection` 3 of 3, `pricing-service` 46 of 46, and `npm run test:core` with the gateway entry set, 2661 tests, 2645 pass, 0 fail, 16 skipped. PR 213's own two new sweep tests pass unchanged.
+- Nothing else in `packages/core/test` fails. On PR 213's head with GF3 (run, audit): `usage-store` 38 of 38, `cost-basis-extra` 10 of 10, `request-log-pricing-transaction` 10 of 10, `usage-pricing-no-config` 1 of 1, `usage-pricing-connection` 3 of 3, `pricing-service` 46 of 46, and `npm run test:core` with the gateway entry set, 2661 tests, 2645 pass, 0 fail, 16 skipped. PR 213's own two new sweep tests pass unchanged. With the revision's change and its one more test (run, the reviser's, on `e74fdd0c`): 2662 tests, 2646 pass, 0 fail, 16 skipped, and `npm run typecheck` and `rtk bypass npm run lint` pass.
 
-**Open design questions, for the audit and the owner.**
+**The three design questions, closed.** The first draft left three for the audit and the owner. None is open.
 
-1. **The old mark.** This plan keeps `unpriced` for "not listed" and gives the new name to "no amount". The other way round would leave every row marked before this PR never read again, which matches the register's words for a no-amount row exactly, and would mean a model listed later never prices a request made before the upgrade. I chose the first because a re-read of an old no-amount row writes one mark and changes no number. It is the owner's call if he reads "never retried" as covering old rows too.
-2. **Once per process start.** A start loads the catalog, so each start retries the marked rows once. That follows from "after a catalog load". If the retry should happen only when a list's content changed, the version needs a content hash, which this plan does not build.
-3. **`usage_events` now holds a source the UI has no label for.** Only Logs rows reach `priceSourceLabel` (`network-logs.tsx` line 1053, read), and Logs never holds `no-amount`. I found no other reader of a usage row's source in the UI by search, and did not prove there is none.
+1. **The old mark: answered by the owner, 2026-11-28.** `unpriced` keeps its name for "not listed" and those rows are retried, and `no-amount` is the new final mark. The other way round would leave exactly the rows he approved fixing unfixed. The question was smaller than the first draft said: in every release `unpriced` has only meant "not listed" (see "Databases that hold the old mark"). No code reads `unpriced` from `usage_events` except the sweep (search of `packages/*/src`, audit), so the naming changes no other reader.
+2. **Once per process start: stays as built.** A start's first load is a new version, so each start retries the marked rows once. At the measured cost, about 20 µs a marked row, the research called it harmless and a content hash not worth building, and he accepted that. How the version behaves (audit): it is `source:loadedAt` per source and leaves out `failed` (`usagePriceCatalogStatus`, `pricing-service.ts` lines 136 to 142), and a failed load keeps its old `loadedAt` (line 470), so a source that keeps failing moves nothing. The store is built at import, before any load, so its first version is empty. A retry consumed while `GatewayService` has no config yet answers `no-catalog` for every row (`gateway-service.ts` line 181) and still stores the version, so the unlisted rows then wait for the next load (read, not run).
+3. **A source the UI has no label for: confirmed harmless in the UI** (audit). `priceSourceLabel` (`shared/usage.ts` line 203) is called only from `network-logs.tsx`, and `recentRequests` of the usage snapshot is never read by the UI. Logs never writes `no-amount`: `request-log-store.ts` writes only `unpricedCostSource` or a price source (lines 768 and 1741 on `e74fdd0c`, 1742 after Task GF3.2). The one reader outside the UI is the management API, in the design list above.
 
-   **What the audit found on each** (not decided; the owner's call stays open):
-
-   - On 1: no code reads `unpriced` from `usage_events` except the sweep (search of `packages/*/src`, audit), so either naming changes no other reader. The old-row test of Step 1 pins the chosen way round.
-   - On 2: the version is `source:loadedAt` per source and leaves out `failed` (`usagePriceCatalogStatus`, `pricing-service.ts` lines 138 to 144), and a failed load keeps its old `loadedAt` (line 470), so a source that keeps failing moves nothing. The store is built at import (`store.ts` line 729), before any load, so its first version is empty and the first load of each process counts as a new one. A retry consumed while `GatewayService` has no config yet answers `no-catalog` for every row (`gateway-service.ts` line 181) and still stores the version, so the unlisted rows then wait for the next load (read, not run).
-   - On 3: confirmed in the UI. `priceSourceLabel` (`shared/usage.ts` line 203) is called only from `network-logs.tsx`, and `recentRequests` of the usage snapshot is never read by the UI (only empty defaults in `shared/usage.ts` and `tray/shared.tsx`). Logs never writes `no-amount`: `request-log-store.ts` writes only `unpricedCostSource` or a price source (lines 768 and 1741 on `e74fdd0c`, 1742 after Task GF3.2). One reader outside the UI does reach it: the management server's `getUsageStats` (`web/management-server.ts` line 419) returns `recentRequests`, so an API client now sees `costSource: "no-amount"` with `costBasis: "unknown"`.
+**Two more facts from the research, for the builder to know and not to fix.** A late price is today's list price applied to an older request, with nothing that marks it as late: no column records when a row was priced, and Logs shows the same label either way (read). `main` already does that for a waiting row of any age, since PR 203, so this PR adds no new kind of error and widens it from "the catalog was down" to "not listed". A retried row older than the Logs retention, 7 days by default, has no Logs row, so its price waits in `request_log_pending_prices` until that table's own expiry (read, the research's, `request-log-store.ts` lines 1721 and 6147 on `main` at `80f8a18d`). `main` does the same for waiting rows.
 
 #### Task GF3.1: Two marks, and the retry after a load
 
@@ -415,7 +485,7 @@ Not in this PR: the ToolHub model picker. A warning on a saved fallback target o
 
   In `a row that states only a total token count is counted as a request without a price` (line 422): `assert.deepEqual(row("total-only"), { cost_source: "no-amount", cost_usd: null });`.
 
-  Then five tests at the end of the file:
+  Then six tests at the end of the file. The last two are the revision's and pin the owner's decision that a failed retry waits for the next load:
 
 ```js
 test("a row no catalog listed is priced by the first sweep after a catalog load, and read by no sweep before it", async () => {
@@ -534,28 +604,78 @@ test("a database from before the second mark: an old mark on a row whose price g
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
-test("a refused page of retried rows puts their mark back, and the next read offers them again", async () => {
+test("a refused page of retried rows puts their mark back, and the rows wait for the next catalog load, not the next read", async () => {
   let version = "first";
   const { dir, row, store } = open("llmr-usage-sweep-unlisted-refused-", { priceCatalogNeedsRefresh: () => false, priceCatalogVersion: () => version });
   const warn = console.warn;
   console.warn = () => {};
   try {
     let accept = false;
-    store.connectPricing({ enqueueRequestLogPrices: () => ({ accepted: accept, reason: "queue-full" }), resolvePrice: () => price });
+    let resolved = 0;
+    store.connectPricing({
+      enqueueRequestLogPrices: () => ({ accepted: accept, reason: "queue_full" }),
+      resolvePrice: () => {
+        resolved += 1;
+        return price;
+      }
+    });
     await store.record({ ...event, price: { state: "unpriced" }, requestId: "unlisted" });
     version = "second";
     await store.getStats("24h");
+    await until(() => resolved > 0);
     await settle();
     assert.deepEqual(row("unlisted"), { cost_source: "unpriced", cost_usd: null });
-    accept = true;
+    for (const next of [false, true, true]) {
+      accept = next;
+      await store.getStats("24h");
+      await settle();
+    }
+    assert.equal(resolved, 1, "no read retries the rows of a refused attempt");
+    assert.deepEqual(row("unlisted"), { cost_source: "unpriced", cost_usd: null });
+    version = "third";
     await store.getStats("24h");
     await until(() => row("unlisted").cost_usd !== null);
     assert.deepEqual(row("unlisted"), { cost_source: "litellm", cost_usd: 1 });
+    assert.equal(resolved, 2);
+  } finally { console.warn = warn; removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a retry that throws is not repeated by the next read, and the next catalog load retries the rows once", async () => {
+  let version = "first";
+  const { dir, row, store } = open("llmr-usage-sweep-unlisted-throws-", { priceCatalogNeedsRefresh: () => false, priceCatalogVersion: () => version });
+  const warn = console.warn;
+  let warnings = 0;
+  console.warn = () => { warnings += 1; };
+  try {
+    let fail = true;
+    let resolved = 0;
+    store.connectPricing({
+      enqueueRequestLogPrices: () => undefined,
+      resolvePrice: () => {
+        resolved += 1;
+        if (fail) throw new Error("resolver down");
+        return price;
+      }
+    });
+    await store.record({ ...event, price: { state: "unpriced" }, requestId: "unlisted" });
+    version = "second";
+    for (const next of [true, true, false, false]) {
+      fail = next;
+      await store.getStats("24h");
+      await settle();
+    }
+    assert.deepEqual([resolved, warnings], [1, 1], "one attempt and one warning for the load");
+    assert.deepEqual(row("unlisted"), { cost_source: "unpriced", cost_usd: null });
+    version = "third";
+    await store.getStats("24h");
+    await until(() => row("unlisted").cost_usd !== null);
+    assert.deepEqual(row("unlisted"), { cost_source: "litellm", cost_usd: 1 });
+    assert.equal(resolved, 2);
   } finally { console.warn = warn; removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 ```
 
-- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/integration/usage/usage-sweep.test.js`. Expected (run, mine, on `487592a3`, 33 tests; run again by the audit on `e74fdd0c`): 35 tests, 28 pass, 7 fail. The 7 are the two edited tests, each on its `deepEqual` with `cost_source: 'unpriced'` where `'no-amount'` is expected, and the five new ones, four of which take about 2 s each because `until` runs to its deadline. An unknown option is ignored by the store, so the file builds and runs on `main`.
+- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/integration/usage/usage-sweep.test.js`. Expected (run, the reviser's, on `e74fdd0c`; the first draft's five new tests were run by the drafter on `487592a3` and by the audit on `e74fdd0c`): 36 tests, 28 pass, 8 fail. The 8 are the two edited tests, each on its `deepEqual` with `cost_source: 'unpriced'` where `'no-amount'` is expected, and the six new ones, four of which take about 2 s each because `until` runs to its deadline. An unknown option is ignored by the store, so the file builds and runs on `main`.
 - [ ] **Step 3: The mark**, in `pricing-service.ts`. Replace the comment and constant at lines 57 and 58:
 
 ```ts
@@ -575,7 +695,7 @@ export const noAmountCostSource = "no-amount";
   private readonly priceCatalogVersion: () => string;
 ```
 ```ts
-  // The catalog version whose sweep last read the rows no catalog listed. It starts at the version the process starts with, so only a load retries them.
+  // The catalog version whose sweep last tried the rows no catalog listed, whether or not it finished. It starts at the version the process starts with, so only a load retries them.
   private unlistedRetriedAt: string;
 ```
 ```ts
@@ -634,9 +754,25 @@ function loadedPriceCatalogVersion(): string {
         }
 ```
 
-  8. At the end of the function, `this.unlistedRetriedAt = catalogVersion;` after `this.pricesRefused = false;`. And in `priceAfterRead` the condition gains `|| this.priceCatalogVersion() !== this.unlistedRetriedAt`.
-- [ ] **Step 5: Run it again.** Expected (run, audit, on `e74fdd0c`): 35 tests, 35 pass.
-- [ ] **Step 6: Prove it, four times** (each run by the drafter on `487592a3` and again by the audit on `e74fdd0c`, except the first, run by the audit only). Remove `|| this.priceCatalogVersion() !== this.unlistedRetriedAt` from `priceAfterRead`: two tests fail, `a stats read after a catalog load prices a row no catalog listed, ...` and `a refused page of retried rows ...`. Each of the other three fails exactly one test. Remove `this.unlistedRetriedAt = catalogVersion;`: `a catalog load that still does not list a marked row's model reads it once, ...` fails. Change the `sent.push` condition back to `changes > 0 && requestId`: `a database from before the second mark: ...` fails. Remove the `base.costSource !== unpricedCostSource` condition: `a catalog load that still does not list ...` fails. Put each back.
+  8. Directly under the two lines of edit 5 that compute `catalogVersion` and `unlisted`, before the loop:
+
+```ts
+    // Stored before the rows are read: a retry that is refused or throws waits for the next load, not the next read.
+    this.unlistedRetriedAt = catalogVersion;
+```
+
+  The first draft put this assignment at the end of the function, after `this.pricesRefused = false;`. It must not be there: at the end it is skipped by a refusal, which returns early, and by a throw. The field's comment in edit 3 says so. And in `priceAfterRead` the condition gains `|| this.priceCatalogVersion() !== this.unlistedRetriedAt`.
+
+  With the audit's GF3 state in place, where the assignment is still at the end, the two revision tests fail and the other 34 pass (run, the reviser's): the refused-page test on `no read retries the rows of a refused attempt` with `3 !== 1`, and the throwing-retry test on `one attempt and one warning for the load` with `[ 3, 2 ]` where `[ 1, 1 ]` is expected.
+- [ ] **Step 5: Run it again.** Expected (run, the reviser's, on `e74fdd0c`): 36 tests, 36 pass.
+- [ ] **Step 6: Prove it, five times** (each run by the reviser on `e74fdd0c` with the revision in place; the first four were also run on the first draft's code by the audit, and three of them by the drafter, with fewer failures each, since the two revision tests did not exist). Each mutant fails exactly the tests named and no other, of 36.
+  1. Remove `|| this.priceCatalogVersion() !== this.unlistedRetriedAt` from `priceAfterRead`: three fail, `a stats read after a catalog load prices a row no catalog listed, ...`, `a refused page of retried rows ...` and `a retry that throws ...`.
+  2. Remove `this.unlistedRetriedAt = catalogVersion;`: three fail, `a catalog load that still does not list a marked row's model reads it once, ...`, `a refused page of retried rows ...` and `a retry that throws ...`.
+  3. Change the `sent.push` condition back to `changes > 0 && requestId`: one fails, `a database from before the second mark: ...`.
+  4. Remove the `base.costSource !== unpricedCostSource` condition: one fails, `a catalog load that still does not list ...`.
+  5. Move `this.unlistedRetriedAt = catalogVersion;` back to the end of the function, after `this.pricesRefused = false;`: two fail, `a refused page of retried rows ...` and `a retry that throws ...`. This is the first draft's code.
+
+  Put each back.
 - [ ] **Step 7: Commit.** `fix(usage): price a row no catalog listed after a later catalog load`
 
   After this task alone, a retried row is priced in the usage store and its Logs row still says "No price found", because Logs skips a marked row. Task GF3.2 closes that. The two are one PR for that reason.
@@ -676,4 +812,4 @@ function loadedPriceCatalogVersion(): string {
 - [ ] **Step 4: Run it again.** Expected (run, mine): 14 tests, 14 pass.
 - [ ] **Step 5: The gate, then commit.** `fix(logs): take a later price for a row held as one without a price`
 
-Not in this PR: a retry for a row whose price gives no amount, which F-PRICE-42's default keeps final. A retry by content, so that a restart with unchanged lists retries nothing. A label for `no-amount` in the UI. A price for a Logs row whose usage row is gone. Any change to how the rule finds a price. A raw trace that changes a swept row's tokens (the `FINDING` test in the same file), which is untouched.
+Not in this PR: a retry for a row whose price gives no amount, which F-PRICE-42's default keeps final. A retry of a failed attempt after a delay, or on the next read: it waits for the next catalog load. A retry by content, so that a restart with unchanged lists retries nothing. A label for `no-amount` in the UI. A price for a Logs row whose usage row is gone. Any change to how the rule finds a price. A raw trace that changes a swept row's tokens (the `FINDING` test in the same file), which is untouched.

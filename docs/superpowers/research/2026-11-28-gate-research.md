@@ -101,3 +101,106 @@ Also seen and given no row: fork PR approval is `first_time_contributors`, of lo
 - The pricing, fork and settings research changed nothing: reads, `gh api` GETs, public fetches, the fork's own test suite and one bundle written outside both repos. The profiles research ran its experiments in a temp home with `HOME` pointed at a scratch folder.
 - His earlier answers were searched in his own typed messages and question answers of this project. Transcripts of other projects were not searched.
 - No app was started, no window was looked at, and no real app data was read.
+
+## Second round: PR GF2, PR GF3 and three reviews (2026-11-28)
+
+Done later the same day, at `main` `80f8a18d`, after [`../plans/2026-11-28-gate-followups.md`](../plans/2026-11-28-gate-followups.md) was drafted and audited. One researcher took the two questions the plan left open, one reviewer read the fork branch `refusal-reason`, and two reviewers took PR 213 at `e74fdd0c`. Each claim keeps its label, and the recorder repeated no run unless a line says so. He was shown the recommendations for PR GF3 and PR GF2 and said "Yes, as recommended". The push of the fork branch and the third refusal sender were not put to him.
+
+### PR GF3: which rows carry the mark
+
+The question: the plan keeps `unpriced` for "not listed" and retries those rows, and gives the new name `no-amount` to "no amount". Should it be the other way round, so that rows marked before the PR are never read again?
+
+| # | Fact | Label |
+|---|---|---|
+| 1 | The mark is written at request time since v8.1.0 (PR 144, 2026-11-22). Before that a row with no price held an empty `cost_source`. | read, `git show` of `packages/core/src/usage/store.ts` at `v8.0.1`, `v8.1.0` and `v9.0.0` |
+| 2 | The sweep writes the mark for "not listed" since v9.1.0 (PR 176). | read |
+| 3 | In v9.1.0 a row whose price gives no amount is never marked. It keeps the empty source. The no-amount mark exists only on unreleased `main`, since PR 203. | run, a store built at the `v9.1.0` tag |
+| 4 | So a 9.1.0 user's `unpriced` rows are all "not listed", and the oldest dates from 2026-11-22. | inferred from 1 to 3 |
+| 5 | `main` never retries those rows. The plan's prototype prices them after one catalog version change, a 60-day-old one included, and does not read them again on a third version. | run, a database written by 9.1.0 and opened by both |
+| 6 | `main` already prices a waiting row with an empty source at any age, at today's catalog: a 30-day-old row that 9.1.0's 7-day window had given up was priced on the first read. PR 203 did that on purpose. | run and read |
+| 7 | Nothing marks a late price. No column records when a row was priced, and Logs shows the same "LiteLLM list price" label either way. | read, `contracts/app.ts:2321`, `packages/ui/src/pages/home/shared/usage.ts:192` |
+| 8 | Usage rows live 90 days, pruned once a day, with no row cap. Logs rows live 7 days by default, 1 to 90. | read, `usage/store.ts:165` and `:634`, `request-log-limits.ts` |
+
+The plan's fourth test, "an old mark on a row whose price gives no amount", covers a state only a database written by unreleased `main` can hold.
+
+The retry's cost with the real price rule (run, one machine, warm, one run per row; the real LiteLLM and models.dev catalogs from a saved copy, OpenRouter a one-entry stand-in, which is one map lookup). `resolveRequestPrice` alone: 5 to 7 µs a call over 3,000 distinct names, listed or not, over five rounds; 14 µs for the 50 bare names with the most offers, up to 134; 4.8 µs repeated over 20 models.
+
+| Marked rows | Rows in the table | Outcome | Retry finished after | Longest event-loop stall |
+|---|---|---|---|---|
+| 20,000 | 200,000 | still unlisted, nothing written | 447 ms | 33 ms |
+| 20,000 | 200,000 | now listed, 19,810 priced and sent | 537 ms | 37 ms |
+| 100,000 | 500,000 | still unlisted | 1.8 s | 59 ms |
+
+The stall includes the stats read itself, about 20 to 50 ms at these sizes. The drafter's 77 to 102 ms came from a resolver that answers at once and a table of marked rows only.
+
+A late price can be wrong in one way: it is today's list price applied to an older request, with no mark. `main` already does that for a waiting row of any age (facts 6 and 7), so the retry adds no new kind of error. It widens it from rows that waited for a catalog to rows no catalog listed.
+
+| Option | A 9.1.0 user's `unpriced` rows | The research's verdict |
+|---|---|---|
+| A. The plan as drafted | each retried once per catalog version | Recommended: it matches what the mark has meant in every release |
+| B. A new name for "not listed", the old mark final | never priced | It leaves unfixed exactly the rows he approved fixing, for no saving |
+| C. A cut-off by age, 7 or 30 days | only the recent ones retried | Against PR 203's "any age", and 90 days is already the bound |
+| D. Retry only rows newer than the previous load | one chance each | Wrong for the real case: a model is often listed days later |
+| E. A third state for old rows | as B | No consumers yet, nothing to protect |
+
+**His answer:** A. One change before it is built: the store remembers the catalog version after a failed or refused retry too. The plan's revision has it, prototyped by the reviser on `e74fdd0c` and not audited by a second model: the audit's two probes, which had measured 50 resolves on each of four reads and four sweeps with four warnings, gave 50, 0, 0 and 0 and one sweep with one warning (run, the reviser's).
+
+Two things that hold under A. Every app start retries the marked rows once, because the store's first version is empty. And a late-priced row older than the Logs retention has no Logs row, so its price waits in `request_log_pending_prices` until that table's own expiry (read, `request-log-store.ts:1721`, `:6147`), as `main` does for waiting rows.
+
+### PR GF2: what a target on the Claude login provider does
+
+**No rule and no fallback reaches the login provider with a request that works** (run). A request that carries the login is routed straight to the provider before any rule runs. A request that reaches the rules carries no login and is refused. So the plan's reason for not blocking the save, "a rule that matches only that profile's requests is a valid rule", was false.
+
+The eight wire runs: a real gateway child under the test harness's isolated home, with a stub upstream (run, the researcher's, at `80f8a18d`). The last column is the same scenario with the 19-line prototype of a check in core's routing compile (run, the researcher's; both logs read by the recorder).
+
+| # | Setup | Result on `main` | With the prototype |
+|---|---|---|---|
+| 1 | A rule rewrites the model to `Claude Code API/claude-sonnet-5` | 400. The Logs row names provider "Claude Code API" and route reason `rule:<rule id>` | 200, the rule is off and the request takes its normal route |
+| 2 | The same rule, the provider written by its id, `claude-code-api/...` | 400, the same | 200 |
+| 3 | The same rule, a bare `claude-sonnet-5` that only the login provider lists | 400, and the Logs row shows provider "unknown" | 200 |
+| 4 | A fallback target on the login provider, the first provider answers 500 | 400 after a 1 s retry delay, both attempts listed | 500, the failing provider's own, with no delay |
+| 5 | A rule to the login provider, with a working provider in the fallback chain | 200 after a 1 s delay on every request. The rule never applies and nothing says so | 200, no delay |
+| 6 | A request from a Claude Code profile in login mode, a matching rule present | 200, the rule is bypassed and the upstream gets the login | 200, the same |
+| 7 | A login-profile request pinned to another provider, which a rule sends to the login provider | 400 | 200 |
+| 8 | A plain key asks for the login provider's model directly | 400 | 400, the same: no rule or fallback is involved |
+
+The client's top-level message cuts the refusal in the middle of a sentence: `...this request carried none. S Requested model: Provider/native.` The remedy survives only in `error.attempts[]`. The cap is in `gateway/http/error-detail.ts`. It is register row F-LOGS-25.
+
+| Item | Confirmed | Fix size | The research's recommendation | His answer |
+|---|---|---|---|---|
+| The ToolHub model picker | Yes (read, `components/settings.tsx:738`, fed `providers` unfiltered). A pick stores the provider's address, the placeholder key and the model, not a route, so ToolHub's model call cannot work, and ToolHub then falls back to local matching silently or fails when that finds nothing (read, `toolhub-mcp.ts:485`; not run) | Small | Fold into GF2 | Yes. It is Task GF2.3 |
+| A saved fallback target and a script rule's returned model get no warning | Yes (read) | Small each in the UI, and covered whole by the core check | Its own task, with the core check | The core check, F-GATEWAY-31 |
+| The warning matches the provider's name only | Yes, and wider than the plan said: core resolves a target by name, id, the `provider` field, the runtime id and a bare model id (read, `routing/model-registry.ts:25`, `:242`; run for the id and the bare model) | Not fixable well in the UI: core's resolver cannot go into the browser bundle | Leave it in GF2 as a stated limit | A stated limit |
+| Warn, not block | Yes | Small | Do not block, as the profile form warns and does not block (`components/profiles.tsx:935`), and correct the plan's text and the warning | Warn, with the corrected text |
+| A check in core's routing compile | Prototyped (run, 19 lines in `routing/config-compiler.ts`, kept outside the repo) | Small to medium: a diagnostic code of its own and tests. A script rule's result has the same seam (`route-script-result.ts:78`, read, not prototyped), and a virtual model's base model is compiled elsewhere (`core-runtime/config-compiler.ts:427`) | Its own task after GF2 | Yes, as a register row, not as plan text |
+| Name the rule in the refusal | The Logs row carries `rule:<id>` and the client message does not | Small, in `error-detail.ts` | Leave it as a finding | In F-LOGS-25 |
+
+A rule the core check switches off is silent: the compiler's diagnostics reach only a Logs row's route trace, and `getRouteDiagnostics()` has no caller. `ModelSelector`'s other callers are the nine pickers of the profile form, which list the login provider on purpose.
+
+Not verified by this research: the ToolHub path was read and not run; a virtual model whose base model is the login provider was not run; the existing routing unit tests were not run against the prototype, which keeps its list in module state; whether a profile's route rules are edited through the same dialog as the global ones (the plan's audit read that they are, with the profile's own provider list); whether a deep link can write a rule; all timings are one machine.
+
+### The fork branch `refusal-reason` (`ffdcc53`, `5a98b6b` on `d35913c`), reviewed before a push
+
+| Action | The reviewer's verdict | Why | Label |
+|---|---|---|---|
+| Push the branch as it is | Push | A branch push starts no workflow. Typecheck and the four touched test files pass, 270 tests. The commits hold no secrets, private paths or personal data | run for the tests and the commit scan, read for the workflows |
+| Open a PR into `llmr`, or merge | Push after a change | One refusal sender still lacks `error.code`, small enough to fold in now. Register row F-GATEWAY-32 | read |
+| Tag a release and move LLM Router to it | Hold until LLM Router changes | Through LLM Router's pipeline the summary is printed twice in nearly every aggregate error. Task D3.1 of the program plan is the fix and lands with the bump | run, both functions under Node 24 |
+
+None of the three is answered. Each push, merge and tag is still his word (GATEs D-3 to D-5).
+
+What else the review found:
+
+- **The summary is a line-for-line port** of `gateway/http/error-detail.ts:213-328`, with the same limits: 200 characters a message, 8 attempts, 100 characters a provider or model label (read and run). Neither copy redacts anything: an API key a provider echoes in its error text goes through word for word (run). The longest summary is 2,549 characters (run). The body already carried the same text in `attempts[].message` and `details`, so what is new is only that a client or log that prints `error.message` alone now shows it (read). Register row F-GATEWAY-33. The fork has 2 tests of it, and LLM Router's tests of the caps, of non-primitive fields, of the SSE `raw` field and of the generic fallback were not ported.
+- **`gatewayPluginFailureCode`** gives `{}` for a non-object, `null`, an array and a non-string code. A very long or empty string code passes through (read).
+- **No source in either repo matches the old bare sentence** (read). LLM Router's test fixtures still use it and model the old gateway, so they pass.
+- **What a push starts** (read, GET requests only). The fork is public, default branch `llmr`, with no rulesets and no protection on `llmr`. A branch push runs no workflow and fires the repository's one webhook. Opening a PR runs `ci.yml`. A merge into `llmr` runs it again. A `v*` tag runs `release.yml`, which creates a release. The installed apps could not be listed (403).
+- **The WebSocket close hang** (run, a scratch worktree, `ws` 8.21.0). A refusal whose reason is 118 bytes closes with 1008. One whose reason would be 167 bytes leaves the client with `open` and nothing after it for the 4 s the test watched. It predates the branch. The mechanism and what can reach it are in register row F-LOGS-24.
+- **F-LOGS-22 as a third commit, sized and not built:** about 85 lines of source, both `buildFallbackErrorPayload` call sites, and 4 tests to port, about 120 lines.
+
+Not checked by the review: the installed apps, whether the gateway has an option that hides `attempts` in a public deployment, Codex's default for `supports_websockets`, the fork's full test suite (the 4 touched files and `typecheck:all` were run), and whether the half-closed socket ever times out.
+
+### PR 213 at `e74fdd0c`: two reviews
+
+- **A review of its failure paths** (read, with one probe test run from an export of the head). Its one important finding: in the single layout the Logs row gets the tier late from a raw trace and the usage row never does, so Logs and the totals disagree on one request, and the gateway drops the tier from every translated reply, streamed or not (run for the probe, read for the gateway bundle by string search). It went to the PR's fix round, and the PR merged the same day as `0e00c698`. Whether the merge closes it was not checked by the recorder. Its minor findings are register rows F-PRICE-45 and F-PRICE-46. Sound by its read: the compatibility layout, the migration, old rows in the totals. One copy note: the "at the standard rate" suffix is added to every source with an estimate basis, a gateway-billed one included.
+- **A review by mutation** (run): 33 mutants, each run alone. The report's headline is 30 of 33 killed by the PR's tests and the existing suite, and its table marks five as survived, so the two do not add up. Three of the five are Logs-side reads in `request-log-store.ts` that it calls important: `analyze()`, `readRequestLogById`, and the tier passed to `costBasisFor` in `toRequestLogEntry`. A smallest killing test for each was run. They went to the fix round, whose merge holds a test that reads the tier from `getDetail` (read, the recorder's; the other two were not looked for), and the split they show in `expandedLogEntry` is register row F-LOGS-26. The other two swap or drop the fallback between `response.service_tier` and `payload.service_tier`, and it calls them probably equivalent. One more mutant, the Logs migration line, is killed only by older upgrade tests and not by the PR's own files.
