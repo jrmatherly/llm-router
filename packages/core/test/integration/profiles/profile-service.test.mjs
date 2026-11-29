@@ -9126,3 +9126,46 @@ test("a config the user deletes after a restore that stripped it keeps the copy 
     assert.equal(safetyCopies(file).filter((copy) => readFileSync(copy, "utf8").includes("\"onlyHere\": true")).length, 1, "the only copy of what the restore gave back");
   }, { original: themeOriginal });
 });
+
+test("a config the user deleted after a restore stays deleted when the profile is switched on before any other save", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    restore();
+    rmSync(file);
+    assert.equal(apply().ok, true);
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false, "the switch-off does not bring it back");
+    assert.deepEqual(readdirSync(root), []);
+    assert.deepEqual(safetyCopies(file).map((copy) => readFileSync(copy, "utf8")), [themeOriginal]);
+  }, { original: themeOriginal });
+  const original = "model = \"gpt-5\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    await recoverGlobalAgentProfile("default-codex");
+    rmSync(fixture.codexConfigFile);
+    await applyProfileConfig(fixture.config);
+    await replacePersistedAppConfig(fixture.config);
+    await recoverGlobalAgentProfile("default-codex");
+    assert.equal(existsSync(fixture.codexConfigFile), false, "the switch-off does not bring it back");
+  }, ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "config.toml"), original);
+  });
+});
+
+test("a backup beside a config the user deleted after a restore is copied when the profile is switched on before any other save", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    addProviderJsonMcp(file);
+    apply({ model: "other-model" });
+    restore();
+    const held = readdirSync(root).filter((entry) => entry.includes(".llmr-")).map((entry) => readFileSync(path.join(root, entry), "utf8"));
+    assert.equal(held.length, 2, "a backup and the original");
+    const before = safetyCopies(file);
+    rmSync(file);
+    assert.equal(apply().ok, true);
+    const copies = safetyCopies(file).filter((copy) => !before.includes(copy)).map((copy) => readFileSync(copy, "utf8"));
+    assert.deepEqual(copies.sort(), held.sort(), "one copy of the backup and one of the original");
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false, "the switch-off does not bring it back");
+  }, { original: userOpenCodeOriginal });
+});

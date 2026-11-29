@@ -807,6 +807,10 @@ function applyCodexProfile(config: AppConfig, profile: ProfileConfig, token: str
       toolHubMcp: toolHubMcpResult.runtime
     });
     const nextConfig = built.content;
+    // As in `globalManagedJsonWriter`: a file deleted after the restore stays deleted.
+    if (recordsWrittenLines && !existsSync(configFile) && isGivenBack(configFile)) {
+      leaveDeleted(configFile, originalSnapshotCandidate(configFile, codexManagedContent(profile.agent, [providerId], configFile)));
+    }
     if (recordsWrittenLines) {
       // Before the file: a crash between the two then leaves a record that is at worst too cautious (`edited` turns true), not a line of LLMR's recorded as the user's.
       const recordFile = codexWrittenRecordFile(configFile);
@@ -1640,7 +1644,12 @@ function globalManagedJsonWriter(
     const source = existsSync(file) ? readFileSync(file, "utf8") : undefined;
     // Before the file: from here on a missing file is not the user's deletion, whatever becomes of this apply.
     if (isGivenBack(file)) {
-      clearCodexWrittenRecord(file);
+      if (source === undefined) {
+        // Deleted after the restore and before any pass saw it. Otherwise this apply keeps the stale original, and the next switch-off writes it back.
+        leaveDeleted(file, originalSnapshotCandidate(file, matchers));
+      } else {
+        clearCodexWrittenRecord(file);
+      }
     }
     const result = writeGlobalManagedConfig(
       file,
@@ -4348,11 +4357,11 @@ function restoreGlobalConfigFileContent(
 }
 
 // What a restore could write back leaves the file's folder, so the next apply finds no original and the restore after it leaves the file absent.
-function leaveDeleted(file: string, snapshot: { file: string }): RestoreFileResult {
+function leaveDeleted(file: string, snapshot: { file: string } | undefined): RestoreFileResult {
   const original = originalBackupFilePath(file);
   const stateDir = path.dirname(codexWrittenRecordFile(file));
   // V-17's copy: the newest backup that holds something of the user's, the one this restore would have written back. Older ones would only push earlier safety copies out of the last three.
-  if (snapshot.file !== original) {
+  if (snapshot && snapshot.file !== original) {
     saveRemovedConfigCopy(stateDir, file, readFileSync(snapshot.file, "utf8"));
   }
   if (existsSync(original)) {
