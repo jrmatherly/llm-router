@@ -1107,7 +1107,8 @@ async function syncRawTracePartFiles(
   directory: string,
   syncPartFile?: (filePath: string) => Promise<void>
 ): Promise<void> {
-  await Promise.all(rawTraceManifestParts(manifest).map(async (part) => {
+  // Every flush ends before a failure is reported: the caller moves the folder back, and Windows refuses that while a file in it is open.
+  const flushed = await Promise.allSettled(rawTraceManifestParts(manifest).map(async (part) => {
     const filePath = stringValue(part.filePath);
     if (!filePath) return;
     if (pathResolve(dirname(filePath)) !== pathResolve(directory)) {
@@ -1121,6 +1122,8 @@ async function syncRawTracePartFiles(
     if (syncPartFile) await syncPartFile(filePath);
     else await syncFile(filePath);
   }));
+  const failed = flushed.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
   await syncDirectory(directory);
 }
 
