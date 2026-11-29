@@ -615,6 +615,7 @@ class GatewayService {
       };
     }
     const normalized = normalizeRouteScriptResult({
+      claudeLoginProviderNames: compiled.claudeLoginProviderNames,
       compiledRule,
       defaultFallback: compiled.fallback,
       modelRegistry: compiled.modelRegistry,

@@ -1318,6 +1318,7 @@ async function resolveRouterRule(
       return undefined;
     }
     const normalized = normalizeRouteScriptResult({
+      claudeLoginProviderNames: compiled.claudeLoginProviderNames,
       compiledRule,
       defaultFallback: options.defaultFallback,
       modelRegistry: compiled.modelRegistry,

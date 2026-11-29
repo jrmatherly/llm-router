@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { gatewayService } from "@llmr/core/gateway/application/gateway-service.ts";
 import { LLMRouterPlugin } from "@llmr/core/gateway/llm-router-plugin.ts";
+import { RouteScriptRuntime } from "@llmr/core/routing/route-script-runtime.ts";
 
 const loginTarget = "Claude Code API/claude-sonnet-5";
 const chain = (...models) => ({ mode: "model-chain", models, retryCount: 0 });
@@ -110,4 +115,56 @@ test("a profile's route to the Claude login provider is off", async () => {
   }));
   assert.deepEqual(loginDiagnostics(decision).map(({ ruleId, source }) => ({ ruleId, source })), [{ ruleId: "to-target", source: "profile" }]);
   assert.match(loginDiagnostics(decision)[0].message, /^Profile "cx" route "To target" names /);
+});
+
+test("a script rule's result that names the Claude login provider is not applied, and a chain it returns only loses that target", async (t) => {
+  const workerFile = [path.resolve(__dirname, "../../runtime/route-script-worker.js"), path.resolve(__dirname, "../../../runtime/route-script-worker.js")].find(existsSync);
+  assert.ok(workerFile, "compiled route script worker is required");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-login-target-script-"));
+  const runtime = new RouteScriptRuntime({ workerFile });
+  t.after(async () => {
+    await runtime.close();
+    rmSync(dir, { force: true, recursive: true });
+  });
+  const scriptRule = (id, source) => {
+    const file = path.join(dir, `${id}.js`);
+    writeFileSync(file, source, "utf8");
+    return { enabled: true, id, name: id, script: { apiVersion: 1, file, language: "javascript", timeoutMs: 500 }, type: "script" };
+  };
+  const rules = [
+    scriptRule("login-model", `return { model: ${JSON.stringify(loginTarget)} };`),
+    scriptRule("login-bare-model", 'return { model: "claude-sonnet-5" };'),
+    scriptRule("login-rewrite", `return { rewrites: [{ key: "request.body.model", operation: "set", value: ${JSON.stringify(loginTarget)} }] };`),
+    { ...scriptRule("fine", 'return { model: "Provider/spare" };'), fallback: chain(loginTarget, "Provider/native") }
+  ];
+  const config = loginConfig((value) => { value.Router.rules = rules; });
+  const scriptValidationErrors = await runtime.prepare(rules);
+  assert.deepEqual([...scriptValidationErrors], []);
+  const decision = await route(config, { scriptRuntime: runtime, scriptValidationErrors });
+  assert.equal(decision.model, "Provider/spare");
+  assert.equal(decision.reason, "script:fine");
+  assert.deepEqual(decision.fallback, chain("Provider/native"));
+  assert.deepEqual(decision.diagnostics.map(({ code, model, ruleId }) => ({ code, model, ruleId })), [
+    { code: "claude-login-target", model: loginTarget, ruleId: "fine" },
+    { code: "claude-login-target", model: loginTarget, ruleId: "login-model" },
+    { code: "claude-login-target", model: "claude-sonnet-5", ruleId: "login-bare-model" },
+    { code: "claude-login-target", model: loginTarget, ruleId: "login-rewrite" }
+  ]);
+  assert.match(decision.diagnostics[1].message, /^Router script result names ".+ so this result is not applied\.$/);
+  const dropRules = [scriptRule("login-fallback", `return { model: "Provider/spare", fallback: { mode: "model-chain", models: ["Provider/native", "claude-sonnet-5"], retryCount: 0 } };`)];
+  const dropErrors = await runtime.prepare(dropRules);
+  const dropped = await route(loginConfig((value) => { value.Router.rules = dropRules; }), { scriptRuntime: runtime, scriptValidationErrors: dropErrors });
+  assert.equal(dropped.reason, "script:login-fallback");
+  assert.deepEqual(dropped.fallback, chain("Provider/native"));
+  assert.deepEqual(loginDiagnostics(dropped).map(({ model, ruleId }) => ({ model, ruleId })), [{ model: "claude-sonnet-5", ruleId: "login-fallback" }]);
+  assert.match(loginDiagnostics(dropped)[0].message, /^Script fallback names ".+ so this fallback target is skipped\.$/);
+
+  t.after(() => gatewayService.stop());
+  const tested = await gatewayService.testRouteScript(config, { request: { body: { messages: [], model: "Provider/native" } }, script: rules[0].script });
+  assert.equal(tested.ok, false);
+  assert.equal(tested.matched, false);
+  assert.deepEqual(tested.diagnostics.map((diagnostic) => diagnostic.code), ["claude-login-target"]);
+  const testedDrop = await gatewayService.testRouteScript(config, { request: { body: { messages: [], model: "Provider/native" } }, script: dropRules[0].script });
+  assert.deepEqual({ matched: testedDrop.matched, ok: testedDrop.ok }, { matched: true, ok: false });
+  assert.deepEqual(testedDrop.diagnostics.map((diagnostic) => diagnostic.code), ["claude-login-target"]);
 });

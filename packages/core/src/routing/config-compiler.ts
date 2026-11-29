@@ -34,6 +34,7 @@ export type CompiledProfileRoutingConfig = {
 };
 
 export type CompiledRouterConfig = {
+  claudeLoginProviderNames: ReadonlySet<string>;
   diagnostics: RouteDiagnostic[];
   fallback: RouterFallbackConfig;
   modelRegistry: ModelRegistry;
@@ -60,6 +61,7 @@ export function compileRouterConfig(config: AppConfig, options: CompileRouterCon
   const profileDiagnostics = configuredProfileDiagnostics(config, modelRegistry);
   const validFallbackModels = config.Router.fallback.models.filter((model) => !fallbackDiagnostics.some((diagnostic) => diagnostic.model === model));
   return {
+    claudeLoginProviderNames: loginNames,
     diagnostics: [
       ...rules.flatMap((rule) => rule.diagnostics),
       ...profileRoutings.flatMap((profileRouting) => profileRouting.diagnostics),
@@ -75,11 +77,11 @@ export function compileRouterConfig(config: AppConfig, options: CompileRouterCon
   };
 }
 
-function isClaudeLoginTarget(loginNames: ReadonlySet<string>, model: RouteModelRef | undefined): boolean {
+export function isClaudeLoginTarget(loginNames: ReadonlySet<string>, model: RouteModelRef | undefined): boolean {
   return model?.kind === "provider" && loginNames.has(model.provider.name);
 }
 
-function claudeLoginTargetMessage(label: string, target: string, effect: string): string {
+export function claudeLoginTargetMessage(label: string, target: string, effect: string): string {
   return `${label} names "${target}", which is on a Claude login provider. Only a Claude Code profile in Claude login mode can use that provider, and its requests go there before any routing rule runs, so ${effect}.`;
 }
 

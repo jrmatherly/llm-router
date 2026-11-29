@@ -2,7 +2,7 @@ import {
   ROUTER_FALLBACK_MAX_RETRY_COUNT,
   type RouterFallbackConfig
 } from "@llmr/core/contracts/app";
-import type { CompiledRouterRule } from "@llmr/core/routing/config-compiler";
+import { claudeLoginTargetMessage, isClaudeLoginTarget, type CompiledRouterRule } from "@llmr/core/routing/config-compiler";
 import type { RouteDiagnostic, RouteModelRef, RouteSource } from "@llmr/core/routing/contracts";
 import type { ModelRegistry } from "@llmr/core/routing/model-registry";
 import {
@@ -25,13 +25,14 @@ export type NormalizedRouteScriptResult = {
 };
 
 export function normalizeRouteScriptResult(input: {
+  claudeLoginProviderNames: ReadonlySet<string>;
   compiledRule: CompiledRouterRule;
   defaultFallback: RouterFallbackConfig;
   modelRegistry: ModelRegistry;
   source?: RouteSource;
   value: unknown;
 }): NormalizedRouteScriptResult {
-  const { compiledRule, defaultFallback, modelRegistry, value } = input;
+  const { claudeLoginProviderNames, compiledRule, defaultFallback, modelRegistry, value } = input;
   const source = input.source ?? "rule";
   const rule = compiledRule.rule;
   if (value === undefined || value === null || value === false) {
@@ -85,15 +86,34 @@ export function normalizeRouteScriptResult(input: {
       rewrites: []
     };
   }
+  if (selectedModel && isClaudeLoginTarget(claudeLoginProviderNames, model)) {
+    return {
+      diagnostics: [{
+        code: "claude-login-target",
+        message: claudeLoginTargetMessage("Router script result", selectedModel, "this result is not applied"),
+        model: selectedModel,
+        ruleId: rule.id,
+        source
+      }],
+      matched: false,
+      rewrites: []
+    };
+  }
   const targetProvider = providerName ? modelRegistry.findProvider(providerName) : undefined;
   if (targetProvider && model?.kind === "provider" && model.provider !== targetProvider) {
     return invalid(rule.id, `Script model "${model.selector}" conflicts with target provider "${providerName}".`, source);
   }
 
-  const fallbackResult = normalizeScriptFallback(result.fallback, rule.fallback ?? defaultFallback, modelRegistry);
+  const fallbackResult = normalizeScriptFallback(result.fallback, compiledRule.fallback ?? defaultFallback, modelRegistry, claudeLoginProviderNames);
   if (fallbackResult.error) return invalid(rule.id, fallbackResult.error, source);
   return {
-    diagnostics: [],
+    diagnostics: (fallbackResult.skipped ?? []).map((skipped) => ({
+      code: "claude-login-target",
+      message: claudeLoginTargetMessage("Script fallback", skipped, "this fallback target is skipped"),
+      model: skipped,
+      ruleId: rule.id,
+      source
+    })),
     fallback: fallbackResult.fallback,
     matched: true,
     model,
@@ -109,8 +129,9 @@ export function scriptResultPreview(value: unknown): unknown {
 function normalizeScriptFallback(
   value: unknown,
   defaultValue: RouterFallbackConfig,
-  modelRegistry: ModelRegistry
-): { error?: string; fallback?: RouterFallbackConfig } {
+  modelRegistry: ModelRegistry,
+  claudeLoginProviderNames: ReadonlySet<string>
+): { error?: string; fallback?: RouterFallbackConfig; skipped?: string[] } {
   if (value === undefined) return { fallback: defaultValue };
   if (!isRecord(value)) return { error: "Script fallback must be an object." };
   const mode = value.mode;
@@ -128,12 +149,14 @@ function normalizeScriptFallback(
   const normalizedModels = models.map((model) => (model as string).trim());
   const missing = normalizedModels.find((model) => !modelRegistry.isConfigured(model));
   if (missing) return { error: `Script fallback references unconfigured model "${missing}".` };
+  const skipped = normalizedModels.filter((model) => isClaudeLoginTarget(claudeLoginProviderNames, modelRegistry.resolve(model)));
   return {
     fallback: {
       mode,
-      models: normalizedModels,
+      models: normalizedModels.filter((model) => !skipped.includes(model)),
       retryCount: retryCount as number
-    }
+    },
+    skipped
   };
 }
 
