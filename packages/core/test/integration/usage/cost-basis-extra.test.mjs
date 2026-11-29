@@ -172,13 +172,16 @@ test("a log entry waiting for the catalog reads as unknown with an empty source,
       logRecord("user-zero", usage, { price: { pricing: { inputUsdPerMillionTokens: 0, outputUsdPerMillionTokens: 0 }, source: "custom" }, state: "priced" }, 2),
       logRecord("litellm", usage, pricedBy("litellm"), 3),
       logRecord("openrouter", usage, pricedBy("openrouter"), 4),
-      logRecord("cache-only", '{"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":1000000}}', { state: "unpriced" }, 5)
+      logRecord("cache-only", '{"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":1000000}}', { state: "unpriced" }, 5),
+      logRecord("litellm-fast", '{"usage":{"input_tokens":1000000,"output_tokens":0,"speed":"fast"}}', pricedBy("litellm"), 7)
     ]);
     const page = await store.list({ pageSize: 10 });
     const byRequest = Object.fromEntries(page.items.map((item) => [item.requestId, [item.costBasis, item.costSource, item.costUsd]]));
+    assert.equal((await store.getDetail({ id: page.items.find((item) => item.requestId === "litellm-fast").id })).serviceTier, "fast");
     assert.deepEqual(byRequest, {
       "cache-only": ["unknown", "unpriced", undefined],
       litellm: ["listed", "litellm", 2],
+      "litellm-fast": ["estimate", "litellm", 2],
       openrouter: ["listed", "openrouter", 2],
       "user-zero": ["user", "custom", 0],
       waiting: ["unknown", "", undefined]
@@ -202,11 +205,12 @@ test("Agent Analysis totals count each request by its basis, and the session's r
       logRecord("unpriced", usage, { state: "unpriced" }, 3),
       logRecord("no-tokens", "{}", pricedBy("models.dev"), 4),
       logRecord("only-listed", usage, pricedBy("models.dev"), 5, "listed-session"),
-      logRecord("only-unpriced", usage, { state: "unpriced" }, 6, "unpriced-session")
+      logRecord("only-unpriced", usage, { state: "unpriced" }, 6, "unpriced-session"),
+      logRecord("listed-fast", '{"usage":{"input_tokens":1000000,"output_tokens":0,"speed":"fast"}}', pricedBy("models.dev"), 7, "fast-session")
     ]);
     const all = await store.analyze({ range: "30d" });
-    assert.deepEqual(costFields(all.totals), { estimatedCostUsd: 0.5, pricedRequestCount: 3, unpricedRequestCount: 2 });
-    assert.equal(all.totals.costUsd, 4.5);
+    assert.deepEqual(costFields(all.totals), { estimatedCostUsd: 2.5, pricedRequestCount: 4, unpricedRequestCount: 2 });
+    assert.equal(all.totals.costUsd, 6.5);
     assert.deepEqual(costFields(all.agents[0]), costFields(all.totals));
     const analysis = await store.analyze({ range: "30d", sessionAgent: "codex", sessionId: "basis-session" });
 
