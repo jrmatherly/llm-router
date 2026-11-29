@@ -7,6 +7,8 @@
 > **The owner's answers, 2026-11-28.** GATE A-1: yes, build A1 and A2. GATE G-0: yes for both, so PRs E1 and D1 land before 9.2.0, B1 waits on them, and VM-60 joins the pass. GATEs G-1, G-2 and G-3: as recommended, recorded in the register and the remediation plan the same day. Every other gate is open. A merge still needs his word, once per PR.
 >
 > **Merged, 2026-11-28, each on his word after a review round:** A3 (Task 28, on `main`), E1 as PR 196 (`067e8092`), A1 as PR 198 (`e3ddc8c4`), A2 as PR 197 (`928277ff`). Task 26's message was changed on his word: it points at the log line and carries no load error, so Task A1.2's third line and VM-57 expect the new text. D1 as PR 199 (`16eda64b`), after a review round that also fixed a stop held by an open WebSocket. Every PR the release waits on is merged: what is left before 9.2.0 is GATE B-1.
+>
+> **Merged after that, 2026-11-28, on his word of that evening to build what remains before the release:** F2 as PR 200 (`b9c9c68b`), D5 as PR 201 (`ef137610`) without Task D5.1, which is GATE D-1, and D4 as PR 202 (`64017642`). Each had a review round, recorded in a comment on its PR and under "Closed since found" in the register. Open, built and not reviewed: C2 as PR 203. Its Task C2.1 Step 2 is wrong for today's code in one place: the no-config test fails on `main` with the row priced, not on an empty status list, since `record()` already loads the catalog. The test is as written and guards Step 4, as Step 6's Mutant A says.
 
 **Goal:** Capture every finding and recommendation of the research of 2026-11-28 as work an owner can run box by box: what lands before the release, the release and the VM pass, and what follows them.
 
