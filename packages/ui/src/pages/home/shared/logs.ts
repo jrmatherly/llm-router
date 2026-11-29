@@ -76,7 +76,7 @@ export function formatLogTokenSummary(entry: RequestLogEntry, locale?: Intl.Loca
   return values.join("  ");
 }
 
-// The list refreshes and a loaded detail does not, so the detail keeps only its bodies and headers.
+// The list refreshes and a loaded detail does not, so cost and tokens come from the list row.
 export function expandedLogEntry(item: RequestLogEntry, detail: RequestLogEntry | undefined): RequestLogEntry {
   if (!detail) {
     return item;
