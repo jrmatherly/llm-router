@@ -1,4 +1,5 @@
 import {
+  listedCostSources,
   totalCostBasis,
   type AgentAnalysisSnapshot,
   type AgentKind,
@@ -205,7 +206,8 @@ export function priceSourceLabel(costSource: string | undefined, basis: CostBasi
     return "Not priced yet";
   }
   const label = priceSourceLabels.get(costSource ?? "") ?? "Not recorded";
-  return serviceTier && basis === "estimate" ? `${label}, at the standard rate. This request ran as ${serviceTier}.` : label;
+  const catalogRate = listedCostSources.includes(costSource ?? "") || costSource === "models.dev-median";
+  return serviceTier && basis === "estimate" && catalogRate ? `${label}, at the standard rate. This request ran as ${serviceTier}.` : label;
 }
 
 export function formatAxisNumber(value: number): string {
