@@ -414,7 +414,7 @@ export function OverviewView({
       </DragOverlay>
     </DndContext>
   );
-  const failingPriceSources = usageStats.priceSources
+  const failingPriceSources = (usageStats.priceSources ?? [])
     .filter((status) => status.failing)
     .map((status) => priceSourceLabels[status.source]);
 

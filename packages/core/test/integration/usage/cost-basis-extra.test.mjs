@@ -258,3 +258,10 @@ test("a stored cost on a request with no tokens counts in the totals by its sour
     removeTestDir(beside.dir, ["usage.sqlite", "request-logs.sqlite"]);
   }
 });
+
+test("a cost of exactly zero that is not the user's own is listed, not an estimate", () => {
+  assert.equal(costBasisFor({ billableTokens: 10, costSource: "gateway_billing", costUsd: 0 }), "listed");
+  assert.equal(costBasisFor({ billableTokens: 10, costSource: "gateway_billing", costUsd: 0.5 }), "estimate");
+  assert.equal(costBasisFor({ billableTokens: 10, costSource: "custom", costUsd: 0 }), "user");
+  assert.equal(costBasisFor({ billableTokens: 0, costSource: "gateway_billing", costUsd: 0 }), undefined);
+});

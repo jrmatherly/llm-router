@@ -132,3 +132,17 @@ test("both share cards that print a cost mark an approximate total, and only the
   assert.match(receipt, /<div class="text-\[40px\][^>]*>-<\/div>/);
   assert.match(receipt, /2 requests without a price/);
 });
+
+test("the Overview renders a snapshot that has no price sources", () => {
+  const { priceSources: _omitted, ...older } = usageStats("7d", {});
+  assert.doesNotThrow(() => renderToStaticMarkup(
+    <OverviewView overviewWidgets={[]} providerAccounts={[]} setUsageRange={() => undefined} usageRange="7d" usageStats={older as ReturnType<typeof usageStats>} onWidgetsChange={() => undefined} />
+  ));
+});
+
+test("an expanded Logs row names the gateway user by e-mail, then by id, and has no such line without one", () => {
+  const html = (patch: Partial<RequestLogEntry>) => renderToStaticMarkup(<LogExpandedDetails entry={{ ...logEntry, ...patch }} />);
+  assert.equal(metric(html({ forwardedUserEmail: "dev@example.com", forwardedUserId: "user-1" }), "Gateway user"), "dev@example.com");
+  assert.equal(metric(html({ forwardedUserId: "user-1" }), "Gateway user"), "user-1");
+  assert.doesNotMatch(html({}), /Gateway user/);
+});

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { formatLogTokenSummary, logRequestModel, logResponseModel } from "@llmr/ui/pages/home/shared/logs.ts";
+import { expandedLogEntry, formatLogTokenSummary, logRequestModel, logResponseModel } from "@llmr/ui/pages/home/shared/logs.ts";
 import {
   formatCompactNumber,
   formatCost,
@@ -12,6 +13,24 @@ import {
 } from "@llmr/ui/pages/home/shared/usage.ts";
 import { formatUsdCost as formatTrayUsdCost } from "@llmr/ui/pages/tray/shared.tsx";
 import type { RequestLogEntry } from "@llmr/core/contracts/app.ts";
+
+test("an open Logs row takes its cost and tokens from the list and its bodies from the loaded detail", () => {
+  const body = { bytes: 2, encoding: "utf8", text: "{}", truncated: false };
+  const fresh = { cacheReadTokens: 3, cacheWriteTokens: 4, costBasis: "listed", costSource: "models.dev", costUsd: 0.5, inputTokens: 10, outputTokens: 2, reasoningTokens: 1, totalTokens: 12 };
+  const stale = { cacheReadTokens: 0, cacheWriteTokens: 0, costBasis: "unknown", costSource: "", costUsd: undefined, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, totalTokens: 0 };
+  const item = { ...fresh, id: 7 } as unknown as RequestLogEntry;
+  const detail = { ...stale, id: 7, requestBody: body } as unknown as RequestLogEntry;
+  assert.equal(expandedLogEntry(item, undefined), item);
+  const shown = expandedLogEntry(item, detail);
+  assert.deepEqual(Object.fromEntries(Object.keys(fresh).map((key) => [key, shown[key as keyof RequestLogEntry]])), fresh);
+  assert.equal(shown.requestBody, body);
+});
+
+test("both Logs layouts show an open row through expandedLogEntry", () => {
+  const source = readFileSync("packages/ui/src/pages/home/components/network-logs.tsx", "utf8");
+  assert.equal(source.split("expandedLogEntry(item, detailById[item.id])").length - 1, 2);
+  assert.equal(source.includes("detailById[item.id] ?? item"), false);
+});
 
 test("formatCompactNumber formats large counts in compact notation", () => {
   assert.equal(formatCompactNumber(123456, "en-US"), "123.5K");
