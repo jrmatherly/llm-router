@@ -1,4 +1,4 @@
-import { costBasisFor, requestLogOutcome, totalCostBasis, type CostBasis } from "@llmr/core/contracts/app";
+import { costBasisFor, pricedLateFor, requestLogOutcome, totalCostBasis, type CostBasis } from "@llmr/core/contracts/app";
 import { randomUUID } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, opendirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -1146,6 +1146,7 @@ export class RequestLogStore {
             cost_usd,
             cost_source,
             service_tier,
+            priced_at,
             request_headers,
             response_headers,
             ${requestLogBodyMetadataSelect},
@@ -1314,6 +1315,7 @@ export class RequestLogStore {
             cost_usd,
             cost_source,
             service_tier,
+            priced_at,
             request_headers,
             response_headers,
             request_body_text,
@@ -1498,7 +1500,8 @@ export class RequestLogStore {
         error TEXT NOT NULL DEFAULT '',
         forwarded_user_email TEXT NOT NULL DEFAULT '',
         forwarded_user_id TEXT NOT NULL DEFAULT '',
-        service_tier TEXT NOT NULL DEFAULT ''
+        service_tier TEXT NOT NULL DEFAULT '',
+        priced_at TEXT NOT NULL DEFAULT ''
       );
 
       CREATE TABLE IF NOT EXISTS request_route_traces (
@@ -1757,8 +1760,8 @@ export class RequestLogStore {
         pricingSource: source,
         provider: String(row.provider ?? "")
       });
-      changed += Number(database.prepare("UPDATE request_logs SET cost_usd = ?, cost_source = ?, pricing_json = ? WHERE id = ?")
-        .run(cost?.amountUsd ?? null, source, storedPriceJson(update.price.price), row.id).changes);
+      changed += Number(database.prepare("UPDATE request_logs SET cost_usd = ?, cost_source = ?, pricing_json = ?, priced_at = ? WHERE id = ?")
+        .run(cost?.amountUsd ?? null, source, storedPriceJson(update.price.price), new Date().toISOString(), row.id).changes);
     }
     if (changed > 0) this.revision += 1;
   }
@@ -4689,6 +4692,7 @@ function ensureRequestLogColumns(database: SqlDatabase): boolean {
   addColumn("forwarded_user_email", "TEXT NOT NULL DEFAULT ''");
   addColumn("forwarded_user_id", "TEXT NOT NULL DEFAULT ''");
   addColumn("service_tier", "TEXT NOT NULL DEFAULT ''");
+  addColumn("priced_at", "TEXT NOT NULL DEFAULT ''");
   return needsModelSummaryMigration;
 }
 
@@ -5307,6 +5311,7 @@ function readRequestLogById(database: SqlDatabase, id: number): StoredRequestLog
         cost_usd,
         cost_source,
         service_tier,
+        priced_at,
         request_headers,
         response_headers,
         request_body_text,
@@ -5337,10 +5342,12 @@ function toRequestLogEntry(row: Record<string, SqlValue>): StoredRequestLogEntry
   const costUsd = asFloat(row.cost_usd);
   const outputTokens = normalizeCount(row.output_tokens);
   const costSource = String(row.cost_source ?? "");
+  const pricedLate = pricedLateFor(String(row.created_at ?? ""), String(row.priced_at ?? ""));
   const costBasis = costBasisFor({
     billableTokens: normalizeCount(row.input_tokens) + outputTokens + normalizeCount(row.cache_read_tokens) + normalizeCount(row.cache_write_tokens),
     costSource,
     costUsd,
+    pricedLate,
     serviceTier: String(row.service_tier ?? "")
   });
   const streamMetrics = parseStoredStreamMetrics(row.stream_metrics_json);
@@ -5387,6 +5394,7 @@ function toRequestLogEntry(row: Record<string, SqlValue>): StoredRequestLogEntry
     ...(outputTokensPerSecond !== undefined ? { outputTokensPerSecond } : {}),
     path: normalizeLabel(String(row.path ?? ""), "/"),
     ...(streamMetrics?.p95InterEventGapMs !== undefined ? { p95InterEventGapMs: streamMetrics.p95InterEventGapMs } : {}),
+    ...(pricedLate ? { pricedLate } : {}),
     provider: normalizeLabel(String(row.provider ?? ""), "unknown"),
     reasoningTokens: normalizeCount(row.reasoning_tokens),
     ...(streamMetrics?.responseHeadersMs !== undefined ? { responseHeadersMs: streamMetrics.responseHeadersMs } : {}),

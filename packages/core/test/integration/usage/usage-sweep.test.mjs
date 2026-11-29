@@ -185,6 +185,48 @@ test("a Logs database made before the service_tier column gains it, and its old 
   }
 });
 
+test("a usage database made before the priced_at column gains it, and a row priced late there is an estimate", async () => {
+  const { dir, file, row } = open("llmr-usage-sweep-old-priced-at-database-");
+  try {
+    await new UsageStore(file).record({ ...event, createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(), requestId: "old" });
+    const legacy = createBetterSqliteDatabase(file);
+    try {
+      legacy.exec("ALTER TABLE usage_events DROP COLUMN priced_at");
+    } finally {
+      legacy.close();
+    }
+    const store = new UsageStore(file, { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => true });
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => price });
+    await store.getStats("7d");
+    await until(() => row("old").cost_usd !== null);
+    assert.equal((await store.getStats("7d")).totals.estimatedCostUsd, 1);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a Logs database made before the priced_at column gains it, and a row priced late there is marked as late", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-old-log-priced-at-database-"));
+  const file = path.join(dir, "request-logs.sqlite");
+  const startedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  let logs = new RequestLogStore(file);
+  try {
+    await logs.writeBatch([{ eventId: "old", input: { completedAt: startedAt, durationMs: 1, method: "POST", model: "known-model", path: "/v1/messages", price: { state: "no-catalog" }, providerName: "alpha", requestBody: Buffer.from("{}"), requestHeaders: {}, requestId: "old", responseBodyText: '{"usage":{"input_tokens":10,"output_tokens":0}}', responseHeaders: {}, startedAt, statusCode: 200, url: "http://127.0.0.1:3456/v1/messages" }, kind: "record", sequence: 1 }]);
+    await logs.close();
+    const legacy = createBetterSqliteDatabase(file);
+    try {
+      legacy.exec("ALTER TABLE request_logs DROP COLUMN priced_at");
+    } finally {
+      legacy.close();
+    }
+    logs = new RequestLogStore(file);
+    await logs.writeBatch([{ input: [{ price, requestId: "old" }], kind: "price-update", sequence: 2 }]);
+    const [entry] = (await logs.list({ pageSize: 10 })).items;
+    assert.deepEqual([entry.costBasis, entry.pricedLate], ["estimate", true]);
+  } finally {
+    await logs.close();
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+
 test("the raw trace's tier reaches a usage row the client's translated reply left without one, and never replaces a stored tier", async () => {
   const { dir, query, store } = open("llmr-usage-sweep-trace-tier-", { priceCatalogNeedsRefresh: () => false });
   try {
@@ -1101,4 +1143,40 @@ test("a change to the user's prices has the next read retry the rows no catalog 
     await settle();
     assert.equal(resolved, 2, "the next read does not retry them again");
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a row the sweep prices more than a day after its request is an estimate in the totals, whether it waited on a catalog or no catalog listed it, and a row priced within a day keeps its list price", async () => {
+  let version = "first";
+  const { dir, row, store } = open("llmr-usage-sweep-priced-late-", { priceCatalogVersion: () => version });
+  try {
+    let outcome = { state: "no-catalog" };
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => outcome });
+    const ago = (ms) => new Date(Date.now() - ms).toISOString();
+    const day = 24 * 60 * 60 * 1000;
+    await store.record({ ...event, createdAt: ago(3 * day), requestId: "waited" });
+    await store.record({ ...event, createdAt: ago(3 * day), price: { state: "unpriced" }, requestId: "unlisted" });
+    await store.record({ ...event, createdAt: ago(day - 60_000), requestId: "same-day" });
+    await settle();
+    outcome = price;
+    version = "second";
+    await store.getStats("7d");
+    await until(() => ["waited", "unlisted", "same-day"].every((requestId) => row(requestId).cost_usd !== null));
+    const stats = await store.getStats("7d");
+    assert.deepEqual([stats.totals.costUsd, stats.totals.estimatedCostUsd], [3, 2]);
+    assert.deepEqual(stats.recentRequests.map((request) => request.estimatedCostUsd), [0, 1, 1]);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a Logs row that took its price more than a day after its request is copied into the totals as an estimate", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-copied-late-"));
+  const logFile = path.join(dir, "request-logs.sqlite");
+  const logs = new RequestLogStore(logFile);
+  try {
+    const startedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+    await logs.writeBatch([{ eventId: "late-event", input: { completedAt: startedAt, durationMs: 1, method: "POST", model: "known-model", path: "/v1/messages", price: { state: "no-catalog" }, providerName: "alpha", requestBody: Buffer.from("{}"), requestHeaders: {}, requestId: "late", responseBodyText: '{"usage":{"input_tokens":10,"output_tokens":0}}', responseHeaders: {}, startedAt, statusCode: 200, url: "http://127.0.0.1/v1/messages" }, kind: "record", sequence: 1 }]);
+    await logs.writeBatch([{ input: [{ price, requestId: "late" }], kind: "price-update", sequence: 2 }]);
+    const store = new UsageStore(path.join(dir, "usage.sqlite"), { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => false, requestLogDbFile: logFile });
+    const stats = await store.getStats("7d", { includeProxy: true });
+    assert.deepEqual([stats.totals.costUsd, stats.totals.estimatedCostUsd], [1, 1]);
+  } finally { await logs.close(); removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
