@@ -197,6 +197,27 @@ test("the runner prints each suite's refusals with the file that made them, and 
   }
 });
 
+test("a suite that runs under Node starts on an install with no electron package", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "llmr-runner-no-electron-"));
+  try {
+    mkdirSync(path.join(root, "build"));
+    for (const name of ["run-tests.mjs", "test-home-env.mjs", "test-network-guard.mjs"]) {
+      copyFileSync(path.join(projectRoot, "build", name), path.join(root, "build", name));
+    }
+    mkdirSync(path.join(root, ".test-dist", "cli", "test"), { recursive: true });
+    writeFileSync(path.join(root, ".test-dist", "cli", "test", "pass.test.js"), 'require("node:test")("pass", () => {});\n');
+    const env = { ...process.env };
+    for (const name of ["LLMR_TEST_HOME", "LLMR_TEST_NETWORK_LOG", "LLMR_TEST_FILE", "NODE_OPTIONS", "NODE_TEST_CONTEXT"]) {
+      delete env[name];
+    }
+    const result = spawnSync(process.execPath, [path.join(root, "build", "run-tests.mjs"), "cli"], { cwd: root, encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Running cli tests with node/);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 function runDirect(hosts) {
   const testHome = path.join(projectRoot, "build", "test-home.mjs");
   const env = { ...process.env };

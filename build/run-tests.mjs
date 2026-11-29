@@ -1,4 +1,3 @@
-import electron from "electron";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -38,7 +37,7 @@ async function runProject(project) {
 
   const testHome = mkdtempSync(path.join(os.tmpdir(), `llmr-${project}-test-home-`));
   const runtime = testProjects[project].runtime;
-  const executable = runtime === "electron" ? electron : process.execPath;
+  const executable = runtime === "electron" ? (await import("electron")).default : process.execPath;
   const networkLog = path.join(testHome, "network-refused.log");
   const env = guardTestNetwork({
     ...isolateTestHome(testHome, { ...process.env }),
