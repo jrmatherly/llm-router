@@ -18,9 +18,11 @@ import type {
   RouterRuleRewriteOperation,
   RouterRuleType
 } from "@llmr/core/contracts/app";
+import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 import {
   fallbackConfig
 } from "./fallbacks";
+import { preserveEqualPollingSnapshot } from "./polling";
 import {
   legacyRouterRuleTypes,
   removedLegacyRouterRuleIds,
@@ -344,6 +346,21 @@ export function isCursorProxyPluginConfig(item: unknown): item is KnownWrapperPl
   }
   const id = stringValue(item.id) || stringValue(item.key);
   return id === "cursor-proxy";
+}
+
+export function watchRouteDiagnostics(
+  llmr: { routeDiagnostics: (config: AppConfig) => Promise<RouteDiagnostic[]> } | undefined,
+  config: AppConfig,
+  apply: (update: (shown: RouteDiagnostic[]) => RouteDiagnostic[]) => void
+): () => void {
+  let current = true;
+  const show = (diagnostics: RouteDiagnostic[]) => {
+    if (current) apply((shown) => preserveEqualPollingSnapshot(shown, diagnostics));
+  };
+  llmr?.routeDiagnostics(config).then(show, () => show([]));
+  return () => {
+    current = false;
+  };
 }
 
 export function buildRoutingRuleRows(config: AppConfig): RoutingRuleRow[] {

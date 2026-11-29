@@ -1,4 +1,5 @@
 import type { AppSaveResult } from "@llmr/core/contracts/app";
+import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 import {
   AddApiKeyDraft, AddProfileDraft, AddProviderDraft, AddRoutingRuleDraft, AgentAnalysisSessionSelection, AgentAnalysisSnapshot, AgentFilterValue,
   ApiKeyConfig, AppConfig, appCopy, AppInfo, AppSaveConfigOptions, AppUpdateStatus,
@@ -32,7 +33,7 @@ import {
   setProviderPresets, splitLines, appErrorMessage, TrayBalanceProgressConfig, TrayWidgetConfig,
   uniqueProviderProtocols, updateApiKeyEditableConfig, UsageStatsFilter, UsageStatsRange, UsageStatsSnapshot, useEffect,
   useMemo, useReducedMotion, useRef, useState, validateVirtualModelDraft, ViewId,
-  VirtualModelDraft, virtualModelProfileFromDraft, virtualModelProfilesUseMediaTools
+  VirtualModelDraft, virtualModelProfileFromDraft, virtualModelProfilesUseMediaTools, watchRouteDiagnostics
 } from "./shared/index";
 import { preserveEqualPollingSnapshot, startVisiblePolling } from "./shared/polling";
 import { configsEqual, createConfigSaveQueue, mergeSavedApiKeys, reconcileRecoveredProfileConfig, reconcileSavedConfig } from "./shared/config-persistence";
@@ -182,6 +183,8 @@ function App() {
   const [onboardingProfileSkipped, setOnboardingProfileSkipped] = useState(false);
   const [appInfo, setAppInfo] = useState<AppInfo>(fallbackInfo);
   const [draftConfig, setDraftConfig] = useState<AppConfig>(fallbackConfig);
+  const [routeDiagnostics, setRouteDiagnostics] = useState<RouteDiagnostic[]>([]);
+  useEffect(() => watchRouteDiagnostics(window.llmr, draftConfig, setRouteDiagnostics), [draftConfig]);
   const [configLoaded, setConfigLoaded] = useState(() => !window.llmr);
   const [onboardingStatusLoaded, setOnboardingStatusLoaded] = useState(() => !window.llmr);
   const [providerPresetsLoaded, setProviderPresetsLoaded] = useState(() => !window.llmr);
@@ -3375,6 +3378,7 @@ function App() {
               routing: {
                 addRule: openAddRoutingRuleDialog,
                 config: draftConfig,
+                diagnostics: routeDiagnostics,
                 editRule: openEditRoutingRuleDialog,
                 moveRule: moveRoutingRule,
                 providers: draftConfig.Providers,

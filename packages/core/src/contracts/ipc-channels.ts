@@ -66,6 +66,7 @@ export const IPC_CHANNELS = {
   appRestartGateway: "llmr:app:restart-gateway",
   appResetCodexRateLimitCredit: "llmr:app:reset-codex-rate-limit-credit",
   appResetOverviewStatistics: "llmr:app:reset-overview-statistics",
+  appRouteDiagnostics: "llmr:app:route-diagnostics",
   appSaveApiKeys: "llmr:app:save-api-keys",
   appClearProxyNetworkCaptures: "llmr:app:clear-proxy-network-captures",
   appStartGateway: "llmr:app:start-gateway",

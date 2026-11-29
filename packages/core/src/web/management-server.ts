@@ -321,7 +321,7 @@ async function handleRpcRequest(request: IncomingMessage, response: ServerRespon
   }
 }
 
-const webConfigMethods = new Set(["applyClaudeAppGateway", "saveConfig"]);
+const webConfigMethods = new Set(["applyClaudeAppGateway", "routeDiagnostics", "saveConfig"]);
 const webImportMethods = new Set(["fetchProviderManifest", "importLocalAgentProvider"]);
 const webProbeMethods = new Set(["checkProviderConnectivity", "getOpenRouterProviderCatalog", "probeProvider", "probeProviderCandidates", "testProviderAccountConnector"]);
 
@@ -493,6 +493,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
   recoverGlobalProfile: (profileId) => recoverGlobalAgentProfile(readRequiredString(profileId, "Profile ID is required."), (config) => gatewayService.updateConfig(config)),
   resetCodexRateLimitCredit: (request) => resetCodexRateLimitCredit(request as ProviderAccountResetRequest),
   resetOverviewStatistics: () => resetOverviewStatistics(),
+  routeDiagnostics: (config) => gatewayService.routeDiagnostics(config as AppConfig),
   saveApiKeys: async (apiKeys, base) => {
     const savedConfig = await saveApiKeysConfig(apiKeys as ApiKeyConfig[], base as ApiKeyConfig[]);
     const syncedClaudeAppConfig = await syncClaudeAppGatewayConfig(savedConfig);

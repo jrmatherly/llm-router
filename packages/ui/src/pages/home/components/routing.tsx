@@ -15,11 +15,44 @@ import { Tooltip } from "@/components/ui/tooltip";
 import {
   ROUTER_FALLBACK_MAX_RETRY_COUNT,
   ROUTER_SCRIPT_API_VERSION,
+  type RouteScriptTestResult,
   type RouterRuleScript
 } from "@llmr/core/contracts/app";
+import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
+
+type RouteScriptMessageState = { text: string; tone: "error" | "ok" | "warning" };
+
+export function routeScriptTestMessage(result: RouteScriptTestResult): RouteScriptMessageState {
+  const notes = result.diagnostics.map((diagnostic) => diagnostic.message).join("\n");
+  if (!result.ok && !result.matched) return { text: notes, tone: "error" };
+  const output = result.output === undefined ? "" : `\n${JSON.stringify(result.output, null, 2)}`;
+  return { text: `${result.matched ? "Matched" : "Not matched"} · ${Math.round(result.durationMs ?? 0)}ms${notes ? `\n${notes}` : ""}${output}`, tone: result.ok ? "ok" : "warning" };
+}
+
+export function RouteScriptMessage({ message }: { message: RouteScriptMessageState }) {
+  return (
+    <pre className={cn(
+      "sm:col-span-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border px-3 py-2 text-xs",
+      message.tone === "ok" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : message.tone === "warning" ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-destructive/30 bg-destructive/10 text-destructive"
+    )}>
+      {message.text}
+    </pre>
+  );
+}
+
+function RouteDiagnosticNotes({ diagnostics }: { diagnostics: RouteDiagnostic[] }) {
+  return diagnostics.map((diagnostic, index) => (
+    <div className="col-span-full mt-1 flex items-start gap-2 text-[11px] leading-4 text-amber-700 dark:text-amber-300" key={`${diagnostic.code}-${index}`}>
+      <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>{diagnostic.message}</span>
+    </div>
+  ));
+}
+
 export function RoutingView({
   addRule,
   config,
+  diagnostics,
   editRule,
   moveRule,
   providers,
@@ -29,6 +62,7 @@ export function RoutingView({
 }: {
   addRule: () => void;
   config: AppConfig;
+  diagnostics: RouteDiagnostic[];
   editRule: (index: number) => void;
   moveRule: (index: number, direction: -1 | 1) => void;
   providers: GatewayProviderConfig[];
@@ -78,6 +112,7 @@ export function RoutingView({
               providerPlugins={config.providerPlugins}
               providers={providers}
             />
+            <RouteDiagnosticNotes diagnostics={diagnostics.filter((diagnostic) => diagnostic.source === "default")} />
           </div>
           {rows.length === 0 ? (
             <div className="m-4 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-10 text-center">
@@ -177,6 +212,7 @@ export function RoutingView({
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
+                      <RouteDiagnosticNotes diagnostics={diagnostics.filter((diagnostic) => diagnostic.source === "rule" && diagnostic.ruleId === row.ruleId)} />
                       </AnimatedListItem>
                     );
                   })}
@@ -392,7 +428,7 @@ export function AddRoutingRuleDialog({
       ? routerRuleTypeOptions.filter((option) => allowedRuleTypes.includes(option.value))
       : routerRuleTypeOptions;
   const [scriptBusy, setScriptBusy] = useState<"submit" | "test" | "validate">();
-  const [scriptMessage, setScriptMessage] = useState<{ ok: boolean; text: string }>();
+  const [scriptMessage, setScriptMessage] = useState<RouteScriptMessageState>();
   const claudeLoginTarget = routingRewriteClaudeLoginProviderName(draft.rewrites, providers, providerPlugins);
   const scriptFileInputRef = useRef<HTMLInputElement>(null);
   const [scriptSample, setScriptSample] = useState(`{
@@ -436,7 +472,7 @@ export function AddRoutingRuleDialog({
     if (!file) return;
     const filePath = window.llmr?.getFilePath?.(file);
     if (!filePath) {
-      setScriptMessage({ ok: false, text: "Selecting a local script file requires LLMR Desktop. Enter the server-local path manually when using the web UI." });
+      setScriptMessage({ text: "Selecting a local script file requires LLMR Desktop. Enter the server-local path manually when using the web UI.", tone: "error" });
       return;
     }
     onChange({ scriptFile: filePath });
@@ -453,11 +489,11 @@ export function AddRoutingRuleDialog({
       const message = result.ok
         ? "Script validation passed"
         : result.diagnostics.map((diagnostic) => diagnostic.message).join("\n");
-      setScriptMessage({ ok: result.ok, text: message });
+      setScriptMessage({ text: message, tone: result.ok ? "ok" : "error" });
       if (result.ok && action === "submit") onSubmit();
       return result.ok;
     } catch (error) {
-      setScriptMessage({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      setScriptMessage({ text: error instanceof Error ? error.message : String(error), tone: "error" });
       return false;
     } finally {
       setScriptBusy(undefined);
@@ -472,13 +508,9 @@ export function AddRoutingRuleDialog({
       if (!llmr) throw new Error("Gateway API is unavailable");
       const parsed = JSON.parse(scriptSample) as unknown;
       const request = normalizeRouteScriptSampleRequest(parsed);
-      const result = await llmr.testRouteScript({ request, script: scriptFromDraft() });
-      const details = result.ok
-        ? `${result.matched ? "Matched" : "Not matched"} · ${Math.round(result.durationMs ?? 0)}ms${result.output === undefined ? "" : `\n${JSON.stringify(result.output, null, 2)}`}`
-        : result.diagnostics.map((diagnostic) => diagnostic.message).join("\n");
-      setScriptMessage({ ok: result.ok, text: details });
+      setScriptMessage(routeScriptTestMessage(await llmr.testRouteScript({ request, script: scriptFromDraft() })));
     } catch (error) {
-      setScriptMessage({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      setScriptMessage({ text: error instanceof Error ? error.message : String(error), tone: "error" });
     } finally {
       setScriptBusy(undefined);
     }
@@ -558,7 +590,7 @@ export function AddRoutingRuleDialog({
                       href={routeScriptDocsUrl}
                       onClick={(event) => {
                         event.preventDefault();
-                        openExternalUrl(routeScriptDocsUrl, (text) => setScriptMessage({ ok: false, text }));
+                        openExternalUrl(routeScriptDocsUrl, (text) => setScriptMessage({ text, tone: "error" }));
                       }}
                       rel="noreferrer"
                       target="_blank"
@@ -617,14 +649,7 @@ export function AddRoutingRuleDialog({
                     Test script
                   </Button>
                 </div>
-                {scriptMessage ? (
-                  <pre className={cn(
-                    "sm:col-span-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border px-3 py-2 text-xs",
-                    scriptMessage.ok ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : "border-destructive/30 bg-destructive/10 text-destructive"
-                  )}>
-                    {scriptMessage.text}
-                  </pre>
-                ) : null}
+                {scriptMessage ? <RouteScriptMessage message={scriptMessage} /> : null}
               </>
             ) : null}
             {draft.type === "condition" ? <Field className="sm:col-span-2" label="Rewrite request parameters">
@@ -684,7 +709,7 @@ export function AddRoutingRuleDialog({
                   </div>
                 ))}
                 {claudeLoginTarget ? (
-                  <p className="text-xs text-muted-foreground">This rule sends requests to a {claudeLoginTarget} model, and each one is refused. Only a Claude Code profile with Sign in with my Claude login on can use that provider, and its requests go there before any routing rule runs.</p>
+                  <p className="text-xs text-muted-foreground">This rule sends requests to a {claudeLoginTarget} model, so LLMR keeps it off. Only a Claude Code profile with Sign in with my Claude login on can use that provider, and its requests go there before any routing rule runs.</p>
                 ) : null}
                 <Button onClick={addRewrite} type="button" variant="outline">
                   <Plus className="h-4 w-4" />

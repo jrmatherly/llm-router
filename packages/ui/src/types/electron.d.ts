@@ -95,6 +95,7 @@ import type {
   UsageStatsSnapshot
 } from "@llmr/core/contracts/app";
 import type { ProviderPreset } from "@llmr/core/providers/presets/types";
+import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 
 declare global {
   interface Window {
@@ -157,6 +158,7 @@ declare global {
       resetOverviewStatistics: () => Promise<UsageStatsResetResult>;
       restartGateway: () => Promise<GatewayStatus>;
       restartProxy: () => Promise<ProxyStatus>;
+      routeDiagnostics: (config: AppConfig) => Promise<RouteDiagnostic[]>;
       saveApiKeys: (apiKeys: ApiKeyConfig[], base: ApiKeyConfig[]) => Promise<AppSaveResult>;
       /** Saves settings while preserving the credentials managed by saveApiKeys. */
       saveConfig: (config: AppConfig, options?: AppSaveConfigOptions) => Promise<AppSaveResult>;

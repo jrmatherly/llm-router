@@ -412,6 +412,36 @@ test("web RPC routes the Claude apps gateway login triplet", async () => {
   }
 });
 
+test("web RPC answers routeDiagnostics for the page's draft, whose credentials are redacted, without sending a credential back", async () => {
+  const { loadAppConfig, saveAppConfig } = await import("@llmr/core/config/config.ts");
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const config = await loadAppConfig();
+  config.Providers = [{ api_base_url: "http://127.0.0.1:9/v1", api_key: "route-diagnostics-secret", id: "provider", models: ["native"], name: "Provider", type: "anthropic_messages" }];
+  await saveAppConfig(config);
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const draft = (await rpc(runtime.url, authToken, "getConfig")).value;
+    assert.match(draft.Providers[0].api_key, /^\[LLMR REDACTED\]:/);
+    draft.Router = {
+      ...draft.Router,
+      fallback: { mode: "off", models: [], retryCount: 0 },
+      rules: [{ condition: { left: "request.url", operator: "contains", right: "/v1" }, enabled: true, id: "to-missing", name: "To missing", rewrites: [{ key: "request.body.model", operation: "set", value: "Provider/missing" }], type: "condition" }]
+    };
+    const response = await fetch(new URL("/api/llmr/rpc", runtime.url), {
+      body: JSON.stringify({ args: [draft], method: "routeDiagnostics" }),
+      headers: { "content-type": "application/json", "x-llmr-web-auth": authToken },
+      method: "POST"
+    });
+    const body = await response.text();
+    assert.equal(response.status, 200, body);
+    assert.doesNotMatch(body, /route-diagnostics-secret/);
+    assert.deepEqual(JSON.parse(body).value, [{ code: "rule-model-not-configured", message: 'Router rule "To missing" references unconfigured model "Provider/missing".', model: "Provider/missing", ruleId: "to-missing", source: "rule" }]);
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("startGateway reuses an already healthy LLMR gateway on the configured port", async () => {
   const { loadAppConfig, saveAppConfig } = await import("@llmr/core/config/config.ts");
   const { gatewayRuntimeConfigRevision } = await import("@llmr/core/gateway/runtime-config-control.ts");
