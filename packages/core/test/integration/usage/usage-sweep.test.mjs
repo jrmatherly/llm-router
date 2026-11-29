@@ -158,6 +158,33 @@ test("a usage database made before the service_tier column gains it, and its old
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+test("a Logs database made before the service_tier column gains it, and its old rows have no tier", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-old-log-tier-database-"));
+  const file = path.join(dir, "request-logs.sqlite");
+  const now = new Date().toISOString();
+  const record = (requestId, usage, sequence) => ({ eventId: requestId, input: { completedAt: now, durationMs: 1, method: "POST", model: "known-model", path: "/v1/messages", providerName: "alpha", requestBody: Buffer.from("{}"), requestHeaders: {}, requestId, responseBodyText: JSON.stringify({ model: "known-model", type: "message", usage: { input_tokens: 10, output_tokens: 1, ...usage } }), responseHeaders: {}, startedAt: now, statusCode: 200, url: "http://127.0.0.1:3456/v1/messages" }, kind: "record", sequence });
+  let logs = new RequestLogStore(file);
+  try {
+    await logs.writeBatch([record("old", {}, 1)]);
+    await logs.close();
+    const legacy = createBetterSqliteDatabase(file);
+    try {
+      legacy.exec("ALTER TABLE request_logs DROP COLUMN service_tier");
+    } finally {
+      legacy.close();
+    }
+    logs = new RequestLogStore(file);
+    await logs.writeBatch([record("new", { speed: "fast" }, 2)]);
+    assert.deepEqual((await logs.getDatabase()).prepare("SELECT request_id, service_tier FROM request_logs ORDER BY rowid").all().map((row) => ({ ...row })), [
+      { request_id: "old", service_tier: "" },
+      { request_id: "new", service_tier: "fast" }
+    ]);
+  } finally {
+    await logs.close();
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+
 test("the raw trace's tier reaches a usage row the client's translated reply left without one, and never replaces a stored tier", async () => {
   const { dir, query, store } = open("llmr-usage-sweep-trace-tier-", { priceCatalogNeedsRefresh: () => false });
   try {
