@@ -2324,7 +2324,7 @@ export function costBasisFor(row: { billableTokens: number; costSource: string; 
   if (row.costSource === "custom") {
     return "user";
   }
-  return listedCostSources.includes(row.costSource) ? "listed" : "estimate";
+  return row.costUsd === 0 || listedCostSources.includes(row.costSource) ? "listed" : "estimate";
 }
 
 export type RequestLogEntry = {
