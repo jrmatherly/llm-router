@@ -107,7 +107,10 @@ test("a script test box is amber for a match with a fallback target skipped, red
   assert.equal(routeScriptTestMessage(skipped).tone, "warning");
   assert.equal(routeScriptTestMessage(skipped).text, `Matched · 3ms\n${note}\n{\n  "model": "Provider/spare"\n}`);
   assert.match(box(skipped), /amber/);
+  assert.match(box(skipped), /whitespace-pre-wrap/, "each line of the box stays on its own line");
   assert.doesNotMatch(box(skipped), /destructive|emerald/);
+  assert.equal(routeScriptTestMessage({ diagnostics: [{ code: "a", message: "First." }, { code: "b", message: "Second." }], durationMs: 3, matched: false, ok: false }).text, "First.\nSecond.");
+  assert.deepEqual(routeScriptTestMessage({ diagnostics: [], durationMs: 3, matched: false, ok: true, output: null }), { text: "Not matched · 3ms\nnull", tone: "ok" });
 
   const refusedResult: RouteScriptTestResult = { diagnostics: [{ code: "claude-login-target", message: "This result is not applied." }], durationMs: 3, matched: false, ok: false, output: { model: "x" } };
   assert.equal(routeScriptTestMessage(refusedResult).tone, "error");
@@ -132,12 +135,13 @@ test("the Routing page shows each diagnostic under its rule or under the default
       { code: "claude-login-target", message: "Rule a is off.", ruleId: "a", source: "rule" },
       { code: "rule-model-not-configured", message: "Rule a has no such model.", ruleId: "a", source: "rule" },
       { code: "claude-login-target", message: "A default target is skipped.", source: "default" },
-      { code: "claude-login-target", message: "A profile route is off.", ruleId: "a", source: "profile" }
+      { code: "claude-login-target", message: "A profile route is off.", ruleId: "a", source: "profile" },
+      { code: "profile-model-not-configured", message: "An agent profile has no such model.", model: "x", source: "builtin" }
     ]} editRule={() => undefined} moveRule={() => undefined} providers={[]} removeRule={() => undefined} updateFallback={() => undefined} updateRule={() => undefined} />
   );
   const at = (text: string) => view.indexOf(text);
   assert.equal(view.match(/Rule a is off\./g)?.length, 1);
   assert.ok(at("Default on failure") < at("A default target is skipped.") && at("A default target is skipped.") < at("Router: a"), "the default chain's note sits under its control, above the rules");
   assert.ok(at("Router: a") < at("Rule a is off.") && at("Rule a is off.") < at("Rule a has no such model.") && at("Rule a has no such model.") < at("Router: b"), "both of rule a's notes sit in its row, above rule b");
-  assert.doesNotMatch(view, /A profile route is off/);
+  assert.doesNotMatch(view, /A profile route is off|An agent profile has no such model/);
 });

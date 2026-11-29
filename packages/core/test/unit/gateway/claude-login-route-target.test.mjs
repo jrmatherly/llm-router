@@ -62,6 +62,7 @@ test("a rule that sends requests to the Claude login provider is off, however th
     assert.equal(decision.reason, "default", value);
     assert.deepEqual(loginDiagnostics(decision).map(({ model, ruleId, source }) => ({ model, ruleId, source })), [{ model: value.replace(",", "/"), ruleId: "to-target", source: "rule" }], value);
     assert.match(loginDiagnostics(decision)[0].message, /^Router rule "To target" names ".+", which is on a Claude login provider\. .+ so this rule is off\.$/, value);
+    assert.ok(loginDiagnostics(decision)[0].message.startsWith(`Router rule "To target" names "${value.replace(",", "/")}"`), value);
   }
   const header = await route(loginConfig((config) => {
     config.Providers[1].models.push("native");
@@ -92,6 +93,9 @@ test("the default fallback chain loses its Claude login targets and keeps the re
     { code: "claude-login-target", model: "claude-sonnet-5", source: "default" }
   ]);
   assert.match(loginDiagnostics(decision)[0].message, /^Router fallback names ".+ so this fallback target is skipped\.$/);
+  const only = await route(loginConfig((config) => { config.Router.fallback = chain("Claude Code API,claude-sonnet-5"); }));
+  assert.deepEqual(only.fallback, chain());
+  assert.deepEqual(loginDiagnostics(only).map(({ model }) => model), ["Claude Code API,claude-sonnet-5"]);
 });
 
 test("a fallback chain that is not in use is left as it is", async () => {
@@ -108,6 +112,19 @@ test("a rule's own fallback chain loses its Claude login targets and the rule st
   assert.deepEqual(decision.fallback, chain("Provider/native"));
   assert.deepEqual(loginDiagnostics(decision).map(({ model, ruleId, source }) => ({ model, ruleId, source })), [{ model: loginTarget, ruleId: "to-target", source: "rule" }]);
   assert.match(loginDiagnostics(decision)[0].message, /^Router rule "To target" fallback names /);
+});
+
+test("a rule's own chain keeps its retry count, is left empty when every target is skipped, and lists the skip after the chain's other notes", async () => {
+  const kept = await route(loginConfig((config) => { config.Router.rules = [rule("Provider/spare", { fallback: { ...chain(loginTarget, "Provider/native"), retryCount: 2 } })]; }));
+  assert.deepEqual(kept.fallback, { ...chain("Provider/native"), retryCount: 2 });
+  const emptied = await route(loginConfig((config) => {
+    config.Router.fallback = chain("Provider/native");
+    config.Router.rules = [rule("Provider/spare", { fallback: chain(loginTarget) })];
+  }));
+  assert.equal(emptied.reason, "rule:to-target");
+  assert.deepEqual(emptied.fallback, chain());
+  const both = await route(loginConfig((config) => { config.Router.rules = [rule("Provider/spare", { fallback: chain(loginTarget, "Provider/missing") })]; }));
+  assert.deepEqual(both.diagnostics.map(({ code }) => code), ["fallback-model-not-configured", "claude-login-target"]);
 });
 
 test("a profile's route to the Claude login provider is off", async () => {
@@ -174,6 +191,19 @@ test("a script rule's result that names the Claude login provider is not applied
   assert.deepEqual(dropped.fallback, chain("Provider/native"));
   assert.deepEqual(loginDiagnostics(dropped).map(({ model, ruleId }) => ({ model, ruleId })), [{ model: "claude-sonnet-5", ruleId: "login-fallback" }]);
   assert.match(loginDiagnostics(dropped)[0].message, /^Script fallback names ".+ so this fallback target is skipped\.$/);
+  const routeOne = async (id, source, edit) => {
+    const one = [scriptRule(id, source)];
+    return route(loginConfig((value) => { value.Router.rules = one; edit?.(value); }), { scriptRuntime: runtime, scriptValidationErrors: await runtime.prepare(one) });
+  };
+  const emptied = await routeOne("login-only-fallback", 'return { model: "Provider/spare", fallback: { mode: "model-chain", models: ["claude-sonnet-5"], retryCount: 0 } };', (value) => { value.Router.fallback = chain("Provider/native"); });
+  assert.equal(emptied.reason, "script:login-only-fallback");
+  assert.deepEqual(emptied.fallback, chain());
+  const retry = await routeOne("login-retry", 'return { model: "Provider/spare", fallback: { mode: "retry", models: ["claude-sonnet-5"], retryCount: 1 } };');
+  assert.deepEqual(retry.fallback, { mode: "retry", models: [], retryCount: 1 });
+  assert.deepEqual(loginDiagnostics(retry).map(({ model }) => model), ["claude-sonnet-5"]);
+  const header = await routeOne("login-header", 'return { model: "native", rewrites: [{ key: "request.header.x-target-provider", operation: "set", value: "Claude Code API" }] };', (value) => { value.Providers[1].models.push("native"); });
+  assert.equal(header.reason, "default");
+  assert.deepEqual(header.diagnostics.map(({ code, model }) => ({ code, model })), [{ code: "claude-login-target", model: "native" }]);
 
   t.after(() => gatewayService.stop());
   const tested = await gatewayService.testRouteScript(config, { request: { body: { messages: [], model: "Provider/native" } }, script: rules[0].script });

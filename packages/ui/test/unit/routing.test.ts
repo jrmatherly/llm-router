@@ -178,6 +178,7 @@ test("a script rule's unreadable prefilter stays flagged through the editor's co
 test("the Routing page's diagnostics follow the draft config: core's answer is shown, an equal answer keeps the shown list, a failed call clears it, and an answer for an older draft is dropped", async () => {
   const config = appConfigFixture();
   const note: RouteDiagnostic = { code: "claude-login-target", message: "off", ruleId: "a", source: "rule" };
+  const other: RouteDiagnostic = { code: "rule-model-not-configured", message: "missing", ruleId: "a", source: "rule" };
   const asked: unknown[] = [];
   const shown: RouteDiagnostic[][] = [];
   let state: RouteDiagnostic[] = [];
@@ -187,18 +188,22 @@ test("the Routing page's diagnostics follow the draft config: core's answer is s
   };
   const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-  watchRouteDiagnostics({ routeDiagnostics: async (value) => { asked.push(value); return [note]; } }, config, setState);
+  watchRouteDiagnostics({ routeDiagnostics: async (value) => { asked.push(value); return [note, other]; } }, config, setState);
   await settled();
   assert.deepEqual(asked, [config]);
-  assert.deepEqual(shown, [[note]]);
+  assert.deepEqual(shown, [[note, other]]);
 
-  watchRouteDiagnostics({ routeDiagnostics: async () => [{ ...note }] }, config, setState);
+  watchRouteDiagnostics({ routeDiagnostics: async () => [{ ...note }, { ...other }] }, config, setState);
   await settled();
   assert.equal(shown[1], shown[0], "an equal answer keeps the same list, so React skips the render");
 
   watchRouteDiagnostics({ routeDiagnostics: () => Promise.reject(new Error("gone")) }, config, setState);
   await settled();
   assert.deepEqual(shown.at(-1), []);
+
+  watchRouteDiagnostics({ routeDiagnostics: () => Promise.reject(new Error("late")) }, config, setState)();
+  await settled();
+  assert.equal(shown.length, 3);
 
   const stop = watchRouteDiagnostics({ routeDiagnostics: async () => [note] }, config, setState);
   stop();
