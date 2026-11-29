@@ -8800,3 +8800,86 @@ test("a save leaves a restored file alone when the profile reaches ~/.claude thr
     rmSync(link, { force: true });
   }
 });
+
+for (const agent of ["opencode", "kilo"]) {
+  test(`a ${agent} config the user deletes after a finished restore is not written back from its original`, { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+    const original = `${JSON.stringify({ theme: "dark" }, null, 2)}\n`;
+    await withProviderJsonProfile(async ({ apply, file, restore }) => {
+      apply();
+      restore();
+      assert.equal(readFileSync(file, "utf8"), original);
+      assert.equal(existsSync(`${file}.llmr-original`), true);
+      rmSync(file);
+      const status = restore();
+      assert.equal(status.ok, true, status.message);
+      assert.equal(existsSync(file), false, "the file the user deleted stays deleted");
+      assert.equal(readFileSync(`${file}.llmr-original`, "utf8"), original);
+    }, { agent, original });
+  });
+}
+
+test("a Pi models.json the user deletes after a finished restore is not written back by the next sweep", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedPiProfile(async ({ apply, piModels, profile }) => {
+    assert.equal(apply().ok, true);
+    restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(piModels, "utf8")).providers), ["my-ollama"]);
+    rmSync(piModels);
+    assert.deepEqual(restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]), []);
+    assert.equal(existsSync(piModels), false, "the file the user deleted stays deleted");
+  });
+});
+
+test("a ZCode config the user deletes after a finished restore is not written back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withZcodeProfile(async ({ apply, files, restore }) => {
+    assert.equal(apply().ok, true);
+    assert.equal(restore().ok, true);
+    assert.equal(readFileSync(files.cli, "utf8"), zcodeCliOriginal);
+    rmSync(files.cli);
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(files.cli), false, "the file the user deleted stays deleted");
+  }, { cli: zcodeCliOriginal });
+});
+
+test("a config.toml with an original that the user deletes after a restore is not written back by the next sweep", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "model = \"gpt-5\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    await recoverGlobalAgentProfile("default-codex");
+    assert.equal(readFileSync(fixture.codexConfigFile, "utf8"), original);
+    assert.equal(existsSync(`${fixture.codexConfigFile}.llmr-original`), true);
+    rmSync(fixture.codexConfigFile);
+    const profile = fixture.config.profile.profiles.find((item) => item.id === "default-codex");
+    assert.deepEqual(restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]), []);
+    assert.equal(existsSync(fixture.codexConfigFile), false, "the file the user deleted stays deleted");
+  }, ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "config.toml"), original);
+  });
+});
+
+test("a Claude Code settings.json the user deleted during the takeover comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n";
+  await withAppliedDefaultProfiles(["default-claude-code"], async ({ claudeDir }) => {
+    const file = path.join(claudeDir, "settings.json");
+    assert.notEqual(readFileSync(file, "utf8"), original);
+    rmSync(file);
+    await recoverGlobalAgentProfile("default-claude-code");
+    assert.equal(existsSync(file), true, "the original comes back");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), JSON.parse(original));
+  }, ({ claudeDir }) => {
+    mkdirSync(claudeDir, { recursive: true });
+    writeFileSync(path.join(claudeDir, "settings.json"), original);
+  });
+});
+
+test("a Codex config.toml the user deleted during the takeover comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "model = \"gpt-5\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    rmSync(fixture.codexConfigFile);
+    await recoverGlobalAgentProfile("default-codex");
+    assert.equal(existsSync(fixture.codexConfigFile), true, "the original comes back");
+    assert.equal(readFileSync(fixture.codexConfigFile, "utf8"), original);
+  }, ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "config.toml"), original);
+  });
+});

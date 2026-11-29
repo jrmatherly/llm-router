@@ -4243,6 +4243,10 @@ function restoreGlobalConfigFileContent(
   }
 
   const snapshot = findSnapshot();
+  // An apply writes the record and a finished restore clears it. With none, the user deleted a file a restore had already given back.
+  if (snapshot && current === undefined && options.stripBeforeSnapshot && !options.keepLiveFile && readCodexWrittenRecord(file) === undefined) {
+    return { absent: true, changed: false, file, missingBackup: false, restored: false };
+  }
   if (snapshot) {
     if (current === snapshot.content) {
       chmodFileIfRequested(file, options.mode);
