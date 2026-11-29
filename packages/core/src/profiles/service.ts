@@ -223,10 +223,13 @@ export async function recoverGlobalAgentProfile(
         if (existsSync(file) && !parseJsonContent(readFileSync(file, "utf8"))) {
           throw new Error(`${file} is not valid JSON.`);
         }
-        cleanupClaudeCodeGeneratedFiles(profile);
       }
       const owner = enabledOwnerOfFile(profile, config.profile.profiles);
       const restored = owner ? stillManagedStatus(profile, owner, file) : disabledProfileStatus(profile, config.profile.profiles);
+      // After the restore: settings that still name the key helper need it on disk.
+      if (profile.agent === "claude-code" && restored.ok) {
+        cleanupClaudeCodeGeneratedFiles(profile);
+      }
       // A normal save releases Claude App the same way once no profile takes it over.
       if (!config.profile.profiles.some(claudeAppTakesOverDirectLaunches)) {
         restoreClaudeAppGatewayConfig();

@@ -4492,6 +4492,23 @@ test("restoring a Claude Code settings file the user edited keeps a copy of it",
   });
 });
 
+test("a failed Restore original settings keeps the helper files the settings still name", { skip: !process.env.LLMR_INTERNAL_HOME_DIR || process.platform === "win32" }, async () => {
+  await withAppliedDefaultProfiles(["default-claude-code"], async ({ claudeDir }) => {
+    const helper = JSON.parse(readFileSync(path.join(claudeDir, "settings.json"), "utf8")).apiKeyHelper;
+    assert.equal(existsSync(helper), true);
+    chmodSync(claudeDir, 0o555);
+    let result;
+    try {
+      result = await recoverGlobalAgentProfile("default-claude-code");
+    } finally {
+      chmodSync(claudeDir, 0o755);
+    }
+    assert.equal(result.status.ok, false);
+    assert.equal(JSON.parse(readFileSync(path.join(claudeDir, "settings.json"), "utf8")).apiKeyHelper, helper);
+    assert.equal(existsSync(helper), true);
+  });
+});
+
 const userProxyEnv = { CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: "0", NO_PROXY: "localhost,corp.internal", no_proxy: "127.0.0.1" };
 const corpUrl = "https://corp-gateway.example.test";
 const userBaseUrls = { ANTHROPIC_API_BASE_URL: corpUrl, ANTHROPIC_BASE_URL: corpUrl, CLAUDE_AGENT_API_BASE_URL: corpUrl };
