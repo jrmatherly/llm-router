@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -7,7 +7,8 @@ import {
   CLAUDE_CODE_MCP_CONFIG_ENV,
   claudeCodeHomeEnv,
   claudeCodeHomeUnsetEnvKeys,
-  claudeCodeMcpConfigEnv
+  claudeCodeMcpConfigEnv,
+  isClaudeCodeAccountFile
 } from "@llmr/core/agents/claude-code/environment.ts";
 import { toolHubClaudeCodeMcpConfig } from "@llmr/core/mcp/toolhub-config.ts";
 
@@ -120,4 +121,22 @@ test("does not build Claude Code ToolHub MCP config without enabled backend serv
       ]
     }
   }), undefined);
+});
+
+test("a .claude.json that is a link is never LLMR's to write", { skip: process.platform === "win32" }, () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "llmr-claude-json-link-"));
+  try {
+    const custom = path.join(root, "custom");
+    mkdirSync(custom);
+    const file = path.join(custom, ".claude.json");
+    assert.equal(isClaudeCodeAccountFile(file), false);
+    writeFileSync(path.join(root, "account.json"), "{}\n");
+    symlinkSync(path.join(root, "account.json"), file);
+    assert.equal(isClaudeCodeAccountFile(file), true);
+    rmSync(file);
+    symlinkSync(path.join(root, "gone.json"), file);
+    assert.equal(isClaudeCodeAccountFile(file), true);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
