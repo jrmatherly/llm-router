@@ -1638,6 +1638,10 @@ function globalManagedJsonWriter(
 ): (file: string, content: string) => { backupFile?: string; changed: boolean } {
   return (file, content) => {
     const source = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+    // Before the file: from here on a missing file is not the user's deletion, whatever becomes of this apply.
+    if (isGivenBack(file)) {
+      clearCodexWrittenRecord(file);
+    }
     const result = writeGlobalManagedConfig(
       file,
       content,
@@ -3438,6 +3442,8 @@ type RestoreFileResult = {
   backupFile?: string;
   changed: boolean;
   file: string;
+  // The folder that holds LLMR's copies of a file the user deleted after a restore.
+  leftDeleted?: string;
   missingBackup: boolean;
   removed?: boolean;
   restored: boolean;
@@ -4178,6 +4184,10 @@ function restoredConfigMessage(client: ProfileClientKind, result: Partial<Restor
     return undefined;
   }
   const name = codexCompatibleClientName(client);
+  if (result.leftDeleted) {
+    // Switching the profile on does not undo this, so the message does not say it does.
+    return `${name} config was deleted after LLMR gave it back, so LLMR left it deleted. LLMR's copies of it are in ${result.leftDeleted}.${staysDisabled ? " Profile is disabled." : ""}`;
+  }
   const outcome = result.removed
     ? `${name} config was removed because it did not exist before LLMR.`
     : result.absent
@@ -4277,7 +4287,7 @@ function restoreGlobalConfigFileContent(
   const snapshot = findSnapshot();
   // A finished restore marks the file as given back and an apply ends the mark. With the mark, the user deleted a file that was theirs again.
   if (snapshot && current === undefined && options.stripBeforeSnapshot && !options.keepLiveFile && isGivenBack(file)) {
-    return { absent: true, changed: false, file, missingBackup: false, restored: false };
+    return leaveDeleted(file, snapshot);
   }
   if (snapshot) {
     if (current === snapshot.content) {
@@ -4335,6 +4345,27 @@ function restoreGlobalConfigFileContent(
     missingBackup: Boolean(currentManaged),
     restored: false
   };
+}
+
+// What a restore could write back leaves the file's folder, so the next apply finds no original and the restore after it leaves the file absent.
+function leaveDeleted(file: string, snapshot: { file: string }): RestoreFileResult {
+  const original = originalBackupFilePath(file);
+  const stateDir = path.dirname(codexWrittenRecordFile(file));
+  // V-17's copy: the newest backup that holds something of the user's, the one this restore would have written back. Older ones would only push earlier safety copies out of the last three.
+  if (snapshot.file !== original) {
+    saveRemovedConfigCopy(stateDir, file, readFileSync(snapshot.file, "utf8"));
+  }
+  if (existsSync(original)) {
+    // Under its own name, so the limit of three counts it apart from the later copies of the file, which would otherwise push it out.
+    saveRemovedConfigCopy(stateDir, original, readFileSync(original, "utf8"));
+  }
+  // Only after the copies are saved, so a failed save leaves the restore to run again.
+  for (const copy of [...backupFiles(file), original]) {
+    rmSync(copy, { force: true });
+  }
+  // Last, so a failure midway repeats this at the next pass.
+  clearCodexWrittenRecord(file);
+  return { absent: true, changed: false, file, leftDeleted: stateDir, missingBackup: false, restored: false };
 }
 
 function saveConfigSafetyCopy(file: string, content: string): string {
