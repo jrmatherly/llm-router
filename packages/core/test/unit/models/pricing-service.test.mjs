@@ -658,6 +658,7 @@ test("a tier with no cache price keeps the base entry's cache price", async () =
 test("LiteLLM's above-N fields become tiers, ascending", async () => {
   const liteLlm = { "tiered-model": {
     input_cost_per_token: 0.000001, input_cost_per_token_above_200k_tokens: 0.000002, input_cost_per_token_above_272k_tokens: 0.000003,
+    input_cost_per_token_above_200k_tokens_priority: 0.000009,
     cache_read_input_token_cost: 0.0000001, cache_read_input_token_cost_above_200k_tokens: 0.0000002,
     output_cost_per_token: 0.000004, output_cost_per_token_above_200k_tokens: 0.000006
   } };
