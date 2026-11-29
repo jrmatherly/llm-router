@@ -4202,10 +4202,32 @@ function restoreGlobalConfigFile(
 ): RestoreFileResult {
   const result = restoreGlobalConfigFileContent(file, options);
   // Last, so a failure before it leaves the record for the next restore. Not through `onReleased`: the sweep for inactive Codex profiles never calls it. It runs for every agent's file and finds a record only for the agents that write one.
-  if (!options.keepLiveFile && !result.missingBackup) {
-    clearCodexWrittenRecord(file);
+  if (!options.keepLiveFile && !result.missingBackup && !isGivenBack(file)) {
+    // In place of the record, in one write. Only a file that is there and has an original gets the mark: with neither mark nor record a missing file is unexplained, and its original comes back.
+    if (options.stripBeforeSnapshot && (result.restored || result.stripped) && existsSync(file) && existsSync(originalBackupFilePath(file))) {
+      writeGivenBackMarker(file);
+    } else {
+      clearCodexWrittenRecord(file);
+    }
   }
   return result;
+}
+
+function writeGivenBackMarker(file: string): void {
+  try {
+    const recordFile = codexWrittenRecordFile(file);
+    mkdirSync(path.dirname(recordFile), { recursive: true });
+    writeFileAtomic(recordFile, `${JSON.stringify({ file: recordFileKey(file), givenBack: true }, null, 2)}\n`, { mode: privateFileMode });
+  } catch {
+    // The restore has already happened. Without the mark a later deletion is unexplained, and the original comes back.
+    clearCodexWrittenRecord(file);
+  }
+}
+
+// Not a record: `readCodexWrittenRecord` wants `edited` and `sha256`, so every reader of the record sees none.
+function isGivenBack(file: string): boolean {
+  const marker = readJsonObject(codexWrittenRecordFile(file));
+  return marker.givenBack === true && marker.file === recordFileKey(file);
 }
 
 function restoreGlobalConfigFileContent(
@@ -4253,8 +4275,8 @@ function restoreGlobalConfigFileContent(
   }
 
   const snapshot = findSnapshot();
-  // An apply writes the record and a finished restore clears it. With none, the user deleted a file a restore had already given back.
-  if (snapshot && current === undefined && options.stripBeforeSnapshot && !options.keepLiveFile && readCodexWrittenRecord(file) === undefined) {
+  // A finished restore marks the file as given back and an apply ends the mark. With the mark, the user deleted a file that was theirs again.
+  if (snapshot && current === undefined && options.stripBeforeSnapshot && !options.keepLiveFile && isGivenBack(file)) {
     return { absent: true, changed: false, file, missingBackup: false, restored: false };
   }
   if (snapshot) {

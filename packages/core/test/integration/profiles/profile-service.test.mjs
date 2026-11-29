@@ -4501,6 +4501,12 @@ function assertPrivateFile(file, message) {
   }
 }
 
+// A restore that gave the file back leaves its mark where the record was.
+function holdsCodexWrittenRecord(codexConfigFile) {
+  const file = codexWrittenRecordFile(codexConfigFile);
+  return existsSync(file) && "sha256" in JSON.parse(readFileSync(file, "utf8"));
+}
+
 function readCodexWrittenRecord(codexConfigFile) {
   return JSON.parse(readFileSync(codexWrittenRecordFile(codexConfigFile), "utf8"));
 }
@@ -4527,7 +4533,7 @@ test("an apply records which Codex lines LLMR wrote, and every restore outcome c
       assert.match(record.modelLine, /^model = /, name);
       edit(fixture);
       await recoverGlobalAgentProfile("default-codex");
-      assert.equal(existsSync(codexWrittenRecordFile(fixture.codexConfigFile)), false, name);
+      assert.equal(holdsCodexWrittenRecord(fixture.codexConfigFile), false, name);
     }, original === undefined ? undefined : ({ codexDir }) => {
       mkdirSync(codexDir, { recursive: true });
       writeFileSync(path.join(codexDir, "config.toml"), original);
@@ -6700,7 +6706,7 @@ test("a Codex config edited while LLMR had it keeps the edit and gets back the u
     const copies = safetyCopies(fixture.codexConfigFile);
     assert.equal(copies.length, 1);
     assert.match(readFileSync(copies[0], "utf8"), /\[mcp_servers\.x\]/);
-    assert.equal(existsSync(codexWrittenRecordFile(fixture.codexConfigFile)), false);
+    assert.equal(holdsCodexWrittenRecord(fixture.codexConfigFile), false);
   }, plantCodexOriginal());
 });
 
@@ -8809,6 +8815,7 @@ for (const agent of ["opencode", "kilo"]) {
       restore();
       assert.equal(readFileSync(file, "utf8"), original);
       assert.equal(existsSync(`${file}.llmr-original`), true);
+      assert.equal(restore().ok, true, "a pass with nothing to give back");
       rmSync(file);
       const status = restore();
       assert.equal(status.ok, true, status.message);
@@ -8907,4 +8914,83 @@ test("a config deleted during a takeover comes back when the profile is switched
     assert.equal(existsSync(file), true, "the original comes back");
     assert.equal(readFileSync(file, "utf8"), original);
   });
+});
+
+const themeOriginal = `${JSON.stringify({ theme: "dark" }, null, 2)}\n`;
+const deletedDuringTakeover = {
+  kilo: (run) => withProviderJsonProfile(run, { agent: "kilo", original: themeOriginal }),
+  opencode: (run) => withProviderJsonProfile(run, { original: themeOriginal }),
+  pi: (run) => withAppliedPiProfile(({ apply, piModels, profile }) => run({ apply, file: piModels, restore: () => restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]) })),
+  zcode: (run) => withZcodeProfile(({ apply, files, restore }) => run({ apply, file: files.cli, restore }), { cli: zcodeCliOriginal })
+};
+
+for (const [agent, withProfile] of Object.entries(deletedDuringTakeover)) {
+  test(`a ${agent} config the user deleted during the takeover comes back from its original`, { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+    await withProfile(async ({ apply, file, restore }) => {
+      const original = readFileSync(file, "utf8");
+      apply();
+      rmSync(file);
+      restore();
+      assert.equal(existsSync(file), true, "the original comes back");
+      assert.equal(readFileSync(file, "utf8"), original);
+    });
+  });
+
+  test(`a ${agent} config deleted during a takeover whose record is lost or damaged comes back from its original`, { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+    for (const damage of [(record) => rmSync(path.dirname(record), { recursive: true }), (record) => writeFileSync(record, "{\"edited\":fal")]) {
+      await withProfile(async ({ apply, file, restore }) => {
+        const original = readFileSync(file, "utf8");
+        apply();
+        damage(codexWrittenRecordFile(file));
+        rmSync(file);
+        restore();
+        assert.equal(existsSync(file), true, "the original comes back");
+        assert.equal(readFileSync(file, "utf8"), original);
+      });
+    }
+  });
+}
+
+test("a Codex config.toml deleted during a takeover whose record is lost or damaged comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "model = \"gpt-5\"\n";
+  for (const damage of [(record) => rmSync(path.dirname(record), { recursive: true }), (record) => writeFileSync(record, "{\"edited\":fal")]) {
+    await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+      damage(codexWrittenRecordFile(fixture.codexConfigFile));
+      rmSync(fixture.codexConfigFile);
+      const profile = fixture.config.profile.profiles.find((item) => item.id === "default-codex");
+      const statuses = restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]);
+      assert.match(String(statuses[0]?.message), /was restored to what it was before LLMR/);
+      assert.equal(readFileSync(fixture.codexConfigFile, "utf8"), original);
+    }, ({ codexDir }) => {
+      mkdirSync(codexDir, { recursive: true });
+      writeFileSync(path.join(codexDir, "config.toml"), original);
+    });
+  }
+});
+
+test("a config given back by a restore made before LLM Router marked it comes back once, and the next delete stays", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = `${JSON.stringify({ theme: "dark" }, null, 2)}\n`;
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    restore();
+    rmSync(path.dirname(codexWrittenRecordFile(file)), { force: true, recursive: true });
+    rmSync(file);
+    restore();
+    assert.equal(existsSync(file), true, "with nothing to say who deleted it, the original comes back");
+    assert.equal(readFileSync(file, "utf8"), original);
+    rmSync(file);
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false, "the file the user deleted stays deleted");
+  }, { original });
+});
+
+test("a mark that names another file does not leave a config deleted during the takeover absent", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    writeFileSync(codexWrittenRecordFile(file), `${JSON.stringify({ file: path.join(path.dirname(file), "another.jsonc"), givenBack: true })}\n`);
+    rmSync(file);
+    restore();
+    assert.equal(existsSync(file), true, "the original comes back");
+    assert.equal(readFileSync(file, "utf8"), themeOriginal);
+  }, { original: themeOriginal });
 });
