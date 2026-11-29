@@ -7,6 +7,7 @@ import { decodeClaudeAppGatewayRouteId } from "@llmr/core/agents/claude-app/gate
 import { REQUEST_LOGS_DB_FILE, USAGE_DB_FILE } from "@llmr/core/config/constants";
 import {
   estimateUsageCost,
+  noAmountCostSource,
   preloadUsagePriceCatalog,
   pricingForPrompt,
   pricingForWrite,
@@ -127,6 +128,7 @@ type UsageStoreOptions = {
   estimateCost?: UsageCostEstimator;
   loadPriceCatalog?: () => Promise<void>;
   priceCatalogNeedsRefresh?: () => boolean;
+  priceCatalogVersion?: () => string;
   requestLogDbFile?: string;
 };
 
@@ -187,6 +189,7 @@ export class UsageStore {
   private initPromise?: Promise<SqlDatabase>;
   private readonly loadPriceCatalog: () => Promise<void>;
   private readonly priceCatalogNeedsRefresh: () => boolean;
+  private readonly priceCatalogVersion: () => string;
   private pricing?: UsagePricingConnection;
   private pricesRefused = false;
   private pricingSweep?: Promise<void>;
@@ -195,11 +198,15 @@ export class UsageStore {
   private lastRetentionCleanupDay?: string;
   private requestLogBackfillFailureLogged = false;
   private requestLogBackfillRetryAt = 0;
+  // The catalog version whose sweep last tried the rows no catalog listed, whether or not it finished. It starts at the version the process starts with, so only a load retries them.
+  private unlistedRetriedAt: string;
 
   constructor(private readonly dbFile: string, options: UsageStoreOptions = {}) {
     this.estimateCost = options.estimateCost ?? estimateUsageCost;
     this.loadPriceCatalog = options.loadPriceCatalog ?? preloadUsagePriceCatalog;
     this.priceCatalogNeedsRefresh = options.priceCatalogNeedsRefresh ?? usagePriceCatalogNeedsRefresh;
+    this.priceCatalogVersion = options.priceCatalogVersion ?? loadedPriceCatalogVersion;
+    this.unlistedRetriedAt = this.priceCatalogVersion();
     this.requestLogDbFile = options.requestLogDbFile;
   }
 
@@ -341,6 +348,12 @@ export class UsageStore {
     const update = database.prepare("UPDATE usage_events SET cost_usd = ?, cost_source = ? WHERE id = ? AND cost_usd IS NULL");
     const markUnpriced = database.prepare(`UPDATE usage_events SET cost_source = '${unpricedCostSource}' WHERE id = ? AND cost_usd IS NULL`);
     const putBack = database.prepare("UPDATE usage_events SET cost_usd = NULL, cost_source = ? WHERE id = ?");
+    const markNoAmount = database.prepare(`UPDATE usage_events SET cost_source = '${noAmountCostSource}' WHERE id = ? AND cost_usd IS NULL`);
+    // A row no catalog listed is read again by the first sweep after each catalog load, and by no other.
+    const catalogVersion = this.priceCatalogVersion();
+    const unlisted = catalogVersion === this.unlistedRetriedAt ? `AND cost_source <> '${unpricedCostSource}'` : "";
+    // Stored before the rows are read: a retry that is refused or throws waits for the next load, not the next read.
+    this.unlistedRetriedAt = catalogVersion;
     let beforeId = Number.MAX_SAFE_INTEGER;
     let updated = 0;
     for (;;) {
@@ -351,14 +364,15 @@ export class UsageStore {
           FROM usage_events
           WHERE id < ?
             AND cost_usd IS NULL
-            AND cost_source <> '${unpricedCostSource}'
+            AND cost_source <> '${noAmountCostSource}'
+            ${unlisted}
             AND ${billableTokensSql} > 0
           ORDER BY id DESC
           LIMIT ?
         `,
         [beforeId, unpricedUsageSweepPageSize]
       );
-      const outcomes: Array<{ cost?: UsageCostEstimate; costSource: string; id: number; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
+      const outcomes: Array<{ cost?: UsageCostEstimate; costSource: string; id: number; noAmount?: boolean; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
       for (const row of rows) {
         const model = String(row.model ?? "");
         const provider = String(row.provider ?? "");
@@ -367,7 +381,7 @@ export class UsageStore {
         const outcome = routed.state === "unpriced" && priceModel && priceModel !== model ? pricing.resolvePrice(provider, model) : routed;
         const base = { costSource: String(row.cost_source ?? ""), id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
         if (outcome.state === "unpriced") {
-          outcomes.push({ ...base, price: outcome });
+          if (base.costSource !== unpricedCostSource) outcomes.push({ ...base, price: outcome });
           continue;
         }
         if (outcome.state !== "priced") continue;
@@ -384,16 +398,17 @@ export class UsageStore {
           pricingSource: outcome.price.source,
           provider
         });
-        outcomes.push(cost ? { ...base, cost, price: outcome } : { ...base, price: { state: "unpriced" } });
+        outcomes.push(cost ? { ...base, cost, price: outcome } : { ...base, noAmount: true, price: { state: "unpriced" } });
       }
       const sent: RequestLogPriceUpdate[] = [];
       const written: Array<{ costSource: string; id: number }> = [];
       database.transaction(() => {
-        for (const { cost, costSource, id, price, requestId } of outcomes) {
-          const changes = Number((cost ? update.run(cost.amountUsd, cost.source, id) : markUnpriced.run(id)).changes);
+        for (const { cost, costSource, id, noAmount, price, requestId } of outcomes) {
+          const changes = Number((cost ? update.run(cost.amountUsd, cost.source, id) : (noAmount ? markNoAmount : markUnpriced).run(id)).changes);
           updated += changes;
           if (changes > 0) written.push({ costSource, id });
-          if (changes > 0 && requestId) sent.push({ price, requestId });
+          // Logs already holds a row that carried the mark as one without a price.
+          if (changes > 0 && requestId && (cost || costSource !== unpricedCostSource)) sent.push({ price, requestId });
         }
       })();
       // Rows are written before they are offered, so Logs never holds a price the usage row lacks.
@@ -618,7 +633,7 @@ export class UsageStore {
   // A read is the clock: an idle gateway prices its waiting rows on a read, and a process with no config only loads the catalog.
   // A refused page is retried here, never from the sweep itself, so a log that keeps refusing cannot loop.
   private priceAfterRead(database: SqlDatabase, copiedRows: number): void {
-    if (copiedRows > 0 || this.pricesRefused || this.priceCatalogNeedsRefresh()) this.priceUnpricedEventsAfterCatalogLoads(database);
+    if (copiedRows > 0 || this.pricesRefused || this.priceCatalogNeedsRefresh() || this.priceCatalogVersion() !== this.unlistedRetriedAt) this.priceUnpricedEventsAfterCatalogLoads(database);
   }
 
   private backfillFromRequestLogs(database: SqlDatabase, since: Date): number {
@@ -743,6 +758,11 @@ export class UsageStore {
       database.exec("DETACH DATABASE request_log_source");
     }
   }
+}
+
+// Changes whenever a catalog source is loaded again.
+function loadedPriceCatalogVersion(): string {
+  return usagePriceCatalogStatus().map((source) => `${source.source}:${source.loadedAt ?? ""}`).join("|");
 }
 
 export const usageStore = new UsageStore(USAGE_DB_FILE, { requestLogDbFile: REQUEST_LOGS_DB_FILE });

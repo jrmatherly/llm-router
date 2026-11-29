@@ -23,7 +23,7 @@ export type ResolvedModelPrice = {
 };
 
 // "unpriced": every catalog source loaded and none holds a price, so the usage
-// sweep marks the row and never resolves it again. "no-catalog": nothing was
+// sweep marks the row and resolves it again only after a catalog load. "no-catalog": nothing was
 // searched, or nothing was found while a source is failing, so the row waits
 // with no cost until the sweep prices it and sends the price update to Logs.
 export type RequestPriceOutcome =
@@ -54,8 +54,10 @@ export type UsageCostEstimate = {
   source: UsagePricingSource;
 };
 
-// Stored in cost_source for a row resolved as "unpriced", so the sweep and a price update leave it.
+// Stored in cost_source for a row no catalog listed. The usage sweep reads it again once after each catalog load, and Logs takes a later price for it.
 export const unpricedCostSource = "unpriced";
+// Stored in a usage row's cost_source when its price gives no amount for its tokens. No sweep reads it again.
+export const noAmountCostSource = "no-amount";
 
 export type WritePricing =
   | { estimate: false }
@@ -180,7 +182,7 @@ export function resolveRequestPrice(
   if (entry) {
     return { price: { pricing: entry.pricing, source: entry.source, ...(entry.tiers ? { tiers: entry.tiers } : {}) }, state: "priced" };
   }
-  // "unpriced" is stored and never swept again, so it needs every source: a source that failed may hold the price.
+  // "unpriced" is stored and swept again only after a catalog load, so it needs every source: a source that failed may hold the price.
   return Array.from(catalog.values()).some((source) => source.failed) ? { state: "no-catalog" } : { state: "unpriced" };
 }
 
