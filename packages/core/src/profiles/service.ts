@@ -866,7 +866,7 @@ function applyCodexProfile(config: AppConfig, profile: ProfileConfig, token: str
 function applyPiProfile(config: AppConfig, profile: ProfileConfig, token: string, appliedAt: string): ProfileClientApplyStatus {
   const wrapperFile = piWrapperPath(profile);
   if (!profile.enabled) {
-    return disabledPiStatus(profile);
+    return disabledPiStatus(profile, config.profile.profiles);
   }
 
   try {
@@ -2395,14 +2395,18 @@ function piModelsFile(profile: ProfileConfig): string {
   return path.join(resolvePiAgentDir(CONFIGDIR, profile), "models.json");
 }
 
-function disabledPiStatus(profile: ProfileConfig): ProfileClientApplyStatus {
+function disabledPiStatus(profile: ProfileConfig, others: ProfileConfig[] = [], staysDisabled = true): ProfileClientApplyStatus {
   if (!isGlobalProfile(profile)) {
     return disabledStatus("pi", piWrapperPath(profile), "Pi profile is disabled.");
   }
   const file = piModelsFile(profile);
+  const owner = enabledOwnerOfFile(profile, others);
+  if (owner) {
+    return stillManagedStatus(profile, owner, file);
+  }
   const restoreResult = restoreGlobalConfigFile(file, { ...piManagedContent([piProviderId(profile)]), mode: privateFileMode });
   return toleratingMissingBackup(
-    disabledRestoreStatus("pi", file, "Pi profile is disabled.", restoreResult, profile.name || profile.id || profile.agent, false),
+    disabledRestoreStatus("pi", file, "Pi profile is disabled.", restoreResult, profile.name || profile.id || profile.agent, staysDisabled),
     restoreResult
   );
 }
@@ -3589,7 +3593,7 @@ function disabledProfileStatus(profile: ProfileConfig, others: ProfileConfig[] =
     return disabledStatus("kimi", kimiWrapperPath(profile), "Kimi CLI profile is disabled.");
   }
   if (profile.agent === "pi") {
-    return disabledPiStatus(profile);
+    return disabledPiStatus(profile, others, staysDisabled);
   }
   if (profile.agent === "opencode" || profile.agent === "kilo") {
     // The apply loop reaches a disabled profile after the enabled one that shares its file, so restoring here would strip the owner's config.

@@ -4111,6 +4111,34 @@ test("a Pi models.json LLM Router created and the user deleted leaves a safety c
   }, { original: false });
 });
 
+test("a switched-off Pi profile leaves the models.json an enabled Pi profile still uses", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonRoot(async (root) => {
+    const agentDir = path.join(root, "pi-agent");
+    mkdirSync(agentDir, { recursive: true });
+    const piModels = path.join(agentDir, "models.json");
+    writeFileSync(piModels, `${JSON.stringify({ providers: { "my-ollama": { baseUrl: "http://localhost:11434" } } })}\n`);
+    const config = providerJsonConfig([globalPiProfile(agentDir), { ...globalPiProfile(agentDir), enabled: false, id: "pi-second", name: "Pi second" }]);
+    for (const save of [1, 2]) {
+      const result = await applyProfileFixture(config);
+      assert.deepEqual(Object.keys(JSON.parse(readFileSync(piModels, "utf8")).providers), ["my-ollama", "llm-router"], `save ${save}`);
+      assert.deepEqual(result.clients.filter((client) => client.client === "pi").map((client) => client.ok), [true], `save ${save}`);
+    }
+  });
+});
+
+test("a Pi switch-off says how to undo it", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonRoot(async (root) => {
+    const agentDir = path.join(root, "pi-agent");
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(path.join(agentDir, "models.json"), `${JSON.stringify({ providers: { "my-ollama": { baseUrl: "http://localhost:11434" } } })}\n`);
+    const config = providerJsonConfig([globalPiProfile(agentDir)]);
+    await applyProfileFixture(config);
+    config.profile.profiles = [{ ...globalPiProfile(agentDir), enabled: false }];
+    const result = await applyProfileFixture(config);
+    assert.ok(result.clients.some((client) => client.client === "pi" && client.message === "Pi config was restored to what it was before LLMR. Profile is disabled. Switch it on to undo this. Pi may ask you to log in."));
+  });
+});
+
 function globalWorkbuddyProfile(workbuddyHome) {
   return { agent: "workbuddy", codexHome: workbuddyHome, enabled: true, env: {}, id: "workbuddy-global", model: "gpt-5-codex", name: "WorkBuddy", scope: "global", surface: "app" };
 }
