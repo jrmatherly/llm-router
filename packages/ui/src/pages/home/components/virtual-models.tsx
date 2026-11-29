@@ -279,6 +279,7 @@ export function VirtualModelDialog({
   onChange,
   onClose,
   onSubmit,
+  providerPlugins,
   providers
 }: {
   canSubmit: boolean;
@@ -289,9 +290,10 @@ export function VirtualModelDialog({
   onChange: (patch: Partial<VirtualModelDraft>) => void;
   onClose: () => void;
   onSubmit: () => void;
+  providerPlugins?: unknown[];
   providers: GatewayProviderConfig[];
 }) {
-  const modelOptions = useMemo(() => createRouteModelOptions(providers), [providers]);
+  const modelOptions = useMemo(() => createRouteModelOptions(providers, providerPlugins), [providerPlugins, providers]);
   const imageModelOptions = useMemo(() => createGrokMediaModelOptions(providers, "image"), [providers]);
   const videoModelOptions = useMemo(() => createGrokMediaModelOptions(providers, "video"), [providers]);
   const selectedTools = selectedFusionToolNames(draft.toolsText);

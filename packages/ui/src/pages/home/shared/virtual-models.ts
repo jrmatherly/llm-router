@@ -50,7 +50,7 @@ import type { KeyValueDraftRow, McpServerDraft, VirtualModelDraft, VirtualModelM
 export function createVirtualModelDraft(config: AppConfig): VirtualModelDraft {
   const profiles = config.virtualModelProfiles ?? [];
   const key = uniqueVirtualModelKey(profiles);
-  const defaultModel = createRouteModelOptions(config.Providers)[0]?.value ?? "";
+  const defaultModel = createRouteModelOptions(config.Providers, config.providerPlugins)[0]?.value ?? "";
   const defaultImageModel = createGrokMediaModelOptions(config.Providers, "image")[0]?.value ?? "";
   const defaultVideoModel = createGrokMediaModelOptions(config.Providers, "video")[0]?.value ?? "";
   return {
@@ -107,7 +107,7 @@ export function createVirtualModelDraftFromProfile(profile: VirtualModelProfileC
   const mediaConfig = fusionMediaConfigFromProfile(profile);
   const selectedToolNames = selectedFusionToolNamesFromProfile(toolDrafts, profile);
   const flags = fusionToolExecutionFlagsFromTools(selectedToolNames);
-  const routeModelOptions = createRouteModelOptions(config?.Providers ?? []);
+  const routeModelOptions = createRouteModelOptions(config?.Providers ?? [], config?.providerPlugins);
   const defaultVisionModel = routeModelOptions[0]?.value ?? "";
   const providers = config?.Providers ?? [];
   const customToolConfig = fusionCustomToolConfigFromProfile(profile);

@@ -75,6 +75,7 @@ export function RoutingView({
               fallback={fallback}
               label="Default on failure"
               onChange={updateFallback}
+              providerPlugins={config.providerPlugins}
               providers={providers}
             />
           </div>
@@ -195,16 +196,18 @@ export function RouterFallbackControl({
   fallback,
   label,
   onChange,
+  providerPlugins,
   providers
 }: {
   className?: string;
   fallback: RouterFallbackConfig;
   label: string;
   onChange: (fallback: RouterFallbackConfig) => void;
+  providerPlugins?: unknown[];
   providers: GatewayProviderConfig[];
 }) {
   const [fallbackModelDraft, setFallbackModelDraft] = useState("");
-  const modelOptions = useMemo(() => createRouteModelOptions(providers), [providers]);
+  const modelOptions = useMemo(() => createRouteModelOptions(providers, providerPlugins), [providerPlugins, providers]);
   const fallbackModeOptions = routerFallbackModeOptions;
 
   function updateFallbackPatch(patch: Partial<RouterFallbackConfig>) {
@@ -369,6 +372,7 @@ export function AddRoutingRuleDialog({
   onChange,
   onClose,
   onSubmit,
+  providerPlugins,
   providers
 }: {
   allowedRuleTypes?: Array<AddRoutingRuleDraft["type"]>;
@@ -378,6 +382,7 @@ export function AddRoutingRuleDialog({
   onChange: (patch: Partial<AddRoutingRuleDraft>) => void;
   onClose: () => void;
   onSubmit: () => void;
+  providerPlugins?: unknown[];
   providers: GatewayProviderConfig[];
 }) {
   const { close, confirmation } = useDraftClose(draft, onClose);
@@ -691,6 +696,7 @@ export function AddRoutingRuleDialog({
               fallback={draft.fallback}
               label="On failure"
               onChange={(fallback) => onChange({ fallback })}
+              providerPlugins={providerPlugins}
               providers={providers}
             />
           </motion.div>

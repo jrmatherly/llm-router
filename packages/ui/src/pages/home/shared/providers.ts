@@ -196,9 +196,10 @@ export function modelCatalogItemMatchesQuery(row: ModelCatalogItem, query: strin
     (row.description ?? "").toLowerCase().includes(query);
 }
 
-export function createRouteModelOptions(providers: GatewayProviderConfig[]): Array<{ label: string; value: string }> {
+// A request reaches the Claude login provider only from a Claude Code profile in login mode, so it is never offered as a target.
+export function createRouteModelOptions(providers: GatewayProviderConfig[], providerPlugins?: unknown[]): Array<{ label: string; value: string }> {
   return providers.flatMap((provider) => {
-    if (!isGatewayProviderEnabled(provider) || !provider.name || !Array.isArray(provider.models)) {
+    if (!isGatewayProviderEnabled(provider) || !provider.name || !Array.isArray(provider.models) || isClaudeLoginProvider(provider, providerPlugins)) {
       return [];
     }
     return provider.models
