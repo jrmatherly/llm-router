@@ -879,7 +879,7 @@ The limits that stay: a refusal of `closed` is at quit, and those rows are swept
 
 ### PR C3: A fast, priority or flex request is marked as an estimate (F-PRICE-7, with F-PRICE-35's docs line). **Review-gated**
 
-This is pricing Task 8 of `docs/superpowers/plans/2026-11-22-backlog-pricing.md`, as its option C, for OpenAI and Anthropic. Google is left out, as `decide-rows.md` recommends. It waits on the owner's yes to F-PRICE-7 (GATE C-1).
+This is pricing Task 8 of `docs/superpowers/plans/completed/2026-11-22-backlog-pricing.md`, as its option C, for OpenAI and Anthropic. Google is left out, as `decide-rows.md` recommends. It waits on the owner's yes to F-PRICE-7 (GATE C-1).
 
 - [ ] **Depends on:** GATE C-1, and C1, C2 and D4 merged (D4 shares `request-log-store.ts`). Branch `feat/service-tier-estimate` from `main` after them.
 - [ ] **Files:** the C3 row of the table above.

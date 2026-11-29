@@ -10,7 +10,7 @@
 
 **Tech Stack:** TypeScript, React, `node:test` with `node:assert/strict`, `renderToStaticMarkup`, Playwright for the `tests/e2e/` specs.
 
-**Spec:** [`docs/superpowers/research/2026-11-23-pass-through-follow-ups.md`](../../research/2026-11-23-pass-through-follow-ups.md). Finding ids F-1 to F-18 and decision ids FU-1 to FU-13 come from it. Read its Decisions table and the finding a task names before you start the task. The design those findings sit on is [`docs/superpowers/specs/2026-11-22-claude-code-login-pass-through.md`](../../specs/2026-11-22-claude-code-login-pass-through.md).
+**Spec:** [`docs/superpowers/research/2026-11-23-pass-through-follow-ups.md`](../../research/2026-11-23-pass-through-follow-ups.md). Finding ids F-1 to F-18 and decision ids FU-1 to FU-13 come from it. Read its Decisions table and the finding a task names before you start the task. The design those findings sit on is [`docs/superpowers/specs/completed/2026-11-22-claude-code-login-pass-through.md`](../../specs/completed/2026-11-22-claude-code-login-pass-through.md).
 
 **Evidence status.** Written from reading at `main` `e789f962`, then audited, reviewed twice at `61bf9eae` (a builder dry-run and a design review), revised, and audited a second time. The record's "How this was checked" defines the labels. The **ran** labels mark runs on today's code or against a stand-in for code that does not exist yet. Every result that a "watch it fail" step expects was seen in one of those runs, unless the step says it is inferred. Everything else is read or inferred and says so. No fix here was built. PR 3 was written later, at `013ebc2e`, and its own evidence paragraph says how.
 
