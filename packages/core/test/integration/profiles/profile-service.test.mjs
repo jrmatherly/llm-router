@@ -1524,6 +1524,21 @@ test("ZCode files nobody edited come back byte for byte", { skip: !process.env.L
   }, originals);
 });
 
+test("a switched-off ZCode profile that never applied leaves the user's own provider of LLMR's id and its cache entry", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const originals = {
+    cache: `${JSON.stringify({ providers: [{ id: "llm-router", models: [{ id: "mine" }] }, { id: "other" }], revision: 4, updatedAt: 1, version: 2 }, null, 2)}\n`,
+    cli: zcodeCliOriginal,
+    v2: `${JSON.stringify({ provider: { "llm-router": { name: "Mine", options: { apiKey: "sk-user-own-0001", baseURL: "https://mine.example.test/v1" } } }, theme: "light" }, null, 2)}\n`
+  };
+  await withZcodeProfile(async ({ files, restore }) => {
+    const status = restore();
+    assert.equal(status.ok, true, status.message);
+    for (const [name, file] of Object.entries(files)) {
+      assert.equal(readFileSync(file, "utf8"), originals[name], name);
+    }
+  }, originals);
+});
+
 test("a ZCode config the user deleted during the takeover comes back from its original, with their settings and no key", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   const original = `${JSON.stringify({ model: { main: "builtin:zai/glm-5" }, theme: "dark" }, null, 2)}\n`;
   await withZcodeProfile(async ({ apply, files, restore, zcodeHome }) => {
@@ -4517,6 +4532,19 @@ test("restoring a Claude Code settings file the user edited keeps a copy of it",
     const copy = JSON.parse(readFileSync(copies[0], "utf8"));
     assert.deepEqual(copy.permissions, { allow: ["Bash(ls)"] });
     assert.equal(copy.apiKeyHelper, applied.apiKeyHelper);
+  });
+});
+
+test("a restore gives a Claude Code record with no settings file the file it released", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-claude-code"], async ({ claudeDir }) => {
+    const stateFile = path.join(CONFIGDIR, "profiles", "default-claude-code", "claude", "settings-state.json");
+    const { settingsFile: _dropped, ...legacy } = JSON.parse(readFileSync(stateFile, "utf8"));
+    writeFileSync(stateFile, `${JSON.stringify(legacy, null, 2)}\n`);
+    const result = await recoverGlobalAgentProfile("default-claude-code");
+    assert.equal(result.status.ok, true, result.status.message);
+    const state = JSON.parse(readFileSync(stateFile, "utf8"));
+    assert.equal(state.restored, true);
+    assert.equal(state.settingsFile, path.join(claudeDir, "settings.json"));
   });
 });
 
