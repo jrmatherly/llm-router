@@ -5,7 +5,7 @@ import type { RefusedKeyRequests, RequestRouteTrace, RequestRouteTraceChange, Re
 import {
   AnimatedIconSwap, Check, ChevronDown, ChevronLeft,
   ChevronRight, clampNumber, clientInitial, cn, Copy, copyTextToClipboard,
-  createLogBodyPreviewText, Database, Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle, formatBytes, formatCompactNumber, formatCost, formatDuration,
+  createLogBodyPreviewText, Database, Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle, expandedLogEntry, formatBytes, formatCompactNumber, formatCost, formatDuration,
   formatLogDateTime, formatLogTokenSummary, formatNetworkRequestRaw, formatNetworkResponseRaw, formatRouteTracePath,
   FormattedLogBody,
   isJsonContainer, isLargeLogBody, jsonChildPath, logRequestModel,
@@ -680,7 +680,7 @@ export function LogsView({
                         expanded={expandedId === item.id}
                         hasCredentialInfo={hasAnyCredentialInfo}
                         index={index}
-                        item={expandedId === item.id ? detailById[item.id] ?? item : item}
+                        item={expandedId === item.id ? expandedLogEntry(item, detailById[item.id]) : item}
                         key={item.id}
                         onToggle={toggleExpandedLog}
                       />
@@ -694,7 +694,7 @@ export function LogsView({
                         expanded={expandedId === item.id}
                         hasCredentialInfo={hasAnyCredentialInfo}
                         index={index}
-                        item={expandedId === item.id ? detailById[item.id] ?? item : item}
+                        item={expandedId === item.id ? expandedLogEntry(item, detailById[item.id]) : item}
                         key={item.id}
                         logTableGridClass={logTableGridClass}
                         logTableGridStyle={logTableGridStyle}

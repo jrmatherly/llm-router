@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatLogTokenSummary, logRequestModel, logResponseModel } from "@llmr/ui/pages/home/shared/logs.ts";
+import { expandedLogEntry, formatLogTokenSummary, logRequestModel, logResponseModel } from "@llmr/ui/pages/home/shared/logs.ts";
 import {
   formatCompactNumber,
   formatCost,
@@ -12,6 +12,16 @@ import {
 } from "@llmr/ui/pages/home/shared/usage.ts";
 import { formatUsdCost as formatTrayUsdCost } from "@llmr/ui/pages/tray/shared.tsx";
 import type { RequestLogEntry } from "@llmr/core/contracts/app.ts";
+
+test("an open Logs row takes its cost and tokens from the list and its bodies from the loaded detail", () => {
+  const body = { bytes: 2, encoding: "utf8", text: "{}", truncated: false };
+  const item = { costBasis: "listed", costSource: "models.dev", costUsd: 0.5, id: 7, inputTokens: 10, outputTokens: 2, totalTokens: 12 } as unknown as RequestLogEntry;
+  const detail = { costBasis: "unknown", costSource: "", id: 7, inputTokens: 0, outputTokens: 0, requestBody: body, totalTokens: 0 } as unknown as RequestLogEntry;
+  assert.equal(expandedLogEntry(item, undefined), item);
+  const shown = expandedLogEntry(item, detail);
+  assert.deepEqual([shown.costBasis, shown.costSource, shown.costUsd, shown.totalTokens], ["listed", "models.dev", 0.5, 12]);
+  assert.equal(shown.requestBody, body);
+});
 
 test("formatCompactNumber formats large counts in compact notation", () => {
   assert.equal(formatCompactNumber(123456, "en-US"), "123.5K");
