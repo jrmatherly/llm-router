@@ -4,6 +4,7 @@ import {
   codexProfileTableBody,
   collapseBlankStatements,
   decideCodexRootLines,
+  headerlessCodexProviderTable,
   isManagedCodexConfigContent,
   isRootKeyInsideManagedBlock,
   managedConfiguredModel,
@@ -733,4 +734,8 @@ test("a marker after a blank line inside LLMR's table does not keep the blank li
     managedProviderEnd, "", "[projects.\"/tmp/own\"]", "trust_level = \"trusted\"", ""
   ].join("\n");
   assert.equal(strip(content), "approval_policy = \"never\"\n\n[projects.\"/tmp/own\"]\ntrust_level = \"trusted\"\n");
+});
+
+test("an array of tables of LLMR's provider id is found below other statements", () => {
+  assert.equal(headerlessCodexProviderTable("model = \"o3\"\n\n[[model_providers.llm-router]]\nname = \"Mine\"\n", "llm-router"), "array-of-tables");
 });

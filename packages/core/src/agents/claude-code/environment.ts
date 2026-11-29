@@ -56,7 +56,7 @@ export function isClaudeCodeAccountFile(file: string): boolean {
   if (path.basename(file) !== ".claude.json") {
     return false;
   }
-  if (isLink(file)) {
+  if (isLinkFile(file)) {
     return true;
   }
   const dir = resolvedDir(path.dirname(file));
@@ -66,7 +66,7 @@ export function isClaudeCodeAccountFile(file: string): boolean {
 }
 
 // A write through a link lands wherever it points, and that can be the account file.
-function isLink(file: string): boolean {
+export function isLinkFile(file: string): boolean {
   try {
     return lstatSync(file).isSymbolicLink();
   } catch {

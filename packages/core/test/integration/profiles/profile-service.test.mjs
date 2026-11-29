@@ -14,9 +14,9 @@ import { loadAppConfig } from "@llmr/core/config/config.ts";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { loadPersistedApiKeys, replacePersistedAppConfig, updatePersistedApiKeys } from "@llmr/core/config/config-repository.ts";
 import { CONFIGDIR } from "@llmr/core/config/constants.ts";
-import { latestProfileApplyFailures } from "@llmr/core/profiles/apply-failures.ts";
+import { latestProfileApplyFailures, rememberProfileApplyFailures } from "@llmr/core/profiles/apply-failures.ts";
 import { openProfileFromLlmr } from "@llmr/core/profiles/launch-service.ts";
-import { applyProfileConfig, applyProfileRuntimeConfig, cleanupGeneratedBinBackups, mergeProfileStatuses, reconcileProfileApiKeys, recoverGlobalAgentProfile, applyTakeoversAfterGatewayReplaced, restoreInactiveGlobalProfileConfigs, restoreGlobalProfileConfigsOnExit, restoreTakeoversWhenNoGatewayServes, warnProfileApplyFailures } from "@llmr/core/profiles/service.ts";
+import { applyProfileConfig, applyProfileRuntimeConfig, cleanupGeneratedBinBackups, mergeProfileStatuses, profileApplyFailure, reconcileProfileApiKeys, recoverGlobalAgentProfile, applyTakeoversAfterGatewayReplaced, restoreInactiveGlobalProfileConfigs, restoreGlobalProfileConfigsOnExit, restoreTakeoversWhenNoGatewayServes, warnProfileApplyFailures } from "@llmr/core/profiles/service.ts";
 import { assertCodexFilesParse } from "../../support/codex-toml.mjs";
 
 test("Grok profile source home follows profile and process environment overrides", () => {
@@ -1113,6 +1113,26 @@ test("a global Claude Code profile with its own settings file keeps CLAUDE_CONFI
   } finally {
     restoreGlobalProfileConfigsOnExit([], { manageMarker: true });
     rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+test("a Claude Code apply says it left a .claude.json that is a link", { skip: !process.env.LLMR_INTERNAL_HOME_DIR || process.platform === "win32" }, async () => {
+  const home = process.env.LLMR_INTERNAL_HOME_DIR;
+  const dir = path.join(home, ".claude-work");
+  const account = path.join(home, "account.json");
+  const { config } = defaultHomeClaudeFixture("linked-claude-json", { settingsFile: "~/.claude-work/settings.json" });
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(account, "{}\n");
+    symlinkSync(account, path.join(dir, ".claude.json"));
+    const applied = (await applyProfileFixture(config)).clients.find((client) => client.client === "claude-code");
+    assert.equal(applied?.ok, true, applied?.message);
+    assert.ok(applied.message.includes(`Claude Code uses its own auto-compact windows for this profile, because ${path.join(dir, ".claude.json")} is a link, and LLMR never writes through one.`), applied.message);
+    assert.equal(readFileSync(account, "utf8"), "{}\n");
+  } finally {
+    restoreGlobalProfileConfigsOnExit([], { manageMarker: true });
+    rmSync(dir, { force: true, recursive: true });
+    rmSync(account, { force: true });
   }
 });
 
@@ -4155,6 +4175,42 @@ test("a Pi switch-off says how to undo it", { skip: !process.env.LLMR_INTERNAL_H
   });
 });
 
+test("a quit's Pi restore does not say to switch the profile on", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonRoot(async (root) => {
+    const agentDir = path.join(root, "pi-agent");
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(path.join(agentDir, "models.json"), `${JSON.stringify({ providers: { "my-ollama": { baseUrl: "http://localhost:11434" } } })}\n`);
+    const config = providerJsonConfig([globalPiProfile(agentDir)]);
+    await applyProfileFixture(config);
+    const pi = restoreGlobalProfileConfigsOnExit(config.profile.profiles, { manageMarker: false }).filter((status) => status.client === "pi");
+    assert.equal(pi.length, 1);
+    assert.equal(pi[0].ok, true, pi[0].message);
+    assert.match(pi[0].message, /^Pi config was restored to what it was before LLMR\./);
+    assert.doesNotMatch(pi[0].message, /Switch it on/);
+  });
+});
+
+for (const [scope, agentDirOf] of [["global", (root) => path.join(root, "pi-agent")], ["llmr", () => path.join(CONFIGDIR, "profiles", "pi-unwritable", "pi")]]) {
+  test(`opening a ${scope} Pi profile whose apply failed finds the failure`, { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+    await withProviderJsonRoot(async (root) => {
+      const agentDir = agentDirOf(root);
+      mkdirSync(path.join(agentDir, "models.json"), { recursive: true });
+      const profile = { ...globalPiProfile(agentDir), id: "pi-unwritable", scope };
+      try {
+        const result = await applyProfileFixture(providerJsonConfig([profile]));
+        const failure = profileApplyFailure(result, profile);
+        assert.equal(failure?.client, "pi");
+        assert.equal(failure.ok, false);
+        assert.match(failure.message, /EISDIR/);
+      } finally {
+        // The quit restore in the cleanup would throw on the folder.
+        rmSync(path.join(agentDir, "models.json"), { force: true, recursive: true });
+        rememberProfileApplyFailures([]);
+      }
+    });
+  });
+}
+
 function globalWorkbuddyProfile(workbuddyHome) {
   return { agent: "workbuddy", codexHome: workbuddyHome, enabled: true, env: {}, id: "workbuddy-global", model: "gpt-5-codex", name: "WorkBuddy", scope: "global", surface: "app" };
 }
@@ -4574,11 +4630,71 @@ test("the sweep reports a Workbuddy config it cannot read and goes on", { skip: 
     const statuses = restoreInactiveGlobalProfileConfigs([
       { agent: "workbuddy", configFile, enabled: false, env: {}, id: "wb-unreadable", model: "", name: "Workbuddy", providerId: "llm-router", scope: "global", surface: "app" }
     ]);
-    assert.deepEqual(statuses.map((status) => [status.client, status.ok]), [["workbuddy", false]]);
+    assert.deepEqual(statuses.map((status) => [status.client, status.ok, status.path]), [["workbuddy", false, configFile]]);
     assert.match(statuses[0].message, /EISDIR/);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+test("the sweep reports a Workbuddy models file it cannot read on that file's own path", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "llmr-sweep-unreadable-models-"));
+  try {
+    const configFile = path.join(root, "config.toml");
+    writeFileSync(configFile, "model = \"mine\"\n");
+    const modelsFile = path.join(root, "models.json");
+    mkdirSync(modelsFile);
+    const statuses = restoreInactiveGlobalProfileConfigs([
+      { agent: "workbuddy", configFile, enabled: false, env: {}, id: "wb-unreadable-models", model: "", name: "Workbuddy", providerId: "llm-router", scope: "global", surface: "app" }
+    ]);
+    assert.deepEqual(statuses.map((status) => [status.client, status.ok, status.path]), [["workbuddy", false, modelsFile]]);
+    assert.match(statuses[0].message, /EISDIR/);
+    assert.equal(readFileSync(configFile, "utf8"), "model = \"mine\"\n");
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("the sweep reports a Pi config it cannot read and goes on", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "llmr-sweep-unreadable-pi-"));
+  try {
+    const agentDir = path.join(root, "pi-agent");
+    const piModels = path.join(agentDir, "models.json");
+    mkdirSync(piModels, { recursive: true });
+    writeFileSync(`${piModels}.llmr-original`, "{}\n");
+    const statuses = restoreInactiveGlobalProfileConfigs([{ ...globalPiProfile(agentDir), enabled: false }]);
+    assert.deepEqual(statuses.map((status) => [status.client, status.ok, status.path]), [["pi", false, piModels]]);
+    assert.match(statuses[0].message, /EISDIR/);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("a cleanup that fails after Restore original settings worked leaves the restore ok and says what failed", { skip: !process.env.LLMR_INTERNAL_HOME_DIR || process.platform === "win32" }, async () => {
+  await withAppliedDefaultProfiles(["default-claude-code"], async () => {
+    const binDir = path.join(CONFIGDIR, "bin");
+    chmodSync(binDir, 0o555);
+    let result;
+    try {
+      result = await recoverGlobalAgentProfile("default-claude-code");
+    } finally {
+      chmodSync(binDir, 0o755);
+    }
+    assert.equal(result.status.ok, true, result.status.message);
+    assert.match(result.status.message, /^Claude Code config was removed because it did not exist before LLMR\. .*\. LLMR could not remove this profile's helper files: EACCES/);
+  });
+});
+
+test("Restore original settings clears that profile's failure from the record and keeps the rest", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const other = { client: "pi", enabled: true, message: "Pi failed.", ok: false, path: "/elsewhere/models.json" };
+  await withAppliedDefaultProfiles(["default-codex"], async () => {
+    assert.deepEqual(latestProfileApplyFailures().map((status) => status.client), ["codex"]);
+    rememberProfileApplyFailures([...latestProfileApplyFailures(), other]);
+    const result = await recoverGlobalAgentProfile("default-codex");
+    assert.equal(result.status.ok, true, result.status.message);
+    assert.deepEqual(latestProfileApplyFailures(), [other]);
+  }, plantCodexOriginal(), { applied: false, configure: withCodexProviderId("openai") });
+  rememberProfileApplyFailures([]);
 });
 
 const userProxyEnv = { CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: "0", NO_PROXY: "localhost,corp.internal", no_proxy: "127.0.0.1" };
@@ -8329,6 +8445,18 @@ test("opening a Codex profile whose apply was refused reports the refusal", { sk
       profile.cliMiddleware = true;
     }
   });
+});
+
+test("the Open guard finds only an enabled failure of the profile's own agent on its own file", () => {
+  const file = path.join(os.tmpdir(), "llmr-open-guard", "config.toml");
+  const profile = { agent: "codex", configFile: file, enabled: true, env: {}, id: "codex-guard", model: "", name: "Codex", scope: "global", surface: "cli" };
+  const failed = { client: "codex", enabled: true, message: "refused", ok: false, path: file };
+  const find = (...clients) => profileApplyFailure({ clients }, profile);
+  assert.equal(find({ ...failed, path: path.join(os.tmpdir(), "llmr-open-guard", "other.toml") }), undefined);
+  assert.equal(find({ ...failed, client: "claude-code" }), undefined);
+  assert.equal(find({ ...failed, enabled: false }), undefined);
+  assert.equal(find({ ...failed, ok: true }), undefined);
+  assert.equal(find({ ...failed, ok: true, message: "fine" }, failed), failed);
 });
 
 test("a Codex apply over a config that cannot be read reports it and does not throw", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {

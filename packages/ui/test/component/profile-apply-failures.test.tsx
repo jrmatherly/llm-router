@@ -20,3 +20,14 @@ test("the Profiles page shows the latest apply's failures, and an action's own e
   assert.doesNotMatch(action, /LLMR left config\.toml unchanged\./);
   assert.doesNotMatch(profilesPage(profileErrorText("", undefined)), /text-destructive/);
 });
+
+test("the Profiles page joins several failures as sentences and leaves one failure's text as it is", () => {
+  const bare: ProfileClientApplyStatus = { ...failed, message: "EACCES: permission denied", path: "/y/models.json" };
+  assert.equal(profileErrorText("", [bare]), "EACCES: permission denied");
+  assert.equal(profileErrorText("", [bare, failed]), "EACCES: permission denied. LLMR left config.toml unchanged.");
+  assert.equal(profileErrorText("", [failed, { ...bare, message: "Done? " }]), "LLMR left config.toml unchanged. Done?");
+});
+
+test("the Profiles page shows a failure of a disabled profile", () => {
+  assert.match(profilesPage(profileErrorText("", [{ ...failed, enabled: false }])), /text-destructive">LLMR left config\.toml unchanged\.</);
+});

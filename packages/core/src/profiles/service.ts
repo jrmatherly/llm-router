@@ -21,6 +21,7 @@ import {
   clearClaudeCodeManagedModelEnv,
   isClaudeCodeAccountFile,
   isClaudeCodeManagedModelEnvKey,
+  isLinkFile,
   isStaleClaudeCodeSettingsEnvKey,
   normalizeClaudeCodeClientModel
 } from "@llmr/core/agents/claude-code/environment";
@@ -49,7 +50,7 @@ import {
 } from "@llmr/core/agents/pi/profile-config";
 import { CONFIGDIR } from "@llmr/core/config/constants";
 import { profileApiKeyId, pruneInactiveProfileApiKeysFromList, syncProfileApiKeys } from "@llmr/core/profiles/api-key";
-import { rememberProfileApplyFailures } from "@llmr/core/profiles/apply-failures";
+import { forgetProfileApplyFailures, rememberProfileApplyFailures } from "@llmr/core/profiles/apply-failures";
 import { cmdQuote, defaultClientModel, disabledStatus, formatError, gatewayEndpoint, gatewayNoProxyHosts, isRecord, normalizeClientModel, privateDirMode, privateExecutableMode, privateFileMode, profileEnv, providerBaseUrl, sanitizeProfilePathSegment, shellQuote, stringRecord, tomlKey, tomlString, trimLeadingBlankLines, writeGeneratedFileIfChanged } from "@llmr/core/profiles/apply-support";
 import { type BackupOptions, backupBeforeWrite, backupContent, backupCurrentFile, backupFiles, backupMarker, chmodFileIfRequested, ensureOriginalSnapshot, originalBackupSuffix, originalMissingSuffix, removeFileKeepingLink, saveRemovedConfigCopy, writeFileAtomic } from "@llmr/core/profiles/backup-files";
 import {
@@ -228,10 +229,18 @@ export async function recoverGlobalAgentProfile(
         }
       }
       const owner = enabledOwnerOfFile(profile, config.profile.profiles);
-      const restored = owner ? stillManagedStatus(profile, owner, file) : disabledProfileStatus(profile, config.profile.profiles);
+      let restored = owner ? stillManagedStatus(profile, owner, file) : disabledProfileStatus(profile, config.profile.profiles);
+      if (restored.ok) {
+        forgetProfileApplyFailures((status) => status.client === profile.agent && sameFile(status.path, file));
+      }
       // After the restore: settings that still name the key helper need it on disk.
       if (profile.agent === "claude-code" && restored.ok) {
-        cleanupClaudeCodeGeneratedFiles(profile);
+        try {
+          cleanupClaudeCodeGeneratedFiles(profile);
+        } catch (error) {
+          // The settings no longer name the helpers, so a leftover file is harmless and the restore stands.
+          restored = { ...restored, message: withSentence(restored.message, `LLMR could not remove this profile's helper files: ${formatError(error)}`) };
+        }
       }
       // A normal save releases Claude App the same way once no profile takes it over.
       if (!config.profile.profiles.some(claudeAppTakesOverDirectLaunches)) {
@@ -649,7 +658,11 @@ function applyClaudeCodeProfile(config: AppConfig, profile: ProfileConfig, token
       enabled: true,
       message: [
         changed ? `Claude Code settings are managed by LLMR (wrapper ${wrapperResult.file}).` : "Claude Code settings already match LLMR.",
-        ...(autoCompactResult.file ? [] : ["Claude Code uses its own auto-compact windows for this profile."]),
+        ...(autoCompactResult.file
+          ? []
+          : [autoCompactResult.linkedFile
+              ? `Claude Code uses its own auto-compact windows for this profile, because ${autoCompactResult.linkedFile} is a link, and LLMR never writes through one.`
+              : "Claude Code uses its own auto-compact windows for this profile."]),
         ...(authMode === "claude-login" && claudeLoginProviderNames(config).length === 0
           ? ["Claude login mode needs the Claude Code API provider. Until one is on, this profile's requests take the normal route."]
           : []),
@@ -867,7 +880,6 @@ function applyCodexProfile(config: AppConfig, profile: ProfileConfig, token: str
 }
 
 function applyPiProfile(config: AppConfig, profile: ProfileConfig, token: string, appliedAt: string): ProfileClientApplyStatus {
-  const wrapperFile = piWrapperPath(profile);
   if (!profile.enabled) {
     return disabledPiStatus(profile, config.profile.profiles);
   }
@@ -892,7 +904,7 @@ function applyPiProfile(config: AppConfig, profile: ProfileConfig, token: string
       enabled: true,
       message: formatError(error),
       ok: false,
-      path: wrapperFile
+      path: piModelsFile(profile)
     };
   }
 }
@@ -2663,10 +2675,11 @@ function writeClaudeCodeAutoCompactWindowsCache(
   config: AppConfig,
   profile: ProfileConfig,
   settingsFile: string
-): { backupFile?: string; changed: boolean; file?: string; sha256?: string } {
+): { backupFile?: string; changed: boolean; file?: string; linkedFile?: string; sha256?: string } {
   const file = claudeCodeGlobalConfigFile(profile, settingsFile);
   if (!file) {
-    return { changed: false };
+    const candidate = claudeCodeGlobalConfigCandidate(profile, settingsFile);
+    return { changed: false, linkedFile: candidate && isLinkFile(candidate) ? candidate : undefined };
   }
   const current = readClaudeCodeGlobalConfigObject(file);
   const autoCompactWindowsCache = createClaudeCliAutoCompactWindows(config);
@@ -2676,9 +2689,13 @@ function writeClaudeCodeAutoCompactWindowsCache(
 
 // The writer and the restore share it, so neither ever touches the account file in the home folder.
 function claudeCodeGlobalConfigFile(profile: ProfileConfig, settingsFile: string): string | undefined {
-  const configDir = claudeCodeHomeEnv(profile, settingsFile)[CLAUDE_CODE_CONFIG_DIR_ENV];
-  const file = configDir ? path.join(configDir, ".claude.json") : undefined;
+  const file = claudeCodeGlobalConfigCandidate(profile, settingsFile);
   return file && !isClaudeCodeAccountFile(file) ? file : undefined;
+}
+
+function claudeCodeGlobalConfigCandidate(profile: ProfileConfig, settingsFile: string): string | undefined {
+  const configDir = claudeCodeHomeEnv(profile, settingsFile)[CLAUDE_CODE_CONFIG_DIR_ENV];
+  return configDir ? path.join(configDir, ".claude.json") : undefined;
 }
 
 // The live file holds the user's current account, so no copy of it is ever written back.
@@ -3706,13 +3723,17 @@ export function restoreInactiveGlobalProfileConfigs(profiles: ProfileConfig[]): 
         if (restoreResult.changed || restoreResult.missingBackup) {
           statuses.push(inactiveGlobalCleanupStatus("workbuddy", file, restoreResult));
         }
-        const modelsFile = workbuddyModelsFile(file);
+      } catch (error) {
+        statuses.push(failedRestoreStatus("workbuddy", file, error));
+      }
+      const modelsFile = workbuddyModelsFile(file);
+      try {
         const modelsResult = restoreGlobalConfigFile(modelsFile, { isManagedContent: isManagedWorkbuddyModelsContent });
         if (modelsResult.changed || modelsResult.missingBackup) {
           statuses.push(toleratingMissingBackup(inactiveGlobalCleanupStatus("workbuddy", modelsFile, modelsResult), modelsResult));
         }
       } catch (error) {
-        statuses.push(failedRestoreStatus("workbuddy", file, error));
+        statuses.push(failedRestoreStatus("workbuddy", modelsFile, error));
       }
     }
   }
