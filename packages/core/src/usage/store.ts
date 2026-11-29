@@ -19,6 +19,7 @@ import {
   type UsageCostEstimate,
   type UsageCostInput
 } from "@llmr/core/models/pricing-service";
+import type { RequestLogEnqueueResult } from "@llmr/core/observability/request-log-runtime";
 import type { RequestLogPriceUpdate } from "@llmr/core/observability/request-log-store";
 import { createBetterSqliteDatabase, type BetterSqliteDatabase } from "@llmr/core/storage/sqlite-native";
 import { normalizeUsageInputTokens } from "@llmr/core/usage/normalization";
@@ -117,7 +118,7 @@ type UsageCostEstimator = (
 ) => UsageCostEstimate | undefined | Promise<UsageCostEstimate | undefined>;
 
 type UsagePricingConnection = {
-  enqueueRequestLogPrices: (updates: RequestLogPriceUpdate[]) => unknown;
+  enqueueRequestLogPrices: (updates: RequestLogPriceUpdate[]) => Pick<RequestLogEnqueueResult, "accepted" | "reason"> | undefined;
   resolvePrice: (provider: string, model: string) => RequestPriceOutcome;
 };
 
@@ -159,8 +160,6 @@ type StoredUsageEvent = {
 const usageEvents = new EventEmitter();
 const usageStatsRanges = new Set<UsageStatsRange>(["today", "24h", "7d", "30d"]);
 const usageStatsResetAtKey = "usage_stats_reset_at";
-// Bounds the sweep so rows for models no catalog prices are not rescanned forever.
-const unpricedUsageSweepWindowMs = 7 * 24 * 60 * 60 * 1000;
 const unpricedUsageSweepPageSize = 500;
 // Longer than every stats range (30d) and local account window (monthly).
 const usageEventRetentionMs = 90 * 24 * 60 * 60 * 1_000;
@@ -188,6 +187,7 @@ export class UsageStore {
   private readonly loadPriceCatalog: () => Promise<void>;
   private readonly priceCatalogNeedsRefresh: () => boolean;
   private pricing?: UsagePricingConnection;
+  private pricesRefused = false;
   private pricingSweep?: Promise<void>;
   private pricingSweepQueued = false;
   private readonly requestLogDbFile?: string;
@@ -335,33 +335,34 @@ export class UsageStore {
   }
 
   private async priceUnpricedEvents(database: SqlDatabase, pricing: UsagePricingConnection): Promise<void> {
-    const since = new Date(Date.now() - unpricedUsageSweepWindowMs).toISOString();
     const update = database.prepare("UPDATE usage_events SET cost_usd = ?, cost_source = ? WHERE id = ? AND cost_usd IS NULL");
     const markUnpriced = database.prepare(`UPDATE usage_events SET cost_source = '${unpricedCostSource}' WHERE id = ? AND cost_usd IS NULL`);
+    const putBack = database.prepare("UPDATE usage_events SET cost_usd = NULL, cost_source = ? WHERE id = ?");
     let beforeId = Number.MAX_SAFE_INTEGER;
     let updated = 0;
     for (;;) {
       const rows = queryRows(
         database,
         `
-          SELECT id, cache_read_tokens, cache_write_tokens, input_tokens, model, output_tokens, price_model, provider, request_id
+          SELECT id, cache_read_tokens, cache_write_tokens, cost_source, input_tokens, model, output_tokens, price_model, provider, request_id
           FROM usage_events
           WHERE id < ?
-            AND created_at >= ?
             AND cost_usd IS NULL
             AND cost_source <> '${unpricedCostSource}'
-            AND (cache_read_tokens + cache_write_tokens + input_tokens + output_tokens) > 0
+            AND ${billableTokensSql} > 0
           ORDER BY id DESC
           LIMIT ?
         `,
-        [beforeId, since, unpricedUsageSweepPageSize]
+        [beforeId, unpricedUsageSweepPageSize]
       );
-      const outcomes: Array<{ cost?: UsageCostEstimate; id: number; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
+      const outcomes: Array<{ cost?: UsageCostEstimate; costSource: string; id: number; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
       for (const row of rows) {
         const model = String(row.model ?? "");
         const provider = String(row.provider ?? "");
-        const outcome = pricing.resolvePrice(provider, String(row.price_model ?? "") || model);
-        const base = { id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
+        const priceModel = String(row.price_model ?? "");
+        const routed = pricing.resolvePrice(provider, priceModel || model);
+        const outcome = routed.state === "unpriced" && priceModel && priceModel !== model ? pricing.resolvePrice(provider, model) : routed;
+        const base = { costSource: String(row.cost_source ?? ""), id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
         if (outcome.state === "unpriced") {
           outcomes.push({ ...base, price: outcome });
           continue;
@@ -380,21 +381,38 @@ export class UsageStore {
           pricingSource: outcome.price.source,
           provider
         });
-        if (cost) outcomes.push({ ...base, cost, price: outcome });
+        outcomes.push(cost ? { ...base, cost, price: outcome } : { ...base, price: { state: "unpriced" } });
       }
       const sent: RequestLogPriceUpdate[] = [];
+      const written: Array<{ costSource: string; id: number }> = [];
       database.transaction(() => {
-        for (const { cost, id, price, requestId } of outcomes) {
+        for (const { cost, costSource, id, price, requestId } of outcomes) {
           const changes = Number((cost ? update.run(cost.amountUsd, cost.source, id) : markUnpriced.run(id)).changes);
           updated += changes;
+          if (changes > 0) written.push({ costSource, id });
           if (changes > 0 && requestId) sent.push({ price, requestId });
         }
       })();
-      if (sent.length > 0) pricing.enqueueRequestLogPrices(sent);
+      // Rows are written before they are offered, so Logs never holds a price the usage row lacks.
+      const offer = sent.length > 0 ? pricing.enqueueRequestLogPrices(sent) : undefined;
+      if (offer?.accepted === false) {
+        // A refused update would leave the usage row priced and its Logs row without a cost.
+        database.transaction(() => {
+          for (const { costSource, id } of written) putBack.run(costSource, id);
+        })();
+        updated -= written.length;
+        if (!this.pricesRefused) {
+          console.warn(`[usage] The request log refused ${sent.length} price update${sent.length === 1 ? "" : "s"} (${offer.reason ?? "unknown"}); the rows wait for the next read.`);
+        }
+        this.pricesRefused = true;
+        if (updated > 0) usageEvents.emit("recorded");
+        return;
+      }
       if (rows.length < unpricedUsageSweepPageSize) break;
       beforeId = normalizeCount(rows[rows.length - 1]?.id);
       await new Promise((resolve) => setImmediate(resolve));
     }
+    this.pricesRefused = false;
     if (updated > 0) usageEvents.emit("recorded");
   }
 
@@ -473,7 +491,7 @@ export class UsageStore {
     const now = new Date();
     const normalizedRange = normalizeUsageRange(range);
     const since = getRangeSince(normalizedRange, now);
-    this.backfillFromRequestLogs(database, since);
+    this.priceAfterRead(database, this.backfillFromRequestLogs(database, since));
     const query = buildUsageWhereClause(since, filter);
 
     return {
@@ -491,7 +509,7 @@ export class UsageStore {
 
   async getTotalsSince(since: Date, filter: UsageStatsFilter | null | undefined = {}, options: UsageStatsQueryOptions | null | undefined = {}): Promise<UsageTotals> {
     const database = await this.getDatabase();
-    this.backfillFromRequestLogs(database, since);
+    this.priceAfterRead(database, this.backfillFromRequestLogs(database, since));
     return readUsageTotals(database, buildUsageWhereClause(since, filter, options));
   }
 
@@ -574,29 +592,38 @@ export class UsageStore {
     return database;
   }
 
-  private backfillFromRequestLogs(database: SqlDatabase, since: Date): void {
+  // A read is the clock: an idle gateway prices its waiting rows on a read, and a process with no config only loads the catalog.
+  // A refused page is retried here, never from the sweep itself, so a log that keeps refusing cannot loop.
+  private priceAfterRead(database: SqlDatabase, copiedRows: number): void {
+    if (copiedRows > 0 || this.pricesRefused || this.priceCatalogNeedsRefresh()) this.priceUnpricedEventsAfterCatalogLoads(database);
+  }
+
+  private backfillFromRequestLogs(database: SqlDatabase, since: Date): number {
     const requestLogDbFile = this.requestLogDbFile;
     if (!requestLogDbFile || Date.now() < this.requestLogBackfillRetryAt || !existsSync(requestLogDbFile)) {
-      return;
+      return 0;
     }
     const backfillSince = usageBackfillSinceAfterReset(database, since);
 
     let tempRequestLogDbFile: string | undefined;
     try {
+      let copied: number;
       try {
-        this.backfillFromAttachedRequestLog(database, requestLogDbFile, backfillSince);
+        copied = this.backfillFromAttachedRequestLog(database, requestLogDbFile, backfillSince);
       } catch {
         // The copy fallback duplicates the whole request-log database, so run it at most once per backoff window.
         this.requestLogBackfillRetryAt = Date.now() + requestLogBackfillBackoffMs;
         tempRequestLogDbFile = copySqliteDatabaseToTemp(requestLogDbFile);
-        this.backfillFromAttachedRequestLog(database, tempRequestLogDbFile, backfillSince);
+        copied = this.backfillFromAttachedRequestLog(database, tempRequestLogDbFile, backfillSince);
       }
       this.requestLogBackfillFailureLogged = false;
+      return copied;
     } catch (error) {
       if (!this.requestLogBackfillFailureLogged) {
         console.warn(`[usage] Failed to backfill usage from request logs: ${formatError(error)}`);
         this.requestLogBackfillFailureLogged = true;
       }
+      return 0;
     } finally {
       if (tempRequestLogDbFile) {
         cleanupSqliteTempCopy(tempRequestLogDbFile);
@@ -614,7 +641,7 @@ export class UsageStore {
     this.lastRetentionCleanupDay = dayKey;
   }
 
-  private backfillFromAttachedRequestLog(database: SqlDatabase, requestLogDbFile: string, since: Date): void {
+  private backfillFromAttachedRequestLog(database: SqlDatabase, requestLogDbFile: string, since: Date): number {
     database.exec(`ATTACH DATABASE ${sqlString(requestLogDbFile)} AS request_log_source`);
     try {
       // A log database the request log writer has not opened since the column was added lacks it.
@@ -622,7 +649,7 @@ export class UsageStore {
       const hasCostSource = sourceColumns.has("cost_source");
       const hasResolvedModel = sourceColumns.has("resolved_model");
       const hasForwardedIdentity = sourceColumns.has("forwarded_user_email") && sourceColumns.has("forwarded_user_id");
-      database.prepare(`
+      return Number(database.prepare(`
           INSERT INTO usage_events (
             created_at,
             request_id,
@@ -654,7 +681,7 @@ export class UsageStore {
             logs.path,
             logs.model,
             logs.model,
-            ${hasResolvedModel ? "logs.resolved_model" : "''"},
+            ${hasResolvedModel ? "COALESCE(logs.resolved_model, '')" : "''"},
             logs.provider,
             logs.credential_id,
             logs.status_code,
@@ -685,7 +712,7 @@ export class UsageStore {
                 AND existing.model = logs.model
               )
             )
-        `).run("%/count_tokens%", since.toISOString());
+        `).run("%/count_tokens%", since.toISOString()).changes);
     } finally {
       database.exec("DETACH DATABASE request_log_source");
     }
@@ -980,7 +1007,7 @@ function toStoredUsageEvent(row: Record<string, SqlValue>): StoredUsageEvent {
     cacheWriteTokens,
     client: normalizeLabel(String(row.client ?? ""), "unknown"),
     costBasis: costBasisFor({
-      billableTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
+      billableTokens: Math.max(inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens, normalizeCount(row.total_tokens)),
       costSource,
       costUsd: row.cost_usd === null || row.cost_usd === undefined ? undefined : normalizeCost(row.cost_usd)
     }),
@@ -1003,7 +1030,7 @@ function toStoredUsageEvent(row: Record<string, SqlValue>): StoredUsageEvent {
   };
 }
 
-const billableTokensSql = "input_tokens + output_tokens + cache_read_tokens + cache_write_tokens";
+const billableTokensSql = "MAX(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens, total_tokens)";
 const usageTotalsSelect = `
             COUNT(*) AS request_count,
             COALESCE(SUM(CASE

@@ -1158,6 +1158,41 @@ test("the usage sweep prices a waiting row by the connected rule and the priced 
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+test("a price update the request log refuses leaves its usage row waiting, and the next sweep sends it again", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-refused-price-test-"));
+  const file = path.join(dir, "usage.sqlite");
+  const costOf = (requestId) => {
+    const database = createBetterSqliteDatabase(file);
+    try {
+      return database.prepare("SELECT cost_usd FROM usage_events WHERE request_id = ?").get(requestId).cost_usd;
+    } finally {
+      database.close();
+    }
+  };
+  try {
+    const store = new UsageStore(file, { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => true });
+    const event = { durationMs: 1, method: "POST", path: "/v1/messages", provider: "alpha", statusCode: 200, usage: { inputTokens: 10, outputTokens: 1 } };
+    const price = { price: { pricing: { inputUsdPerMillionTokens: 100_000, outputUsdPerMillionTokens: 0 }, source: "litellm" }, state: "priced" };
+    const offered = [];
+    let refuse = true;
+    store.connectPricing({
+      enqueueRequestLogPrices: (updates) => {
+        offered.push(updates.map((update) => update.requestId));
+        return refuse ? { accepted: false, degraded: false, reason: "queue_full" } : { accepted: true, degraded: false };
+      },
+      resolvePrice: () => price
+    });
+    await store.record({ ...event, model: "known-model", price: { state: "no-catalog" }, requestId: "refused-once" });
+    await until(() => offered.length === 1);
+    assert.equal(costOf("refused-once"), null);
+    refuse = false;
+    await store.record({ ...event, model: "known-model", price: { state: "no-catalog" }, requestId: "second" });
+    await until(() => costOf("refused-once") !== null && costOf("second") !== null);
+    assert.equal(costOf("refused-once"), 1);
+    assert.equal(offered.flat().filter((requestId) => requestId === "refused-once").length, 2);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
 test("a store that was never connected to the rule records a waiting row and never loads a catalog", async () => {
   const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-unconnected-test-"));
   try {
