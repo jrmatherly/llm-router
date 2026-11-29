@@ -79,3 +79,28 @@ test("before the gateway has a config the sweep finds no catalog and sends nothi
   assert.deepEqual(usageRow("no-config"), { cost_source: "", cost_usd: null });
   assert.equal(requestLogRuntime.metrics().accepted, 1);
 });
+
+test("a config that adds the user's price for a model no catalog listed has the next read price its marked rows", async () => {
+  mock.timers.setTime(Date.now() + 6 * 60 * 1000);
+  const config = (pricing) => {
+    const next = configWith({});
+    next.Providers[0].models.push("private-model");
+    if (pricing) next.Providers[0].modelMetadata["private-model"] = { pricing };
+    return next;
+  };
+  gatewayService.holdConfig(config(undefined));
+  await usageStore.getStats("24h");
+  const database = createBetterSqliteDatabase(USAGE_DB_FILE);
+  try {
+    database.prepare("INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, cost_source) VALUES (?, 'private', 'POST', '/v1/messages', 'private-model', 'P', 10, 10, 'unpriced')").run(new Date().toISOString());
+  } finally {
+    database.close();
+  }
+  await usageStore.getStats("24h");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual(usageRow("private"), { cost_source: "unpriced", cost_usd: null });
+  gatewayService.holdConfig(config({ inputUsdPerMillionTokens: 100_000, outputUsdPerMillionTokens: 0 }));
+  await usageStore.getStats("24h");
+  await until(() => usageRow("private").cost_usd !== null);
+  assert.deepEqual(usageRow("private"), { cost_source: "custom", cost_usd: 1 });
+});

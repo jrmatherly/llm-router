@@ -90,6 +90,7 @@ export function expandedLogEntry(item: RequestLogEntry, detail: RequestLogEntry 
     costUsd: item.costUsd,
     inputTokens: item.inputTokens,
     outputTokens: item.outputTokens,
+    pricedLate: item.pricedLate,
     reasoningTokens: item.reasoningTokens,
     totalTokens: item.totalTokens
   };

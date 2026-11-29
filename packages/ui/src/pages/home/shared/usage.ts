@@ -201,13 +201,20 @@ const priceSourceLabels = new Map([
   ["unpriced", "No price found"]
 ]);
 
-export function priceSourceLabel(costSource: string | undefined, basis: CostBasis | undefined, serviceTier?: string): string {
+export function priceSourceLabel(costSource: string | undefined, basis: CostBasis | undefined, serviceTier?: string, pricedLate?: boolean): string {
   if (!costSource && basis === "unknown") {
     return "Not priced yet";
   }
   const label = priceSourceLabels.get(costSource ?? "") ?? "Not recorded";
-  const catalogRate = listedCostSources.includes(costSource ?? "") || costSource === "models.dev-median";
-  return serviceTier && basis === "estimate" && catalogRate ? `${label}, at the standard rate. This request ran as ${serviceTier}.` : label;
+  const catalogRate = basis === "estimate" && (listedCostSources.includes(costSource ?? "") || costSource === "models.dev-median");
+  const tier = catalogRate && serviceTier;
+  const late = catalogRate && pricedLate;
+  if (!tier && !late) return label;
+  return [
+    `${[label, tier ? "at the standard rate" : "", late ? "from a later list" : ""].filter(Boolean).join(", ")}.`,
+    tier ? `This request ran as ${serviceTier}.` : "",
+    late ? "The price was found more than a day after the request." : ""
+  ].filter(Boolean).join(" ");
 }
 
 export function formatAxisNumber(value: number): string {

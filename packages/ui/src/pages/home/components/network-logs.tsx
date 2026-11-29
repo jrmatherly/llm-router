@@ -1050,7 +1050,7 @@ export function LogExpandedDetails({
         <LogMetric label="Cache write" value={formatCompactNumber(entry.cacheWriteTokens, numberLocale)} />
         <LogMetric label="Total" value={formatCompactNumber(entry.totalTokens, numberLocale)} />
         <LogMetric label="Cost" value={formatCost(entry.costUsd, entry.costBasis)} />
-        {entry.costBasis ? <LogMetric label="Price source" value={priceSourceLabel(entry.costSource, entry.costBasis, entry.serviceTier)} /> : null}
+        {entry.costBasis ? <LogMetric label="Price source" value={priceSourceLabel(entry.costSource, entry.costBasis, entry.serviceTier, entry.pricedLate)} /> : null}
       </div>
       {entry.retryAttempts.length > 0 ? <LogRetryAttempts attempts={entry.retryAttempts} /> : null}
       {entry.routeTrace ? <LogRouteTrace trace={entry.routeTrace} /> : null}

@@ -7,6 +7,7 @@ import { decodeClaudeAppGatewayRouteId } from "@llmr/core/agents/claude-app/gate
 import { REQUEST_LOGS_DB_FILE, USAGE_DB_FILE } from "@llmr/core/config/constants";
 import {
   estimateUsageCost,
+  noAmountCostSource,
   preloadUsagePriceCatalog,
   pricingForPrompt,
   pricingForWrite,
@@ -33,6 +34,7 @@ import { modelRegistryForConfig } from "@llmr/core/routing/model-registry";
 import {
   costBasisFor,
   listedCostSources,
+  pricedLateFor,
   type AppConfig,
   type CostBasis,
   type GatewayProviderProtocol,
@@ -127,6 +129,7 @@ type UsageStoreOptions = {
   estimateCost?: UsageCostEstimator;
   loadPriceCatalog?: () => Promise<void>;
   priceCatalogNeedsRefresh?: () => boolean;
+  priceCatalogVersion?: () => string;
   requestLogDbFile?: string;
 };
 
@@ -187,6 +190,7 @@ export class UsageStore {
   private initPromise?: Promise<SqlDatabase>;
   private readonly loadPriceCatalog: () => Promise<void>;
   private readonly priceCatalogNeedsRefresh: () => boolean;
+  private readonly priceCatalogVersion: () => string;
   private pricing?: UsagePricingConnection;
   private pricesRefused = false;
   private pricingSweep?: Promise<void>;
@@ -195,16 +199,25 @@ export class UsageStore {
   private lastRetentionCleanupDay?: string;
   private requestLogBackfillFailureLogged = false;
   private requestLogBackfillRetryAt = 0;
+  // The retry of the rows no catalog listed, for one catalog version: every marked row at or above `before` has been read. A refused page leaves it in place, so the next sweep resumes there. It starts at the version the process starts with, so only a load retries them.
+  private unlistedRetry: { before: number; version: string | undefined };
 
   constructor(private readonly dbFile: string, options: UsageStoreOptions = {}) {
     this.estimateCost = options.estimateCost ?? estimateUsageCost;
     this.loadPriceCatalog = options.loadPriceCatalog ?? preloadUsagePriceCatalog;
     this.priceCatalogNeedsRefresh = options.priceCatalogNeedsRefresh ?? usagePriceCatalogNeedsRefresh;
+    this.priceCatalogVersion = options.priceCatalogVersion ?? loadedPriceCatalogVersion;
+    this.unlistedRetry = { before: 0, version: this.priceCatalogVersion() };
     this.requestLogDbFile = options.requestLogDbFile;
   }
 
   connectPricing(dependencies: UsagePricingConnection): void {
     this.pricing = dependencies;
+  }
+
+  // A config can add the user's price for a model no catalog listed, so the next read retries those rows.
+  retryUnlistedPrices(): void {
+    this.unlistedRetry = { before: 0, version: undefined };
   }
 
   async record(event: UsageEventInput): Promise<void> {
@@ -338,82 +351,99 @@ export class UsageStore {
   }
 
   private async priceUnpricedEvents(database: SqlDatabase, pricing: UsagePricingConnection): Promise<void> {
-    const update = database.prepare("UPDATE usage_events SET cost_usd = ?, cost_source = ? WHERE id = ? AND cost_usd IS NULL");
+    const update = database.prepare("UPDATE usage_events SET cost_usd = ?, cost_source = ?, priced_at = ? WHERE id = ? AND cost_usd IS NULL");
     const markUnpriced = database.prepare(`UPDATE usage_events SET cost_source = '${unpricedCostSource}' WHERE id = ? AND cost_usd IS NULL`);
     const putBack = database.prepare("UPDATE usage_events SET cost_usd = NULL, cost_source = ? WHERE id = ?");
+    const markNoAmount = database.prepare(`UPDATE usage_events SET cost_source = '${noAmountCostSource}' WHERE id = ? AND cost_usd IS NULL`);
+    // A row no catalog listed is read again once after each catalog load.
+    const catalogVersion = this.priceCatalogVersion();
+    if (this.unlistedRetry.version !== catalogVersion) this.unlistedRetry = { before: Number.MAX_SAFE_INTEGER, version: catalogVersion };
+    const retry = this.unlistedRetry;
     let beforeId = Number.MAX_SAFE_INTEGER;
     let updated = 0;
-    for (;;) {
-      const rows = queryRows(
-        database,
-        `
-          SELECT id, cache_read_tokens, cache_write_tokens, cost_source, input_tokens, model, output_tokens, price_model, provider, request_id
-          FROM usage_events
-          WHERE id < ?
-            AND cost_usd IS NULL
-            AND cost_source <> '${unpricedCostSource}'
-            AND ${billableTokensSql} > 0
-          ORDER BY id DESC
-          LIMIT ?
-        `,
-        [beforeId, unpricedUsageSweepPageSize]
-      );
-      const outcomes: Array<{ cost?: UsageCostEstimate; costSource: string; id: number; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
-      for (const row of rows) {
-        const model = String(row.model ?? "");
-        const provider = String(row.provider ?? "");
-        const priceModel = String(row.price_model ?? "");
-        const routed = pricing.resolvePrice(provider, priceModel || model);
-        const outcome = routed.state === "unpriced" && priceModel && priceModel !== model ? pricing.resolvePrice(provider, model) : routed;
-        const base = { costSource: String(row.cost_source ?? ""), id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
-        if (outcome.state === "unpriced") {
-          outcomes.push({ ...base, price: outcome });
-          continue;
+    // A page that throws ends the retry, so the row that threw is not read again before the next catalog load.
+    try {
+      for (;;) {
+        const rows = queryRows(
+          database,
+          `
+            SELECT id, cache_read_tokens, cache_write_tokens, cost_source, input_tokens, model, output_tokens, price_model, provider, request_id
+            FROM usage_events
+            WHERE id < ?
+              AND cost_usd IS NULL
+              AND cost_source <> '${noAmountCostSource}'
+              AND (cost_source <> '${unpricedCostSource}' OR id < ?)
+              AND ${billableTokensSql} > 0
+            ORDER BY id DESC
+            LIMIT ?
+          `,
+          [beforeId, retry.before, unpricedUsageSweepPageSize]
+        );
+        const outcomes: Array<{ cost?: UsageCostEstimate; costSource: string; id: number; noAmount?: boolean; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
+        for (const row of rows) {
+          const model = String(row.model ?? "");
+          const provider = String(row.provider ?? "");
+          const priceModel = String(row.price_model ?? "");
+          const routed = pricing.resolvePrice(provider, priceModel || model);
+          const outcome = routed.state === "unpriced" && priceModel && priceModel !== model ? pricing.resolvePrice(provider, model) : routed;
+          const base = { costSource: String(row.cost_source ?? ""), id: normalizeCount(row.id), requestId: String(row.request_id ?? "") };
+          if (outcome.state === "unpriced") {
+            if (base.costSource !== unpricedCostSource) outcomes.push({ ...base, price: outcome });
+            continue;
+          }
+          if (outcome.state !== "priced") continue;
+          const tokens = {
+            cacheReadTokens: normalizeCount(row.cache_read_tokens),
+            cacheWriteTokens: normalizeCount(row.cache_write_tokens),
+            inputTokens: normalizeCount(row.input_tokens)
+          };
+          const cost = await this.estimateCost({
+            ...tokens,
+            model,
+            outputTokens: normalizeCount(row.output_tokens),
+            pricing: pricingForPrompt(outcome.price, tierPromptTokens(tokens)),
+            pricingSource: outcome.price.source,
+            provider
+          });
+          outcomes.push(cost ? { ...base, cost, price: outcome } : { ...base, noAmount: true, price: { state: "unpriced" } });
         }
-        if (outcome.state !== "priced") continue;
-        const tokens = {
-          cacheReadTokens: normalizeCount(row.cache_read_tokens),
-          cacheWriteTokens: normalizeCount(row.cache_write_tokens),
-          inputTokens: normalizeCount(row.input_tokens)
-        };
-        const cost = await this.estimateCost({
-          ...tokens,
-          model,
-          outputTokens: normalizeCount(row.output_tokens),
-          pricing: pricingForPrompt(outcome.price, tierPromptTokens(tokens)),
-          pricingSource: outcome.price.source,
-          provider
-        });
-        outcomes.push(cost ? { ...base, cost, price: outcome } : { ...base, price: { state: "unpriced" } });
-      }
-      const sent: RequestLogPriceUpdate[] = [];
-      const written: Array<{ costSource: string; id: number }> = [];
-      database.transaction(() => {
-        for (const { cost, costSource, id, price, requestId } of outcomes) {
-          const changes = Number((cost ? update.run(cost.amountUsd, cost.source, id) : markUnpriced.run(id)).changes);
-          updated += changes;
-          if (changes > 0) written.push({ costSource, id });
-          if (changes > 0 && requestId) sent.push({ price, requestId });
-        }
-      })();
-      // Rows are written before they are offered, so Logs never holds a price the usage row lacks.
-      const offer = sent.length > 0 ? pricing.enqueueRequestLogPrices(sent) : undefined;
-      if (offer?.accepted === false) {
-        // A refused update would leave the usage row priced and its Logs row without a cost.
+        const sent: RequestLogPriceUpdate[] = [];
+        const written: Array<{ costSource: string; id: number }> = [];
         database.transaction(() => {
-          for (const { costSource, id } of written) putBack.run(costSource, id);
+          for (const { cost, costSource, id, noAmount, price, requestId } of outcomes) {
+            const changes = Number((cost ? update.run(cost.amountUsd, cost.source, new Date().toISOString(), id) : (noAmount ? markNoAmount : markUnpriced).run(id)).changes);
+            updated += changes;
+            if (changes > 0) written.push({ costSource, id });
+            // Logs already holds a row that carried the mark as one without a price.
+            if (changes > 0 && requestId && (cost || costSource !== unpricedCostSource)) sent.push({ price, requestId });
+          }
         })();
-        updated -= written.length;
-        if (!this.pricesRefused) {
-          console.warn(`[usage] The request log refused ${sent.length} price update${sent.length === 1 ? "" : "s"} (${offer.reason ?? "unknown"}); the rows wait for the next read.`);
+        // Rows are written before they are offered, so Logs never holds a price the usage row lacks.
+        const offer = sent.length > 0 ? pricing.enqueueRequestLogPrices(sent) : undefined;
+        if (offer?.accepted === false) {
+          // A refused update would leave the usage row priced and its Logs row without a cost.
+          database.transaction(() => {
+            for (const { costSource, id } of written) putBack.run(costSource, id);
+          })();
+          updated -= written.length;
+          if (!this.pricesRefused) {
+            console.warn(`[usage] The request log refused ${sent.length} price update${sent.length === 1 ? "" : "s"} (${offer.reason ?? "unknown"}); the rows wait for the next read.`);
+          }
+          this.pricesRefused = true;
+          if (updated > 0) usageEvents.emit("recorded");
+          return;
         }
-        this.pricesRefused = true;
-        if (updated > 0) usageEvents.emit("recorded");
-        return;
+        if (rows.length < unpricedUsageSweepPageSize) {
+          retry.before = 0;
+          break;
+        }
+        beforeId = normalizeCount(rows[rows.length - 1]?.id);
+        retry.before = Math.min(retry.before, beforeId);
+        await new Promise((resolve) => setImmediate(resolve));
       }
-      if (rows.length < unpricedUsageSweepPageSize) break;
-      beforeId = normalizeCount(rows[rows.length - 1]?.id);
-      await new Promise((resolve) => setImmediate(resolve));
+    } catch (error) {
+      retry.before = 0;
+      throw error;
     }
     this.pricesRefused = false;
     if (updated > 0) usageEvents.emit("recorded");
@@ -592,7 +622,8 @@ export class UsageStore {
         forwarded_user_email TEXT NOT NULL DEFAULT '',
         forwarded_user_id TEXT NOT NULL DEFAULT '',
         price_model TEXT NOT NULL DEFAULT '',
-        service_tier TEXT NOT NULL DEFAULT ''
+        service_tier TEXT NOT NULL DEFAULT '',
+        priced_at TEXT NOT NULL DEFAULT ''
       );
       CREATE INDEX IF NOT EXISTS usage_events_created_at_idx ON usage_events(created_at);
       CREATE INDEX IF NOT EXISTS usage_events_model_idx ON usage_events(model);
@@ -618,7 +649,7 @@ export class UsageStore {
   // A read is the clock: an idle gateway prices its waiting rows on a read, and a process with no config only loads the catalog.
   // A refused page is retried here, never from the sweep itself, so a log that keeps refusing cannot loop.
   private priceAfterRead(database: SqlDatabase, copiedRows: number): void {
-    if (copiedRows > 0 || this.pricesRefused || this.priceCatalogNeedsRefresh()) this.priceUnpricedEventsAfterCatalogLoads(database);
+    if (copiedRows > 0 || this.pricesRefused || this.priceCatalogNeedsRefresh() || this.priceCatalogVersion() !== this.unlistedRetry.version) this.priceUnpricedEventsAfterCatalogLoads(database);
   }
 
   private backfillFromRequestLogs(database: SqlDatabase, since: Date): number {
@@ -673,6 +704,7 @@ export class UsageStore {
       const hasResolvedModel = sourceColumns.has("resolved_model");
       const hasForwardedIdentity = sourceColumns.has("forwarded_user_email") && sourceColumns.has("forwarded_user_id");
       const hasServiceTier = sourceColumns.has("service_tier");
+      const hasPricedAt = sourceColumns.has("priced_at");
       return Number(database.prepare(`
           INSERT INTO usage_events (
             created_at,
@@ -696,7 +728,8 @@ export class UsageStore {
             cost_source,
             forwarded_user_email,
             forwarded_user_id,
-            service_tier
+            service_tier,
+            priced_at
           )
           SELECT
             logs.created_at,
@@ -720,7 +753,8 @@ export class UsageStore {
             ${hasCostSource ? "COALESCE(NULLIF(logs.cost_source, ''), 'request_log')" : "'request_log'"},
             ${hasForwardedIdentity ? "logs.forwarded_user_email" : "''"},
             ${hasForwardedIdentity ? "logs.forwarded_user_id" : "''"},
-            ${hasServiceTier ? "logs.service_tier" : "''"}
+            ${hasServiceTier ? "logs.service_tier" : "''"},
+            ${hasPricedAt ? "logs.priced_at" : "''"}
           FROM request_log_source.request_logs AS logs
           WHERE logs.source_usage_id IS NULL
             AND logs.path NOT LIKE ?
@@ -745,10 +779,19 @@ export class UsageStore {
   }
 }
 
+// Changes whenever a catalog source is loaded again.
+function loadedPriceCatalogVersion(): string {
+  return usagePriceCatalogStatus().map((source) => `${source.source}:${source.loadedAt ?? ""}`).join("|");
+}
+
 export const usageStore = new UsageStore(USAGE_DB_FILE, { requestLogDbFile: REQUEST_LOGS_DB_FILE });
 
 export function connectUsagePricing(dependencies: Parameters<UsageStore["connectPricing"]>[0]): void {
   usageStore.connectPricing(dependencies);
+}
+
+export function retryUnlistedUsagePrices(): void {
+  usageStore.retryUnlistedPrices();
 }
 
 export function onUsageRecorded(listener: () => void): () => void {
@@ -759,7 +802,7 @@ export function onUsageRecorded(listener: () => void): () => void {
 }
 
 // A column that ensureUsageSchema adds goes into this list too.
-const usageSchemaColumns = ["client", "cost_usd", "cost_source", "logical_model", "credential_id", "forwarded_user_email", "forwarded_user_id", "price_model", "service_tier"];
+const usageSchemaColumns = ["client", "cost_usd", "cost_source", "logical_model", "credential_id", "forwarded_user_email", "forwarded_user_id", "price_model", "service_tier", "priced_at"];
 
 function ensureUsageSchema(database: SqlDatabase): void {
   const columns = new Set(
@@ -795,6 +838,9 @@ function ensureUsageSchema(database: SqlDatabase): void {
   }
   if (!columns.has("service_tier")) {
     database.exec("ALTER TABLE usage_events ADD COLUMN service_tier TEXT NOT NULL DEFAULT ''");
+  }
+  if (!columns.has("priced_at")) {
+    database.exec("ALTER TABLE usage_events ADD COLUMN priced_at TEXT NOT NULL DEFAULT ''");
   }
   database.exec("CREATE INDEX IF NOT EXISTS usage_events_client_idx ON usage_events(client)");
   database.exec("CREATE INDEX IF NOT EXISTS usage_events_created_at_idx ON usage_events(created_at)");
@@ -1034,6 +1080,7 @@ function toStoredUsageEvent(row: Record<string, SqlValue>): StoredUsageEvent {
       billableTokens: Math.max(inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens, normalizeCount(row.total_tokens)),
       costSource,
       costUsd: row.cost_usd === null || row.cost_usd === undefined ? undefined : normalizeCost(row.cost_usd),
+      pricedLate: pricedLateFor(String(row.created_at ?? ""), String(row.priced_at ?? "")),
       serviceTier: String(row.service_tier ?? "")
     }),
     costSource,
@@ -1060,7 +1107,7 @@ const usageTotalsSelect = `
             COUNT(*) AS request_count,
             COALESCE(SUM(CASE
               WHEN cost_usd IS NOT NULL AND (${billableTokensSql} > 0 OR cost_usd > 0)
-                AND (cost_source NOT IN (${["custom", ...listedCostSources].map((source) => `'${source}'`).join(", ")}) OR (service_tier <> '' AND cost_source <> 'custom'))
+                AND (cost_source NOT IN (${["custom", ...listedCostSources].map((source) => `'${source}'`).join(", ")}) OR ((service_tier <> '' OR (priced_at <> '' AND julianday(priced_at) - julianday(created_at) > 1)) AND cost_source <> 'custom'))
               THEN cost_usd ELSE 0
             END), 0) AS estimated_cost_usd,
             COALESCE(SUM(CASE WHEN cost_usd IS NOT NULL AND (${billableTokensSql} > 0 OR cost_usd > 0) THEN 1 ELSE 0 END), 0) AS priced_request_count,
@@ -1247,6 +1294,7 @@ function readRecentRequestRows(database: SqlDatabase, query: UsageWhereClause): 
         total_tokens,
         cost_usd,
         cost_source,
+        priced_at,
         service_tier
       FROM usage_events
       WHERE ${query.where}

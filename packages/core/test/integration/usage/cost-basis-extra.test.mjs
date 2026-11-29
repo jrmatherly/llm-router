@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { costBasisFor, listedCostSources, totalCostBasis } from "@llmr/core/contracts/app.ts";
+import { costBasisFor, listedCostSources, pricedLateFor, totalCostBasis } from "@llmr/core/contracts/app.ts";
 import { RequestLogStore } from "@llmr/core/observability/request-log-store.ts";
 import { UsageStore } from "@llmr/core/usage/store.ts";
 import { removeTestDir, testTempRoot } from "../../support/test-temp-dir.mjs";
@@ -284,4 +284,96 @@ test("a listed cost on a request that ran on a separately priced tier is an esti
 test("a listed free request that ran on a separately priced tier stays listed at zero, with no tilde", () => {
   assert.equal(costBasisFor({ billableTokens: 10, costSource: "listed-free", costUsd: 0, serviceTier: "fast" }), "listed");
   assert.equal(costBasisFor({ billableTokens: 10, costSource: "models.dev", costUsd: 0, serviceTier: "priority" }), "listed");
+});
+
+test("a row priced more than a day after its request is an estimate in the SQL totals and in each row, unless its price is the user's or its cost is 0", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const createdAt = new Date(Date.now() - 2 * day).toISOString();
+  for (const costSource of ["custom", ...listedCostSources, "models.dev-median", "gateway_billing"]) {
+    for (const costUsd of [0, 0.5]) {
+      for (const gap of [undefined, day - 60_000, day + 60_000]) {
+        for (const serviceTier of ["", "priority"]) {
+          const pricedAt = gap === undefined ? "" : new Date(Date.parse(createdAt) + gap).toISOString();
+          const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-basis-late-test-"));
+          const store = new UsageStore(path.join(dir, "usage.sqlite"));
+          try {
+            (await store.getDatabase()).prepare(`
+              INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, cost_usd, cost_source, service_tier, priced_at)
+              VALUES (?, 'row', 'POST', '/v1/messages', 'model', 'alpha', 10, 10, ?, ?, ?, ?)
+            `).run(createdAt, costUsd, costSource, serviceTier, pricedAt);
+            const late = gap !== undefined && gap > day;
+            const basis = costSource === "custom" ? "user" : costUsd === 0 ? "listed" : late || serviceTier || !listedCostSources.includes(costSource) ? "estimate" : "listed";
+            const label = JSON.stringify({ costSource, costUsd, gap, serviceTier });
+            assert.equal(costBasisFor({ billableTokens: 10, costSource, costUsd, pricedLate: late, serviceTier }), basis, `basis ${label}`);
+            const stats = await store.getStats("7d", { includeProxy: true });
+            const expected = basis === "estimate" ? costUsd : 0;
+            assert.equal(stats.totals.estimatedCostUsd, expected, `SQL totals ${label}`);
+            assert.equal(stats.recentRequests[0].estimatedCostUsd, expected, `recent request ${label}`);
+          } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+        }
+      }
+    }
+  }
+});
+
+test("a Logs row that takes a later price more than a day after its request is an estimate marked as late, and a row priced within a day stays listed", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-log-basis-late-test-"));
+  const store = new RequestLogStore(path.join(dir, "request-logs.sqlite"));
+  const day = 24 * 60 * 60 * 1000;
+  const at = (record, ms) => {
+    const time = new Date(Date.now() - ms).toISOString();
+    return { ...record, input: { ...record.input, completedAt: time, startedAt: time } };
+  };
+  try {
+    await store.writeBatch([
+      at(logRecord("late", usage, { state: "no-catalog" }, 1), 3 * day),
+      at(logRecord("late-unlisted", usage, { state: "unpriced" }, 2), 3 * day),
+      at(logRecord("late-user", usage, { state: "no-catalog" }, 3), 3 * day),
+      at(logRecord("same-day", usage, { state: "no-catalog" }, 4), day - 60_000)
+    ]);
+    await store.writeBatch([{
+      input: [
+        { price: pricedBy("litellm"), requestId: "late" },
+        { price: pricedBy("models.dev"), requestId: "late-unlisted" },
+        { price: pricedBy("custom"), requestId: "late-user" },
+        { price: pricedBy("litellm"), requestId: "same-day" }
+      ],
+      kind: "price-update",
+      sequence: 5
+    }]);
+    const page = await store.list({ pageSize: 10 });
+    assert.deepEqual(Object.fromEntries(page.items.map((item) => [item.requestId, [item.costBasis, item.pricedLate]])), {
+      late: ["estimate", true],
+      "late-unlisted": ["estimate", true],
+      "late-user": ["user", true],
+      "same-day": ["listed", undefined]
+    });
+    assert.equal((await store.getDetail({ id: page.items.find((item) => item.requestId === "late").id })).pricedLate, true);
+    const totals = (await store.analyze({ range: "7d" })).totals;
+    assert.deepEqual([totals.costUsd, totals.estimatedCostUsd], [8, 4]);
+  } finally {
+    await store.close();
+    removeTestDir(dir, ["request-logs.sqlite"]);
+  }
+});
+
+
+test("a price written exactly a day after its request is not late and one a millisecond later is, in the rule, the SQL totals and each row", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const createdAt = new Date(Date.now() - 2 * day).toISOString();
+  for (const [gap, late] of [[day - 1, false], [day, false], [day + 1, true], [day + 1_000, true]]) {
+    const pricedAt = new Date(Date.parse(createdAt) + gap).toISOString();
+    const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-basis-late-edge-test-"));
+    const store = new UsageStore(path.join(dir, "usage.sqlite"));
+    try {
+      (await store.getDatabase()).prepare(`
+        INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, cost_usd, cost_source, priced_at)
+        VALUES (?, 'row', 'POST', '/v1/messages', 'model', 'alpha', 10, 10, 0.5, 'litellm', ?)
+      `).run(createdAt, pricedAt);
+      assert.equal(pricedLateFor(createdAt, pricedAt), late, `rule ${gap}`);
+      const stats = await store.getStats("7d", { includeProxy: true });
+      assert.equal(stats.totals.estimatedCostUsd, late ? 0.5 : 0, `SQL totals ${gap}`);
+      assert.equal(stats.recentRequests[0].estimatedCostUsd, late ? 0.5 : 0, `recent request ${gap}`);
+    } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+  }
 });

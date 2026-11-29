@@ -159,3 +159,17 @@ test("a request that ran on a separately priced tier says its cost is at the sta
   assert.match(html, /~\$0\.50/);
   assert.match(html, /LiteLLM list price, at the standard rate\. This request ran as priority\./);
 });
+
+test("a catalog price found more than a day after its request says it is from a later list, beside a tier's note when it has one", () => {
+  const late = "The price was found more than a day after the request.";
+  assert.equal(priceSourceLabel("models.dev", "estimate", undefined, true), `models.dev list price, from a later list. ${late}`);
+  assert.equal(priceSourceLabel("models.dev-median", "estimate", undefined, true), `Median of reseller prices on models.dev, from a later list. ${late}`);
+  assert.equal(priceSourceLabel("litellm", "estimate", "priority", true), `LiteLLM list price, at the standard rate, from a later list. This request ran as priority. ${late}`);
+  assert.equal(priceSourceLabel("custom", "user", undefined, true), "Your price");
+  assert.equal(priceSourceLabel("listed-free", "listed", undefined, true), "Listed at no charge");
+  assert.equal(priceSourceLabel("gateway_billing", "estimate", undefined, true), "Calculated by the gateway from its billing rates");
+  assert.equal(priceSourceLabel("models.dev", "listed", undefined, false), "models.dev list price");
+  const html = renderToStaticMarkup(<LogExpandedDetails entry={{ ...logEntry, costBasis: "estimate", costSource: "litellm", costUsd: 0.5, pricedLate: true }} />);
+  assert.match(html, /~\$0\.50/);
+  assert.equal(metric(html, "Price source"), `LiteLLM list price, from a later list. ${late}`);
+});

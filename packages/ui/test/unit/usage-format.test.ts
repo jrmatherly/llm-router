@@ -14,9 +14,9 @@ import {
 import { formatUsdCost as formatTrayUsdCost } from "@llmr/ui/pages/tray/shared.tsx";
 import type { RequestLogEntry } from "@llmr/core/contracts/app.ts";
 
-test("an open Logs row takes its cost and tokens from the list and its bodies from the loaded detail", () => {
+test("an open Logs row takes its cost, its late mark and its tokens from the list and its bodies from the loaded detail", () => {
   const body = { bytes: 2, encoding: "utf8", text: "{}", truncated: false };
-  const fresh = { cacheReadTokens: 3, cacheWriteTokens: 4, costBasis: "listed", costSource: "models.dev", costUsd: 0.5, inputTokens: 10, outputTokens: 2, reasoningTokens: 1, totalTokens: 12 };
+  const fresh = { cacheReadTokens: 3, cacheWriteTokens: 4, costBasis: "estimate", costSource: "models.dev", costUsd: 0.5, inputTokens: 10, outputTokens: 2, pricedLate: true, reasoningTokens: 1, totalTokens: 12 };
   const stale = { cacheReadTokens: 0, cacheWriteTokens: 0, costBasis: "unknown", costSource: "", costUsd: undefined, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, totalTokens: 0 };
   const item = { ...fresh, id: 7 } as unknown as RequestLogEntry;
   const detail = { ...stale, id: 7, requestBody: body } as unknown as RequestLogEntry;
