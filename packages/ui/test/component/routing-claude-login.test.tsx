@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { GatewayProviderConfig, RouterRuleRewriteOperation } from "@llmr/core/contracts/app.ts";
-import { AddRoutingRuleDialog, RouterFallbackControl, RoutingView } from "@llmr/ui/pages/home/components/routing.tsx";
+import type { GatewayProviderConfig, RouterRuleRewriteOperation, RouteScriptTestResult } from "@llmr/core/contracts/app.ts";
+import { AddRoutingRuleDialog, RouteScriptMessage, routeScriptTestMessage, RouterFallbackControl, RoutingView } from "@llmr/ui/pages/home/components/routing.tsx";
 import { ToolHubSettingsPage } from "@llmr/ui/pages/home/components/settings.tsx";
 import { VirtualModelDialog } from "@llmr/ui/pages/home/components/virtual-models.tsx";
 import { appCopy } from "@llmr/ui/pages/home/shared/i18n.tsx";
@@ -98,4 +98,23 @@ test("the ToolHub page hands its model picker the filtered list, so a saved logi
   );
   assert.match(page, /Claude Code API\/claude-sonnet-5/);
   assert.doesNotMatch(page, /Login Sonnet/);
+});
+
+test("a script test that matched with a fallback target skipped shows the match, the note and the output in amber", () => {
+  const note = "Script fallback names \"claude-sonnet-5\", so this fallback target is skipped.";
+  const box = (result: RouteScriptTestResult) => renderToStaticMarkup(<RouteScriptMessage message={routeScriptTestMessage(result)} />);
+  const skipped: RouteScriptTestResult = { diagnostics: [{ code: "claude-login-target", message: note }], durationMs: 3, matched: true, ok: false, output: { model: "Provider/spare" } };
+  assert.equal(routeScriptTestMessage(skipped).text, `Matched · 3ms\n${note}\n{\n  "model": "Provider/spare"\n}`);
+  assert.match(box(skipped), /amber/);
+  assert.doesNotMatch(box(skipped), /destructive|emerald/);
+
+  const refused = box({ diagnostics: [{ code: "claude-login-target", message: "This result is not applied." }], durationMs: 3, matched: false, ok: false, output: { model: "x" } });
+  assert.match(refused, />This result is not applied\.<\/pre>$/);
+  assert.match(refused, /destructive/);
+  assert.doesNotMatch(refused, /amber|emerald/);
+
+  const fine = box({ diagnostics: [], durationMs: 3, matched: true, ok: true, output: { model: "Provider/spare" } });
+  assert.match(fine, />Matched · 3ms\n\{\n {2}&quot;model&quot;: &quot;Provider\/spare&quot;\n\}<\/pre>$/);
+  assert.match(fine, /emerald/);
+  assert.doesNotMatch(fine, /amber|destructive/);
 });

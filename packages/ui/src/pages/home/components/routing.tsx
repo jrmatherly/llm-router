@@ -15,8 +15,30 @@ import { Tooltip } from "@/components/ui/tooltip";
 import {
   ROUTER_FALLBACK_MAX_RETRY_COUNT,
   ROUTER_SCRIPT_API_VERSION,
+  type RouteScriptTestResult,
   type RouterRuleScript
 } from "@llmr/core/contracts/app";
+
+type RouteScriptMessageState = { ok: boolean; text: string; warning?: boolean };
+
+export function routeScriptTestMessage(result: RouteScriptTestResult): RouteScriptMessageState {
+  const notes = result.diagnostics.map((diagnostic) => diagnostic.message).join("\n");
+  if (!result.ok && !result.matched) return { ok: false, text: notes };
+  const output = result.output === undefined ? "" : `\n${JSON.stringify(result.output, null, 2)}`;
+  return { ok: result.ok, text: `${result.matched ? "Matched" : "Not matched"} · ${Math.round(result.durationMs ?? 0)}ms${notes ? `\n${notes}` : ""}${output}`, warning: !result.ok };
+}
+
+export function RouteScriptMessage({ message }: { message: RouteScriptMessageState }) {
+  return (
+    <pre className={cn(
+      "sm:col-span-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border px-3 py-2 text-xs",
+      message.ok ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : message.warning ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-destructive/30 bg-destructive/10 text-destructive"
+    )}>
+      {message.text}
+    </pre>
+  );
+}
+
 export function RoutingView({
   addRule,
   config,
@@ -392,7 +414,7 @@ export function AddRoutingRuleDialog({
       ? routerRuleTypeOptions.filter((option) => allowedRuleTypes.includes(option.value))
       : routerRuleTypeOptions;
   const [scriptBusy, setScriptBusy] = useState<"submit" | "test" | "validate">();
-  const [scriptMessage, setScriptMessage] = useState<{ ok: boolean; text: string }>();
+  const [scriptMessage, setScriptMessage] = useState<RouteScriptMessageState>();
   const claudeLoginTarget = routingRewriteClaudeLoginProviderName(draft.rewrites, providers, providerPlugins);
   const scriptFileInputRef = useRef<HTMLInputElement>(null);
   const [scriptSample, setScriptSample] = useState(`{
@@ -472,11 +494,7 @@ export function AddRoutingRuleDialog({
       if (!llmr) throw new Error("Gateway API is unavailable");
       const parsed = JSON.parse(scriptSample) as unknown;
       const request = normalizeRouteScriptSampleRequest(parsed);
-      const result = await llmr.testRouteScript({ request, script: scriptFromDraft() });
-      const details = result.ok
-        ? `${result.matched ? "Matched" : "Not matched"} · ${Math.round(result.durationMs ?? 0)}ms${result.output === undefined ? "" : `\n${JSON.stringify(result.output, null, 2)}`}`
-        : result.diagnostics.map((diagnostic) => diagnostic.message).join("\n");
-      setScriptMessage({ ok: result.ok, text: details });
+      setScriptMessage(routeScriptTestMessage(await llmr.testRouteScript({ request, script: scriptFromDraft() })));
     } catch (error) {
       setScriptMessage({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -617,14 +635,7 @@ export function AddRoutingRuleDialog({
                     Test script
                   </Button>
                 </div>
-                {scriptMessage ? (
-                  <pre className={cn(
-                    "sm:col-span-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border px-3 py-2 text-xs",
-                    scriptMessage.ok ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : "border-destructive/30 bg-destructive/10 text-destructive"
-                  )}>
-                    {scriptMessage.text}
-                  </pre>
-                ) : null}
+                {scriptMessage ? <RouteScriptMessage message={scriptMessage} /> : null}
               </>
             ) : null}
             {draft.type === "condition" ? <Field className="sm:col-span-2" label="Rewrite request parameters">
