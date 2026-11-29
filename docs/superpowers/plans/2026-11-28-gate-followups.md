@@ -2,6 +2,10 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Status, 2026-11-29, later.** PR GF1 is merged, as PR 214 (`1f42435f`, head `9e04f073`), after a second review round and a fix round. The second round was a code review, a failure-path review and a review by mutation (73 mutants on `11bba696`: 51 killed, 22 survived, 8 of them gaps). The fix round added seven tests, one for each gap but S2, which would pin ZCode wording that is not decided (C3, C7, W6, L1, L4, F1 and L7). It fixed the safety copy: when the files beside a deleted config could not be removed, every pass saved the same backup and original again, and the third pass pruned the only copy of what a strip had given back, so `leaveDeleted` now skips a copy equal to the newest in its name group. A failed write of the given-back mark is now logged before the record is cleared. The safety-copy fix and the logged failure came with three more tests. Two docs sentences say which copies move and what happens when the only OpenCode or Kilo CLI config is deleted. What the round found and did not build is register rows F-RESTORE-40 to F-RESTORE-45. PR GF3 (PR 215, head `332965df`) gains Tasks GF3.3 to GF3.5, by the owner's decisions of 2026-11-29 on F-PRICE-47 to F-PRICE-49: drafted and built by the drafter, and audited by another model the same day (the next note). They are not on the PR yet.
+
+> **Audit, 2026-11-29, applied in place to Tasks GF3.3 to GF3.5 and their records. By another model than the drafter's.** What was built: a scratch worktree at `332965df`, `npm ci`, and Tasks GF3.3, GF3.4 and GF3.5 followed box by box from this text alone, each code block applied as written, each anchor found where the text puts it. The drafter's patch was never opened, so the result was not compared with it. Every stated red and green matched: `usage-sweep` 39/37/2 then 39 of 39 (GF3.3); `usage-sweep` with `usage-pricing-connection` 44/42/2, then 40 of 40 and 4 of 4 (GF3.4); core 74/68/6 and UI 23/21/2, then 44, 12, 14, 4 and 38 in core and 11, 11 and 1 in the UI (GF3.5), each failure on the stated assertion or error, and `npm run typecheck` passes after each task. Ten of the drafter's mutants were run again (C5, C6, C7, C9, S1, S2, L5, L9, L17, L19): each is killed by the tests the tables name. No code changed in the audit: the three tasks are buildable as written. What changed in the text, each from a probe run on the final state: (1) **a retry that throws** is not resumed by "the next sweep a recorded request starts" in any usual sense. A request that has its price when it is written starts no sweep, so with loaded catalogs nothing resumes it until the next catalog load or held config, as before Task GF3.3 (run: five reads and a priced request resumed nothing, a request that waited on a catalog did). The design bullet, Task GF3.3 Step 5, open item 6 and register row F-PRICE-53 say so now. (2) **"One page of 500 a read" while Logs refuses** holds for the marked rows only: every sweep still reads the waiting rows above the refused page first, as `main` does (run: 500 resolves a read with none waiting, 1,500 with 1,200 waiting rows above). (3) **The API paragraph** said `pricedLate` comes beside `costBasis: "estimate"`. A late row with the user's price or a cost of 0 carries `pricedLate: true` with `user` or `listed`, as the task's own test asserts. (4) **The held config** is mutated in place by its callers (the code's own comments say so), so "no caller edits it in place" was wrong: what holds is that every save path then calls `updateConfig` or `start`. (5) **The claim that the sweep's own copy of the cursor matters** is not pinned by a test: a mutant that writes through the field survives, with the same end state (X1, in Task GF3.3). (6) **The late rule's two forms** agree on 1,200 rows at 24 hours less 1 ms, 24 hours and 24 hours plus 1 ms, and on times that do not parse. They differ for a request time written without a zone, which no writer of LLM Router's produces (register row F-PRICE-54). (7) **"Open with the owner"** is sorted: two items follow a recorded rule, one is his review-gated look, one is closed by his first answer, and two stay open, each with what it costs. (8) The gate's UI count, which the drafter did not run, and the measurements of the probes are added to the Perf box and to Task GF3.5 Step 9. In the register: the three decided rows say audited, F-PRICE-52 names the path that records a request late (the billing sync), F-PRICE-53 is corrected, and two rows are new, F-PRICE-54 and F-DOCS-5 (the docs table's `~` row does not mention the late mark, and no docs step was added to the task). What was run, on the final state: `npm run typecheck`, `rtk bypass npm run lint`, `npm run test:architecture` (226 of 226), `npm run test:core` with the gateway entry set and a temp home (2673 tests, 2657 pass, 0 fail, 16 skipped) and `npm run test:ui` (350 of 350); nine probes of the cursor, the signal and the priced time, whose results are in the boxes below; the eleven mutants. The audited diff against `332965df` and the probe file are saved outside the repo, in `private/research/2026-11-29-session-prototypes/gf3-round2/` (`gf3-tasks-audited.patch`, `gf3-audit-probes.test.mjs`). Not checked: the drafter's patch against this build, the other 29 mutants, the docs build, anything in a window (the Logs row and the Overview caption were rendered only by the UI test), two processes on one usage database, the real catalogs, the format of the gateway's `emittedAt`, and Windows.
+
 > **Status, 2026-11-29.** PR GF2 is merged, as PR 216 (`2db9ab9f`, head `4dbd0433`). PR GF3 is open as PR 215 (head `332965df`, CI green, not reviewed yet). PR GF1 is open as PR 214 (head `8de491f0`, the first draft's rule), reviewed, and is rebuilt on the marker design by Tasks GF1.2 to GF1.6, further commits on the same branch. PR 213 (C3) merged as `0e00c698`. The GF1 section was audited on 2026-11-29 by building it from its text (the last note below), and corrected in place.
 
 > **Status, 2026-11-28: drafted, audited by building on another model (note below), not built.** One drafter wrote the three PRs from the code at `main` (`487592a3`) and built each one in a scratch worktree before writing its text. Every step says whether it was run or only read. In this repo a plan task is audited before it is built: nothing here is approved to build until that audit is done and the owner gives his word per PR.
@@ -25,12 +29,16 @@
 - ZCode work is deferred by the owner. PR GF1 adds no ZCode code. Its one rule covers ZCode because ZCode already uses the same writer and the same restore.
 - No consumers yet (2026-11-16): a breaking change needs no migration code.
 - 2026-11-28, second round, "Yes, as recommended":
-  - PR GF3 keeps `unpriced` for "not listed" and retries those rows, and `no-amount` is the new final mark. One change before it is built: the store remembers the catalog version after a failed or refused retry too, so a sweep that keeps failing does not repeat the retry on every read.
+  - PR GF3 keeps `unpriced` for "not listed" and retries those rows, and `no-amount` is the new final mark. One change before it is built: the store remembers the catalog version after a failed or refused retry too, so a sweep that keeps failing does not repeat the retry on every read. Replaced on 2026-11-29 by "Resume cursor" (the last bullet of this list).
   - PR GF2 gains the ToolHub model picker filter, and its warning and this plan's reasoning are corrected. It still warns and does not block. Matching by the provider's name only stays a stated limit.
   - A check in core's routing compile, which switches off a rule that targets the login provider and drops the provider from fallback chains, is its own task after PR GF2. It is register row F-GATEWAY-31 and is not in this plan.
   - PR GF1 and PR GF2 are built now. PR GF3 is built after PR 213 merges. All three were built: GF1 as PR 214, GF2 as PR 216 (merged), GF3 as PR 215 after PR 213 merged.
 - 2026-11-29, on PR 214's review: PR GF1 is rebuilt on a positive "given back" mark, with three changes from its prototype (a sweep reports nothing, V-16; the copies are V-7 safety copies with the original in its own name group; the record is keyed by the folder's real path). The owner also asked for recommended fixes to the plan to be made. Task GF1.5, the same rule at switch-on, was added on that instruction; he has not ruled on it by name.
 - 2026-11-29: PR GF2 merges on green CI after its review round, on the owner's word. It merged as `2db9ab9f`.
+- 2026-11-29, on PR 215's review, after two research rounds. Each answers one question, with his label quoted. The first replaces the second-round bullet of 2026-11-28 above, "the store remembers the catalog version after a failed or refused retry too", and the "Next load, not a delay" reasoning in PR GF3.
+  - F-PRICE-47, "Resume cursor": the sweep resumes at the refused page instead of counting the retry as spent. He accepted that this breaks the letter of the 2026-11-28 rule (the version is stored when the retry starts) and the one test that pins it, and keeps its bound: the full retry is never repeated, and while Logs refuses, each read reads one page of 500 again, which `main` already does for waiting rows. Task GF3.3.
+  - F-PRICE-48, "Signal on config save": the config path (`holdConfig`) tells the usage store that the user's prices may have changed, and the next read retries the marked rows. The startup half of the finding is closed as not real: the config was held before the first sweep in 50 of 50 runs. Task GF3.4.
+  - F-PRICE-49, "Store priced time": one column holds the time a row was priced. A row priced after its request shows as an estimate with a note that a later list's price was used, and so does a row that waited while a catalog was down. Task GF3.5. Where the task needed a choice his answer does not settle, it builds the smallest reading and lists it under "Open with the owner" in PR GF3.
 
 **Global Constraints.** The "Global Constraints" of [`2026-11-28-post-research-program.md`](2026-11-28-post-research-program.md) hold here word for word: npm only and `npm ci` first in a fresh worktree, never Electron, Playwright or `npm run test:e2e`, never `claude`, `codex` or `llmr`, nothing read or written under the real home, the single-file test command, the gate before a PR, one commit per task, a merge only on the owner's word, and decision 9 (a task builds what its text says and nothing else).
 
@@ -41,6 +49,8 @@
 ---
 
 ### PR GF1: A config file the user deleted after a restore stays deleted (F-RESTORE-9, GATE E-3)
+
+**Merged, 2026-11-29,** as PR 214 (`1f42435f`, head `9e04f073`), after a second review round and a fix round (the first status note at the top). The PR is the record of what was built. The text below is the audited plan it was built from, with one sentence of Task GF1.5 Step 3 corrected.
 
 - [ ] **Depends on:** PR 214, branch `fix/restore-deleted-stays-deleted` at `8de491f0`, open and reviewed. That branch holds one commit, the first draft's rule (Task GF1.1 below) and its seven tests. This PR is five more commits on the same branch, Tasks GF1.2 to GF1.6. They replace that commit's rule. The branch is not rewritten and not rebased. `main` has not changed either code file since the branch was cut at `4592c1b4` (run, the reviser's: `git diff --stat 4592c1b4 origin/main` over `packages/core/src/profiles` and the test folder is empty). `main` has moved since, to `2db9ab9f`, with PR 216's UI files and `routing.md` only.
 - [ ] **Files:** `packages/core/src/profiles/service.ts`, `packages/core/test/integration/profiles/profile-service.test.mjs`, and in Task GF1.6 `docs/src/content/docs/en/configuration/profiles.md`. Nothing else.
@@ -669,7 +679,7 @@ test("a backup beside a config the user deleted after a restore is copied when t
     }
 ```
 
-  `codexManagedContent(profile.agent, [providerId], configFile)` is what `writeGlobalCodexConfig` passes for the same file. The record write below ends the mark for Codex and Workbuddy, as before. Last, `leaveDeleted` takes a missing snapshot: its parameter becomes `snapshot: { file: string } | undefined`, and its first `if` becomes `if (snapshot && snapshot.file !== original) {`. An apply ignores the result: a person who switches a profile on did not ask for a restore, so nothing is said (V-16), and the switch-off after it says the file "was removed because it did not exist before LLMR".
+  `codexManagedContent(profile.agent, [providerId], configFile)` gives the same matchers that `writeGlobalCodexConfig` uses for the same file. That function passes `"codex"`, not `profile.agent` (`service.ts` line 1621 at `1f42435f`, read). The agent decides only whether the Codex strip applies (`isCodexFamily`, true for `codex` and `workbuddy`), so for Codex and Workbuddy the two give the same result. *Corrected 2026-11-29: this sentence first said that `writeGlobalCodexConfig` passes `profile.agent`.* The record write below ends the mark for Codex and Workbuddy, as before. Last, `leaveDeleted` takes a missing snapshot: its parameter becomes `snapshot: { file: string } | undefined`, and its first `if` becomes `if (snapshot && snapshot.file !== original) {`. An apply ignores the result: a person who switches a profile on did not ask for a restore, so nothing is said (V-16), and the switch-off after it says the file "was removed because it did not exist before LLMR".
 - [ ] **Step 4: Run it again.** Expected (run, the audit's): 452 tests, 452 pass, and `npm run typecheck` passes.
 - [ ] **Step 5: Prove it.** Each was run on the final state (run, the audit's), as in Task GF1.4 Step 7.
 
@@ -956,21 +966,22 @@ Not in this PR: the check in core's routing compile, F-GATEWAY-31. A warning on 
 
 ---
 
-### PR GF3: A usage row no catalog listed gets a price after a later catalog load (F-PRICE-42, the wider case)
+### PR GF3: A usage row no catalog listed gets a price after a later catalog load (F-PRICE-42, the wider case). **Review-gated** from Task GF3.5
 
-- [ ] **Depends on:** PR 213 (C3, `feat/service-tier-estimate`), which merged as `0e00c698` on 2026-11-28. **Built:** PR 215, branch `fix/price-unlisted-after-load`, head `332965df`, open, CI green, not reviewed yet. It shares `usage/store.ts`, `request-log-store.ts` and `usage-sweep.test.mjs` with it, and every anchor and count below is taken on its head, `e74fdd0c` (run, audit: the prototype's GF3 hunks apply there with no conflict). Branch `fix/price-unlisted-after-load` from `main`. See "Landing order" at the top for how the merge differs from `e74fdd0c`.
-- [ ] **Files:** `packages/core/src/models/pricing-service.ts`, `packages/core/src/usage/store.ts`, `packages/core/src/observability/request-log-store.ts`, `packages/core/test/integration/usage/usage-sweep.test.mjs`, `packages/core/test/integration/observability/request-log-price-update.test.mjs`.
-- [ ] **The one change:** the usage store keeps two marks, one for a row no catalog listed and one for a row whose price gives no amount, and the first sweep after each catalog load reads the first kind again.
-- [ ] **Result you see:** a request to a model no price list had on the day shows "No price found" in Logs. After the lists are fetched again and one of them has the model, the next read of the Overview or of Logs' totals gives that request its cost, in both places.
-- [ ] **Unit:** `node build/test.mjs core && node --test .test-dist/core/test/integration/usage/usage-sweep.test.js .test-dist/core/test/integration/observability/request-log-price-update.test.js`. Expected: 36 of 36 and 14 of 14 (run, the reviser's, on `e74fdd0c`). Then the full gate.
-- [ ] **Live (joins the VM pass list; the PR does not wait for it):** none that can be staged in a day, since it needs a model that is unlisted and then listed. The tests drive both stores with an injected catalog version. Not run against the real catalogs.
+- [ ] **Depends on:** PR 213 (C3, `feat/service-tier-estimate`), which merged as `0e00c698` on 2026-11-28. **Built:** PR 215, branch `fix/price-unlisted-after-load`, head `332965df`, open, CI green, not reviewed yet. It shares `usage/store.ts`, `request-log-store.ts` and `usage-sweep.test.mjs` with it, and every anchor and count below is taken on its head, `e74fdd0c` (run, audit: the prototype's GF3 hunks apply there with no conflict). Branch `fix/price-unlisted-after-load` from `main`. See "Landing order" at the top for how the merge differs from `e74fdd0c`. **Tasks GF3.3 to GF3.5** are three more commits on the same branch, on `332965df`, not rebased. Since the branch was cut at `4a6954f1`, `main` has moved to `1f42435f` with PR 214's profile files and PR 216's UI files, and none of them is a file of this PR or of the three tasks (run, the drafter's: `git diff --stat 4a6954f1 origin/main` lists `profiles/`, `backup-files.ts`, `App.tsx`, `routing.tsx`, `settings.tsx`, `virtual-models.tsx`, `providers.ts`, `virtual-models.ts`, one UI test and docs). Their anchors and counts are `332965df`'s.
+- [ ] **Files:** `packages/core/src/models/pricing-service.ts`, `packages/core/src/usage/store.ts`, `packages/core/src/observability/request-log-store.ts`, `packages/core/test/integration/usage/usage-sweep.test.mjs`, `packages/core/test/integration/observability/request-log-price-update.test.mjs`. Tasks GF3.3 to GF3.5 add `packages/core/src/gateway/application/gateway-service.ts`, `packages/core/src/contracts/app.ts`, `packages/ui/src/pages/home/shared/usage.ts`, `packages/ui/src/pages/home/shared/logs.ts`, `packages/ui/src/pages/home/components/network-logs.tsx`, `packages/core/test/integration/gateway/usage-pricing-connection.test.mjs`, `packages/core/test/integration/usage/cost-basis-extra.test.mjs`, `packages/ui/test/component/cost-basis-extra.test.tsx` and `packages/ui/test/unit/usage-format.test.ts`.
+- [ ] **The one change:** the usage store keeps two marks, one for a row no catalog listed and one for a row whose price gives no amount, and the first sweep after each catalog load reads the first kind again. Tasks GF3.3 to GF3.5: a retry that Logs refuses part way resumes at the refused page, a held config asks for one more retry, and a row priced more than a day after its request is an estimate in both tables.
+- [ ] **Result you see:** a request to a model no price list had on the day shows "No price found" in Logs. After the lists are fetched again and one of them has the model, the next read of the Overview or of Logs' totals gives that request its cost, in both places. A price the user adds for that model in the provider form prices it at the next read. A row priced more than a day after its request shows a tilde in Logs, the Price source reads `LiteLLM list price, from a later list. The price was found more than a day after the request.`, and its cost counts in the Overview's `~$… approximate`.
+- [ ] **Unit:** `node build/test.mjs core && node --test .test-dist/core/test/integration/usage/usage-sweep.test.js .test-dist/core/test/integration/observability/request-log-price-update.test.js`. Expected: 36 of 36 and 14 of 14 (run, the reviser's, on `e74fdd0c`). Then the full gate. After Task GF3.5, on `332965df` with the three tasks (run, the drafter's): `usage-sweep` 44 of 44, `request-log-price-update` 14 of 14, `cost-basis-extra` (core) 12 of 12, `gateway/usage-pricing-connection` 4 of 4 and `usage-store` 38 of 38, and with `node build/test.mjs ui`, `component/cost-basis-extra` 11 of 11, `unit/usage-format` 11 of 11 and `unit/listed-free-label` 1 of 1.
+- [ ] **Live (joins the VM pass list; the PR does not wait for it):** none that can be staged in a day, since it needs a model that is unlisted and then listed. The tests drive both stores with an injected catalog version. Not run against the real catalogs. Task GF3.5 makes the PR review-gated: before the merge, the owner looks at an open Logs row with a late price (the tilde, and the Price source sentence of Task GF3.5) and at the Overview's Cost caption. A late row needs a request more than a day old that had no price, so the look needs a staged database; the drafter rendered the label only through the UI test.
 - [ ] **Perf:** the retry sweep. Probe: a temporary test with 20,000 marked rows and a resolver that answers at once, timing a stats read until every row was read. Result (run, mine, one machine, three loads in a row): 102, 90 and 77 ms for the 20,000 rows, in pages of 500 with a yield between pages. It measures the store's own work, not the real rule. Fails above 2 s for 20,000 rows.
 - [ ] **Perf, with the real price rule** (run, the research of the second round, one machine, warm, one run per row, on the first draft's prototype; the real LiteLLM and models.dev catalogs from a saved copy, OpenRouter a one-entry stand-in). `resolveRequestPrice` alone: 5 to 7 µs a call over 3,000 distinct names, listed or not, and 14 µs for the 50 bare names with the most offers. The whole retry: 20,000 marked rows in a table of 200,000, all still unlisted, finished in 447 ms with a longest event-loop stall of 33 ms; the same rows now listed, 19,810 priced and sent, 537 ms and 37 ms; 100,000 marked rows in a table of 500,000, still unlisted, 1.8 s and 59 ms. The stall includes the stats read itself, about 20 to 50 ms at these sizes. That is about 20 µs a marked row, inside the 2 s bar. Not repeated by the reviser.
-- [ ] **Perf, a retry that fails** (run, the audit's two probe tests, then the reviser's run of the same two after the change; the probes are not kept). The first draft stored the version only when a sweep ended without a refusal and without a throw. The audit measured what that cost: with a log that kept refusing, 50 unlisted rows and one priceable row gave 50 resolves on each of four reads, and with a resolver that throws, four reads gave four sweeps and four `[usage] Failed to price usage events` warnings. In Electron the tray reads today's totals after every recorded request and every 15 s (`tray-controller.ts` lines 79 to 90), in the process that also connects pricing, so that re-read would have run once per request. The owner's decision of 2026-11-28 removes it: the version is stored when the retry starts. The same probes then gave 50, 0, 0 and 0 resolves over the four reads, and one sweep with one warning. What stays is today's rule: while the log refuses, every read sweeps again (`priceAfterRead`), now without the unlisted rows.
+- [ ] **Perf, a retry that fails** (run, the audit's two probe tests, then the reviser's run of the same two after the change; the probes are not kept). The first draft stored the version only when a sweep ended without a refusal and without a throw. The audit measured what that cost: with a log that kept refusing, 50 unlisted rows and one priceable row gave 50 resolves on each of four reads, and with a resolver that throws, four reads gave four sweeps and four `[usage] Failed to price usage events` warnings. In Electron the tray reads today's totals after every recorded request and every 15 s (`tray-controller.ts` lines 79 to 90), in the process that also connects pricing, so that re-read would have run once per request. The owner's decision of 2026-11-28 removes it: the version is stored when the retry starts. The same probes then gave 50, 0, 0 and 0 resolves over the four reads, and one sweep with one warning. What stays is today's rule: while the log refuses, every read sweeps again (`priceAfterRead`), now without the unlisted rows. *Task GF3.3 changes the last sentence: while the log refuses, every read sweeps again, reads the waiting rows from the top as before, and of the unlisted rows reads the refused page again, one page of 500 a read.*
+- [ ] **Perf, Tasks GF3.3 and GF3.4** (run, the round-2 attack's, on its prototypes `alt-a` and `alt-c` on `332965df`, one machine; not repeated by the drafter). The cursor: a log that refuses every page, 1,200 priceable marked rows, ten reads: 500 resolves on each read, where `main` already reads 500 waiting rows a read under the same refusal. A resolver that throws on every row, ten reads: one sweep and one warning. The signal costs one full retry per held config. With the real price rule, 20,000 still-unlisted marked rows in a table of 200,000 took 273 ms with a longest stall of 8 ms, and 100,000 in 500,000 took 1.4 s with a stall of 9 ms. A config is held at each save, each start, each adopt and each change of the stored key list (`checkStoredApiKeys`).
+- [ ] **Perf, the audit's probes** (run, the audit's, on the final state of Task GF3.5, one machine, a stub rule that answers at once; the probe file is saved outside the repo). The cursor: 20,000 priceable marked rows and a log that refuses every page, six reads: 500 resolves on each read, and the read with its sweep done within 100 ms, about 70 of them the read's. With 1,200 waiting rows that still find no catalog above the refused page, 1,500 resolves on each read: the waiting rows are read from the top by every sweep, as on `main`. The signal: 50 calls and then one read gave one retry, 20,000 resolves. A call before each of five reads gave five retries, 88 to 164 ms each for 20,000 still-unlisted rows. A call while a retry was on its third page: that sweep finished all 20,000 rows on its own copy of the cursor, and the next read started one more retry, which found nothing left. The priced time: a `30d` stats read over 200,000 priced rows took 1,237 to 1,270 ms with no time stored and 1,258 to 1,469 ms with a late time in every row, the worst case for the SQL's two `julianday` calls. The read's own cost at that size is the larger part, as the round-2 attack also measured.
+**Built, 2026-11-29.** PR 215 is the record of what was built: Tasks GF3.1 and GF3.2 as written, one commit each, plus a third commit that fixes one comment (`docs(logs): the price update's comment names the row it now also takes`). It has had no review round yet, so this text and the PR do not differ otherwise. The anchors and counts below are PR 213's head, as "Landing order" says. Tasks GF3.3 to GF3.5 are not on the PR yet: the drafter built them in a scratch worktree on `332965df`, and their diff is saved outside the repo for the audit. Each task's code blocks are copied from that diff. The audit of 2026-11-29 built the three again from this text alone and ran the gate on that build (the audit note at the top).
 
-**Built, 2026-11-29.** PR 215 is the record of what was built: Tasks GF3.1 and GF3.2 as written, one commit each, plus a third commit that fixes one comment (`docs(logs): the price update's comment names the row it now also takes`). It has had no review round yet, so this text and the PR do not differ otherwise. The anchors and counts below are PR 213's head, as "Landing order" says.
-
-**Reviewed, 2026-11-29, not merged.** A code review and a failure-path review found no crash or data-loss defect and three things to settle with the owner before a merge, each a register row: a retry that fails part way strands the rest of its rows until the next catalog load, and the warning names the wrong wait (F-PRICE-47); the retry is spent when the rule answers `no-catalog`, and a price the user adds starts none (F-PRICE-48); and a late price reaches back over 90 days at today's price through the bare-name rules with nothing marking it as late (F-PRICE-49). The first two follow from storing the version before the retry reads a row, which this plan's revision chose so that a failing sweep would not repeat on every read. Measured in that review: with 50,000 marked rows a read took 20 ms and the sweep 51 ms with a stub rule, and a record during the sweep took 0.2 ms.
+**Reviewed, 2026-11-29, not merged.** A code review and a failure-path review found no crash or data-loss defect and three things to settle with the owner before a merge, each a register row: a retry that fails part way strands the rest of its rows until the next catalog load, and the warning names the wrong wait (F-PRICE-47); the retry is spent when the rule answers `no-catalog`, and a price the user adds starts none (F-PRICE-48); and a late price reaches back over 90 days at today's price through the bare-name rules with nothing marking it as late (F-PRICE-49). The first two follow from storing the version before the retry reads a row, which this plan's revision chose so that a failing sweep would not repeat on every read. Measured in that review: with 50,000 marked rows a read took 20 ms and the sweep 51 ms with a stub rule, and a record during the sweep took 0.2 ms. The owner settled all three on 2026-11-29, after two research rounds: Tasks GF3.3, GF3.4 and GF3.5.
 
 **What happens today** (read, mine).
 
@@ -982,16 +993,16 @@ Not in this PR: the check in core's routing compile, F-GATEWAY-31. A warning on 
 **The design, built and run.**
 
 - **Two marks.** `unpriced` keeps its name and now means only "no catalog listed it". A new mark, `no-amount`, is written by the sweep where line 384 used `unpriced`. The query skips `no-amount` always. It skips `unpriced` unless this is the first sweep since a catalog load.
-- **When a load happened.** The store compares a catalog version, by default each source and the time it was last loaded, taken from `usagePriceCatalogStatus()`, which the store already imports. The store remembers the version of the last sweep that tried the marked rows, starting from the version the process starts with. A sweep whose version differs reads them, and stores the version before it reads the first row, so a retry that is refused or throws counts as tried. A read notices a new version as well (`priceAfterRead`), so a load no sweep follows today prices the rows at the next read. That load is the request pipeline's: a request whose price was resolved while the catalog is due calls `refreshUsagePriceCatalog` (`gateway/request/pipeline.ts` lines 291 to 296), which `gateway-service.ts` lines 125 to 127 point at `preloadUsagePriceCatalog`. It runs on the first such request after a start, not at the start itself (read, audit).
+- **When a load happened.** The store compares a catalog version, by default each source and the time it was last loaded, taken from `usagePriceCatalogStatus()`, which the store already imports. The store remembers the version of the last sweep that tried the marked rows, starting from the version the process starts with. A sweep whose version differs reads them, and stores the version before it reads the first row, so a retry that is refused or throws counts as tried. A read notices a new version as well (`priceAfterRead`), so a load no sweep follows today prices the rows at the next read. That load is the request pipeline's: a request whose price was resolved while the catalog is due calls `refreshUsagePriceCatalog` (`gateway/request/pipeline.ts` lines 291 to 296), which `gateway-service.ts` lines 125 to 127 point at `preloadUsagePriceCatalog`. It runs on the first such request after a start, not at the start itself (read, audit). *Task GF3.3 replaces "stores the version before it reads the first row": the store keeps the version with a cursor, and a refused page leaves the cursor at that page. Task GF3.4 adds a second trigger: a held config clears the stored version.*
 - **A failed load retries nothing.** A source that fails keeps its old load time (`loadPriceCatalog`, line 470), so the version does not move. While any source is failing, the rule answers "no-catalog" for a model it cannot find, and the sweep leaves such a row as it is.
-- **The bound.** Once per catalog version, whatever the retry's end: at most once per catalog load, so about once a day (`catalogTtlMs` is 24 hours, `pricing-service.ts` line 104, read) and once per process start, since a start's first load is a new version. The rows are the table's, which the daily prune holds to 90 days (`usageEventRetentionMs`). Pages of 500 with a yield, as the sweep already works. A marked row that is still unlisted is read and not written, and nothing is sent for it.
-- **Logs.** A Logs row held as `unpriced` now takes a later price. The usage store is the only sender of price updates, and it sends a price for a marked row only from the retry. An "unpriced" update for a row that already has the mark changes nothing. Logs never holds `no-amount`: for a row whose price gives no amount the sweep sends "unpriced", as today, and for a row that already carried the mark it sends nothing, since Logs has it. So the Logs page and its "No price found" label need no change, and no UI file is touched.
-- **A refusal or a throw.** The sweep already puts back each row's own cost source when the log refuses a page (`putBack`, line 404). For a retried row that is the mark. The version is already stored, so no read retries those rows: they wait for the next catalog load, as do the older pages the refused sweep never reached. The same holds for a sweep that throws.
-- **Next load, not a delay** (the reviser's choice, by running). The other way to bound a failed retry is a timer: try again some minutes after the failure. Run on the prototype: a log that refuses once and then accepts leaves the row unpriced through three further reads with no resolve, and the next version prices it; a resolver that throws twice and then recovers does the same, with one warning. So what "next load" costs is a wait of up to a day, or until the next start, for a row that has already waited from its request to a later catalog load. What a timer costs is a clock in the store, a constant to choose, and a retry that repeats for as long as the fault lasts, about 450 ms each time at 20,000 marked rows by the research's figure. The log's two refusals are `queue_full`, which passes, and `closed`, which lasts until the process ends (`request-log-runtime.ts` lines 454 and 460, read), and a new process retries on its first load. One retry of 20,000 rows is 40 queue items against a limit of 2,000 (line 198, read), so the retry does not fill the queue on its own. "Next load" is also his sentence as he gave it. The refused-page test and the throwing-retry test of Step 1 pin it.
+- **The bound.** Once per catalog version, whatever the retry's end: at most once per catalog load, so about once a day (`catalogTtlMs` is 24 hours, `pricing-service.ts` line 104, read) and once per process start, since a start's first load is a new version. The rows are the table's, which the daily prune holds to 90 days (`usageEventRetentionMs`). Pages of 500 with a yield, as the sweep already works. A marked row that is still unlisted is read and not written, and nothing is sent for it. *With Tasks GF3.3 and GF3.4:* each marked row is read once per catalog version and once per held config, never twice for one of them. The full retry is never repeated. While Logs refuses, each read reads one page of 500 marked rows again, the refused page, after the waiting rows above it, which `main` already reads on every such read.
+- **Logs.** A Logs row held as `unpriced` now takes a later price. The usage store is the only sender of price updates, and it sends a price for a marked row only from the retry. An "unpriced" update for a row that already has the mark changes nothing. Logs never holds `no-amount`: for a row whose price gives no amount the sweep sends "unpriced", as today, and for a row that already carried the mark it sends nothing, since Logs has it. So the Logs page and its "No price found" label need no change, and no UI file is touched. *Task GF3.5 touches three UI files, for the late note, not for this mark.*
+- **A refusal or a throw.** The sweep already puts back each row's own cost source when the log refuses a page (`putBack`, line 404). For a retried row that is the mark. The version is already stored, so no read retries those rows: they wait for the next catalog load, as do the older pages the refused sweep never reached. The same holds for a sweep that throws. *Replaced by Task GF3.3, on the owner's "Resume cursor" of 2026-11-29.* A refused page leaves the cursor at that page, and the refusal sets `pricesRefused`, so the next read sweeps and resumes there: the rows of the refused page and every older page are read once, and no row an accepted page read is read again. The warning's "the rows wait for the next read" is true again for them. A throw also leaves the cursor at the page it was on, but sets nothing a read checks, so no read resumes it (the throwing-retry test pins that). A sweep that starts for another reason does resume it, and the only such sweep is one a recorded request starts because its own price is missing: the catalog was due, or a catalog landed while it was written (`record`, `store.ts` lines 310 to 313). A request that has its price when it is written starts none. So with loaded catalogs a retry that threw waits for the next catalog load or held config, which start a new retry from the top, as it did before Task GF3.3 (run, the audit's probe: five reads and a request priced as it was written resumed nothing, and a request that waited on a catalog resumed at the page that threw, 700 rows and not 1,200). That is a limit, F-PRICE-53, and it keeps the 2026-11-28 rule for a throw: one attempt and one warning per load.
+- **Next load, not a delay** (the reviser's choice, by running). *Replaced by the owner's decision of 2026-11-29 and Task GF3.3: a refused retry now resumes at the next read, with no timer. The reasoning below is kept as the record of why the first answer was "next load".* The other way to bound a failed retry is a timer: try again some minutes after the failure. Run on the prototype: a log that refuses once and then accepts leaves the row unpriced through three further reads with no resolve, and the next version prices it; a resolver that throws twice and then recovers does the same, with one warning. So what "next load" costs is a wait of up to a day, or until the next start, for a row that has already waited from its request to a later catalog load. What a timer costs is a clock in the store, a constant to choose, and a retry that repeats for as long as the fault lasts, about 450 ms each time at 20,000 marked rows by the research's figure. The log's two refusals are `queue_full`, which passes, and `closed`, which lasts until the process ends (`request-log-runtime.ts` lines 454 and 460, read), and a new process retries on its first load. One retry of 20,000 rows is 40 queue items against a limit of 2,000 (line 198, read), so the retry does not fill the queue on its own. "Next load" is also his sentence as he gave it. The refused-page test and the throwing-retry test of Step 1 pin it.
 - **A load that rejects** is not covered and cannot happen with the real loader: `loadPriceCatalog` catches each source's error and `preloadUsagePriceCatalog` awaits only that (`pricing-service.ts` lines 123 to 129 and 449 to 473, read). An injected loader that rejects would leave the version unstored and be called again on each read.
-- **An API client sees the new mark.** The management server's `getUsageStats` returns `recentRequests` (`web/management-server.ts` line 419, read, audit), so a client of that API now gets `costSource: "no-amount"` with `costBasis: "unknown"` for a row whose price gives no amount. The UI never reads that field.
+- **An API client does not see the new mark.** *Corrected 2026-11-29: this bullet said that a client of `getUsageStats` gets `costSource: "no-amount"` in `recentRequests`.* The management server's `getUsageStats` returns `recentRequests` (`web/management-server.ts` line 419), but those rows are `UsageComparisonRow` values: `UsageTotals` and labels, with no `costSource` and no `costBasis` (`contracts/app.ts` line 2442, and `buildRecentRequestRows`, `usage/store.ts` line 1357 at `332965df`; read by the drafter, and run by the round-2 attack, 22 keys on every variant). A row whose price gives no amount counts there as one request without a price, as on `main`. `no-amount` is stored in `usage_events` only.
 
-**How this keeps "priced by rule and once".** The retry asks the same rule, `resolveRequestPrice`, through the same connection, with the row's own provider and routed model. It writes only where `cost_usd IS NULL` (the `update` statement's own guard), so a row that has a price is never priced again. A row the rule can price but that yields no amount gets the final mark and is never read again. What changes is only how often the rule is asked about a row it had no answer for: once per catalog load, where it was once ever.
+**How this keeps "priced by rule and once".** The retry asks the same rule, `resolveRequestPrice`, through the same connection, with the row's own provider and routed model. It writes only where `cost_usd IS NULL` (the `update` statement's own guard), so a row that has a price is never priced again. A row the rule can price but that yields no amount gets the final mark and is never read again. What changes is only how often the rule is asked about a row it had no answer for: once per catalog load, where it was once ever. With Task GF3.4 also once per held config, and Task GF3.5 changes no price, only its basis.
 
 **Databases that hold the old mark** (run, mine, the fourth test of Step 1). In every release `unpriced` has only meant "not listed": the mark is written at request time since v8.1.0 (PR 144, read), by the sweep for "not listed" since v9.1.0 (PR 176, read), and in v9.1.0 a row whose price gives no amount is never marked and keeps an empty source (run, the research's, a store built at the tag). The no-amount use of `unpriced` exists only on unreleased `main`, since PR 203. So the fourth test covers a state only a database written by unreleased `main` can hold, and a 9.1.0 user's marked rows are all "not listed", the oldest from 2026-11-22. The research opened a database written by 9.1.0 with the first draft's prototype: its marked rows, one 60 days old, were priced after one catalog version change and not read on a third (run). No migration code. Every `unpriced` row from before this PR counts as "not listed": the first sweep after the next catalog load reads each one once. A row a list now has is priced. A row whose price gives no amount becomes `no-amount`, with nothing sent to Logs. A row still unlisted stays as it is.
 
@@ -1005,9 +1016,9 @@ Not in this PR: the check in core's routing compile, F-GATEWAY-31. A warning on 
 
 1. **The old mark: answered by the owner, 2026-11-28.** `unpriced` keeps its name for "not listed" and those rows are retried, and `no-amount` is the new final mark. The other way round would leave exactly the rows he approved fixing unfixed. The question was smaller than the first draft said: in every release `unpriced` has only meant "not listed" (see "Databases that hold the old mark"). No code reads `unpriced` from `usage_events` except the sweep (search of `packages/*/src`, audit), so the naming changes no other reader.
 2. **Once per process start: stays as built.** A start's first load is a new version, so each start retries the marked rows once. At the measured cost, about 20 µs a marked row, the research called it harmless and a content hash not worth building, and he accepted that. How the version behaves (audit): it is `source:loadedAt` per source and leaves out `failed` (`usagePriceCatalogStatus`, `pricing-service.ts` lines 136 to 142), and a failed load keeps its old `loadedAt` (line 470), so a source that keeps failing moves nothing. The store is built at import, before any load, so its first version is empty. A retry consumed while `GatewayService` has no config yet answers `no-catalog` for every row (`gateway-service.ts` line 181) and still stores the version, so the unlisted rows then wait for the next load (read, not run).
-3. **A source the UI has no label for: confirmed harmless in the UI** (audit). `priceSourceLabel` (`shared/usage.ts` line 203) is called only from `network-logs.tsx`, and `recentRequests` of the usage snapshot is never read by the UI. Logs never writes `no-amount`: `request-log-store.ts` writes only `unpricedCostSource` or a price source (lines 768 and 1741 on `e74fdd0c`, 1742 after Task GF3.2). The one reader outside the UI is the management API, in the design list above.
+3. **A source the UI has no label for: confirmed harmless in the UI** (audit). `priceSourceLabel` (`shared/usage.ts` line 203) is called only from `network-logs.tsx`, and `recentRequests` of the usage snapshot is never read by the UI. Logs never writes `no-amount`: `request-log-store.ts` writes only `unpricedCostSource` or a price source (lines 768 and 1741 on `e74fdd0c`, 1742 after Task GF3.2). The one reader outside the UI would be the management API, and its `recentRequests` rows carry no source (the corrected design bullet above).
 
-**Two more facts from the research, for the builder to know and not to fix.** A late price is today's list price applied to an older request, with nothing that marks it as late: no column records when a row was priced, and Logs shows the same label either way (read). `main` already does that for a waiting row of any age, since PR 203, so this PR adds no new kind of error and widens it from "the catalog was down" to "not listed". A retried row older than the Logs retention, 7 days by default, has no Logs row, so its price waits in `request_log_pending_prices` until that table's own expiry (read, the research's, `request-log-store.ts` lines 1721 and 6147 on `main` at `80f8a18d`). `main` does the same for waiting rows.
+**Two more facts from the research, for the builder to know and not to fix.** A late price is today's list price applied to an older request, with nothing that marks it as late: no column records when a row was priced, and Logs shows the same label either way (read). `main` already does that for a waiting row of any age, since PR 203, so this PR adds no new kind of error and widens it from "the catalog was down" to "not listed". *Task GF3.5 now marks both: the owner chose "Store priced time" on 2026-11-29.* A retried row older than the Logs retention, 7 days by default, has no Logs row, so its price waits in `request_log_pending_prices` until that table's own expiry (read, the research's, `request-log-store.ts` lines 1721 and 6147 on `main` at `80f8a18d`). `main` does the same for waiting rows.
 
 #### Task GF3.1: Two marks, and the retry after a load
 
@@ -1359,4 +1370,599 @@ function loadedPriceCatalogVersion(): string {
 - [ ] **Step 4: Run it again.** Expected (run, mine): 14 tests, 14 pass.
 - [ ] **Step 5: The gate, then commit.** `fix(logs): take a later price for a row held as one without a price`
 
-Not in this PR: a retry for a row whose price gives no amount, which F-PRICE-42's default keeps final. A retry of a failed attempt after a delay, or on the next read: it waits for the next catalog load. A retry by content, so that a restart with unchanged lists retries nothing. A label for `no-amount` in the UI. A price for a Logs row whose usage row is gone. Any change to how the rule finds a price. A raw trace that changes a swept row's tokens (the `FINDING` test in the same file), which is untouched.
+#### Task GF3.3: A retry that Logs refuses part way resumes at the refused page (F-PRICE-47)
+
+Drafted and built by the drafter on `332965df`, 2026-11-29, from the round-2 attack's prototype `alt-a` (a cursor per catalog version). The prototype had no test of its own. The two tests below and the mutants of Step 6 are the drafter's.
+
+**The owner's decision, 2026-11-29: "Resume cursor".** See "The owner's decisions" at the top. It replaces the 2026-11-28 rule that the version is stored when the retry starts, and the test that pins that rule is rewritten in Step 1.
+
+**What it fixes** (run, the round-2 attack's, on `332965df`). 1,200 marked rows, and Logs takes page 1 and refuses page 2: 500 are priced and 700 wait for the next catalog load, up to a day. Under load it is worse. In Electron the tray reads after every recorded request, and the sweep's own `recorded` event starts a read. Ten reads 20 ms apart during a 300 ms `queue_full` left all 1,200 rows unpriced after the queue drained, with a cap of three attempts per version as with none. With the cursor, all 1,200 were priced at the first read after the drain.
+
+**The data shape.** `unlistedRetriedAt: string` becomes `unlistedRetry: { before: number; version: string }`. For that catalog version, every marked row with an id at or above `before` has been read. A new version sets `before` to `Number.MAX_SAFE_INTEGER` (nothing read yet). Each page Logs accepts lowers `before` to the page's last id. A short page, the last one, sets it to 0 (all read). A refused page returns before `before` moves, so the next sweep resumes there. Rows with an empty source, the waiting rows, are read from the top by every sweep, as before. The store starts at `{ before: 0, version: <the version at start> }`, so only a load starts a retry. A row that is marked while a retry is under way, or after it finished, has an id above the cursor and waits for the next version, as a row marked after the retry did on `332965df` (run, the audit's: 300 marked rows written between a refusal and its resume were not read until the next version, and 200 rows pruned from the refused page changed nothing else).
+
+**Files:**
+- Modify: `packages/core/src/usage/store.ts`
+- Test: `packages/core/test/integration/usage/usage-sweep.test.mjs`: one test rewritten, one added at the end
+
+- [ ] **Step 1: The tests.** In `a refused page of retried rows puts their mark back, and the rows wait for the next catalog load, not the next read` (line 956), the name becomes `a refused page of retried rows puts their mark back, and the next read tries that page again until the log takes it`, and everything after the first `await settle();` becomes:
+
+```js
+    assert.deepEqual([resolved, row("unlisted")], [1, { cost_source: "unpriced", cost_usd: null }]);
+    await store.getStats("24h");
+    await settle();
+    assert.deepEqual([resolved, row("unlisted")], [2, { cost_source: "unpriced", cost_usd: null }], "a read while the log refuses tries the page again");
+    accept = true;
+    await store.getStats("24h");
+    await until(() => row("unlisted").cost_usd !== null);
+    assert.deepEqual([resolved, row("unlisted")], [3, { cost_source: "litellm", cost_usd: 1 }]);
+    await store.getStats("24h");
+    await settle();
+    assert.equal(resolved, 3, "a read after the retry finished does not start it again");
+  } finally { console.warn = warn; removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+```
+
+  Then one test at the end of the file. Its rows, by id: one `never` row (no list has it), 700 `listed` rows, 500 `never` rows, all marked. Page 1 is the 500 `never` rows, which send nothing. Page 2 is 500 `listed` rows, and Logs refuses it. Before the second read, 500 waiting rows land above everything, so that read's first page holds only waiting rows and the cursor must not move up. The last page holds the oldest `never` row, so a cursor that does not reach 0 reads it again.
+
+```js
+test("a retry the log refuses part way resumes at the refused page: no row read before it is read again, and a finished retry reads none", async () => {
+  let version = "first";
+  const { dir, file, query, row, store } = open("llmr-usage-sweep-unlisted-resume-", { priceCatalogNeedsRefresh: () => false, priceCatalogVersion: () => version });
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const resolved = { listed: 0, never: 0, waiting: 0 };
+    let offers = 0;
+    store.connectPricing({
+      enqueueRequestLogPrices: () => ({ accepted: (offers += 1) !== 1, reason: "queue_full" }),
+      resolvePrice: (_provider, model) => {
+        if (model in resolved) resolved[model] += 1;
+        if (model === "never") return { state: "unpriced" };
+        return model === "waiting" ? { state: "no-catalog" } : price;
+      }
+    });
+    await store.getStats("24h");
+    let sequence = 0;
+    const insert = (model, count, costSource) => {
+      const database = createBetterSqliteDatabase(file);
+      try {
+        const statement = database.prepare("INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, cost_source) VALUES (?, ?, 'POST', '/v1/messages', ?, 'alpha', 10, 10, ?)");
+        database.transaction(() => {
+          for (let index = 0; index < count; index += 1) statement.run(new Date().toISOString(), `${model}-${(sequence += 1)}`, model, costSource);
+        })();
+      } finally {
+        database.close();
+      }
+    };
+    const pricedListed = () => query("SELECT COUNT(*) AS count FROM usage_events WHERE model = 'listed' AND cost_usd IS NOT NULL")[0].count;
+    insert("never", 1, "unpriced");
+    insert("listed", 700, "unpriced");
+    insert("never", 500, "unpriced");
+    version = "second";
+    await store.getStats("24h");
+    await until(() => offers > 0);
+    await settle();
+    assert.deepEqual([resolved, pricedListed()], [{ listed: 500, never: 500, waiting: 0 }, 0], "the first page is read, the second is refused");
+
+    insert("waiting", 500, "");
+    await store.getStats("24h");
+    await until(() => pricedListed() === 700);
+    await settle();
+    assert.deepEqual([resolved, pricedListed()], [{ listed: 1_200, never: 501, waiting: 500 }, 700], "the next read starts at the refused page");
+
+    await store.record({ ...event, requestId: "after" });
+    await until(() => row("after").cost_usd !== null);
+    await settle();
+    assert.deepEqual(resolved, { listed: 1_200, never: 501, waiting: 1_000 }, "a sweep after the retry finished reads no marked row");
+  } finally { console.warn = warn; removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+```
+
+- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/integration/usage/usage-sweep.test.js`. Expected (run, the drafter's, on `332965df`): 39 tests, 37 pass, 2 fail. The rewritten test fails on `a read while the log refuses tries the page again`, with `[ 1, … ]` where `[ 2, … ]` is expected. The new test fails on `the next read starts at the refused page`, with `listed: 500, never: 500` and `0` where `listed: 1200, never: 501` and `700` are expected, after about 2 s, because `until` runs to its deadline.
+- [ ] **Step 3: The change**, in `usage/store.ts`. Six edits.
+  1. The field at lines 201 and 202:
+
+```ts
+  // The retry of the rows no catalog listed, for one catalog version: every marked row at or above `before` has been read. A refused page leaves it in place, so the next sweep resumes there. It starts at the version the process starts with, so only a load retries them.
+  private unlistedRetry: { before: number; version: string };
+```
+
+  2. In the constructor, line 209: `this.unlistedRetry = { before: 0, version: this.priceCatalogVersion() };`
+  3. In `priceUnpricedEvents`, lines 352 to 356 become:
+
+```ts
+    // A row no catalog listed is read again once after each catalog load.
+    const catalogVersion = this.priceCatalogVersion();
+    if (this.unlistedRetry.version !== catalogVersion) this.unlistedRetry = { before: Number.MAX_SAFE_INTEGER, version: catalogVersion };
+    const retry = this.unlistedRetry;
+```
+
+  4. In the query, the line `${unlisted}` becomes `AND (cost_source <> '${unpricedCostSource}' OR id < ?)`, and the parameters become `[beforeId, retry.before, unpricedUsageSweepPageSize]`.
+  5. At the end of the loop, line 429 `if (rows.length < unpricedUsageSweepPageSize) break;` and the line after it become:
+
+```ts
+      if (rows.length < unpricedUsageSweepPageSize) {
+        retry.before = 0;
+        break;
+      }
+      beforeId = normalizeCount(rows[rows.length - 1]?.id);
+      retry.before = Math.min(retry.before, beforeId);
+```
+
+  6. In `priceAfterRead`, line 636: `this.priceCatalogVersion() !== this.unlistedRetriedAt` becomes `this.priceCatalogVersion() !== this.unlistedRetry.version`.
+
+  The `Math.min` matters when a resumed sweep's first page holds only waiting rows: their last id is above the cursor, and taking it would read already-read marked rows again (mutant C7). The sweep keeps `retry`, not `this.unlistedRetry`, so a sweep that runs while a held config (Task GF3.4) replaces the object writes to its own copy and cannot move the new one. Only a held config replaces it during a sweep: a new version is noticed when the next sweep starts. No test pins the copy (run, the audit's mutant X1, a sweep that reads and writes the field: it survives all five files). With X1 a held config in mid-sweep stops that sweep's reading of marked rows, and the next read's retry reads them, so the end state is the same. The warning `the rows wait for the next read` is not changed: with the cursor it is true for the retried rows too.
+- [ ] **Step 4: Run it again.** Expected (run, the drafter's): 39 of 39, and `request-log-price-update.test.js` 14 of 14. `npm run typecheck` passes (run).
+- [ ] **Step 5: What else it changes.** The test `a retry that throws is not repeated by the next read, ...` passes unchanged: a throw leaves the cursor where it was and sets nothing that `priceAfterRead` checks. So no read resumes a retry that threw part way. A sweep that a recorded request starts because its own price is missing does, and with loaded catalogs there is none, so the rows wait for the next catalog load or held config (run, the audit's probe; see "A refusal or a throw" above). That is F-PRICE-53, a limit: the owner's answer named the refused page, and for a throw the 2026-11-28 rule stands.
+- [ ] **Step 6: Prove it** (run, the drafter's, on the final state of Task GF3.5, every mutant against five core files of 110 tests, 112 once Task GF3.5's two old-database tests were added: `usage-sweep`, `cost-basis-extra`, `request-log-price-update`, `usage-pricing-connection` and `usage-store`). Every mutant is killed. The audit ran C5, C6, C7 and C9 again, with the same result, and one of its own, X1 (Step 3), which survives.
+
+| Id | Mutant | Result |
+| --- | --- | --- |
+| C1 | every sweep starts a new retry (`if (true)`) | killed, 4: pages of 500, priced after a load, still unlisted read once, resumes at the refused page |
+| C2 | no sweep starts a new retry (`if (false)`) | killed, 10 |
+| C3 | a new retry starts at `before: 0` | killed, 10 |
+| C4 | the query reads every marked row (`OR id < ? OR 1`) | killed, 4 |
+| C5 | the query reads the row at the cursor again (`id <= ?`) | killed, 1: resumes at the refused page |
+| C6 | a finished retry leaves the cursor where it is | killed, 2: still unlisted read once, resumes at the refused page |
+| C7 | the cursor takes the page's last id without `Math.min` | killed, 2: pages of 500, resumes at the refused page |
+| C8 | the cursor never moves down | killed, 1: resumes at the refused page |
+| C9 | the cursor moves before the page is offered, so a refused page counts as read | killed, 1: resumes at the refused page |
+| C10 | a read ignores a new catalog version | killed, 6 |
+| C11 | the store starts with a retry to do (`before: Number.MAX_SAFE_INTEGER`) | killed, 1: pages of 500 |
+
+  "Pages of 500" is `the sweep sends one list of at most 500 updates for each page, ...`: it seeds a marked row and 1,200 waiting rows, so a retry that should not run reads one row more. Put each back.
+- [ ] **Step 7: Commit.** `fix(usage): a retry that Logs refuses part way resumes at the refused page`
+
+#### Task GF3.4: A held config asks for one more retry of the rows no catalog listed (F-PRICE-48)
+
+Drafted and built by the drafter on Task GF3.3, from the round-2 attack's prototype `alt-c`. The prototype had no test of its own.
+
+**The owner's decision, 2026-11-29: "Signal on config save".** Only the half about a price the user adds is built. The startup half is closed as not real (run, the round-2 attack's, 50 runs in `main-app.ts`'s order: the config was held at 18 to 21 ms, and the first sweep started at 119 ms or later, offline or with the catalogs served at once or after 50 or 200 ms).
+
+**What it fixes** (run, the round-2 attack's, real wiring, on `332965df`). A row marked `unpriced`, then a config save that adds the user's price for its model: the row stays unpriced through two reads, until the next catalog load. The rule answers `custom` before it looks at any catalog (`resolveRequestPrice`, `pricing-service.ts` line 166, read), so only the retry was missing.
+
+**Why `holdConfig`** (read, the round-2 attack's and the drafter's). Every path that gives the gateway a config ends there: `updateConfig`, `start`, the adopt paths, and through them `ipc.ts` and `management-server.ts`. The stored-key poll reaches it only when the key list changed (`checkStoredApiKeys`). The prototype that turned the user's prices into part of the catalog version built a JSON string on every read, 1.7 ms and 1.6 MB at 10,000 priced models (run, the attack's), and moved on edits that change no price, such as a new key order.
+
+**Files:**
+- Modify: `packages/core/src/usage/store.ts`, `packages/core/src/gateway/application/gateway-service.ts`
+- Test: `packages/core/test/integration/usage/usage-sweep.test.mjs` and `packages/core/test/integration/gateway/usage-pricing-connection.test.mjs`: one test at the end of each
+
+- [ ] **Step 1: The tests.** At the end of `usage-sweep.test.mjs`. The second row stays unlisted, so a signal that kept asking would read it again:
+
+```js
+test("a change to the user's prices has the next read retry the rows no catalog listed, once", async () => {
+  const { dir, row, store } = open("llmr-usage-sweep-unlisted-user-price-", { priceCatalogNeedsRefresh: () => false, priceCatalogVersion: () => "only" });
+  try {
+    const userPrice = { price: { pricing: { inputUsdPerMillionTokens: 100_000, outputUsdPerMillionTokens: 0 }, source: "custom" }, state: "priced" };
+    let priced = false;
+    let resolved = 0;
+    store.connectPricing({
+      enqueueRequestLogPrices: () => undefined,
+      resolvePrice: (_provider, model) => {
+        resolved += 1;
+        return priced && model === "private-model" ? userPrice : { state: "unpriced" };
+      }
+    });
+    await store.record({ ...event, model: "private-model", price: { state: "unpriced" }, requestId: "private" });
+    await store.record({ ...event, model: "other-model", price: { state: "unpriced" }, requestId: "other" });
+    await store.getStats("24h");
+    await settle();
+    assert.equal(resolved, 0, "with the same catalog no read retries a marked row");
+    priced = true;
+    store.retryUnlistedPrices();
+    await store.getStats("24h");
+    await until(() => row("private").cost_usd !== null);
+    await settle();
+    assert.deepEqual([resolved, row("private"), row("other")], [2, { cost_source: "custom", cost_usd: 1 }, { cost_source: "unpriced", cost_usd: null }]);
+    await store.getStats("24h");
+    await settle();
+    assert.equal(resolved, 2, "the next read does not retry them again");
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+```
+
+  At the end of `usage-pricing-connection.test.mjs`, through the real gateway service. Its `fetch` refuses every host, so no source loads and the catalog version never moves: only the held config can start the retry.
+
+```js
+test("a config that adds the user's price for a model no catalog listed has the next read price its marked rows", async () => {
+  mock.timers.setTime(Date.now() + 6 * 60 * 1000);
+  const config = (pricing) => {
+    const next = configWith({});
+    next.Providers[0].models.push("private-model");
+    if (pricing) next.Providers[0].modelMetadata["private-model"] = { pricing };
+    return next;
+  };
+  gatewayService.holdConfig(config(undefined));
+  await usageStore.getStats("24h");
+  const database = createBetterSqliteDatabase(USAGE_DB_FILE);
+  try {
+    database.prepare("INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, cost_source) VALUES (?, 'private', 'POST', '/v1/messages', 'private-model', 'P', 10, 10, 'unpriced')").run(new Date().toISOString());
+  } finally {
+    database.close();
+  }
+  await usageStore.getStats("24h");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual(usageRow("private"), { cost_source: "unpriced", cost_usd: null });
+  gatewayService.holdConfig(config({ inputUsdPerMillionTokens: 100_000, outputUsdPerMillionTokens: 0 }));
+  await usageStore.getStats("24h");
+  await until(() => usageRow("private").cost_usd !== null);
+  assert.deepEqual(usageRow("private"), { cost_source: "custom", cost_usd: 1 });
+});
+```
+
+  `holdConfig` is private in TypeScript. The file is `.mjs` and already sets `gatewayService.config` directly. The file uses `USAGE_DB_FILE`, so it runs under the test home that `npm run test:core` sets; a single-file run sets `HOME` and `LLMR_INTERNAL_HOME_DIR` to a temp directory first (Global Constraints).
+- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/integration/usage/usage-sweep.test.js .test-dist/core/test/integration/gateway/usage-pricing-connection.test.js`, with the temp home. Expected (run, the drafter's): 44 tests, 42 pass, 2 fail. The store test fails with `TypeError: store.retryUnlistedPrices is not a function`. The gateway test fails on its last `deepEqual`, with `{ cost_source: 'unpriced', cost_usd: null }` where `custom` and `1` are expected, after about 5 s, because `until` runs to its deadline.
+- [ ] **Step 3: The change.** In `usage/store.ts`, the field's type becomes `{ before: number; version: string | undefined }`, and after `connectPricing`:
+
+```ts
+  // A config can add the user's price for a model no catalog listed, so the next read retries those rows.
+  retryUnlistedPrices(): void {
+    this.unlistedRetry = { before: 0, version: undefined };
+  }
+```
+
+  and above `onUsageRecorded`:
+
+```ts
+export function retryUnlistedUsagePrices(): void {
+  usageStore.retryUnlistedPrices();
+}
+```
+
+  In `gateway-service.ts`, line 22 imports `retryUnlistedUsagePrices` beside `connectUsagePricing`, and `holdConfig` (line 525) gains a last line, `retryUnlistedUsagePrices();`. A version of `undefined` differs from every catalog version, so the next read sweeps (`priceAfterRead`), and that sweep starts a new retry for the version it finds, from the top.
+- [ ] **Step 4: Run it again.** Expected (run, the drafter's): `usage-sweep` 40 of 40, `usage-pricing-connection` 4 of 4, and `request-log-price-update` 14 of 14. `npm run typecheck` passes (run).
+- [ ] **Step 5: Prove it** (run, the drafter's, on the final state of Task GF3.5, against the same five files).
+
+| Id | Mutant | Result |
+| --- | --- | --- |
+| S1 | `holdConfig` does not call `retryUnlistedUsagePrices()` | killed, 1: the gateway test |
+| S2 | the signal resets the cursor and keeps the version, so no read starts the retry | killed, 2: both tests of Step 1 |
+
+  The audit ran both again, with the same result.
+
+- [ ] **Step 6: Commit.** `fix(usage): a held config retries the rows no catalog listed`
+
+  What it costs: one full retry of the marked rows per held config that a read or a sweep follows, at each save, each start (a restart after the gateway child crashed included), each adopt and each change of the stored key list (the Perf box). Calls with no read between them cost one retry together (run, the audit's: 50 calls, one retry). The signal does not look at what changed, so a save that changes no price retries too. *Corrected by the audit:* this step said no caller edits the held config in place. Callers do: the gateway holds the caller's own object, and the comments on `holdConfig` and `checkStoredApiKeys` say so. An edit in place that no `updateConfig` or `start` follows would send no signal, though the price rule would see it at once. Every save path in `ipc.ts`, `management-server.ts`, `main-app.ts`, `deep-link.ts` and `launch-service.ts` ends in one of the two (read, the audit's `grep` of their callers), and nothing outside `gateway-service.ts` assigns the held config.
+
+#### Task GF3.5: A price found more than a day after its request is an estimate, in both tables, with a note in Logs (F-PRICE-49)
+
+Drafted and built by the drafter on Task GF3.4, from the round-2 attack's `priced_at` prototype, which was built on another base (the combined rule) and had no test of its own. **Review-gated:** it changes what Logs shows, so the PR waits for the owner's look (Global Constraints).
+
+**The owner's decision, 2026-11-29: "Store priced time".** What follows is the smallest reading of it. Each choice his answer does not settle is listed under "Open with the owner" at the end of this PR.
+
+**The rule.**
+
+| Question | Answer |
+| --- | --- |
+| What is stored | `priced_at`, one `TEXT NOT NULL DEFAULT ''` column in `usage_events` and in `request_logs` |
+| Who writes it | the usage sweep's `update` (the time of the write); Logs' `applyPriceUpdate`, the one place Logs takes a price after its row exists (the time of the write); and the copy from Logs (`backfillFromAttachedRequestLog`), which copies `logs.priced_at` when the Logs database has the column and `''` when it does not. A price that reached Logs before its row is applied through the same `applyPriceUpdate` once the row is written, so it gets the time too (run, the audit's). A raw trace that prices a row again from its stored price leaves the time as it is |
+| What a row priced at request time holds | `''`. Neither `record` writes the column. `''` also means a row with no cost, and a row priced before this change |
+| Late | `priced_at` is not empty and is more than 24 hours after `created_at`. In TypeScript, `pricedLateFor(createdAt, pricedAt)` in `contracts/app.ts`; in the totals' SQL, `priced_at <> '' AND julianday(priced_at) - julianday(created_at) > 1`. A test pins the two together at 23 h 59 min and 24 h 01 min. The audit ran both forms over 1,200 rows at 24 hours less 1 ms, 24 hours exactly and 24 hours plus 1 ms: they agree on every row, and exactly 24 hours is not late in either. They also agree that a price written before its request (a clock set back), a time that does not parse and an empty request time are not late. They differ for a request time with no zone, which JavaScript reads as local time and SQLite as UTC. Every writer in LLM Router uses `toISOString()`, and the billing sync stores the gateway's `emittedAt` as it comes, whose format was not checked (F-PRICE-54). The time is the wall clock's: a clock set forward by a day marks a row, one set back hides it |
+| Why a day | the catalogs are fetched again every 24 hours (`catalogTtlMs`, `pricing-service.ts` line 106 at `332965df`). A row the sweep prices seconds after its request, at a start's first load or because the request stated only a total, keeps its list price. Past a day, the list the request saw has been replaced |
+| What a late row is | `costBasisFor` gives `estimate` for a late catalog price. A user's price stays `user` and a cost of 0 stays `listed`, the same two exemptions as PR 213's tier |
+| The two tables | The usage row and its Logs row are written at two times, the sweep's and the log worker's, usually milliseconds apart, so they agree except for a price that lands within that gap of the 24 hours. One sweep three days after a request gave `estimate` in the totals and `estimate` with `pricedLate` in Logs, and a late row on a tier counts once in the estimate (run, the audit's) |
+| What a day leaves unmarked | a row priced 2 s after its request at a start, a row that waited 1 hour or 23 hours on a catalog that was down, and an unlisted row a list added 23 hours later, all with the time stored and none late. A row that waited 25 hours is late (run, the audit's). Item 1 of "Open with the owner" |
+| A put-back | leaves the time in place. The next price writes its own, and no reader looks at the time of a row with no cost. The prototype also cleared it: equal in effect, so the line is not built |
+
+**What a user sees.** Logs, the open row's **Cost** reads `~$0.50`, and its **Price source** reads, for each catalog source (`LiteLLM list price`, `models.dev list price`, `OpenRouter list price`, `Median of reseller prices on models.dev`):
+
+| The row | Price source |
+| --- | --- |
+| late | `LiteLLM list price, from a later list. The price was found more than a day after the request.` |
+| late, and on a tier | `LiteLLM list price, at the standard rate, from a later list. This request ran as priority. The price was found more than a day after the request.` |
+| on a tier, not late | `LiteLLM list price, at the standard rate. This request ran as priority.` (PR 213's, unchanged) |
+| a user's price, late | `Your price`, and **Cost** `$1.00` with no tilde |
+| a cost of 0, late | the source's label alone, such as `Listed at no charge`, and **Cost** `$0.00` |
+
+  A late row on a tier shows both notes and one tilde. The prototype dropped the late note there (run, the attack's render), and the smallest correct behaviour keeps both: each note is a different reason the cost is approximate, and neither can be read from the other. The prototype's sentence, "No list had this model on the day", is false for a row that waited while a catalog was down, which the owner's answer covers, so the note says only what the stored time shows. The Overview gets no new string: a late row's cost joins the estimate, so the **Cost** tile reads `~$12.00` with the caption `~$12.00 approximate` and the tray `~$12.00` (`formatTotalCost` and `totalCostCaption`, unchanged; rendered by the attack on its first `priced_late` prototype, not by the drafter).
+
+**The API.** A Logs entry, from the desktop app's IPC and from the management API's `getRequestLogs` and `getRequestLogDetail`, gains `pricedLate: true` on a late row and has no `pricedLate` key otherwise. Its `costBasis` is `estimate` for a late catalog price. A late row with the user's price or a cost of 0 carries `pricedLate: true` beside `user` or `listed`, as the Logs test of Step 1 asserts for `late-user`, so a client reads the basis for the tilde and the flag only for the note. *Corrected by the audit: this said the flag always comes beside `estimate`.* No entry carries the time. `getUsageStats` gains no field: a late row's cost is in `estimatedCostUsd` of the totals, the series points, the model, client and provider rows and `recentRequests`.
+
+**Files:**
+- Modify: `packages/core/src/contracts/app.ts`, `packages/core/src/usage/store.ts`, `packages/core/src/observability/request-log-store.ts`, `packages/ui/src/pages/home/shared/usage.ts`, `packages/ui/src/pages/home/components/network-logs.tsx`, `packages/ui/src/pages/home/shared/logs.ts`
+- Test: `packages/core/test/integration/usage/usage-sweep.test.mjs` (four tests), `packages/core/test/integration/usage/cost-basis-extra.test.mjs` (two at the end), `packages/ui/test/component/cost-basis-extra.test.tsx` (one at the end), `packages/ui/test/unit/usage-format.test.ts` (one changed)
+
+- [ ] **Step 1: The tests.** In `usage-sweep.test.mjs`, two after `a Logs database made before the service_tier column gains it, ...` (line 161 to 186). Each fails on the old code at its own `DROP COLUMN`, since the column does not exist yet, and each is what kills the mutants that leave out the column's migration (L11, L12):
+
+```js
+test("a usage database made before the priced_at column gains it, and a row priced late there is an estimate", async () => {
+  const { dir, file, row } = open("llmr-usage-sweep-old-priced-at-database-");
+  try {
+    await new UsageStore(file).record({ ...event, createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(), requestId: "old" });
+    const legacy = createBetterSqliteDatabase(file);
+    try {
+      legacy.exec("ALTER TABLE usage_events DROP COLUMN priced_at");
+    } finally {
+      legacy.close();
+    }
+    const store = new UsageStore(file, { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => true });
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => price });
+    await store.getStats("7d");
+    await until(() => row("old").cost_usd !== null);
+    assert.equal((await store.getStats("7d")).totals.estimatedCostUsd, 1);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a Logs database made before the priced_at column gains it, and a row priced late there is marked as late", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-old-log-priced-at-database-"));
+  const file = path.join(dir, "request-logs.sqlite");
+  const startedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  let logs = new RequestLogStore(file);
+  try {
+    await logs.writeBatch([{ eventId: "old", input: { completedAt: startedAt, durationMs: 1, method: "POST", model: "known-model", path: "/v1/messages", price: { state: "no-catalog" }, providerName: "alpha", requestBody: Buffer.from("{}"), requestHeaders: {}, requestId: "old", responseBodyText: '{"usage":{"input_tokens":10,"output_tokens":0}}', responseHeaders: {}, startedAt, statusCode: 200, url: "http://127.0.0.1:3456/v1/messages" }, kind: "record", sequence: 1 }]);
+    await logs.close();
+    const legacy = createBetterSqliteDatabase(file);
+    try {
+      legacy.exec("ALTER TABLE request_logs DROP COLUMN priced_at");
+    } finally {
+      legacy.close();
+    }
+    logs = new RequestLogStore(file);
+    await logs.writeBatch([{ input: [{ price, requestId: "old" }], kind: "price-update", sequence: 2 }]);
+    const [entry] = (await logs.list({ pageSize: 10 })).items;
+    assert.deepEqual([entry.costBasis, entry.pricedLate], ["estimate", true]);
+  } finally {
+    await logs.close();
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+```
+
+  And two at the end of the same file. The first covers both of the owner's paths, a row that waited on a catalog and a row no catalog listed, beside a row priced within the day. The second is the copy from Logs, which the first `priced_late` prototype got wrong (run, the attack's: a late Logs row was copied as exact):
+
+```js
+test("a row the sweep prices more than a day after its request is an estimate in the totals, whether it waited on a catalog or no catalog listed it, and a row priced within a day keeps its list price", async () => {
+  let version = "first";
+  const { dir, row, store } = open("llmr-usage-sweep-priced-late-", { priceCatalogVersion: () => version });
+  try {
+    let outcome = { state: "no-catalog" };
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => outcome });
+    const ago = (ms) => new Date(Date.now() - ms).toISOString();
+    const day = 24 * 60 * 60 * 1000;
+    await store.record({ ...event, createdAt: ago(3 * day), requestId: "waited" });
+    await store.record({ ...event, createdAt: ago(3 * day), price: { state: "unpriced" }, requestId: "unlisted" });
+    await store.record({ ...event, createdAt: ago(day - 60_000), requestId: "same-day" });
+    await settle();
+    outcome = price;
+    version = "second";
+    await store.getStats("7d");
+    await until(() => ["waited", "unlisted", "same-day"].every((requestId) => row(requestId).cost_usd !== null));
+    const stats = await store.getStats("7d");
+    assert.deepEqual([stats.totals.costUsd, stats.totals.estimatedCostUsd], [3, 2]);
+    assert.deepEqual(stats.recentRequests.map((request) => request.estimatedCostUsd), [0, 1, 1]);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a Logs row that took its price more than a day after its request is copied into the totals as an estimate", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-copied-late-"));
+  const logFile = path.join(dir, "request-logs.sqlite");
+  const logs = new RequestLogStore(logFile);
+  try {
+    const startedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+    await logs.writeBatch([{ eventId: "late-event", input: { completedAt: startedAt, durationMs: 1, method: "POST", model: "known-model", path: "/v1/messages", price: { state: "no-catalog" }, providerName: "alpha", requestBody: Buffer.from("{}"), requestHeaders: {}, requestId: "late", responseBodyText: '{"usage":{"input_tokens":10,"output_tokens":0}}', responseHeaders: {}, startedAt, statusCode: 200, url: "http://127.0.0.1/v1/messages" }, kind: "record", sequence: 1 }]);
+    await logs.writeBatch([{ input: [{ price, requestId: "late" }], kind: "price-update", sequence: 2 }]);
+    const store = new UsageStore(path.join(dir, "usage.sqlite"), { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => false, requestLogDbFile: logFile });
+    const stats = await store.getStats("7d", { includeProxy: true });
+    assert.deepEqual([stats.totals.costUsd, stats.totals.estimatedCostUsd], [1, 1]);
+  } finally { await logs.close(); removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+```
+
+  At the end of `cost-basis-extra.test.mjs` (core), two tests. The first runs every source, a cost of 0 and of 0.5, no time and a gap of 23 h 59 min and of 24 h 01 min, with and without a tier, 96 stores, and checks the expected basis against `costBasisFor`, the SQL totals and `recentRequests` each. Its expected basis is written out, so a mutant that changes both the TypeScript and the SQL the same way still fails:
+
+```js
+test("a row priced more than a day after its request is an estimate in the SQL totals and in each row, unless its price is the user's or its cost is 0", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const createdAt = new Date(Date.now() - 2 * day).toISOString();
+  for (const costSource of ["custom", ...listedCostSources, "models.dev-median", "gateway_billing"]) {
+    for (const costUsd of [0, 0.5]) {
+      for (const gap of [undefined, day - 60_000, day + 60_000]) {
+        for (const serviceTier of ["", "priority"]) {
+          const pricedAt = gap === undefined ? "" : new Date(Date.parse(createdAt) + gap).toISOString();
+          const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-basis-late-test-"));
+          const store = new UsageStore(path.join(dir, "usage.sqlite"));
+          try {
+            (await store.getDatabase()).prepare(`
+              INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, cost_usd, cost_source, service_tier, priced_at)
+              VALUES (?, 'row', 'POST', '/v1/messages', 'model', 'alpha', 10, 10, ?, ?, ?, ?)
+            `).run(createdAt, costUsd, costSource, serviceTier, pricedAt);
+            const late = gap !== undefined && gap > day;
+            const basis = costSource === "custom" ? "user" : costUsd === 0 ? "listed" : late || serviceTier || !listedCostSources.includes(costSource) ? "estimate" : "listed";
+            const label = JSON.stringify({ costSource, costUsd, gap, serviceTier });
+            assert.equal(costBasisFor({ billableTokens: 10, costSource, costUsd, pricedLate: late, serviceTier }), basis, `basis ${label}`);
+            const stats = await store.getStats("7d", { includeProxy: true });
+            const expected = basis === "estimate" ? costUsd : 0;
+            assert.equal(stats.totals.estimatedCostUsd, expected, `SQL totals ${label}`);
+            assert.equal(stats.recentRequests[0].estimatedCostUsd, expected, `recent request ${label}`);
+          } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+        }
+      }
+    }
+  }
+});
+
+test("a Logs row that takes a later price more than a day after its request is an estimate marked as late, and a row priced within a day stays listed", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-log-basis-late-test-"));
+  const store = new RequestLogStore(path.join(dir, "request-logs.sqlite"));
+  const day = 24 * 60 * 60 * 1000;
+  const at = (record, ms) => {
+    const time = new Date(Date.now() - ms).toISOString();
+    return { ...record, input: { ...record.input, completedAt: time, startedAt: time } };
+  };
+  try {
+    await store.writeBatch([
+      at(logRecord("late", usage, { state: "no-catalog" }, 1), 3 * day),
+      at(logRecord("late-unlisted", usage, { state: "unpriced" }, 2), 3 * day),
+      at(logRecord("late-user", usage, { state: "no-catalog" }, 3), 3 * day),
+      at(logRecord("same-day", usage, { state: "no-catalog" }, 4), day - 60_000)
+    ]);
+    await store.writeBatch([{
+      input: [
+        { price: pricedBy("litellm"), requestId: "late" },
+        { price: pricedBy("models.dev"), requestId: "late-unlisted" },
+        { price: pricedBy("custom"), requestId: "late-user" },
+        { price: pricedBy("litellm"), requestId: "same-day" }
+      ],
+      kind: "price-update",
+      sequence: 5
+    }]);
+    const page = await store.list({ pageSize: 10 });
+    assert.deepEqual(Object.fromEntries(page.items.map((item) => [item.requestId, [item.costBasis, item.pricedLate]])), {
+      late: ["estimate", true],
+      "late-unlisted": ["estimate", true],
+      "late-user": ["user", true],
+      "same-day": ["listed", undefined]
+    });
+    assert.equal((await store.getDetail({ id: page.items.find((item) => item.requestId === "late").id })).pricedLate, true);
+    const totals = (await store.analyze({ range: "7d" })).totals;
+    assert.deepEqual([totals.costUsd, totals.estimatedCostUsd], [8, 4]);
+  } finally {
+    await store.close();
+    removeTestDir(dir, ["request-logs.sqlite"]);
+  }
+});
+```
+
+  In `packages/ui/test/component/cost-basis-extra.test.tsx`, at the end:
+
+```tsx
+test("a catalog price found more than a day after its request says it is from a later list, beside a tier's note when it has one", () => {
+  const late = "The price was found more than a day after the request.";
+  assert.equal(priceSourceLabel("models.dev", "estimate", undefined, true), `models.dev list price, from a later list. ${late}`);
+  assert.equal(priceSourceLabel("models.dev-median", "estimate", undefined, true), `Median of reseller prices on models.dev, from a later list. ${late}`);
+  assert.equal(priceSourceLabel("litellm", "estimate", "priority", true), `LiteLLM list price, at the standard rate, from a later list. This request ran as priority. ${late}`);
+  assert.equal(priceSourceLabel("custom", "user", undefined, true), "Your price");
+  assert.equal(priceSourceLabel("listed-free", "listed", undefined, true), "Listed at no charge");
+  assert.equal(priceSourceLabel("gateway_billing", "estimate", undefined, true), "Calculated by the gateway from its billing rates");
+  assert.equal(priceSourceLabel("models.dev", "listed", undefined, false), "models.dev list price");
+  const html = renderToStaticMarkup(<LogExpandedDetails entry={{ ...logEntry, costBasis: "estimate", costSource: "litellm", costUsd: 0.5, pricedLate: true }} />);
+  assert.match(html, /~\$0\.50/);
+  assert.equal(metric(html, "Price source"), `LiteLLM list price, from a later list. ${late}`);
+});
+```
+
+  In `packages/ui/test/unit/usage-format.test.ts`, the first test's name becomes `an open Logs row takes its cost, its late mark and its tokens from the list and its bodies from the loaded detail`, and its `fresh` object becomes `{ cacheReadTokens: 3, cacheWriteTokens: 4, costBasis: "estimate", costSource: "models.dev", costUsd: 0.5, inputTokens: 10, outputTokens: 2, pricedLate: true, reasoningTokens: 1, totalTokens: 12 }`. An open row's detail is loaded once and the list refreshes, so a detail loaded before the late price arrived lacks the mark (F-LOGS-20's split). The prototype did not touch `expandedLogEntry`.
+- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test` on `usage-sweep`, `cost-basis-extra`, `request-log-price-update` and `usage-pricing-connection`, with the temp home; then `node build/test.mjs ui && node --test .test-dist/ui/test/component/cost-basis-extra.test.js .test-dist/ui/test/unit/usage-format.test.js .test-dist/ui/test/unit/listed-free-label.test.js`. Expected (run, the drafter's): core 74 tests, 68 pass, 6 fail; UI 23 tests, 21 pass, 2 fail.
+  - The matrix test fails with `SqliteError: table usage_events has no column named priced_at`, and the two old-database tests with `no such column: "priced_at"` at their `DROP COLUMN`.
+  - The Logs test fails on its first `deepEqual`: every row reads `listed` or `user` with no `pricedLate`.
+  - The sweep test fails with `[ 3, 0 ]` where `[ 3, 2 ]` is expected, and the copy test with `[ 1, 0 ]` where `[ 1, 1 ]` is expected.
+  - The UI label test fails with `models.dev list price` where the late note is expected, and the open-row test with `pricedLate: undefined` where `true` is expected.
+
+  The core test file imports nothing new from `contracts/app.ts`, so it builds on the old code and every red is a run, not a build error.
+- [ ] **Step 3: The contract**, in `contracts/app.ts`. Above `costBasisFor` (line 2321):
+
+```ts
+// The catalogs are fetched again every 24 hours, so a price written more than a day after its request is a later list's price.
+// An empty time is a row priced as it was written, or before the time was stored.
+export function pricedLateFor(createdAt: string, pricedAt: string): boolean {
+  return pricedAt !== "" && Date.parse(pricedAt) - Date.parse(createdAt) > 86_400_000;
+}
+```
+
+  `costBasisFor`'s parameter gains `pricedLate?: boolean;` after `costUsd`, and its last two lines become:
+
+```ts
+  // A listed price is the standard rate on the day it was found, so a request served on a tier billed otherwise, or priced from a later list, is approximate.
+  return row.costUsd === 0 || (!row.serviceTier && !row.pricedLate && listedCostSources.includes(row.costSource)) ? "listed" : "estimate";
+```
+
+  `RequestLogEntry` gains `pricedLate?: boolean;` after `p95InterEventGapMs?: number;` (line 2359).
+- [ ] **Step 4: The usage store**, in `usage/store.ts`. Ten edits.
+  1. Import `pricedLateFor` after `listedCostSources` (line 36).
+  2. The sweep's `update` (line 348) becomes `"UPDATE usage_events SET cost_usd = ?, cost_source = ?, priced_at = ? WHERE id = ? AND cost_usd IS NULL"`, and its call in the transaction `update.run(cost.amountUsd, cost.source, new Date().toISOString(), id)`.
+  3. `CREATE TABLE usage_events` ends `service_tier TEXT NOT NULL DEFAULT '',` and then `priced_at TEXT NOT NULL DEFAULT ''`.
+  4. In `backfillFromAttachedRequestLog`, after `const hasServiceTier = ...` (line 690): `const hasPricedAt = sourceColumns.has("priced_at");`.
+  5. In its `INSERT`, the column list ends `service_tier,` and then `priced_at`, and the `SELECT` ends with `${hasServiceTier ? "logs.service_tier" : "''"},` and then `${hasPricedAt ? "logs.priced_at" : "''"}`.
+  6. `usageSchemaColumns` (line 782) ends `"service_tier", "priced_at"]`.
+  7. In `ensureUsageSchema`, after the `service_tier` block (line 816):
+
+```ts
+  if (!columns.has("priced_at")) {
+    database.exec("ALTER TABLE usage_events ADD COLUMN priced_at TEXT NOT NULL DEFAULT ''");
+  }
+```
+
+  8. In `toStoredUsageEvent` (line 1043), the `costBasisFor` argument gains, after `costUsd`: `pricedLate: pricedLateFor(String(row.created_at ?? ""), String(row.priced_at ?? "")),`.
+  9. In `usageTotalsSelect` (line 1083), `OR (service_tier <> '' AND cost_source <> 'custom'))` becomes `OR ((service_tier <> '' OR (priced_at <> '' AND julianday(priced_at) - julianday(created_at) > 1)) AND cost_source <> 'custom'))`.
+  10. In `readRecentRequestRows` (line 1246), the `SELECT` gains `priced_at,` between `cost_source,` and `service_tier`.
+- [ ] **Step 5: Logs**, in `request-log-store.ts`. Seven edits.
+  1. Line 1 imports `pricedLateFor` after `costBasisFor`.
+  2. The `UPDATE` in `applyPriceUpdate` (line 1760) becomes:
+
+```ts
+      changed += Number(database.prepare("UPDATE request_logs SET cost_usd = ?, cost_source = ?, pricing_json = ?, priced_at = ? WHERE id = ?")
+        .run(cost?.amountUsd ?? null, source, storedPriceJson(update.price.price), new Date().toISOString(), row.id).changes);
+```
+
+  3. `CREATE TABLE request_logs` ends `service_tier TEXT NOT NULL DEFAULT '',` and then `priced_at TEXT NOT NULL DEFAULT ''`.
+  4. In `ensureRequestLogColumns`, after `addColumn("service_tier", ...)` (line 4691): `addColumn("priced_at", "TEXT NOT NULL DEFAULT ''");`.
+  5. The three `SELECT`s that read `service_tier` gain `priced_at,` after it: `list` (line 1148), `analyze` (line 1316) and `readRequestLogById` (line 5309).
+  6. In `toRequestLogEntry` (line 5336), after `const costSource = ...`: `const pricedLate = pricedLateFor(String(row.created_at ?? ""), String(row.priced_at ?? ""));`, and the `costBasisFor` argument gains `pricedLate,` after `costUsd,`.
+  7. In the entry it returns, after the `p95InterEventGapMs` line (line 5389): `...(pricedLate ? { pricedLate } : {}),`.
+- [ ] **Step 6: The UI.** In `shared/usage.ts`, `priceSourceLabel` (line 204) becomes:
+
+```ts
+export function priceSourceLabel(costSource: string | undefined, basis: CostBasis | undefined, serviceTier?: string, pricedLate?: boolean): string {
+  if (!costSource && basis === "unknown") {
+    return "Not priced yet";
+  }
+  const label = priceSourceLabels.get(costSource ?? "") ?? "Not recorded";
+  const catalogRate = basis === "estimate" && (listedCostSources.includes(costSource ?? "") || costSource === "models.dev-median");
+  const tier = catalogRate && serviceTier;
+  const late = catalogRate && pricedLate;
+  if (!tier && !late) return label;
+  return [
+    `${[label, tier ? "at the standard rate" : "", late ? "from a later list" : ""].filter(Boolean).join(", ")}.`,
+    tier ? `This request ran as ${serviceTier}.` : "",
+    late ? "The price was found more than a day after the request." : ""
+  ].filter(Boolean).join(" ");
+}
+```
+
+  In `components/network-logs.tsx` (line 1053), the call becomes `priceSourceLabel(entry.costSource, entry.costBasis, entry.serviceTier, entry.pricedLate)`. In `shared/logs.ts`, `expandedLogEntry` (line 80) gains `pricedLate: item.pricedLate,` after `outputTokens: item.outputTokens,`.
+- [ ] **Step 7: Run it again.** Expected (run, the drafter's): `usage-sweep` 44 of 44, `cost-basis-extra` 12 of 12, `request-log-price-update` 14 of 14, `usage-pricing-connection` 4 of 4, `usage-store` 38 of 38; UI `component/cost-basis-extra` 11 of 11, `unit/usage-format` 11 of 11, `unit/listed-free-label` 1 of 1. `npm run typecheck` passes (run).
+- [ ] **Step 8: Prove it** (run, the drafter's, on the final state). Core mutants ran against the five core files: 110 tests before the two old-database tests were added, and 112 for L11 and L12, which survived the first run and are what those two tests are for. UI mutants ran against the three UI files, 23 tests. Every mutant is killed. The audit ran L5, L9, L17 and L19 again, with the same result.
+
+| Id | Mutant | Result |
+| --- | --- | --- |
+| L1 | `pricedLateFor`: any written time is late (`>= 0`) | killed, 3: the matrix, the Logs test, the sweep test |
+| L2 | `pricedLateFor` returns `false` | killed, 3: the same |
+| L3 | `costBasisFor` ignores `pricedLate` | killed, 3: the same |
+| L4 | the SQL totals ignore the priced time | killed, 3: the matrix, the sweep test, the copy test |
+| L5 | the SQL threshold is any gap (`> 0`) | killed, 2: the matrix, the sweep test |
+| L6 | the SQL marks a late user price as an estimate | killed, 1: the matrix |
+| L7 | the sweep writes `''` | killed, 1: the sweep test |
+| L8 | Logs writes `''` with a later price | killed, 2: the Logs test, the copy test |
+| L9 | the copy from Logs writes `''` | killed, 1: the copy test |
+| L10 | the copy from Logs reads `logs.priced_at` when the Logs database lacks it | killed, 3: the older Logs-database copy tests |
+| L11 | an older Logs database does not gain the column | killed, 1: the old Logs database test |
+| L12 | an older usage database does not gain the column | killed, 1: the old usage database test |
+| L13 | `usageSchemaColumns` leaves `priced_at` out | killed, 1: `a usage database that lacks any one column the schema adds opens when another process adds that column ...` (`usage-store`) |
+| L14 | a Logs entry carries no `pricedLate` | killed, 1: the Logs test |
+| L15 | the Logs basis ignores `pricedLate` | killed, 1: the Logs test |
+| L16 | a usage row's basis ignores `pricedLate` | killed, 2: the matrix, the sweep test |
+| L17 | `readRecentRequestRows` reads no `priced_at` | killed, 2: the matrix, the sweep test |
+| L18 | the Logs list reads no `priced_at` | killed, 1: the Logs test |
+| L19 | Agent Analysis reads no `priced_at` | killed, 1: the Logs test |
+| L20 | a Logs detail reads no `priced_at` | killed, 1: the Logs test |
+| U1 | the label never adds the late note | killed, 1: the UI label test |
+| U2 | the notes apply to any basis | killed, 1: the UI label test |
+| U3 | the late note drops its sentence | killed, 1: the UI label test |
+| U4 | the late note drops its clause | killed, 1: the UI label test |
+| U5 | `LogExpandedDetails` does not pass `pricedLate` | killed, 1: the UI label test |
+| U6 | `expandedLogEntry` takes `pricedLate` from the detail | killed, 1: the open-row test |
+
+- [ ] **Step 9: The gate, then commit.** On the final state of Tasks GF3.3 to GF3.5: `npm run typecheck`, `rtk bypass npm run lint`, `npm run test:architecture`, `LLMR_TEST_GATEWAY_ENTRY="$PWD/node_modules/@the-next-ai/ai-gateway/bin/next-ai-gateway.js" npm run test:core`, and `npm run test:ui`, since the branch changes the UI. Expected (run, the drafter's, once, with `HOME` and `LLMR_INTERNAL_HOME_DIR` set to a temp directory): typecheck and lint exit 0, the architecture tests 226 of 226, core 2673 tests, 2657 pass, 0 fail, 16 skipped. `npm run test:ui` was not run by the drafter: only the three UI files above. The audit ran the whole gate on its own build from this text, with a temp home: typecheck and lint exit 0, the architecture tests 226 of 226, core 2673 tests, 2657 pass, 0 fail, 16 skipped, and `npm run test:ui` 350 of 350 on this branch, which was cut before PR 216's UI test. `fix(usage): a price found more than a day after its request is an estimate`
+
+**Open with the owner.** Sorted by the audit of 2026-11-29, which searched `docs/superpowers` and the research behind his three answers for each of the drafter's six items. Two are open. Each is built as its smallest reading and can change without touching the other two tasks.
+
+1. **Open: the threshold of one day.** Built: a row is late when its price is written more than 24 hours after its request. That is the option as the round-2 attack built and measured it before he chose it ("late means priced more than a day after the request, by either path": two 3-day rows, both an estimate, and 29 of 30 rows in the 30-day scenario). His answer as recorded says "priced after its request" and names the row that waited while a catalog was down, with no threshold. What a day leaves unmarked is in the rule table: a catalog that was down for an hour or for 23 hours, and an unlisted model a list adds within the day. The other reading is no threshold: every price the sweep writes is late. It costs a changed constant in two places and the tests that pin a row priced within the day. It would also put a tilde and "from a later list" on every request made at a start before the lists have loaded, priced seconds later from the list of that day, and on every request that states only a total, where the note is false. A threshold between the two, such as an hour, marks the outage and not the start, and has no measurement behind it. The audit's reading: a day is right, since a price found within the day comes from the list the request would have been priced with.
+2. **Open: a row priced as it is first written, days after its request, is not marked.** Neither `record` writes the time. The path that does this is the billing sync: it records a gateway billing event under the event's own `emittedAt` and, when the gateway reports no cost, prices it with the rule at the time of the sync (`usage/billing-sync.ts` lines 188 and 197, read). Writing the time in both `record`s would cover it, at one more column in two inserts, and would then also mark nothing else, since every other row is recorded within seconds of its request. F-PRICE-52. Default: leave it, a limit.
+3. **Follows a recorded rule: a user's price applied late stays exact.** `Your price`, no tilde. PR 213's contract says "A user's price stays `user`: it is theirs" (`2026-11-28-post-research-program.md`, PR C3's interfaces, line 900), and on `main` a waiting row that takes the user's price late already reads so. Still true: a price he sets today for a past request may not be what that request cost him.
+4. **Follows a recorded rule: a cost of 0 applied late keeps no tilde.** GATE C-1, 2026-11-28: "A $0 row that ran fast keeps no tilde."
+5. **His look, not a question: the wording of the note**, in the table under "What a user sees". The PR is review-gated for it. The note gives no day count, though the stored time would allow one.
+6. **Closed by his first answer: a retry that throws part way** is not resumed by a read. "Resume cursor" names the refused page, and for a throw the 2026-11-28 rule stands: one attempt and one warning per load. With loaded catalogs the rows wait for the next catalog load or held config. F-PRICE-53, a limit.
+
+**Found by the audit and not built** (decision 9). The docs table under "Data sources and troubleshooting" in `docs/src/content/docs/en/configuration/overview.md` explains a `~` only for a fast, priority or flex request and for the median, and says nothing of a price found later. PR 213 added its row with its mark, and Task GF1.6 added a docs paragraph for the same reason. No docs step is added here: it is register row F-DOCS-5, with a row that could be used.
+
+Not in this PR: a retry for a row whose price gives no amount, which F-PRICE-42's default keeps final. A retry of a failed attempt after a delay (Task GF3.3 resumes a refused one at the next read, with no timer). A cap on attempts per version, and the combined rule that counted a `no-catalog` answer as no attempt: both were rejected on measurements (register F-PRICE-51). A retry by content, so that a restart with unchanged lists retries nothing. A label for `no-amount` in the UI. A price for a Logs row whose usage row is gone. Any change to how the rule finds a price. A raw trace that changes a swept row's tokens (the `FINDING` test in the same file), which is untouched.
