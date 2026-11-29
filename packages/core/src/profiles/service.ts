@@ -49,6 +49,7 @@ import {
 } from "@llmr/core/agents/pi/profile-config";
 import { CONFIGDIR } from "@llmr/core/config/constants";
 import { profileApiKeyId, pruneInactiveProfileApiKeysFromList, syncProfileApiKeys } from "@llmr/core/profiles/api-key";
+import { rememberProfileApplyFailures } from "@llmr/core/profiles/apply-failures";
 import { cmdQuote, defaultClientModel, disabledStatus, formatError, gatewayEndpoint, gatewayNoProxyHosts, isRecord, normalizeClientModel, privateDirMode, privateExecutableMode, privateFileMode, profileEnv, providerBaseUrl, sanitizeProfilePathSegment, shellQuote, stringRecord, tomlKey, tomlString, trimLeadingBlankLines, writeGeneratedFileIfChanged } from "@llmr/core/profiles/apply-support";
 import { type BackupOptions, backupBeforeWrite, backupContent, backupCurrentFile, backupFiles, backupMarker, chmodFileIfRequested, ensureOriginalSnapshot, originalBackupSuffix, originalMissingSuffix, removeFileKeepingLink, saveRemovedConfigCopy, writeFileAtomic } from "@llmr/core/profiles/backup-files";
 import {
@@ -200,7 +201,9 @@ export function applyProfileConfig(
 ): Promise<ProfileApplyResult> {
   return enqueueApply(async () => {
     const result = await applyProfileConfigNow(config, options);
-    return { ...result, clients: mergeProfileStatuses(result.clients) };
+    const clients = mergeProfileStatuses(result.clients);
+    rememberProfileApplyFailures(clients);
+    return { ...result, clients };
   });
 }
 

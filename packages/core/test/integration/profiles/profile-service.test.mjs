@@ -14,6 +14,7 @@ import { loadAppConfig } from "@llmr/core/config/config.ts";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { loadPersistedApiKeys, replacePersistedAppConfig, updatePersistedApiKeys } from "@llmr/core/config/config-repository.ts";
 import { CONFIGDIR } from "@llmr/core/config/constants.ts";
+import { latestProfileApplyFailures } from "@llmr/core/profiles/apply-failures.ts";
 import { openProfileFromLlmr } from "@llmr/core/profiles/launch-service.ts";
 import { applyProfileConfig, applyProfileRuntimeConfig, cleanupGeneratedBinBackups, mergeProfileStatuses, reconcileProfileApiKeys, recoverGlobalAgentProfile, applyTakeoversAfterGatewayReplaced, restoreInactiveGlobalProfileConfigs, restoreGlobalProfileConfigsOnExit, restoreTakeoversWhenNoGatewayServes, warnProfileApplyFailures } from "@llmr/core/profiles/service.ts";
 import { assertCodexFilesParse } from "../../support/codex-toml.mjs";
@@ -8336,6 +8337,17 @@ test("a Codex apply over a config that cannot be read reports it and does not th
     assert.equal(codex?.ok, false);
     assert.match(codex.message, /EISDIR/);
   }, ({ codexDir }) => mkdirSync(path.join(codexDir, "config.toml"), { recursive: true }), { applied: false, parseAfter: false });
+});
+
+test("the latest apply's failures are kept for the window and cleared by a clean apply", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-codex"], async ({ config }) => {
+    await applyProfileConfig(config);
+    assert.deepEqual(latestProfileApplyFailures().map((status) => [status.client, status.ok]), [["codex", false]]);
+    assert.match(latestProfileApplyFailures()[0].message, /built-in provider "openai"/);
+    withCodexProviderId("llm-router")(config);
+    await applyProfileConfig(config);
+    assert.deepEqual(latestProfileApplyFailures(), []);
+  }, plantCodexOriginal(), { applied: false, configure: withCodexProviderId("openai") });
 });
 
 test("a config 9.1.0 already doubled is refused on the next apply, and the switch-off removes LLMR's table", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {

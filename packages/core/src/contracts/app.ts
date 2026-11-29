@@ -1971,6 +1971,7 @@ export type GatewayStatus = {
   lastStartedAt?: string;
   networkEndpoints: GatewayNetworkEndpoint[];
   pid?: number;
+  profileApplyFailures?: ProfileClientApplyStatus[];
   refusedForKey?: RefusedKeyRequests;
   state: "stopped" | "starting" | "running" | "error";
 };
