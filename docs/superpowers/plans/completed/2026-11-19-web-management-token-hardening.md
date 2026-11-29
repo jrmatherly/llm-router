@@ -10,7 +10,7 @@
 
 **Tech Stack:** TypeScript, `node:http`, `node:test` with `node:assert/strict`, Nginx (Docker image), Playwright (`tests/e2e`).
 
-**Spec:** [`docs/superpowers/research/2026-11-19-web-management-token-scope.md`](../research/2026-11-19-web-management-token-scope.md), direction (a) in its Part 4. Read its "Answer in short", Part 3 and Part 4(a) before any task. The decisions below settle what that document leaves open.
+**Spec:** [`docs/superpowers/research/2026-11-19-web-management-token-scope.md`](../../research/2026-11-19-web-management-token-scope.md), direction (a) in its Part 4. Read its "Answer in short", Part 3 and Part 4(a) before any task. The decisions below settle what that document leaves open.
 
 **Review history.** Audited on 2026-11-19 by two independent passes, one against the code line by line and one on the design. The first found two blockers in Task 1 (`readServiceState` dropped the new fields; the e2e helper read the token from stdout), both fixed here. The second replaced the hand-built tokened URL with a sign-in prompt in the page.
 
