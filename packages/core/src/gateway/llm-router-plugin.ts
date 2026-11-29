@@ -1272,7 +1272,7 @@ async function resolveRouterRule(
     return undefined;
   }
   const rule = compiledRule.rule;
-  const fallback = rule.fallback ?? options.defaultFallback;
+  const fallback = compiledRule.fallback ?? options.defaultFallback;
 
   const rewrites = compiledRule.rewrites;
 

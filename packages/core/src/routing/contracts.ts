@@ -21,6 +21,7 @@ export type GatewayModelRef = {
 export type RouteModelRef = GatewayModelRef | ProviderModelRef;
 
 export type RouteDiagnosticCode =
+  | "claude-login-target"
   | "custom-model-not-configured"
   | "fallback-model-not-configured"
   | "profile-model-not-configured"

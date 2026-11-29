@@ -6,6 +6,7 @@ import type {
   RouterRuleRewrite
 } from "@llmr/core/contracts/app";
 import { ROUTER_SCRIPT_MAX_SOURCE_BYTES, ROUTER_SCRIPT_MAX_TIMEOUT_MS } from "@llmr/core/contracts/app";
+import { claudeLoginProviderNames } from "@llmr/core/gateway/features/claude-login-pass-through";
 import type { RouteDiagnostic, RouteModelRef } from "@llmr/core/routing/contracts";
 import { ModelRegistry } from "@llmr/core/routing/model-registry";
 import {
@@ -18,6 +19,7 @@ import {
 export type CompiledRouterRule = {
   active: boolean;
   diagnostics: RouteDiagnostic[];
+  fallback?: RouterFallbackConfig;
   model?: RouteModelRef;
   rewrites: CompiledRouteRewrite[];
   rule: RouterRule;
@@ -45,14 +47,18 @@ export type CompileRouterConfigOptions = {
 
 export function compileRouterConfig(config: AppConfig, options: CompileRouterConfigOptions = {}): CompiledRouterConfig {
   const modelRegistry = new ModelRegistry(config);
+  const loginNames: ReadonlySet<string> = new Set(claudeLoginProviderNames(config));
   const rules = (config.Router.rules ?? []).map((rule) => compileRouterRule(rule, modelRegistry, options, {
     label: `Router rule "${rule.name}"`,
     source: "rule"
-  }));
-  const profileRoutings = compileProfileRoutings(config, modelRegistry, options);
-  const fallbackDiagnostics = fallbackModelDiagnostics(config.Router.fallback, modelRegistry, "default");
+  }, loginNames));
+  const profileRoutings = compileProfileRoutings(config, modelRegistry, options, loginNames);
+  const fallbackDiagnostics = [
+    ...fallbackModelDiagnostics(config.Router.fallback, modelRegistry, "default"),
+    ...claudeLoginFallbackDiagnostics(config.Router.fallback, modelRegistry, loginNames, "Router fallback", "default")
+  ];
   const profileDiagnostics = configuredProfileDiagnostics(config, modelRegistry);
-  const validFallbackModels = config.Router.fallback.models.filter((model) => modelRegistry.isConfigured(model));
+  const validFallbackModels = config.Router.fallback.models.filter((model) => !fallbackDiagnostics.some((diagnostic) => diagnostic.model === model));
   return {
     diagnostics: [
       ...rules.flatMap((rule) => rule.diagnostics),
@@ -69,10 +75,41 @@ export function compileRouterConfig(config: AppConfig, options: CompileRouterCon
   };
 }
 
+function isClaudeLoginTarget(loginNames: ReadonlySet<string>, model: RouteModelRef | undefined): boolean {
+  return model?.kind === "provider" && loginNames.has(model.provider.name);
+}
+
+function claudeLoginTargetMessage(label: string, target: string, effect: string): string {
+  return `${label} names "${target}", which is on a Claude login provider. Only a Claude Code profile in Claude login mode can use that provider, and its requests go there before any routing rule runs, so ${effect}.`;
+}
+
+function claudeLoginFallbackDiagnostics(
+  fallback: RouterFallbackConfig | undefined,
+  modelRegistry: ModelRegistry,
+  loginNames: ReadonlySet<string>,
+  label: string,
+  source: "default" | "profile" | "rule",
+  ruleId?: string
+): RouteDiagnostic[] {
+  if (fallback?.mode !== "model-chain") {
+    return [];
+  }
+  return fallback.models
+    .filter((model) => isClaudeLoginTarget(loginNames, modelRegistry.resolve(model)))
+    .map((model) => ({
+      code: "claude-login-target" as const,
+      message: claudeLoginTargetMessage(label, model, "this fallback target is skipped"),
+      model,
+      ...(ruleId ? { ruleId } : {}),
+      source
+    }));
+}
+
 function compileProfileRoutings(
   config: AppConfig,
   modelRegistry: ModelRegistry,
-  options: CompileRouterConfigOptions
+  options: CompileRouterConfigOptions,
+  loginNames: ReadonlySet<string>
 ): CompiledProfileRoutingConfig[] {
   if (config.profile?.enabled === false) {
     return [];
@@ -93,7 +130,7 @@ function compileProfileRoutings(
         allowScript: false,
         label: `Profile "${profile.name}" route "${rule.name}"`,
         source: "profile"
-      }));
+      }, loginNames));
       return {
         active: true,
         diagnostics: rules.flatMap((rule) => rule.diagnostics),
@@ -121,7 +158,8 @@ function compileRouterRule(
   rule: RouterRule,
   modelRegistry: ModelRegistry,
   options: CompileRouterConfigOptions,
-  diagnostic: { allowScript?: boolean; label: string; source: "profile" | "rule" }
+  diagnostic: { allowScript?: boolean; label: string; source: "profile" | "rule" },
+  loginNames: ReadonlySet<string>
 ): CompiledRouterRule {
   const rewriteResults = routerRuleRewrites(rule).map(compileConfiguredRouteRewrite);
   const rewrites = rewriteResults.flatMap((result) => result.rewrite ? [result.rewrite] : []);
@@ -155,6 +193,14 @@ function compileRouterRule(
         ruleId: rule.id,
         source: diagnostic.source
       });
+    } else if (isClaudeLoginTarget(loginNames, resolved)) {
+      diagnostics.push({
+        code: "claude-login-target",
+        message: claudeLoginTargetMessage(diagnostic.label, modelRewriteValue, "this rule is off"),
+        model: modelRewriteValue,
+        ruleId: rule.id,
+        source: diagnostic.source
+      });
     } else {
       model = resolved;
       if (targetProvider && resolved.kind === "provider" && resolved.provider !== targetProvider) {
@@ -169,9 +215,14 @@ function compileRouterRule(
     }
   }
   diagnostics.push(...fallbackModelDiagnostics(rule.fallback, modelRegistry, diagnostic.source, rule));
+  // A fallback target on a Claude login provider is skipped and reported, and the rule stays on.
+  const skipped = claudeLoginFallbackDiagnostics(rule.fallback, modelRegistry, loginNames, `${diagnostic.label} fallback`, diagnostic.source, rule.id);
   return {
     active: (rule.type === "script" ? Boolean(rule.script) : rule.type === "condition" ? Boolean(rule.condition) : rewrites.length > 0) && diagnostics.length === 0,
-    diagnostics,
+    diagnostics: [...diagnostics, ...skipped],
+    fallback: rule.fallback && skipped.length > 0
+      ? { ...rule.fallback, models: rule.fallback.models.filter((model) => !skipped.some((diagnostic) => diagnostic.model === model)) }
+      : rule.fallback,
     model,
     rewrites,
     rule,
