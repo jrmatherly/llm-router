@@ -3,21 +3,29 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 /**
- * @typedef {{ createdAt: string; id: number; jobs: { conclusion: string | null; name: string }[] }} Run
+ * @typedef {{ createdAt: string; id: number; jobs: { conclusion: string | null; name: string; ranMs?: number }[] }} Run
  * @typedef {{ cleanStreak: number; failed: number; failedRuns: number[]; finished: number }} Rate
  */
 
-/** @param {Run[]} runs */
-export function firstAttemptRates(runs) {
+// The Tests workflow's timeout-minutes. A job that reaches it is reported as cancelled, like one a newer push replaced.
+const defaultJobTimeoutMs = 30 * 60 * 1_000;
+
+/**
+ * @param {Run[]} runs
+ * @param {{ jobTimeoutMs?: number }} [options]
+ */
+export function firstAttemptRates(runs, { jobTimeoutMs = defaultJobTimeoutMs } = {}) {
   /** @type {Map<string, Rate>} */
   const rates = new Map();
   const ordered = [...runs].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   for (const run of ordered) {
     for (const job of run.jobs) {
-      if (job.conclusion !== "success" && job.conclusion !== "failure") continue;
+      const failed = job.conclusion === "failure" || job.conclusion === "timed_out" ||
+        (job.conclusion === "cancelled" && (job.ranMs ?? 0) >= jobTimeoutMs);
+      if (job.conclusion !== "success" && !failed) continue;
       const rate = rates.get(job.name) ?? { cleanStreak: 0, failed: 0, failedRuns: [], finished: 0 };
       rate.finished += 1;
-      if (job.conclusion === "failure") {
+      if (failed) {
         rate.failed += 1;
         rate.failedRuns.push(run.id);
         rate.cleanStreak = 0;
@@ -68,6 +76,10 @@ function main(argv) {
   if (!values.repo || !values.since) {
     throw new Error("usage: node scripts/ci-first-attempts.mjs --repo=<owner/name> --since=<ISO time> [--event=pull_request|push] [--candidate=<job name> --baseline=<job name> --min-runs=<n>]");
   }
+  const minRuns = Number(values["min-runs"] ?? 1);
+  if (values.candidate && (!values.baseline || !Number.isInteger(minRuns) || minRuns < 1)) {
+    throw new Error("--candidate needs --baseline=<job name>, and --min-runs must be a whole number of 1 or more");
+  }
   const event = values.event ? `&event=${encodeURIComponent(values.event)}` : "";
   const pages = ghApi(`repos/${values.repo}/actions/workflows/test.yml/runs?per_page=100&created=${encodeURIComponent(`>=${values.since}`)}${event}`, true);
   /** @type {Run[]} */
@@ -76,7 +88,11 @@ function main(argv) {
     .map((run) => ({
       createdAt: run.created_at,
       id: run.id,
-      jobs: ghApi(`repos/${values.repo}/actions/runs/${run.id}/attempts/1/jobs?per_page=100`).jobs.map((job) => ({ conclusion: job.conclusion, name: job.name }))
+      jobs: ghApi(`repos/${values.repo}/actions/runs/${run.id}/attempts/1/jobs?per_page=100`).jobs.map((job) => ({
+        conclusion: job.conclusion,
+        name: job.name,
+        ranMs: Date.parse(job.completed_at) - Date.parse(job.started_at)
+      }))
     }));
   console.log(`${runs.length} Tests runs`);
   const rates = firstAttemptRates(runs);
@@ -86,7 +102,7 @@ function main(argv) {
     console.log(`${name}: failed ${rate.failed} of ${rate.finished}, clean streak ${rate.cleanStreak}${failedRuns}`);
   }
   if (values.candidate) {
-    const verdict = gateVerdict(rates, { baseline: values.baseline ?? "", candidate: values.candidate, minRuns: Number(values["min-runs"] ?? 0) });
+    const verdict = gateVerdict(rates, { baseline: values.baseline ?? "", candidate: values.candidate, minRuns });
     console.log(`${verdict.pass ? "PASS" : "FAIL"}: ${verdict.reason}`);
     process.exitCode = verdict.pass ? 0 : 1;
   }
