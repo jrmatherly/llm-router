@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { GatewayProviderConfig } from "@llmr/core/contracts/app.ts";
+import type { GatewayProviderConfig, RouterRuleRewriteOperation } from "@llmr/core/contracts/app.ts";
 import { AddRoutingRuleDialog, RouterFallbackControl, RoutingView } from "@llmr/ui/pages/home/components/routing.tsx";
 import { ToolHubSettingsPage } from "@llmr/ui/pages/home/components/settings.tsx";
 import { VirtualModelDialog } from "@llmr/ui/pages/home/components/virtual-models.tsx";
@@ -56,14 +56,22 @@ test("the fallback picker leaves the Claude login provider out", () => {
 });
 
 test("a typed model rewrite that names the Claude login provider is warned about", () => {
-  const dialog = (value: string, { key = "request.body.model", operation = "set", plugins = providerPlugins }: { key?: string; operation?: "delete" | "set"; plugins?: unknown[] } = {}) => {
+  const dialog = (value: string, { key = "request.body.model", list = providers, operation = "set", plugins = providerPlugins }: { key?: string; list?: GatewayProviderConfig[]; operation?: RouterRuleRewriteOperation; plugins?: unknown[] } = {}) => {
     const draft = createRoutingRuleDraft();
     return renderToStaticMarkup(
-      <AddRoutingRuleDialog canSubmit draft={{ ...draft, rewrites: [{ ...draft.rewrites[0], key, operation, value }] }} mode="add" onChange={() => undefined} onClose={() => undefined} onSubmit={() => undefined} providerPlugins={plugins} providers={providers} />
+      <AddRoutingRuleDialog canSubmit draft={{ ...draft, rewrites: [{ ...draft.rewrites[0], key, operation, value }] }} mode="add" onChange={() => undefined} onClose={() => undefined} onSubmit={() => undefined} providerPlugins={plugins} providers={list} />
     );
   };
   assert.match(dialog("Claude Code API/claude-sonnet-5"), warning);
   assert.match(dialog("claude code api,claude-sonnet-5"), warning);
+  assert.match(dialog("Claude Code API /claude-sonnet-5"), warning);
+  const renamed = [{ ...providers[0], name: "Work Login" }, providers[1]];
+  assert.match(
+    dialog("work login/claude-sonnet-5", { list: renamed, plugins: [{ ...providerPlugins[0], providerName: "Work Login" }] }),
+    /This rule sends requests to a Work Login model, and each one is refused\./
+  );
+  assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { operation: "array-remove" }), warning);
+  assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { operation: "array-append" }), warning);
   assert.doesNotMatch(dialog("Fixture/first-model"), warning);
   assert.doesNotMatch(dialog("Fixture/claude code api/x"), warning);
   assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { key: "request.body.metadata" }), warning);

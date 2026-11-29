@@ -211,17 +211,26 @@ export function createRouteModelOptions(providers: GatewayProviderConfig[], prov
   });
 }
 
-export function routingRewritesNameClaudeLogin(
+export function routingRewriteClaudeLoginProviderName(
   rewrites: Array<Pick<RoutingRewriteDraftRow, "key" | "operation" | "value">>,
   providers: GatewayProviderConfig[],
   providerPlugins: unknown[] | undefined
-): boolean {
-  const names = providers.filter((provider) => isClaudeLoginProvider(provider, providerPlugins)).map((provider) => `${provider.name.toLowerCase()}/`);
-  return rewrites.some((rewrite) =>
-    rewrite.operation !== "delete" &&
-    rewrite.key.trim() === "request.body.model" &&
-    names.some((name) => normalizeProviderModelSelector(rewrite.value).toLowerCase().startsWith(name))
-  );
+): string | undefined {
+  const loginProviders = providers.filter((provider) => isClaudeLoginProvider(provider, providerPlugins));
+  for (const rewrite of rewrites) {
+    // Core takes the routed model only from a "set" (effectiveBodyModelRewriteValue); the array operations leave no model string.
+    if (rewrite.operation !== "set" || rewrite.key.trim() !== "request.body.model") {
+      continue;
+    }
+    const selector = normalizeProviderModelSelector(rewrite.value);
+    const separator = selector.indexOf("/");
+    const providerName = selector.slice(0, separator).trim().toLowerCase();
+    const match = separator > 0 && selector.slice(separator + 1).trim() ? loginProviders.find((provider) => provider.name.toLowerCase() === providerName) : undefined;
+    if (match) {
+      return match.name;
+    }
+  }
+  return undefined;
 }
 
 export function routeTargetOptions(modelOptions: Array<{ label: string; value: string }>, value: string): Array<{ label: string; value: string }> {

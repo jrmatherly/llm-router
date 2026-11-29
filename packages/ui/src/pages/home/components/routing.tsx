@@ -8,7 +8,7 @@ import {
   ExternalLink, FolderOpen, motion, normalizeRouteScriptSampleRequest, normalizeRouterFallbackConfig, openExternalUrl, Pencil, Plus, Route, RouterFallbackConfig,
   RouterFallbackMode, routerConditionSourceOptions, routerFallbackModeOptions, RouterRule, routerRewriteOperationOptions, routerRuleOperatorOptions,
   routerRuleTypeOptions,
-  RouteTargetControl, routingRewritesNameClaudeLogin, routingRuleRowMatchesQuery, Search, SelectControl, Toggle,
+  RouteTargetControl, routingRewriteClaudeLoginProviderName, routingRuleRowMatchesQuery, Search, SelectControl, Toggle,
   Textarea, Trash2, uniqueStrings, useMemo, useRef, useState, X
 } from "../shared/index";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -393,6 +393,7 @@ export function AddRoutingRuleDialog({
       : routerRuleTypeOptions;
   const [scriptBusy, setScriptBusy] = useState<"submit" | "test" | "validate">();
   const [scriptMessage, setScriptMessage] = useState<{ ok: boolean; text: string }>();
+  const claudeLoginTarget = routingRewriteClaudeLoginProviderName(draft.rewrites, providers, providerPlugins);
   const scriptFileInputRef = useRef<HTMLInputElement>(null);
   const [scriptSample, setScriptSample] = useState(`{
   "headers": {
@@ -682,8 +683,8 @@ export function AddRoutingRuleDialog({
                     </Button>
                   </div>
                 ))}
-                {routingRewritesNameClaudeLogin(draft.rewrites, providers, providerPlugins) ? (
-                  <p className="text-xs text-muted-foreground">This rule sends requests to a Claude Code API model, and each one is refused. Only a Claude Code profile with Sign in with my Claude login on can use that provider, and its requests go there before any routing rule runs.</p>
+                {claudeLoginTarget ? (
+                  <p className="text-xs text-muted-foreground">This rule sends requests to a {claudeLoginTarget} model, and each one is refused. Only a Claude Code profile with Sign in with my Claude login on can use that provider, and its requests go there before any routing rule runs.</p>
                 ) : null}
                 <Button onClick={addRewrite} type="button" variant="outline">
                   <Plus className="h-4 w-4" />
