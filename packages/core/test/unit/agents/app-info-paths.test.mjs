@@ -60,7 +60,10 @@ test("#1776 Windows apps in standard locations are found without starting PowerS
 });
 
 const chatgptOptions = { appDirs: ["ChatGPT"], exeNames: ["ChatGPT.exe"], packageKeywords: ["chatgpt"], vendorDirs: ["OpenAI"], whereNames: ["ChatGPT"] };
-const appPathNames = ["CLAUDE_APP_PATH", "LLMR_CLAUDE_APP_PATH", "LLMR_OPENCODE_APP_PATH", "OPENCODE_APP_PATH"];
+const appPathNames = [
+  "CLAUDE_APP_PATH", "LLMR_CLAUDE_APP_PATH", "LLMR_OPENCODE_APP_PATH", "OPENCODE_APP_PATH",
+  "APPDATA", "LOCALAPPDATA", "ProgramFiles", "PROGRAMFILES", "ProgramFiles(x86)", "PROGRAMFILES(X86)", "ProgramW6432", "PROGRAMW6432"
+];
 
 function stubWindows(t) {
   resetWindowsAppxPackagesForTest();
