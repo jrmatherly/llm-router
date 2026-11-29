@@ -977,6 +977,10 @@ export function isClaudeLoginProvider(provider: GatewayProviderConfig, providerP
   });
 }
 
+export function withoutClaudeLoginProviders(providers: GatewayProviderConfig[], providerPlugins: unknown[] | undefined): GatewayProviderConfig[] {
+  return providers.filter((provider) => !isClaudeLoginProvider(provider, providerPlugins));
+}
+
 export function providerNameSlug(value: string): string {
   return value
     .trim()

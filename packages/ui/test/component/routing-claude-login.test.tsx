@@ -3,7 +3,9 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GatewayProviderConfig } from "@llmr/core/contracts/app.ts";
 import { AddRoutingRuleDialog, RouterFallbackControl } from "@llmr/ui/pages/home/components/routing.tsx";
-import { createRouteModelOptions, createRoutingRuleDraft } from "@llmr/ui/pages/home/shared/providers.ts";
+import { ToolHubSettingsPage } from "@llmr/ui/pages/home/components/settings.tsx";
+import { appCopy } from "@llmr/ui/pages/home/shared/i18n.tsx";
+import { createRouteModelOptions, createRoutingRuleDraft, withoutClaudeLoginProviders } from "@llmr/ui/pages/home/shared/providers.ts";
 import { createVirtualModelDraft } from "@llmr/ui/pages/home/shared/virtual-models.ts";
 import { appConfigFixture } from "../fixtures/index.ts";
 
@@ -42,4 +44,14 @@ test("a typed model rewrite that names the Claude login provider is warned about
   assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { key: "request.body.metadata" }), warning);
   assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { operation: "delete" }), warning);
   assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { plugins: [] }), warning);
+});
+
+test("the ToolHub resolver model picker is fed no Claude login provider, and a saved model of one stays on show", () => {
+  assert.deepEqual(withoutClaudeLoginProviders(providers, providerPlugins).map((provider) => provider.name), ["Fixture"]);
+  assert.deepEqual(withoutClaudeLoginProviders(providers, []).map((provider) => provider.name), ["Claude Code API", "Fixture"]);
+  const toolHub = { browserAutomation: false, enabled: true, llm: { apiKey: "llmr-local-agent-login", baseUrl: "", model: "claude-sonnet-5" }, maxTools: 10, mcpServers: [], requestTimeoutMs: 60000 };
+  const page = renderToStaticMarkup(
+    <ToolHubSettingsPage copy={appCopy} onChange={() => undefined} providerPlugins={providerPlugins} providers={providers} toolHub={toolHub} />
+  );
+  assert.match(page, /Claude Code API\/claude-sonnet-5/);
 });
