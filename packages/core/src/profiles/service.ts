@@ -4237,7 +4237,8 @@ function writeGivenBackMarker(file: string): void {
     const recordFile = codexWrittenRecordFile(file);
     mkdirSync(path.dirname(recordFile), { recursive: true });
     writeFileAtomic(recordFile, `${JSON.stringify({ file: recordFileKey(file), givenBack: true }, null, 2)}\n`, { mode: privateFileMode });
-  } catch {
+  } catch (error) {
+    console.error(`Failed to mark ${resolveUserPath(file)} as given back: ${formatError(error)}`);
     // The restore has already happened. Without the mark a later deletion is unexplained, and the original comes back.
     clearCodexWrittenRecord(file);
   }
@@ -4362,11 +4363,11 @@ function leaveDeleted(file: string, snapshot: { file: string } | undefined): Res
   const stateDir = path.dirname(codexWrittenRecordFile(file));
   // V-17's copy: the newest backup that holds something of the user's, the one this restore would have written back. Older ones would only push earlier safety copies out of the last three.
   if (snapshot && snapshot.file !== original) {
-    saveRemovedConfigCopy(stateDir, file, readFileSync(snapshot.file, "utf8"));
+    saveRemovedConfigCopy(stateDir, file, readFileSync(snapshot.file, "utf8"), { unlessNewest: true });
   }
   if (existsSync(original)) {
     // Under its own name, so the limit of three counts it apart from the later copies of the file, which would otherwise push it out.
-    saveRemovedConfigCopy(stateDir, original, readFileSync(original, "utf8"));
+    saveRemovedConfigCopy(stateDir, original, readFileSync(original, "utf8"), { unlessNewest: true });
   }
   // Only after the copies are saved, so a failed save leaves the restore to run again.
   for (const copy of [...backupFiles(file), original]) {

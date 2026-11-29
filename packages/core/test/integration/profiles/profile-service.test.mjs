@@ -9265,3 +9265,74 @@ test("the copy of a backup beside a config the user deleted is saved with the fi
     assert.equal(names.filter((name) => name.startsWith(`${path.basename(file)}.llmr-original.llmr-backup-`)).length, 1);
   }, { original: themeOriginal });
 });
+
+test("a deleted config whose backups cannot be removed keeps the copy of what a strip gave back over repeated passes", { skip: modeTestSkip }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    for (let edit = 0; edit < 3; edit += 1) {
+      writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), [`setting${edit}`]: edit }, null, 2)}\n`);
+      apply({ model: `model-${edit}` });
+    }
+    writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), onlyHere: true }, null, 2)}\n`);
+    assert.match(restore().message, /your own settings were kept/);
+    const before = safetyCopies(file);
+    rmSync(file);
+    chmodSync(root, 0o500);
+    try {
+      for (let pass = 0; pass < 3; pass += 1) {
+        assert.equal(restore().ok, false);
+      }
+    } finally {
+      chmodSync(root, 0o700);
+    }
+    const holdsOnlyHere = () => safetyCopies(file).filter((copy) => readFileSync(copy, "utf8").includes("\"onlyHere\": true")).length;
+    assert.equal(holdsOnlyHere(), 1, "the copy of what the strip gave back is still there");
+    assert.equal(safetyCopies(file).filter((copy) => !before.includes(copy)).length, 2, "one copy of the backup and one of the original, however many passes failed");
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false);
+    assert.deepEqual(readdirSync(root), []);
+    assert.equal(holdsOnlyHere(), 1);
+  }, { original: themeOriginal });
+});
+
+test("a deleted config whose original cannot be read saves its backup's copy once over repeated passes", { skip: modeTestSkip }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    addProviderJsonMcp(file);
+    apply({ model: "other-model" });
+    restore();
+    const held = readdirSync(root).filter((entry) => entry.includes(".llmr-")).map((entry) => readFileSync(path.join(root, entry), "utf8"));
+    const before = safetyCopies(file);
+    rmSync(file);
+    chmodSync(`${file}.llmr-original`, 0o000);
+    try {
+      for (let pass = 0; pass < 3; pass += 1) {
+        assert.equal(restore().ok, false);
+      }
+    } finally {
+      chmodSync(`${file}.llmr-original`, 0o600);
+    }
+    assert.equal(restore().ok, true);
+    assert.deepEqual(readdirSync(root), []);
+    const copies = safetyCopies(file).filter((copy) => !before.includes(copy)).map((copy) => readFileSync(copy, "utf8"));
+    assert.deepEqual(copies.sort(), held.sort(), "one copy of the backup and one of the original");
+  }, { original: userOpenCodeOriginal });
+});
+
+test("a restore that cannot write the given-back mark says so in the log", { skip: modeTestSkip }, async (t) => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    const stateDir = path.dirname(codexWrittenRecordFile(file));
+    const errors = [];
+    t.mock.method(console, "error", (...args) => errors.push(args.join(" ")));
+    chmodSync(stateDir, 0o500);
+    try {
+      assert.equal(restore().ok, true);
+    } finally {
+      chmodSync(stateDir, 0o700);
+    }
+    assert.equal(errors.length, 1, errors.join("\n"));
+    assert.match(errors[0], /^Failed to mark .* as given back: .*EACCES/);
+    assert.equal(errors[0].includes(path.basename(file)), true);
+  }, { original: themeOriginal });
+});
