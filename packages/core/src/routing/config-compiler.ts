@@ -217,7 +217,7 @@ function compileRouterRule(
     }
   }
   diagnostics.push(...fallbackModelDiagnostics(rule.fallback, modelRegistry, diagnostic.source, rule));
-  // A fallback target on a Claude login provider is skipped and reported, and the rule stays on.
+  // Kept out of diagnostics, which would turn the rule off; a skipped fallback target leaves the rule on.
   const skipped = claudeLoginFallbackDiagnostics(rule.fallback, modelRegistry, loginNames, `${diagnostic.label} fallback`, diagnostic.source, rule.id);
   return {
     active: (rule.type === "script" ? Boolean(rule.script) : rule.type === "condition" ? Boolean(rule.condition) : rewrites.length > 0) && diagnostics.length === 0,

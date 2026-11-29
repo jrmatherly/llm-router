@@ -73,7 +73,7 @@ test("a rule that sends requests to the Claude login provider is off, however th
   assert.deepEqual(loginDiagnostics(header).map(({ model }) => model), ["native"]);
 });
 
-test("a rule to another provider still applies, and so does one to the same provider once it is no Claude login provider", async () => {
+test("a rule to another provider still applies, and so does one to the same provider once the provider is no longer bound to the Claude login plugin", async () => {
   const other = await route(loginConfig((config) => { config.Router.rules = [rule("Provider/spare")]; }));
   assert.equal(other.model, "Provider/spare");
   assert.deepEqual(other.diagnostics, []);
@@ -111,9 +111,19 @@ test("a rule's own fallback chain loses its Claude login targets and the rule st
 });
 
 test("a profile's route to the Claude login provider is off", async () => {
-  const decision = await route(loginConfig((config) => {
-    config.profile = { enabled: true, profiles: [{ agent: "codex", enabled: true, id: "cx", model: "", name: "cx", routing: { enabled: true, rules: [rule(loginTarget)] }, scope: "global" }] };
-  }));
+  const profileConfig = (target) => loginConfig((config) => {
+    config.profile = { enabled: true, profiles: [{ agent: "codex", enabled: true, id: "cx", model: "", name: "cx", routing: { enabled: true, rules: [rule(target)] }, scope: "global" }] };
+  });
+  const routeAsProfile = async (config) => (await new LLMRouterPlugin(config).routeRequest({
+    body: { messages: [], model: "Provider/native" },
+    headers: { "x-auth-api-key-id": "profile:cx" },
+    method: "POST",
+    url: "/v1/messages"
+  })).decision;
+  assert.equal((await routeAsProfile(profileConfig("Provider/spare"))).model, "Provider/spare", "the request matches the profile's route");
+  const decision = await routeAsProfile(profileConfig(loginTarget));
+  assert.equal(decision.model, "Provider/native");
+  assert.equal(decision.reason, "default");
   assert.deepEqual(loginDiagnostics(decision).map(({ ruleId, source }) => ({ ruleId, source })), [{ ruleId: "to-target", source: "profile" }]);
   assert.match(loginDiagnostics(decision)[0].message, /^Profile "cx" route "To target" names /);
 });
@@ -175,7 +185,7 @@ test("a script rule's result that names the Claude login provider is not applied
   assert.deepEqual(testedDrop.diagnostics.map((diagnostic) => diagnostic.code), ["claude-login-target"]);
 });
 
-test("the Routing page is given the compile's diagnostics, whatever their code", () => {
+test("routeDiagnostics returns the compile's diagnostics, whatever their code", () => {
   const diagnostics = gatewayService.routeDiagnostics(loginConfig((config) => {
     config.Router.rules = [rule("claude-code-api/claude-sonnet-5"), rule("Provider/missing", { id: "to-missing", name: "To missing" })];
     config.Router.fallback = chain(loginTarget);
