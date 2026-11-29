@@ -23,13 +23,13 @@ async function usageStoreWithRows(prefix, rows) {
   const database = await store.getDatabase();
   const insert = database.prepare(`
     INSERT INTO usage_events (created_at, request_id, client, method, path, model, logical_model, provider, status_code, duration_ms,
-      input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, cost_usd, cost_source)
-    VALUES (?, ?, 'test', 'POST', '/v1/messages', ?, ?, 'alpha', 200, 1, ?, ?, ?, ?, ?, ?, ?)
+      input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, cost_usd, cost_source, service_tier)
+    VALUES (?, ?, 'test', 'POST', '/v1/messages', ?, ?, 'alpha', 200, 1, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   rows.forEach((row, index) => {
     const tokens = { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0, ...row.tokens };
     insert.run(new Date(Date.now() - index).toISOString(), `row-${index}`, row.model ?? `model-${index}`, row.model ?? `model-${index}`,
-      tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite, tokens.total, row.costUsd ?? null, row.costSource);
+      tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite, tokens.total, row.costUsd ?? null, row.costSource, row.serviceTier ?? "");
   });
   return { dir, store };
 }
@@ -41,24 +41,26 @@ test("the SQL totals and the per-request rows give every stored source, cost and
   for (const costSource of sources) {
     for (const costUsd of costs) {
       for (const tokens of tokenShapes) {
-        const { dir, store } = await usageStoreWithRows("llmr-usage-basis-matrix-test-", [{ costSource, costUsd, tokens }]);
-        try {
-          const stats = await store.getStats("24h", { includeProxy: true });
-          const label = JSON.stringify({ costSource, costUsd, tokens });
-          const billableTokens = Math.max((tokens.input ?? 0) + (tokens.output ?? 0) + (tokens.cacheRead ?? 0) + (tokens.cacheWrite ?? 0), tokens.total ?? 0);
-          const basis = costBasisFor({ billableTokens, costSource, costUsd });
-          const expected = {
-            estimatedCostUsd: basis === "estimate" ? costUsd : 0,
-            pricedRequestCount: basis !== undefined && basis !== "unknown" ? 1 : 0,
-            unpricedRequestCount: basis === "unknown" ? 1 : 0
-          };
-          assert.deepEqual(costFields(stats.totals), expected, `SQL totals ${label}`);
-          assert.deepEqual(costFields(stats.recentRequests[0]), expected, `recent request ${label}`);
-          assert.deepEqual(costFields(stats.series.at(-1)), expected, `series point ${label}`);
-          assert.deepEqual(costFields(stats.models[0]), expected, `model row ${label}`);
-          assert.deepEqual(costFields(stats.clientModels[0]), expected, `client row ${label}`);
-          assert.deepEqual(costFields(stats.providerModels[0]), expected, `provider row ${label}`);
-        } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+        for (const serviceTier of ["", "priority"]) {
+          const { dir, store } = await usageStoreWithRows("llmr-usage-basis-matrix-test-", [{ costSource, costUsd, serviceTier, tokens }]);
+          try {
+            const stats = await store.getStats("24h", { includeProxy: true });
+            const label = JSON.stringify({ costSource, costUsd, serviceTier, tokens });
+            const billableTokens = Math.max((tokens.input ?? 0) + (tokens.output ?? 0) + (tokens.cacheRead ?? 0) + (tokens.cacheWrite ?? 0), tokens.total ?? 0);
+            const basis = costBasisFor({ billableTokens, costSource, costUsd, serviceTier });
+            const expected = {
+              estimatedCostUsd: basis === "estimate" ? costUsd : 0,
+              pricedRequestCount: basis !== undefined && basis !== "unknown" ? 1 : 0,
+              unpricedRequestCount: basis === "unknown" ? 1 : 0
+            };
+            assert.deepEqual(costFields(stats.totals), expected, `SQL totals ${label}`);
+            assert.deepEqual(costFields(stats.recentRequests[0]), expected, `recent request ${label}`);
+            assert.deepEqual(costFields(stats.series.at(-1)), expected, `series point ${label}`);
+            assert.deepEqual(costFields(stats.models[0]), expected, `model row ${label}`);
+            assert.deepEqual(costFields(stats.clientModels[0]), expected, `client row ${label}`);
+            assert.deepEqual(costFields(stats.providerModels[0]), expected, `provider row ${label}`);
+          } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+        }
       }
     }
   }
@@ -264,4 +266,18 @@ test("a cost of exactly zero that is not the user's own is listed, not an estima
   assert.equal(costBasisFor({ billableTokens: 10, costSource: "gateway_billing", costUsd: 0.5 }), "estimate");
   assert.equal(costBasisFor({ billableTokens: 10, costSource: "custom", costUsd: 0 }), "user");
   assert.equal(costBasisFor({ billableTokens: 0, costSource: "gateway_billing", costUsd: 0 }), undefined);
+});
+
+test("a listed cost on a request that ran on a separately priced tier is an estimate, and a user's price is not", () => {
+  const row = { billableTokens: 10, costUsd: 0.5 };
+  assert.equal(costBasisFor({ ...row, costSource: "models.dev", serviceTier: "fast" }), "estimate");
+  assert.equal(costBasisFor({ ...row, costSource: "models.dev", serviceTier: "" }), "listed");
+  assert.equal(costBasisFor({ ...row, costSource: "models.dev" }), "listed");
+  assert.equal(costBasisFor({ ...row, costSource: "custom", serviceTier: "fast" }), "user");
+  assert.equal(costBasisFor({ billableTokens: 10, costSource: "", costUsd: undefined, serviceTier: "fast" }), "unknown");
+});
+
+test("a listed free request that ran on a separately priced tier stays listed at zero, with no tilde", () => {
+  assert.equal(costBasisFor({ billableTokens: 10, costSource: "listed-free", costUsd: 0, serviceTier: "fast" }), "listed");
+  assert.equal(costBasisFor({ billableTokens: 10, costSource: "models.dev", costUsd: 0, serviceTier: "priority" }), "listed");
 });

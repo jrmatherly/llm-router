@@ -1019,7 +1019,8 @@ function toStoredUsageEvent(row: Record<string, SqlValue>): StoredUsageEvent {
     costBasis: costBasisFor({
       billableTokens: Math.max(inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens, normalizeCount(row.total_tokens)),
       costSource,
-      costUsd: row.cost_usd === null || row.cost_usd === undefined ? undefined : normalizeCost(row.cost_usd)
+      costUsd: row.cost_usd === null || row.cost_usd === undefined ? undefined : normalizeCost(row.cost_usd),
+      serviceTier: String(row.service_tier ?? "")
     }),
     costSource,
     costUsd: normalizeCost(row.cost_usd),
@@ -1045,7 +1046,7 @@ const usageTotalsSelect = `
             COUNT(*) AS request_count,
             COALESCE(SUM(CASE
               WHEN cost_usd IS NOT NULL AND (${billableTokensSql} > 0 OR cost_usd > 0)
-                AND cost_source NOT IN (${["custom", ...listedCostSources].map((source) => `'${source}'`).join(", ")})
+                AND (cost_source NOT IN (${["custom", ...listedCostSources].map((source) => `'${source}'`).join(", ")}) OR (service_tier <> '' AND cost_source <> 'custom'))
               THEN cost_usd ELSE 0
             END), 0) AS estimated_cost_usd,
             COALESCE(SUM(CASE WHEN cost_usd IS NOT NULL AND (${billableTokensSql} > 0 OR cost_usd > 0) THEN 1 ELSE 0 END), 0) AS priced_request_count,

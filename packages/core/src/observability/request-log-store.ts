@@ -5339,7 +5339,8 @@ function toRequestLogEntry(row: Record<string, SqlValue>): StoredRequestLogEntry
   const costBasis = costBasisFor({
     billableTokens: normalizeCount(row.input_tokens) + outputTokens + normalizeCount(row.cache_read_tokens) + normalizeCount(row.cache_write_tokens),
     costSource,
-    costUsd
+    costUsd,
+    serviceTier: String(row.service_tier ?? "")
   });
   const streamMetrics = parseStoredStreamMetrics(row.stream_metrics_json);
   const outputTokensPerSecond = streamMetrics?.sampleStatus === "complete" &&
