@@ -8242,6 +8242,14 @@ test("opening a Codex profile whose apply was refused reports the refusal", { sk
   });
 });
 
+test("a Codex apply over a config that cannot be read reports it and does not throw", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-codex"], async ({ config }) => {
+    const codex = (await applyProfileConfig(config)).clients.find((client) => client.client === "codex");
+    assert.equal(codex?.ok, false);
+    assert.match(codex.message, /EISDIR/);
+  }, ({ codexDir }) => mkdirSync(path.join(codexDir, "config.toml"), { recursive: true }), { applied: false, parseAfter: false });
+});
+
 test("a config 9.1.0 already doubled is refused on the next apply, and the switch-off removes LLMR's table", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, config }) => {
     const doubled = `model_providers.llm-router.name = "Mine"\n${readFileSync(codexConfigFile, "utf8")}`;
@@ -8255,6 +8263,7 @@ test("a config 9.1.0 already doubled is refused on the next apply, and the switc
     const restored = readFileSync(codexConfigFile, "utf8");
     assert.doesNotMatch(restored, /\[model_providers\.llm-router\]/);
     assert.doesNotMatch(restored, /llmr-profile-/);
+    assert.equal(countOf(restored, 'model_providers.llm-router.name = "Mine"\n'), 1);
   }, plantCodexOriginal(), { parseAfter: false });
 });
 

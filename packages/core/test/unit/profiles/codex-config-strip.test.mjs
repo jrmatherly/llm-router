@@ -725,3 +725,12 @@ test("a provider id that only starts with LLMR's id is another table", () => {
   assert.equal(removeCodexProviderTable(others, "llm-router"), others);
   assert.equal(readCodexDisplacedConfig(others, ["llm-router"]).providerTables, undefined);
 });
+
+test("a marker after a blank line inside LLMR's table does not keep the blank lines below it", () => {
+  const content = [
+    "approval_policy = \"never\"", "",
+    managedProviderStart, "[model_providers.llm-router]", "name = \"LLM Router\"", "experimental_bearer_token = \"llmr-profile-TEST\"", "",
+    managedProviderEnd, "", "[projects.\"/tmp/own\"]", "trust_level = \"trusted\"", ""
+  ].join("\n");
+  assert.equal(strip(content), "approval_policy = \"never\"\n\n[projects.\"/tmp/own\"]\ntrust_level = \"trusted\"\n");
+});
