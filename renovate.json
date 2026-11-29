@@ -134,6 +134,12 @@
       "matchManagers": ["docker-compose"],
       "matchPackageNames": ["ghcr.io/dexidp/dex"],
       "minimumReleaseAge": null
+    },
+    {
+      "description": "No CI job starts the harness, so a major of one of its images would arrive green. It waits on the dashboard, issue 188, until its box is ticked, and is merged after a harness run.",
+      "matchManagers": ["docker-compose"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
     }
   ]
 }
