@@ -146,3 +146,12 @@ test("an expanded Logs row names the gateway user by e-mail, then by id, and has
   assert.equal(metric(html({ forwardedUserId: "user-1" }), "Gateway user"), "user-1");
   assert.doesNotMatch(html({}), /Gateway user/);
 });
+
+test("a request that ran on a separately priced tier says its cost is at the standard rate", () => {
+  assert.equal(priceSourceLabel("models.dev", "estimate", "fast"), "models.dev list price, at the standard rate. This request ran as fast.");
+  assert.equal(priceSourceLabel("models.dev", "listed", undefined), "models.dev list price");
+  assert.equal(priceSourceLabel("custom", "user", "fast"), "Your price");
+  const html = renderToStaticMarkup(<LogExpandedDetails entry={{ ...logEntry, costBasis: "estimate", costSource: "litellm", costUsd: 0.5, serviceTier: "priority" }} />);
+  assert.match(html, /~\$0\.50/);
+  assert.match(html, /LiteLLM list price, at the standard rate\. This request ran as priority\./);
+});
