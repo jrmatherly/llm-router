@@ -59,6 +59,7 @@ test("#1776 Windows apps in standard locations are found without starting PowerS
   assert.equal(spawn.mock.callCount(), 0);
 });
 
+const appDataAtLoad = process.env.APPDATA;
 const chatgptOptions = { appDirs: ["ChatGPT"], exeNames: ["ChatGPT.exe"], packageKeywords: ["chatgpt"], vendorDirs: ["OpenAI"], whereNames: ["ChatGPT"] };
 const appPathNames = [
   "CLAUDE_APP_PATH", "LLMR_CLAUDE_APP_PATH", "LLMR_OPENCODE_APP_PATH", "OPENCODE_APP_PATH",
@@ -201,9 +202,7 @@ test("a package list older than 30 seconds is reloaded, and the old list answers
 
 test("a matching Start Menu shortcut is read with one PowerShell run that has a timeout", (t) => {
   stubWindows(t);
-  const previousAppData = process.env.APPDATA;
   process.env.APPDATA = path.join(os.tmpdir(), "llmr-appdata");
-  t.after(() => restoreEnv("APPDATA", previousAppData));
   const programs = path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs");
   t.mock.method(fs, "statSync", () => ({ isDirectory: () => false, isFile: () => false }));
   t.mock.method(fs, "readdirSync", (dir, options) => options?.recursive && dir === programs ? ["Apps/ChatGPT.lnk", "Apps/Other.lnk"] : []);
@@ -251,7 +250,6 @@ test("on Windows, the targets of two matching shortcuts are both read", { skip: 
 test("a shortcut is still found when a folder beside it cannot be read", { skip: (process.platform === "win32" || process.getuid?.() === 0) && "chmod cannot make a folder unreadable on Windows or for root" }, (t) => {
   stubWindows(t);
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), "llmr-appdata-"));
-  const previousAppData = process.env.APPDATA;
   process.env.APPDATA = appData;
   const programs = path.join(appData, "Microsoft", "Windows", "Start Menu", "Programs");
   const locked = path.join(programs, "Locked");
@@ -262,7 +260,6 @@ test("a shortcut is still found when a folder beside it cannot be read", { skip:
   t.after(() => {
     fs.chmodSync(locked, 0o700);
     fs.rmSync(appData, { force: true, recursive: true });
-    restoreEnv("APPDATA", previousAppData);
   });
   const spawnSync = t.mock.method(childProcess, "spawnSync", () => ({ status: 0, stdout: "" }));
   mockPackageList(t, () => {});
@@ -293,4 +290,8 @@ test("a launch waits for the package list only when the first look finds nothing
   execFile.mock.resetCalls();
   assert.deepEqual(await findAfterAppxLoad(() => ({ executable: "found at once" })), { executable: "found at once" });
   assert.equal(execFile.mock.callCount(), 0);
+});
+
+test("the Windows discovery tests leave APPDATA as they found it", () => {
+  assert.equal(process.env.APPDATA, appDataAtLoad);
 });
