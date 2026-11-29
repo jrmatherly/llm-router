@@ -80,3 +80,14 @@ test("the ToolHub resolver model picker is fed no Claude login provider, and a s
   );
   assert.match(page, /Claude Code API\/claude-sonnet-5/);
 });
+
+test("the ToolHub page hands its model picker the filtered list, so a saved login model shows its raw id, not its display name", () => {
+  const toolHub = { browserAutomation: false, enabled: true, llm: { apiKey: "llmr-local-agent-login", baseUrl: "", model: "claude-sonnet-5" }, maxTools: 10, mcpServers: [], requestTimeoutMs: 60000 };
+  // The closed selector shows a model's display name only when its provider is in the list it was handed.
+  const named = [{ ...providers[0], modelDisplayNames: { "claude-sonnet-5": "Login Sonnet" } }, providers[1]];
+  const page = renderToStaticMarkup(
+    <ToolHubSettingsPage copy={appCopy} onChange={() => undefined} providerPlugins={providerPlugins} providers={named} toolHub={toolHub} />
+  );
+  assert.match(page, /Claude Code API\/claude-sonnet-5/);
+  assert.doesNotMatch(page, /Login Sonnet/);
+});
