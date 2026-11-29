@@ -8202,6 +8202,26 @@ test("a Codex apply is refused over a headerless provider whose id needs quotes"
   }, plantCodexOriginal(original), { applied: false, configure: withCodexProviderId("my.router") });
 });
 
+test("a Codex apply is refused over a provider of LLMR's id written as an array of tables", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = `[[model_providers.llm-router]]\nname = "Mine"\nbase_url = "http://127.0.0.1:9/v1"\n`;
+  await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, codexDir, config }) => {
+    const codex = (await applyProfileConfig(config)).clients.find((client) => client.client === "codex");
+    assert.equal(codex?.ok, false);
+    assert.match(codex.message, /defines the provider "llm-router" as an array of tables, \[\[model_providers\.llm-router\]\]/);
+    assert.match(codex.message, /LLMR left .* unchanged\./);
+    assert.equal(readFileSync(codexConfigFile, "utf8"), original);
+    assert.deepEqual(readdirSync(codexDir), ["config.toml"]);
+  }, plantCodexOriginal(original), { applied: false });
+});
+
+test("a Codex apply goes ahead over an array of tables of another id", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = `[[model_providers.mine]]\nname = "Mine"\nbase_url = "http://127.0.0.1:9/v1"\n`;
+  await withAppliedDefaultProfiles(["default-codex"], async ({ config }) => {
+    const codex = (await applyProfileConfig(config)).clients.find((client) => client.client === "codex");
+    assert.equal(codex?.ok, true, codex?.message);
+  }, plantCodexOriginal(original));
+});
+
 test("a config 9.1.0 already doubled is refused on the next apply, and the switch-off removes LLMR's table", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, config }) => {
     const doubled = `model_providers.llm-router.name = "Mine"\n${readFileSync(codexConfigFile, "utf8")}`;

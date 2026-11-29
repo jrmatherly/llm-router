@@ -39,10 +39,13 @@ export function removeCodexProviderTable(source: string, providerId: string): st
 }
 
 // Codex cannot load LLMR's [model_providers.<id>] table beside the same id defined by dotted keys or inline, or beside a root model_providers value of any id.
-export function headerlessCodexProviderTable(source: string, providerId: string): "own-id" | "root-inline" | undefined {
+export function headerlessCodexProviderTable(source: string, providerId: string): "array-of-tables" | "own-id" | "root-inline" | undefined {
   const id = tomlKey(providerId);
   const isOwnId = (key: string, prefix: string) => key === `${prefix}${id}` || key.startsWith(`${prefix}${id}.`);
-  for (const { key, table } of scanTomlStatements(source)) {
+  for (const { key, kind, table } of scanTomlStatements(source)) {
+    if (kind === "header" && table === `[[model_providers.${id}]]`) {
+      return "array-of-tables";
+    }
     if (key === undefined) {
       continue;
     }
