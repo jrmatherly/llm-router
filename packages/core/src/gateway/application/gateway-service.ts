@@ -176,7 +176,8 @@ class GatewayService {
     // With request logs off, an enqueue would start the writer thread and create the log database.
     connectUsagePricing({
       enqueueRequestLogPrices: (updates) => this.config && shouldRecordRequestLogs(this.config) ? enqueueGatewayRequestLogPrices(updates) : undefined,
-      resolvePrice: (provider, model) => resolveRequestPrice(this.config, provider, model)
+      // No config means no user prices, so the rows wait for the process that serves.
+      resolvePrice: (provider, model) => this.config ? resolveRequestPrice(this.config, provider, model) : { state: "no-catalog" }
     });
   }
 

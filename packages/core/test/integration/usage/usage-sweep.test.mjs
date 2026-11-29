@@ -5,7 +5,7 @@ import test from "node:test";
 import { RequestLogStore } from "@llmr/core/observability/request-log-store.ts";
 import { providerRuntimeId } from "@llmr/core/routing/model-registry.ts";
 import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
-import { UsageStore } from "@llmr/core/usage/store.ts";
+import { onUsageRecorded, UsageStore } from "@llmr/core/usage/store.ts";
 import { removeTestDir, testTempRoot } from "../../support/test-temp-dir.mjs";
 
 globalThis.fetch = async () => {
@@ -222,18 +222,29 @@ test("a row recorded with no catalog after the catalog has landed is swept, and 
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
-test("a row whose resolved price gives no amount for its tokens stays waiting and sends nothing", async () => {
+test("a row whose resolved price gives no amount for its tokens is marked unpriced once, in both tables", async () => {
   const { dir, row, store } = open("llmr-usage-sweep-zero-amount-");
   try {
     const sent = [];
+    let resolved = 0;
     const outputOnly = { price: { pricing: { inputUsdPerMillionTokens: 0, outputUsdPerMillionTokens: 5 }, source: "models.dev" }, state: "priced" };
-    store.connectPricing({ enqueueRequestLogPrices: (updates) => sent.push(...updates), resolvePrice: (_provider, model) => model === "input-only" ? outputOnly : price });
+    store.connectPricing({
+      enqueueRequestLogPrices: (updates) => sent.push(...updates),
+      resolvePrice: (_provider, model) => {
+        if (model !== "input-only") return price;
+        resolved += 1;
+        return outputOnly;
+      }
+    });
     await store.record({ ...event, model: "input-only", requestId: "zero", usage: { inputTokens: 10 } });
     await store.record({ ...event, requestId: "marker" });
-    await until(() => row("marker").cost_usd !== null);
-    await settle();
-    assert.deepEqual(row("zero"), { cost_source: "", cost_usd: null });
-    assert.deepEqual(sent.map((update) => update.requestId), ["marker"]);
+    await until(() => row("zero").cost_source !== "");
+    assert.deepEqual(row("zero"), { cost_source: "unpriced", cost_usd: null });
+    assert.deepEqual(sent.filter((update) => update.requestId === "zero"), [{ price: { state: "unpriced" }, requestId: "zero" }]);
+    const before = resolved;
+    await store.record({ ...event, requestId: "again" });
+    await until(() => row("again").cost_usd !== null);
+    assert.equal(resolved, before);
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
@@ -283,6 +294,117 @@ test("a log database with no resolved_model column is still copied into the tota
     const store = new UsageStore(path.join(dir, "usage.sqlite"), { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => true, requestLogDbFile: logFile });
     await store.getStats("24h", { includeProxy: true });
     assert.deepEqual({ ...(await store.getDatabase()).prepare("SELECT model, price_model FROM usage_events WHERE request_id = 'old-log'").get() }, { model: "known-model", price_model: "" });
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a waiting row is priced by a stats read when the catalog is due, with no later request", async () => {
+  let due = false;
+  let loads = 0;
+  const { dir, row, store } = open("llmr-usage-sweep-read-", { loadPriceCatalog: async () => { loads += 1; }, priceCatalogNeedsRefresh: () => due });
+  try {
+    let outcome = { state: "no-catalog" };
+    const sent = [];
+    store.connectPricing({ enqueueRequestLogPrices: (updates) => sent.push(...updates), resolvePrice: () => outcome });
+    await store.record({ ...event, requestId: "waiting" });
+    await store.getStats("24h");
+    await settle();
+    assert.equal(loads, 0);
+    assert.deepEqual(row("waiting"), { cost_source: "", cost_usd: null });
+    due = true;
+    outcome = price;
+    await store.getStats("24h");
+    await until(() => row("waiting").cost_usd !== null);
+    assert.equal(loads, 1);
+    assert.deepEqual(row("waiting"), { cost_source: "litellm", cost_usd: 1 });
+    assert.deepEqual(sent.map((update) => update.requestId), ["waiting"]);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a read of the totals since a date loads a due catalog too", async () => {
+  let loads = 0;
+  const { dir, store } = open("llmr-usage-sweep-totals-read-", { loadPriceCatalog: async () => { loads += 1; } });
+  try {
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => ({ state: "no-catalog" }) });
+    await store.getTotalsSince(new Date(0));
+    await settle();
+    assert.equal(loads, 1);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a row copied from Logs is priced by the read that copied it, with the catalog not due", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-copied-read-"));
+  const logFile = path.join(dir, "request-logs.sqlite");
+  try {
+    const legacy = createBetterSqliteDatabase(logFile);
+    try {
+      legacy.exec(`CREATE TABLE request_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, source_usage_id INTEGER, created_at TEXT NOT NULL, request_id TEXT NOT NULL DEFAULT '', client TEXT NOT NULL DEFAULT 'unknown', method TEXT NOT NULL, path TEXT NOT NULL, provider TEXT NOT NULL DEFAULT 'unknown', credential_id TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT 'unknown', resolved_model TEXT NOT NULL DEFAULT '', status_code INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL, cost_source TEXT NOT NULL DEFAULT '')`);
+      legacy.prepare("INSERT INTO request_logs (created_at, request_id, method, path, provider, model, input_tokens, output_tokens, total_tokens) VALUES (?, 'copied', 'POST', '/v1/messages', 'alpha', 'known-model', 10, 1, 11)").run(new Date().toISOString());
+    } finally {
+      legacy.close();
+    }
+    const store = new UsageStore(path.join(dir, "usage.sqlite"), { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => false, requestLogDbFile: logFile });
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => price });
+    await store.getStats("24h", { includeProxy: true });
+    const read = async () => ({ ...(await store.getDatabase()).prepare("SELECT cost_source, cost_usd FROM usage_events WHERE request_id = 'copied'").get() });
+    await until(async () => (await read()).cost_usd !== null);
+    assert.deepEqual(await read(), { cost_source: "litellm", cost_usd: 1 });
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a waiting row older than seven days is priced when the catalog arrives", async () => {
+  const { dir, row, store } = open("llmr-usage-sweep-old-row-");
+  try {
+    let outcome = { state: "no-catalog" };
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => outcome });
+    await store.record({ ...event, createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(), requestId: "old" });
+    await settle();
+    outcome = price;
+    await store.getStats("30d");
+    await until(() => row("old").cost_usd !== null);
+    assert.deepEqual(row("old"), { cost_source: "litellm", cost_usd: 1 });
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a row whose routed model has no price is priced by its own model", async () => {
+  const { dir, row, store } = open("llmr-usage-sweep-virtual-model-");
+  try {
+    const sent = [];
+    store.connectPricing({ enqueueRequestLogPrices: (updates) => sent.push(...updates), resolvePrice: (_provider, model) => model === "known-model" ? price : { state: "unpriced" } });
+    await store.record({ ...event, priceModel: "my-profile", requestId: "virtual" });
+    await until(() => row("virtual").cost_source !== "");
+    assert.deepEqual(row("virtual"), { cost_source: "litellm", cost_usd: 1 });
+    assert.deepEqual(sent, [{ price, requestId: "virtual" }]);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a row that states only a total token count is counted as a request without a price", async () => {
+  const { dir, row, store } = open("llmr-usage-sweep-total-only-");
+  try {
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => price });
+    await store.record({ ...event, requestId: "total-only", usage: { totalTokens: 50 } });
+    await until(() => row("total-only").cost_source !== "");
+    assert.deepEqual(row("total-only"), { cost_source: "unpriced", cost_usd: null });
+    const stats = await store.getStats("24h");
+    assert.equal(stats.totals.unpricedRequestCount, 1);
+    assert.equal(stats.totals.pricedRequestCount, 0);
+    assert.equal(stats.recentRequests[0].unpricedRequestCount, 1);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a log row with a NULL resolved_model is still copied into the totals", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-copied-null-resolved-"));
+  const logFile = path.join(dir, "request-logs.sqlite");
+  try {
+    const legacy = createBetterSqliteDatabase(logFile);
+    try {
+      legacy.exec(`CREATE TABLE request_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, source_usage_id INTEGER, created_at TEXT NOT NULL, request_id TEXT NOT NULL DEFAULT '', client TEXT NOT NULL DEFAULT 'unknown', method TEXT NOT NULL, path TEXT NOT NULL, provider TEXT NOT NULL DEFAULT 'unknown', credential_id TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT 'unknown', resolved_model TEXT, status_code INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL)`);
+      legacy.prepare("INSERT INTO request_logs (created_at, request_id, method, path, provider, model, resolved_model, input_tokens, output_tokens, total_tokens) VALUES (?, 'null-resolved', 'POST', '/v1/messages', 'alpha', 'known-model', NULL, 10, 1, 11)").run(new Date().toISOString());
+    } finally {
+      legacy.close();
+    }
+    const store = new UsageStore(path.join(dir, "usage.sqlite"), { loadPriceCatalog: async () => {}, priceCatalogNeedsRefresh: () => true, requestLogDbFile: logFile });
+    await store.getStats("24h", { includeProxy: true });
+    assert.deepEqual({ ...(await store.getDatabase()).prepare("SELECT model, price_model FROM usage_events WHERE request_id = 'null-resolved'").get() }, { model: "known-model", price_model: "" });
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
@@ -444,6 +566,184 @@ test("a stored tier with a size of 0 or an incomplete price is skipped, and the 
     }
   } finally {
     await logs.close();
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+
+const refused = { accepted: false, degraded: false, reason: "queue_full" };
+
+function captureWarnings() {
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (message) => warnings.push(String(message));
+  return { restore: () => { console.warn = warn; }, warnings };
+}
+
+async function seedWaiting(store, count, costSource = "") {
+  (await store.getDatabase()).prepare(`
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+    INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, cost_source)
+    SELECT ?, 'row-' || i, 'POST', '/v1/messages', 'known-model', 'alpha', 10, 10, ? FROM n
+  `).run(count, new Date().toISOString(), costSource);
+}
+
+test("a page the request log refuses is offered again by the next read with the catalog fresh, and the refusal is warned once", async () => {
+  const { restore, warnings } = captureWarnings();
+  const { dir, row, store } = open("llmr-usage-sweep-refused-read-", { priceCatalogNeedsRefresh: () => false });
+  try {
+    const offered = [];
+    let refuse = true;
+    store.connectPricing({
+      enqueueRequestLogPrices: (updates) => {
+        offered.push(...updates.map((update) => update.requestId));
+        return refuse ? refused : { accepted: true, degraded: false };
+      },
+      resolvePrice: () => price
+    });
+    await store.record({ ...event, requestId: "waiting" });
+    await until(() => offered.length === 1);
+    await settle();
+    await store.getStats("24h");
+    await until(() => offered.length === 2);
+    await settle();
+    assert.deepEqual(offered, ["waiting", "waiting"]);
+    assert.deepEqual(row("waiting"), { cost_source: "", cost_usd: null });
+    assert.deepEqual(warnings.filter((warning) => warning.includes("refused")), ["[usage] The request log refused 1 price update (queue_full); the rows wait for the next read."]);
+    refuse = false;
+    await store.getStats("24h");
+    await until(() => row("waiting").cost_usd !== null);
+    assert.deepEqual(row("waiting"), { cost_source: "litellm", cost_usd: 1 });
+    assert.deepEqual(offered, ["waiting", "waiting", "waiting"]);
+  } finally {
+    restore();
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+
+test("a refusal on a later page still tells listeners about the earlier page it priced", async () => {
+  const { restore } = captureWarnings();
+  const { dir, query, store } = open("llmr-usage-sweep-refused-second-page-");
+  let recorded = 0;
+  const stop = onUsageRecorded(() => { recorded += 1; });
+  try {
+    await seedWaiting(store, 600);
+    const offered = [];
+    store.connectPricing({
+      enqueueRequestLogPrices: (updates) => {
+        offered.push(updates.length);
+        return offered.length === 1 ? { accepted: true, degraded: false } : refused;
+      },
+      resolvePrice: () => price
+    });
+    await store.getStats("24h");
+    await until(() => offered.length === 2);
+    await settle();
+    assert.deepEqual(offered, [500, 100]);
+    assert.equal(query("SELECT COUNT(*) AS priced FROM usage_events WHERE cost_usd IS NOT NULL")[0].priced, 500);
+    assert.equal(recorded, 1);
+  } finally {
+    stop();
+    restore();
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+
+test("a refused page ends the sweep, and a sweep that priced nothing it kept tells no listener", async () => {
+  const { restore } = captureWarnings();
+  const { dir, query, store } = open("llmr-usage-sweep-refused-stops-");
+  let recorded = 0;
+  const stop = onUsageRecorded(() => { recorded += 1; });
+  try {
+    await seedWaiting(store, 601);
+    const offered = [];
+    store.connectPricing({
+      enqueueRequestLogPrices: (updates) => {
+        offered.push(updates.length);
+        return refused;
+      },
+      resolvePrice: () => price
+    });
+    await store.getStats("24h");
+    await until(() => offered.length === 1);
+    await settle();
+    assert.deepEqual(offered, [500]);
+    assert.equal(query("SELECT COUNT(*) AS waiting FROM usage_events WHERE cost_usd IS NULL AND cost_source = ''")[0].waiting, 601);
+    assert.equal(recorded, 0);
+  } finally {
+    stop();
+    restore();
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+
+test("a refused page leaves a row another connection priced meanwhile with that price", async () => {
+  const { restore } = captureWarnings();
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-sweep-refused-race-"));
+  const file = path.join(dir, "usage.sqlite");
+  const other = () => createBetterSqliteDatabase(file);
+  try {
+    const store = new UsageStore(file, {
+      estimateCost: (input) => {
+        if (!input.pricing) return undefined;
+        if (input.model === "raced") {
+          const database = other();
+          try {
+            database.prepare("UPDATE usage_events SET cost_usd = 2, cost_source = 'custom' WHERE request_id = 'raced'").run();
+          } finally {
+            database.close();
+          }
+        }
+        return { amountUsd: 1, source: "litellm" };
+      },
+      loadPriceCatalog: async () => {},
+      priceCatalogNeedsRefresh: () => true
+    });
+    let outcome = { state: "no-catalog" };
+    const offered = [];
+    store.connectPricing({
+      enqueueRequestLogPrices: (updates) => {
+        offered.push(...updates.map((update) => update.requestId));
+        return refused;
+      },
+      resolvePrice: () => outcome
+    });
+    await store.record({ ...event, model: "raced", requestId: "raced" });
+    await store.record({ ...event, requestId: "plain" });
+    await settle();
+    outcome = price;
+    await store.getStats("24h");
+    await until(() => offered.length === 1);
+    await settle();
+    const database = other();
+    try {
+      const rows = database.prepare("SELECT request_id, cost_source, cost_usd FROM usage_events ORDER BY request_id").all().map((row) => ({ ...row }));
+      assert.deepEqual(rows, [
+        { cost_source: "", cost_usd: null, request_id: "plain" },
+        { cost_source: "custom", cost_usd: 2, request_id: "raced" }
+      ]);
+    } finally {
+      database.close();
+    }
+    assert.deepEqual(offered, ["plain"]);
+  } finally {
+    restore();
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+
+test("a refused page puts back each row's own cost source", async () => {
+  const { restore } = captureWarnings();
+  const { dir, query, store } = open("llmr-usage-sweep-refused-source-");
+  try {
+    await seedWaiting(store, 1, "request_log");
+    let offers = 0;
+    store.connectPricing({ enqueueRequestLogPrices: () => { offers += 1; return refused; }, resolvePrice: () => price });
+    await store.getStats("24h");
+    await until(() => offers === 1);
+    await settle();
+    assert.deepEqual(query("SELECT cost_source, cost_usd FROM usage_events WHERE request_id = 'row-1'")[0], { cost_source: "request_log", cost_usd: null });
+  } finally {
+    restore();
     removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
   }
 });
