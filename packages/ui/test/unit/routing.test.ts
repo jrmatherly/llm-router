@@ -175,28 +175,37 @@ test("a script rule's unreadable prefilter stays flagged through the editor's co
   assert.equal(routingRuleFromDraft(createRoutingRuleDraftFromRule(rule), [], rule).conditionInvalid, undefined);
 });
 
-test("the Routing page's diagnostics follow the draft config: core's answer is shown, a failed call clears it, and an answer for an older draft is dropped", async () => {
+test("the Routing page's diagnostics follow the draft config: core's answer is shown, an equal answer keeps the shown list, a failed call clears it, and an answer for an older draft is dropped", async () => {
   const config = appConfigFixture();
   const note: RouteDiagnostic = { code: "claude-login-target", message: "off", ruleId: "a", source: "rule" };
   const asked: unknown[] = [];
   const shown: RouteDiagnostic[][] = [];
+  let state: RouteDiagnostic[] = [];
+  const setState = (update: RouteDiagnostic[] | ((current: RouteDiagnostic[]) => RouteDiagnostic[])) => {
+    state = typeof update === "function" ? update(state) : update;
+    shown.push(state);
+  };
   const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-  watchRouteDiagnostics({ routeDiagnostics: async (value) => { asked.push(value); return [note]; } }, config, (diagnostics) => shown.push(diagnostics));
+  watchRouteDiagnostics({ routeDiagnostics: async (value) => { asked.push(value); return [note]; } }, config, setState);
   await settled();
   assert.deepEqual(asked, [config]);
   assert.deepEqual(shown, [[note]]);
 
-  watchRouteDiagnostics({ routeDiagnostics: () => Promise.reject(new Error("gone")) }, config, (diagnostics) => shown.push(diagnostics));
+  watchRouteDiagnostics({ routeDiagnostics: async () => [{ ...note }] }, config, setState);
   await settled();
-  assert.deepEqual(shown, [[note], []]);
+  assert.equal(shown[1], shown[0], "an equal answer keeps the same list, so React skips the render");
 
-  const stop = watchRouteDiagnostics({ routeDiagnostics: async () => [note] }, config, (diagnostics) => shown.push(diagnostics));
+  watchRouteDiagnostics({ routeDiagnostics: () => Promise.reject(new Error("gone")) }, config, setState);
+  await settled();
+  assert.deepEqual(shown.at(-1), []);
+
+  const stop = watchRouteDiagnostics({ routeDiagnostics: async () => [note] }, config, setState);
   stop();
   await settled();
-  assert.equal(shown.length, 2);
+  assert.equal(shown.length, 3);
 
-  watchRouteDiagnostics(undefined, config, (diagnostics) => shown.push(diagnostics))();
+  watchRouteDiagnostics(undefined, config, setState)();
   await settled();
-  assert.equal(shown.length, 2);
+  assert.equal(shown.length, 3);
 });

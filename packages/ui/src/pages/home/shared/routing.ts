@@ -22,6 +22,7 @@ import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 import {
   fallbackConfig
 } from "./fallbacks";
+import { preserveEqualPollingSnapshot } from "./polling";
 import {
   legacyRouterRuleTypes,
   removedLegacyRouterRuleIds,
@@ -350,11 +351,11 @@ export function isCursorProxyPluginConfig(item: unknown): item is KnownWrapperPl
 export function watchRouteDiagnostics(
   llmr: { routeDiagnostics: (config: AppConfig) => Promise<RouteDiagnostic[]> } | undefined,
   config: AppConfig,
-  apply: (diagnostics: RouteDiagnostic[]) => void
+  apply: (update: (shown: RouteDiagnostic[]) => RouteDiagnostic[]) => void
 ): () => void {
   let current = true;
   const show = (diagnostics: RouteDiagnostic[]) => {
-    if (current) apply(diagnostics);
+    if (current) apply((shown) => preserveEqualPollingSnapshot(shown, diagnostics));
   };
   llmr?.routeDiagnostics(config).then(show, () => show([]));
   return () => {
