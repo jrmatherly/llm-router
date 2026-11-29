@@ -198,15 +198,15 @@ export class UsageStore {
   private lastRetentionCleanupDay?: string;
   private requestLogBackfillFailureLogged = false;
   private requestLogBackfillRetryAt = 0;
-  // The catalog version whose sweep last tried the rows no catalog listed, whether or not it finished. It starts at the version the process starts with, so only a load retries them.
-  private unlistedRetriedAt: string;
+  // The retry of the rows no catalog listed, for one catalog version: every marked row at or above `before` has been read. A refused page leaves it in place, so the next sweep resumes there. It starts at the version the process starts with, so only a load retries them.
+  private unlistedRetry: { before: number; version: string };
 
   constructor(private readonly dbFile: string, options: UsageStoreOptions = {}) {
     this.estimateCost = options.estimateCost ?? estimateUsageCost;
     this.loadPriceCatalog = options.loadPriceCatalog ?? preloadUsagePriceCatalog;
     this.priceCatalogNeedsRefresh = options.priceCatalogNeedsRefresh ?? usagePriceCatalogNeedsRefresh;
     this.priceCatalogVersion = options.priceCatalogVersion ?? loadedPriceCatalogVersion;
-    this.unlistedRetriedAt = this.priceCatalogVersion();
+    this.unlistedRetry = { before: 0, version: this.priceCatalogVersion() };
     this.requestLogDbFile = options.requestLogDbFile;
   }
 
@@ -349,11 +349,10 @@ export class UsageStore {
     const markUnpriced = database.prepare(`UPDATE usage_events SET cost_source = '${unpricedCostSource}' WHERE id = ? AND cost_usd IS NULL`);
     const putBack = database.prepare("UPDATE usage_events SET cost_usd = NULL, cost_source = ? WHERE id = ?");
     const markNoAmount = database.prepare(`UPDATE usage_events SET cost_source = '${noAmountCostSource}' WHERE id = ? AND cost_usd IS NULL`);
-    // A row no catalog listed is read again by the first sweep after each catalog load, and by no other.
+    // A row no catalog listed is read again once after each catalog load.
     const catalogVersion = this.priceCatalogVersion();
-    const unlisted = catalogVersion === this.unlistedRetriedAt ? `AND cost_source <> '${unpricedCostSource}'` : "";
-    // Stored before the rows are read: a retry that is refused or throws waits for the next load, not the next read.
-    this.unlistedRetriedAt = catalogVersion;
+    if (this.unlistedRetry.version !== catalogVersion) this.unlistedRetry = { before: Number.MAX_SAFE_INTEGER, version: catalogVersion };
+    const retry = this.unlistedRetry;
     let beforeId = Number.MAX_SAFE_INTEGER;
     let updated = 0;
     for (;;) {
@@ -365,12 +364,12 @@ export class UsageStore {
           WHERE id < ?
             AND cost_usd IS NULL
             AND cost_source <> '${noAmountCostSource}'
-            ${unlisted}
+            AND (cost_source <> '${unpricedCostSource}' OR id < ?)
             AND ${billableTokensSql} > 0
           ORDER BY id DESC
           LIMIT ?
         `,
-        [beforeId, unpricedUsageSweepPageSize]
+        [beforeId, retry.before, unpricedUsageSweepPageSize]
       );
       const outcomes: Array<{ cost?: UsageCostEstimate; costSource: string; id: number; noAmount?: boolean; price: RequestLogPriceUpdate["price"]; requestId: string }> = [];
       for (const row of rows) {
@@ -426,8 +425,12 @@ export class UsageStore {
         if (updated > 0) usageEvents.emit("recorded");
         return;
       }
-      if (rows.length < unpricedUsageSweepPageSize) break;
+      if (rows.length < unpricedUsageSweepPageSize) {
+        retry.before = 0;
+        break;
+      }
       beforeId = normalizeCount(rows[rows.length - 1]?.id);
+      retry.before = Math.min(retry.before, beforeId);
       await new Promise((resolve) => setImmediate(resolve));
     }
     this.pricesRefused = false;
@@ -633,7 +636,7 @@ export class UsageStore {
   // A read is the clock: an idle gateway prices its waiting rows on a read, and a process with no config only loads the catalog.
   // A refused page is retried here, never from the sweep itself, so a log that keeps refusing cannot loop.
   private priceAfterRead(database: SqlDatabase, copiedRows: number): void {
-    if (copiedRows > 0 || this.pricesRefused || this.priceCatalogNeedsRefresh() || this.priceCatalogVersion() !== this.unlistedRetriedAt) this.priceUnpricedEventsAfterCatalogLoads(database);
+    if (copiedRows > 0 || this.pricesRefused || this.priceCatalogNeedsRefresh() || this.priceCatalogVersion() !== this.unlistedRetry.version) this.priceUnpricedEventsAfterCatalogLoads(database);
   }
 
   private backfillFromRequestLogs(database: SqlDatabase, since: Date): number {

@@ -953,7 +953,7 @@ test("a database from before the second mark: an old mark on a row whose price g
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
-test("a refused page of retried rows puts their mark back, and the rows wait for the next catalog load, not the next read", async () => {
+test("a refused page of retried rows puts their mark back, and the next read tries that page again until the log takes it", async () => {
   let version = "first";
   const { dir, row, store } = open("llmr-usage-sweep-unlisted-refused-", { priceCatalogNeedsRefresh: () => false, priceCatalogVersion: () => version });
   const warn = console.warn;
@@ -973,19 +973,17 @@ test("a refused page of retried rows puts their mark back, and the rows wait for
     await store.getStats("24h");
     await until(() => resolved > 0);
     await settle();
-    assert.deepEqual(row("unlisted"), { cost_source: "unpriced", cost_usd: null });
-    for (const next of [false, true, true]) {
-      accept = next;
-      await store.getStats("24h");
-      await settle();
-    }
-    assert.equal(resolved, 1, "no read retries the rows of a refused attempt");
-    assert.deepEqual(row("unlisted"), { cost_source: "unpriced", cost_usd: null });
-    version = "third";
+    assert.deepEqual([resolved, row("unlisted")], [1, { cost_source: "unpriced", cost_usd: null }]);
+    await store.getStats("24h");
+    await settle();
+    assert.deepEqual([resolved, row("unlisted")], [2, { cost_source: "unpriced", cost_usd: null }], "a read while the log refuses tries the page again");
+    accept = true;
     await store.getStats("24h");
     await until(() => row("unlisted").cost_usd !== null);
-    assert.deepEqual(row("unlisted"), { cost_source: "litellm", cost_usd: 1 });
-    assert.equal(resolved, 2);
+    assert.deepEqual([resolved, row("unlisted")], [3, { cost_source: "litellm", cost_usd: 1 }]);
+    await store.getStats("24h");
+    await settle();
+    assert.equal(resolved, 3, "a read after the retry finished does not start it again");
   } finally { console.warn = warn; removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
@@ -1020,5 +1018,57 @@ test("a retry that throws is not repeated by the next read, and the next catalog
     await until(() => row("unlisted").cost_usd !== null);
     assert.deepEqual(row("unlisted"), { cost_source: "litellm", cost_usd: 1 });
     assert.equal(resolved, 2);
+  } finally { console.warn = warn; removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
+
+test("a retry the log refuses part way resumes at the refused page: no row read before it is read again, and a finished retry reads none", async () => {
+  let version = "first";
+  const { dir, file, query, row, store } = open("llmr-usage-sweep-unlisted-resume-", { priceCatalogNeedsRefresh: () => false, priceCatalogVersion: () => version });
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const resolved = { listed: 0, never: 0, waiting: 0 };
+    let offers = 0;
+    store.connectPricing({
+      enqueueRequestLogPrices: () => ({ accepted: (offers += 1) !== 1, reason: "queue_full" }),
+      resolvePrice: (_provider, model) => {
+        if (model in resolved) resolved[model] += 1;
+        if (model === "never") return { state: "unpriced" };
+        return model === "waiting" ? { state: "no-catalog" } : price;
+      }
+    });
+    await store.getStats("24h");
+    let sequence = 0;
+    const insert = (model, count, costSource) => {
+      const database = createBetterSqliteDatabase(file);
+      try {
+        const statement = database.prepare("INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, cost_source) VALUES (?, ?, 'POST', '/v1/messages', ?, 'alpha', 10, 10, ?)");
+        database.transaction(() => {
+          for (let index = 0; index < count; index += 1) statement.run(new Date().toISOString(), `${model}-${(sequence += 1)}`, model, costSource);
+        })();
+      } finally {
+        database.close();
+      }
+    };
+    const pricedListed = () => query("SELECT COUNT(*) AS count FROM usage_events WHERE model = 'listed' AND cost_usd IS NOT NULL")[0].count;
+    insert("never", 1, "unpriced");
+    insert("listed", 700, "unpriced");
+    insert("never", 500, "unpriced");
+    version = "second";
+    await store.getStats("24h");
+    await until(() => offers > 0);
+    await settle();
+    assert.deepEqual([resolved, pricedListed()], [{ listed: 500, never: 500, waiting: 0 }, 0], "the first page is read, the second is refused");
+
+    insert("waiting", 500, "");
+    await store.getStats("24h");
+    await until(() => pricedListed() === 700);
+    await settle();
+    assert.deepEqual([resolved, pricedListed()], [{ listed: 1_200, never: 501, waiting: 500 }, 700], "the next read starts at the refused page");
+
+    await store.record({ ...event, requestId: "after" });
+    await until(() => row("after").cost_usd !== null);
+    await settle();
+    assert.deepEqual(resolved, { listed: 1_200, never: 501, waiting: 1_000 }, "a sweep after the retry finished reads no marked row");
   } finally { console.warn = warn; removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
