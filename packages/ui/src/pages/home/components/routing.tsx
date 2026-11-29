@@ -8,7 +8,7 @@ import {
   ExternalLink, FolderOpen, motion, normalizeRouteScriptSampleRequest, normalizeRouterFallbackConfig, openExternalUrl, Pencil, Plus, Route, RouterFallbackConfig,
   RouterFallbackMode, routerConditionSourceOptions, routerFallbackModeOptions, RouterRule, routerRewriteOperationOptions, routerRuleOperatorOptions,
   routerRuleTypeOptions,
-  RouteTargetControl, routingRuleRowMatchesQuery, Search, SelectControl, Toggle,
+  RouteTargetControl, routingRewriteClaudeLoginProviderName, routingRuleRowMatchesQuery, Search, SelectControl, Toggle,
   Textarea, Trash2, uniqueStrings, useMemo, useRef, useState, X
 } from "../shared/index";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -75,6 +75,7 @@ export function RoutingView({
               fallback={fallback}
               label="Default on failure"
               onChange={updateFallback}
+              providerPlugins={config.providerPlugins}
               providers={providers}
             />
           </div>
@@ -195,16 +196,18 @@ export function RouterFallbackControl({
   fallback,
   label,
   onChange,
+  providerPlugins,
   providers
 }: {
   className?: string;
   fallback: RouterFallbackConfig;
   label: string;
   onChange: (fallback: RouterFallbackConfig) => void;
+  providerPlugins?: unknown[];
   providers: GatewayProviderConfig[];
 }) {
   const [fallbackModelDraft, setFallbackModelDraft] = useState("");
-  const modelOptions = useMemo(() => createRouteModelOptions(providers), [providers]);
+  const modelOptions = useMemo(() => createRouteModelOptions(providers, providerPlugins), [providerPlugins, providers]);
   const fallbackModeOptions = routerFallbackModeOptions;
 
   function updateFallbackPatch(patch: Partial<RouterFallbackConfig>) {
@@ -369,6 +372,7 @@ export function AddRoutingRuleDialog({
   onChange,
   onClose,
   onSubmit,
+  providerPlugins,
   providers
 }: {
   allowedRuleTypes?: Array<AddRoutingRuleDraft["type"]>;
@@ -378,6 +382,7 @@ export function AddRoutingRuleDialog({
   onChange: (patch: Partial<AddRoutingRuleDraft>) => void;
   onClose: () => void;
   onSubmit: () => void;
+  providerPlugins?: unknown[];
   providers: GatewayProviderConfig[];
 }) {
   const { close, confirmation } = useDraftClose(draft, onClose);
@@ -388,6 +393,7 @@ export function AddRoutingRuleDialog({
       : routerRuleTypeOptions;
   const [scriptBusy, setScriptBusy] = useState<"submit" | "test" | "validate">();
   const [scriptMessage, setScriptMessage] = useState<{ ok: boolean; text: string }>();
+  const claudeLoginTarget = routingRewriteClaudeLoginProviderName(draft.rewrites, providers, providerPlugins);
   const scriptFileInputRef = useRef<HTMLInputElement>(null);
   const [scriptSample, setScriptSample] = useState(`{
   "headers": {
@@ -677,6 +683,9 @@ export function AddRoutingRuleDialog({
                     </Button>
                   </div>
                 ))}
+                {claudeLoginTarget ? (
+                  <p className="text-xs text-muted-foreground">This rule sends requests to a {claudeLoginTarget} model, and each one is refused. Only a Claude Code profile with Sign in with my Claude login on can use that provider, and its requests go there before any routing rule runs.</p>
+                ) : null}
                 <Button onClick={addRewrite} type="button" variant="outline">
                   <Plus className="h-4 w-4" />
                   Add parameter
@@ -691,6 +700,7 @@ export function AddRoutingRuleDialog({
               fallback={draft.fallback}
               label="On failure"
               onChange={(fallback) => onChange({ fallback })}
+              providerPlugins={providerPlugins}
               providers={providers}
             />
           </motion.div>

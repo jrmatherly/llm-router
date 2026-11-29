@@ -196,9 +196,10 @@ export function modelCatalogItemMatchesQuery(row: ModelCatalogItem, query: strin
     (row.description ?? "").toLowerCase().includes(query);
 }
 
-export function createRouteModelOptions(providers: GatewayProviderConfig[]): Array<{ label: string; value: string }> {
+// A request reaches the Claude login provider only from a Claude Code profile in login mode, so it is never offered as a target.
+export function createRouteModelOptions(providers: GatewayProviderConfig[], providerPlugins?: unknown[]): Array<{ label: string; value: string }> {
   return providers.flatMap((provider) => {
-    if (!isGatewayProviderEnabled(provider) || !provider.name || !Array.isArray(provider.models)) {
+    if (!isGatewayProviderEnabled(provider) || !provider.name || !Array.isArray(provider.models) || isClaudeLoginProvider(provider, providerPlugins)) {
       return [];
     }
     return provider.models
@@ -208,6 +209,28 @@ export function createRouteModelOptions(providers: GatewayProviderConfig[]): Arr
         value: `${provider.name}/${model}`
       }));
   });
+}
+
+export function routingRewriteClaudeLoginProviderName(
+  rewrites: Array<Pick<RoutingRewriteDraftRow, "key" | "operation" | "value">>,
+  providers: GatewayProviderConfig[],
+  providerPlugins: unknown[] | undefined
+): string | undefined {
+  const loginProviders = providers.filter((provider) => isClaudeLoginProvider(provider, providerPlugins));
+  for (const rewrite of rewrites) {
+    // Core takes the routed model only from a "set" (effectiveBodyModelRewriteValue); the array operations leave no model string.
+    if (rewrite.operation !== "set" || rewrite.key.trim() !== "request.body.model") {
+      continue;
+    }
+    const selector = normalizeProviderModelSelector(rewrite.value);
+    const separator = selector.indexOf("/");
+    const providerName = selector.slice(0, separator).trim().toLowerCase();
+    const match = separator > 0 && selector.slice(separator + 1).trim() ? loginProviders.find((provider) => provider.name.toLowerCase() === providerName) : undefined;
+    if (match) {
+      return match.name;
+    }
+  }
+  return undefined;
 }
 
 export function routeTargetOptions(modelOptions: Array<{ label: string; value: string }>, value: string): Array<{ label: string; value: string }> {
@@ -961,6 +984,10 @@ export function isClaudeLoginProvider(provider: GatewayProviderConfig, providerP
     const bound = isLocalClaudeCodeOauthProviderPlugin(plugin) ? stringValue(plugin.providerName)?.toLowerCase().replace(/::[a-z_]+$/, "") : undefined;
     return Boolean(bound) && (bound === provider.name.toLowerCase() || bound === id);
   });
+}
+
+export function withoutClaudeLoginProviders(providers: GatewayProviderConfig[], providerPlugins: unknown[] | undefined): GatewayProviderConfig[] {
+  return providers.filter((provider) => !isClaudeLoginProvider(provider, providerPlugins));
 }
 
 export function providerNameSlug(value: string): string {

@@ -483,6 +483,8 @@ The **Default on failure** control at the top of the Routing page is the global 
 
 Use **Retry** for transient timeout, rate-limit, or network failures. Use **Fallback targets** when the primary model or provider should fail over to another model or provider.
 
+A Claude Code API provider, the one that forwards your Claude login, is not offered as a fallback target, as a Fusion base or vision model or as the ToolHub resolver model. Only a Claude Code profile with **Sign in with my Claude login** on can use it, and its requests go there before any routing rule runs. A request that a rule or a fallback sends there is refused.
+
 ## Failure triggers
 
 Network errors move to the next attempt. Status-code fallback depends on the mode:

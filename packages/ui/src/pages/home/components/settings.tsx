@@ -10,7 +10,7 @@ import {
   PanelLeftOpen, Power, ProviderAccountMeter, ProviderAccountSnapshot, ReactNode, ResolvedTheme, Select, SelectControl,
   PointerSensor, rectSortingStrategy, Settings, SettingsPageId, SortableContext, sortableKeyboardCoordinates, themeDisplayName, TrayBalanceProgressConfig, TrayComponentVariants, TrayWidgetConfig, TrayWidgetType, TrayWidgetVariant,
   appLogoUrl, trayMascotIconUrls, arrayMove, defaultTrayWidgetVariant, isTraySingletonWidgetType, normalizeTrayWidget, normalizeTrayWidgets, Switch, Textarea, Trash2, trayWidgetVariantOptions, useEffect, useMemo, useRef, useSensor, useSensors, useSortable, useState, validateMcpServerDraft,
-  providerAccountSnapshotKey, providerAccountSnapshotLabel, resolveRetentionDraft, uniqueStrings, X
+  providerAccountSnapshotKey, providerAccountSnapshotLabel, resolveRetentionDraft, uniqueStrings, withoutClaudeLoginProviders, X
 } from "../shared/index";
 import {
   defaultRequestLogRetentionDays,
@@ -154,6 +154,7 @@ export function AppSettingsDialog({
             <ToolHubSettingsPage
               copy={copy}
               onChange={onChangeToolHub}
+              providerPlugins={config.providerPlugins}
               providers={providers}
               toolHub={toolHub}
             />
@@ -588,17 +589,20 @@ export function ObservabilitySettingsPage({
   );
 }
 
-function ToolHubSettingsPage({
+export function ToolHubSettingsPage({
   copy,
   onChange,
+  providerPlugins,
   providers,
   toolHub
 }: {
   copy: AppCopy;
   onChange: (patch: Partial<AppConfig["toolHub"]>) => void;
+  providerPlugins?: unknown[];
   providers: GatewayProviderConfig[];
   toolHub: AppConfig["toolHub"];
 }) {
+  const modelProviders = useMemo(() => withoutClaudeLoginProviders(providers, providerPlugins), [providerPlugins, providers]);
   const selectedProviderModel = useMemo(() => selectedToolHubProviderModelValue(toolHub, providers), [providers, toolHub]);
   const [mcpDialogDraft, setMcpDialogDraft] = useState<McpServerDraft>(() => createMcpServerDraft(toolHub.mcpServers));
   const [mcpDialogError, setMcpDialogError] = useState("");
@@ -738,7 +742,7 @@ function ToolHubSettingsPage({
               <ModelSelector
                 onChange={selectProviderModel}
                 placeholder={copy.settings.toolHubModelPlaceholder}
-                providers={providers}
+                providers={modelProviders}
                 value={selectedProviderModel}
               />
             </Field>

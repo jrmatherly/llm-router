@@ -3556,6 +3556,7 @@ function App() {
               setRoutingEditIndex(undefined);
             },
             onSubmit: submitRoutingRuleDraft,
+            providerPlugins: draftConfig.providerPlugins,
             providers: draftConfig.Providers
           } : undefined}
           settings={settingsOpen ? {
@@ -3620,6 +3621,7 @@ function App() {
               setVirtualModelEditIndex(undefined);
             },
             onSubmit: submitVirtualModelDraft,
+            providerPlugins: draftConfig.providerPlugins,
             providers: draftConfig.Providers
           } : undefined}
         />
