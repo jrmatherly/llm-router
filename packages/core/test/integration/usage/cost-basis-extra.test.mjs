@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { costBasisFor, listedCostSources, totalCostBasis } from "@llmr/core/contracts/app.ts";
+import { costBasisFor, listedCostSources, pricedLateFor, totalCostBasis } from "@llmr/core/contracts/app.ts";
 import { RequestLogStore } from "@llmr/core/observability/request-log-store.ts";
 import { UsageStore } from "@llmr/core/usage/store.ts";
 import { removeTestDir, testTempRoot } from "../../support/test-temp-dir.mjs";
@@ -354,5 +354,26 @@ test("a Logs row that takes a later price more than a day after its request is a
   } finally {
     await store.close();
     removeTestDir(dir, ["request-logs.sqlite"]);
+  }
+});
+
+
+test("a price written exactly a day after its request is not late and one a millisecond later is, in the rule, the SQL totals and each row", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const createdAt = new Date(Date.now() - 2 * day).toISOString();
+  for (const [gap, late] of [[day - 1, false], [day, false], [day + 1, true], [day + 1_000, true]]) {
+    const pricedAt = new Date(Date.parse(createdAt) + gap).toISOString();
+    const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-basis-late-edge-test-"));
+    const store = new UsageStore(path.join(dir, "usage.sqlite"));
+    try {
+      (await store.getDatabase()).prepare(`
+        INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, cost_usd, cost_source, priced_at)
+        VALUES (?, 'row', 'POST', '/v1/messages', 'model', 'alpha', 10, 10, 0.5, 'litellm', ?)
+      `).run(createdAt, pricedAt);
+      assert.equal(pricedLateFor(createdAt, pricedAt), late, `rule ${gap}`);
+      const stats = await store.getStats("7d", { includeProxy: true });
+      assert.equal(stats.totals.estimatedCostUsd, late ? 0.5 : 0, `SQL totals ${gap}`);
+      assert.equal(stats.recentRequests[0].estimatedCostUsd, late ? 0.5 : 0, `recent request ${gap}`);
+    } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
   }
 });

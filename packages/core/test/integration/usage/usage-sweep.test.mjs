@@ -1180,3 +1180,24 @@ test("a Logs row that took its price more than a day after its request is copied
     assert.deepEqual([stats.totals.costUsd, stats.totals.estimatedCostUsd], [1, 1]);
   } finally { await logs.close(); removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
+
+
+test("a row put back after a refused offer keeps that write's time only until its next price, which writes its own", async () => {
+  const { dir, file, row, store } = open("llmr-usage-sweep-put-back-time-");
+  try {
+    store.connectPricing({ enqueueRequestLogPrices: () => undefined, resolvePrice: () => price });
+    await store.getStats("7d");
+    const createdAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+    const database = createBetterSqliteDatabase(file);
+    try {
+      database.prepare("INSERT INTO usage_events (created_at, request_id, method, path, model, provider, input_tokens, total_tokens, priced_at) VALUES (?, 'put-back', 'POST', '/v1/messages', 'known-model', 'alpha', 10, 10, ?)")
+        .run(createdAt, new Date(Date.parse(createdAt) + 60_000).toISOString());
+    } finally {
+      database.close();
+    }
+    await store.getStats("7d");
+    await until(() => row("put-back").cost_usd !== null);
+    const stats = await store.getStats("7d");
+    assert.deepEqual([stats.totals.costUsd, stats.totals.estimatedCostUsd, stats.recentRequests[0].estimatedCostUsd], [1, 1, 1]);
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+});
