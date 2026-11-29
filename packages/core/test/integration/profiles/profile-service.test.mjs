@@ -9169,3 +9169,99 @@ test("a backup beside a config the user deleted after a restore is copied when t
     assert.equal(existsSync(file), false, "the switch-off does not bring it back");
   }, { original: userOpenCodeOriginal });
 });
+
+test("a Codex config deleted during the takeover and applied again before the switch-off comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "model = \"gpt-5\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    rmSync(fixture.codexConfigFile);
+    await applyProfileConfig(fixture.config);
+    await replacePersistedAppConfig(fixture.config);
+    await recoverGlobalAgentProfile("default-codex");
+    assert.equal(readFileSync(fixture.codexConfigFile, "utf8"), original);
+  }, plantCodexOriginal(original));
+});
+
+test("a Codex backup beside a config the user deleted after a restore is copied when the profile is switched on before any other save", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    const dir = path.dirname(fixture.codexConfigFile);
+    writeFileSync(fixture.codexConfigFile, `${readFileSync(fixture.codexConfigFile, "utf8")}\n[mcp_servers.probe]\ncommand = "probe"\n`);
+    await recoverGlobalAgentProfile("default-codex");
+    await applyProfileConfig(fixture.config);
+    await replacePersistedAppConfig(fixture.config);
+    await recoverGlobalAgentProfile("default-codex");
+    const held = readdirSync(dir).filter((entry) => entry.startsWith("config.toml.llmr-")).map((entry) => readFileSync(path.join(dir, entry), "utf8"));
+    assert.equal(held.length, 2, "a backup and the original");
+    const before = safetyCopies(fixture.codexConfigFile);
+    rmSync(fixture.codexConfigFile);
+    await applyProfileConfig(fixture.config);
+    await replacePersistedAppConfig(fixture.config);
+    const copies = safetyCopies(fixture.codexConfigFile).filter((copy) => !before.includes(copy)).map((copy) => readFileSync(copy, "utf8"));
+    assert.deepEqual(copies.sort(), held.sort(), "one copy of the backup and one of the original");
+  }, plantCodexOriginal());
+});
+
+test("a config the user replaced during the takeover and deleted after the switch-off comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    writeFileSync(file, `${JSON.stringify({ theme: "light" }, null, 2)}\n`);
+    assert.match(restore().message, /found nothing to restore/);
+    rmSync(file);
+    restore();
+    assert.equal(readFileSync(file, "utf8"), themeOriginal);
+  }, { original: themeOriginal });
+});
+
+test("a switch-on after the user deleted a given-back config and its original works, and the switch-off leaves it absent", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    restore();
+    rmSync(file);
+    rmSync(`${file}.llmr-original`);
+    const on = apply();
+    assert.equal(on.ok, true, on.message);
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false);
+  }, { original: themeOriginal });
+});
+
+test("a switch-off after the user deleted a given-back config and its original, with a backup beside it, leaves nothing beside it", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    addProviderJsonMcp(file);
+    apply({ model: "other-model" });
+    restore();
+    rmSync(file);
+    rmSync(`${file}.llmr-original`);
+    const off = restore();
+    assert.equal(off.ok, true, off.message);
+    assert.equal(existsSync(file), false);
+    assert.deepEqual(readdirSync(root), []);
+  }, { original: themeOriginal });
+});
+
+test("a switch-off over a given-back config with nothing left to restore does not say LLMR kept copies", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    restore();
+    rmSync(file);
+    rmSync(`${file}.llmr-original`);
+    const off = restore();
+    assert.equal(off.ok, true);
+    assert.doesNotMatch(off.message, /left it deleted/);
+  }, { original: themeOriginal });
+});
+
+test("the copy of a backup beside a config the user deleted is saved with the file's other safety copies", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    addProviderJsonMcp(file);
+    apply({ model: "other-model" });
+    restore();
+    const before = safetyCopies(file);
+    rmSync(file);
+    restore();
+    const names = safetyCopies(file).filter((copy) => !before.includes(copy)).map((copy) => path.basename(copy));
+    assert.equal(names.filter((name) => name.startsWith(`${path.basename(file)}.llmr-backup-`)).length, 1);
+    assert.equal(names.filter((name) => name.startsWith(`${path.basename(file)}.llmr-original.llmr-backup-`)).length, 1);
+  }, { original: themeOriginal });
+});
