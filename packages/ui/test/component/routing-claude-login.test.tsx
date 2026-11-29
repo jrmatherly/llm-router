@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GatewayProviderConfig } from "@llmr/core/contracts/app.ts";
-import { RouterFallbackControl } from "@llmr/ui/pages/home/components/routing.tsx";
-import { createRouteModelOptions } from "@llmr/ui/pages/home/shared/providers.ts";
+import { AddRoutingRuleDialog, RouterFallbackControl } from "@llmr/ui/pages/home/components/routing.tsx";
+import { createRouteModelOptions, createRoutingRuleDraft } from "@llmr/ui/pages/home/shared/providers.ts";
 import { createVirtualModelDraft } from "@llmr/ui/pages/home/shared/virtual-models.ts";
 import { appConfigFixture } from "../fixtures/index.ts";
 
@@ -12,6 +12,7 @@ const providers: GatewayProviderConfig[] = [
   { models: ["first-model"], name: "Fixture" }
 ];
 const providerPlugins = [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }];
+const warning = /This rule sends requests to a Claude Code API model, and each one is refused\./;
 
 test("the Claude login provider is not offered as a routing or virtual-model target", () => {
   assert.deepEqual(createRouteModelOptions(providers, providerPlugins).map((option) => option.value), ["Fixture/first-model"]);
@@ -26,4 +27,19 @@ test("the fallback picker leaves the Claude login provider out", () => {
   );
   assert.match(picker(providerPlugins), /Fixture\/first-model/);
   assert.doesNotMatch(picker(providerPlugins), /Claude Code API/);
+});
+
+test("a typed model rewrite that names the Claude login provider is warned about", () => {
+  const dialog = (value: string, { key = "request.body.model", operation = "set", plugins = providerPlugins }: { key?: string; operation?: "delete" | "set"; plugins?: unknown[] } = {}) => {
+    const draft = createRoutingRuleDraft();
+    return renderToStaticMarkup(
+      <AddRoutingRuleDialog canSubmit draft={{ ...draft, rewrites: [{ ...draft.rewrites[0], key, operation, value }] }} mode="add" onChange={() => undefined} onClose={() => undefined} onSubmit={() => undefined} providerPlugins={plugins} providers={providers} />
+    );
+  };
+  assert.match(dialog("Claude Code API/claude-sonnet-5"), warning);
+  assert.match(dialog("claude code api,claude-sonnet-5"), warning);
+  assert.doesNotMatch(dialog("Fixture/first-model"), warning);
+  assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { key: "request.body.metadata" }), warning);
+  assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { operation: "delete" }), warning);
+  assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { plugins: [] }), warning);
 });

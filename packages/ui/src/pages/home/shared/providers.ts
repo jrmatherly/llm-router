@@ -211,6 +211,19 @@ export function createRouteModelOptions(providers: GatewayProviderConfig[], prov
   });
 }
 
+export function routingRewritesNameClaudeLogin(
+  rewrites: Array<Pick<RoutingRewriteDraftRow, "key" | "operation" | "value">>,
+  providers: GatewayProviderConfig[],
+  providerPlugins: unknown[] | undefined
+): boolean {
+  const names = providers.filter((provider) => isClaudeLoginProvider(provider, providerPlugins)).map((provider) => `${provider.name.toLowerCase()}/`);
+  return rewrites.some((rewrite) =>
+    rewrite.operation !== "delete" &&
+    rewrite.key.trim() === "request.body.model" &&
+    names.some((name) => normalizeProviderModelSelector(rewrite.value).toLowerCase().startsWith(name))
+  );
+}
+
 export function routeTargetOptions(modelOptions: Array<{ label: string; value: string }>, value: string): Array<{ label: string; value: string }> {
   const normalizedValue = normalizeProviderModelSelector(value);
   const options = [{ label: "Unset", value: "" }, ...modelOptions];
