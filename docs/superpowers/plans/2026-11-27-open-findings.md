@@ -54,9 +54,9 @@ Counted by a script over the tables below.
 | GATEWAY | 0 | 1 | 12 | 0 | 11 | 24 |
 | UI | 0 | 0 | 0 | 0 | 4 | 4 |
 | WIN | 0 | 0 | 0 | 0 | 2 | 2 |
-| TEST | 0 | 3 | 0 | 31 | 0 | 34 |
+| TEST | 0 | 3 | 0 | 32 | 0 | 35 |
 | DOCS | 0 | 0 | 0 | 0 | 2 | 2 |
-| Total | 0 | 8 | 32 | 31 | 80 | 151 |
+| Total | 0 | 8 | 32 | 32 | 80 | 152 |
 
 ## Before release
 
@@ -267,6 +267,7 @@ Question 17 of the delivery index, whether merges can go without his review line
 | F-TEST-61 | Immutable releases are off (`gh api repos/jrmatherly/llm-router/immutable-releases` answers `{"enabled":false}`), and the desktop artifacts carry no build attestation. The setting locks a published release's tag and assets and adds a release attestation. The Release workflow already drafts, uploads and then publishes, the order the setting needs. It would stop a re-upload of assets to a published release. Question: turn it on? Default: off. Not decided. | Gate research, 2026-11-28 | old | run, `gh api`; fetched for what the setting does | One setting. | none | decide |
 | F-TEST-62 | Code scanning is not configured (`code-scanning/default-setup` answers `"state":"not-configured"` and offers the `actions` language). Question: turn default setup on? Default: off. It adds a check and alerts to triage. Not decided. | Gate research, 2026-11-28 | old | run, `gh api` | none given | none | decide |
 | F-TEST-63 | Release builds restore caches that a `main` run wrote: `release.yml` uses `cache: npm` five times and `docker-release.yml` uses `cache-from: type=gha`, so a cache from an unsigned run feeds a signed release build. | Gate research, 2026-11-28 | old | read; the weakness is inferred and no exploit was shown | A workflow PR that builds a release without the shared caches. Not decided. | none | test |
+| F-TEST-64 | `RequestLogRuntime counts a batch the writer finishes during the close as written` (`request-log-runtime.test.mjs`, from PR 202) failed once on the Intel Mac, on `main` at `69ba96bf`, run `46220455634`, first attempt: `0 !== 1` committed. The commit changed only `tests/system/docker-smoke.mjs`. The test queues one record and closes with a 200 ms limit, so a worker that has not started and taken the batch inside that window has nothing to acknowledge (inferred from the test's text, not reproduced). The next two runs on `main` passed. | Tests run `46220455634`, 2026-11-29 UTC | new | run for the failure, read for the cause | Have the test wait until the worker holds the batch before it closes. | none | test |
 
 ## DOCS
 
