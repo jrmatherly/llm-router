@@ -310,6 +310,7 @@ gh run list --repo jrmatherly/llm-router --workflow test.yml --commit "$(git rev
 
 - [ ] **Depends on:** PRs A1 and A2 merged, so the strings are final, and GATE G-0's answer, since VM-58's expected result and VM-60 depend on whether D1 ships in 9.2.0, and the E1 check on whether E1 does. Step 5 of Task B2.2 waits on B1. The audit and the commit do not.
 - [ ] **Files it edits:** `docs/superpowers/research/2026-11-27-vm-pass-9.1.0-checklist.md`, moved with `git mv` to `2026-11-27-vm-pass-9.2.0-checklist.md`, and the two plans that link it: `2026-11-27-remediation.md` and `2026-11-27-finish-and-release.md` (run, mine: `grep -rln` finds only those two tracked files).
+- [ ] **Since 2026-11-29:** the checklist also holds VM-61 to VM-66, the owed looks of PRs 214, 215 and 217, added on the owner's word. They need the 9.2.0 build and stay in the rewrite.
 - [ ] **The one change:** the checklist names the 9.2.0 build, each check's expected result fits it, and nine checks join, with VM-60 and E1's check when GATE G-0 brings D1 and E1 in.
 - [ ] **The result you see:** a checklist the owner can run on the released 9.2.0.
 - [ ] **Unit:** `grep -rn "vm-pass-9.1.0-checklist" docs AGENTS.md scripts` prints nothing. `grep -c "9\.1\.0" <the new file>` counts only the lines that mean 9.1.0: the VM-3 start build and the "Dropped" table.
