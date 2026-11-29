@@ -42,11 +42,12 @@ function rule(value, overrides = {}) {
   };
 }
 
-async function route(config, options) {
+async function route(config, options, trace) {
   const { decision } = await new LLMRouterPlugin(config, options).routeRequest({
     body: { messages: [], model: "Provider/native" },
     headers: {},
     method: "POST",
+    trace,
     url: "/v1/messages"
   });
   return decision;
@@ -140,7 +141,10 @@ test("a script rule's result that names the Claude login provider is not applied
   const config = loginConfig((value) => { value.Router.rules = rules; });
   const scriptValidationErrors = await runtime.prepare(rules);
   assert.deepEqual([...scriptValidationErrors], []);
-  const decision = await route(config, { scriptRuntime: runtime, scriptValidationErrors });
+  const hops = [];
+  const scriptHop = (id) => hops.find((hop) => hop.name === `customer.script:${id}`);
+  const decision = await route(config, { scriptRuntime: runtime, scriptValidationErrors }, { capture: (hop) => hops.push(hop) });
+  assert.equal(scriptHop("login-model").status, "error", "a refused result is an error in the route trace");
   assert.equal(decision.model, "Provider/spare");
   assert.equal(decision.reason, "script:fine");
   assert.deepEqual(decision.fallback, chain("Provider/native"));
@@ -153,7 +157,9 @@ test("a script rule's result that names the Claude login provider is not applied
   assert.match(decision.diagnostics[1].message, /^Router script result names ".+ so this result is not applied\.$/);
   const dropRules = [scriptRule("login-fallback", `return { model: "Provider/spare", fallback: { mode: "model-chain", models: ["Provider/native", "claude-sonnet-5"], retryCount: 0 } };`)];
   const dropErrors = await runtime.prepare(dropRules);
-  const dropped = await route(loginConfig((value) => { value.Router.rules = dropRules; }), { scriptRuntime: runtime, scriptValidationErrors: dropErrors });
+  const dropped = await route(loginConfig((value) => { value.Router.rules = dropRules; }), { scriptRuntime: runtime, scriptValidationErrors: dropErrors }, { capture: (hop) => hops.push(hop) });
+  assert.equal(scriptHop("login-fallback").status, "ok", "a matched result is ok in the route trace, though a fallback target was skipped");
+  assert.match(scriptHop("login-fallback").outcome.error, /^Script fallback names /, "the skipped target is still in the trace");
   assert.equal(dropped.reason, "script:login-fallback");
   assert.deepEqual(dropped.fallback, chain("Provider/native"));
   assert.deepEqual(loginDiagnostics(dropped).map(({ model, ruleId }) => ({ model, ruleId })), [{ model: "claude-sonnet-5", ruleId: "login-fallback" }]);

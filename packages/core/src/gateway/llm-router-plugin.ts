@@ -1341,7 +1341,7 @@ async function resolveRouterRule(
       ...(normalized.diagnostics.length ? { outcome: { error: normalized.diagnostics[0].message } } : {}),
       phase: "routing",
       startedAtMs,
-      status: normalized.diagnostics.length ? "error" : normalized.matched ? "ok" : "noop",
+      status: normalized.matched ? "ok" : normalized.diagnostics.length ? "error" : "noop",
       target: normalized.model ? {
         model: normalized.model.selector,
         ...(normalized.model.kind === "provider" ? { provider: normalized.model.provider.name } : {})
