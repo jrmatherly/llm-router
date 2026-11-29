@@ -684,7 +684,7 @@ export function AddRoutingRuleDialog({
                   </div>
                 ))}
                 {claudeLoginTarget ? (
-                  <p className="text-xs text-muted-foreground">This rule sends requests to a {claudeLoginTarget} model, and each one is refused. Only a Claude Code profile with Sign in with my Claude login on can use that provider, and its requests go there before any routing rule runs.</p>
+                  <p className="text-xs text-muted-foreground">This rule sends requests to a {claudeLoginTarget} model, so LLMR keeps it off. Only a Claude Code profile with Sign in with my Claude login on can use that provider, and its requests go there before any routing rule runs.</p>
                 ) : null}
                 <Button onClick={addRewrite} type="button" variant="outline">
                   <Plus className="h-4 w-4" />

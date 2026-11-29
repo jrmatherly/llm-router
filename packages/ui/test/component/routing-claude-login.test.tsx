@@ -15,7 +15,7 @@ const providers: GatewayProviderConfig[] = [
   { models: ["first-model"], name: "Fixture" }
 ];
 const providerPlugins = [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }];
-const warning = /This rule sends requests to a Claude Code API model, and each one is refused\./;
+const warning = /This rule sends requests to a Claude Code API model, so LLMR keeps it off\./;
 
 test("the Claude login provider is not offered as a routing or virtual-model target", () => {
   assert.deepEqual(createRouteModelOptions(providers, providerPlugins).map((option) => option.value), ["Fixture/first-model"]);
@@ -68,7 +68,7 @@ test("a typed model rewrite that names the Claude login provider is warned about
   const renamed = [{ ...providers[0], name: "Work Login" }, providers[1]];
   assert.match(
     dialog("work login/claude-sonnet-5", { list: renamed, plugins: [{ ...providerPlugins[0], providerName: "Work Login" }] }),
-    /This rule sends requests to a Work Login model, and each one is refused\./
+    /This rule sends requests to a Work Login model, so LLMR keeps it off\./
   );
   assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { operation: "array-remove" }), warning);
   assert.doesNotMatch(dialog("Claude Code API/claude-sonnet-5", { operation: "array-append" }), warning);
