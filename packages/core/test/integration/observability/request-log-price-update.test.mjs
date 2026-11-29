@@ -88,7 +88,7 @@ test("a row that exists takes a raw trace and a price update in either order and
   } finally { await store.close(); rmSync(dir, { force: true, recursive: true }); }
 });
 
-test("a price update never replaces a price or an unpriced mark the row already has, and a second update for a priced row changes nothing", async () => {
+test("a price update never replaces a price the row already has, and a row held as one without a price takes a later price", async () => {
   const { dir, readRow, store } = open("llmr-price-update-guard-");
   try {
     const custom = { price: { pricing: { inputUsdPerMillionTokens: 1, outputUsdPerMillionTokens: 1 }, source: "custom" }, state: "priced" };
@@ -105,10 +105,14 @@ test("a price update never replaces a price or an unpriced mark the row already 
       priceUpdate("swept-unpriced", { state: "unpriced" }, 8)
     ]);
     await store.writeBatch([priceUpdate("swept", otherPrice, 9), priceUpdate("swept", { state: "unpriced" }, 10), priceUpdate("swept-unpriced", otherPrice, 11)]);
-    assert.deepEqual(readRow("unpriced-on-path"), { cost_source: "unpriced", cost_usd: null, input_tokens: 1000000, pricing_json: "" });
+    assert.deepEqual(readRow("unpriced-on-path"), { cost_source: "litellm", cost_usd: 6, input_tokens: 1000000, pricing_json: JSON.stringify(litellmPrice.price.pricing) });
     assert.deepEqual(readRow("priced-no-tokens"), { cost_source: "custom", cost_usd: null, input_tokens: 0, pricing_json: JSON.stringify(custom.price.pricing) });
     assert.deepEqual(readRow("swept"), { cost_source: "litellm", cost_usd: 6, input_tokens: 1000000, pricing_json: JSON.stringify(litellmPrice.price.pricing) });
-    assert.deepEqual(readRow("swept-unpriced"), { cost_source: "unpriced", cost_usd: null, input_tokens: 1000000, pricing_json: "" });
+    assert.deepEqual(readRow("swept-unpriced"), { cost_source: "models.dev", cost_usd: 12, input_tokens: 1000000, pricing_json: JSON.stringify(otherPrice.price.pricing) });
+    await store.writeBatch([priceUpdate("unpriced-again", { state: "unpriced" }, 13)]);
+    await store.writeBatch([record("unpriced-again", 12, usageBody, { state: "unpriced" })]);
+    await store.writeBatch([priceUpdate("unpriced-again", { state: "unpriced" }, 14)]);
+    assert.deepEqual(readRow("unpriced-again"), { cost_source: "unpriced", cost_usd: null, input_tokens: 1000000, pricing_json: "" });
   } finally { await store.close(); rmSync(dir, { force: true, recursive: true }); }
 });
 

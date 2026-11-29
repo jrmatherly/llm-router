@@ -1736,9 +1736,10 @@ export class RequestLogStore {
       return;
     }
     let changed = 0;
-    for (const row of rows.filter((candidate) => candidate.cost_usd === null && candidate.cost_source === "")) {
+    // A row held as one without a price takes a later price: the usage sweep sends one only after a catalog load listed its model.
+    for (const row of rows.filter((candidate) => candidate.cost_usd === null && (candidate.cost_source === "" || candidate.cost_source === unpricedCostSource))) {
       if (update.price.state === "unpriced") {
-        changed += Number(database.prepare("UPDATE request_logs SET cost_source = ? WHERE id = ?").run(unpricedCostSource, row.id).changes);
+        if (row.cost_source === "") changed += Number(database.prepare("UPDATE request_logs SET cost_source = ? WHERE id = ?").run(unpricedCostSource, row.id).changes);
         continue;
       }
       const { source } = update.price.price;
