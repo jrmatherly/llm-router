@@ -67,12 +67,18 @@ export const profileTokenPrefix = "llmr-profile-";
 const profileTokenPattern = new RegExp(`${profileTokenPrefix}[A-Za-z0-9_-]+`, "g");
 
 // Only LLMR's profile token is blanked, so the copy still holds any other secret the file held. It sits in LLMR's own folder, where no restore looks for a snapshot.
-export function saveRemovedConfigCopy(stateDir: string, file: string, content: string): string {
+// `unlessNewest`: a caller that runs again after a failure would save the same copy each time, and three of those push every older copy out.
+export function saveRemovedConfigCopy(stateDir: string, file: string, content: string, options: { unlessNewest?: boolean } = {}): string {
   mkdirSync(stateDir, { mode: 0o700, recursive: true });
   chmodFileIfRequested(stateDir, 0o700);
   const copyBase = path.join(stateDir, path.basename(file));
+  const stored = content.replace(profileTokenPattern, "<removed LLMR profile token>");
+  const newest = options.unlessNewest ? backupFiles(copyBase).at(-1) : undefined;
+  if (newest !== undefined && readFileIfPresent(newest) === stored) {
+    return newest;
+  }
   const copy = backupFilePath(copyBase);
-  writeFileSync(copy, content.replace(profileTokenPattern, "<removed LLMR profile token>"), { encoding: "utf8", mode: 0o600 });
+  writeFileSync(copy, stored, { encoding: "utf8", mode: 0o600 });
   chmodFileIfRequested(copy, 0o600);
   try {
     pruneBackups(copyBase, 3);

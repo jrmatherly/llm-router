@@ -807,13 +807,17 @@ function applyCodexProfile(config: AppConfig, profile: ProfileConfig, token: str
       toolHubMcp: toolHubMcpResult.runtime
     });
     const nextConfig = built.content;
+    // As in `globalManagedJsonWriter`: a file deleted after the restore stays deleted.
+    if (recordsWrittenLines && !existsSync(configFile) && isGivenBack(configFile)) {
+      leaveDeleted(configFile, originalSnapshotCandidate(configFile, codexManagedContent(profile.agent, [providerId], configFile)));
+    }
     if (recordsWrittenLines) {
       // Before the file: a crash between the two then leaves a record that is at worst too cautious (`edited` turns true), not a line of LLMR's recorded as the user's.
       const recordFile = codexWrittenRecordFile(configFile);
       mkdirSync(path.dirname(recordFile), { recursive: true });
       writeFileAtomic(recordFile, `${JSON.stringify({
         edited: previous ? previous.edited || sha256Hex(source) !== previous.sha256 : sourceManaged,
-        file: normalizedFileKey(configFile),
+        file: recordFileKey(configFile),
         ...built.written,
         sha256: sha256Hex(nextConfig)
       } satisfies CodexWrittenRecord, null, 2)}\n`, { mode: privateFileMode });
@@ -1638,6 +1642,15 @@ function globalManagedJsonWriter(
 ): (file: string, content: string) => { backupFile?: string; changed: boolean } {
   return (file, content) => {
     const source = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+    // Before the file: from here on a missing file is not the user's deletion, whatever becomes of this apply.
+    if (isGivenBack(file)) {
+      if (source === undefined) {
+        // Deleted after the restore and before any pass saw it. Otherwise this apply keeps the stale original, and the next switch-off writes it back.
+        leaveDeleted(file, originalSnapshotCandidate(file, matchers));
+      } else {
+        clearCodexWrittenRecord(file);
+      }
+    }
     const result = writeGlobalManagedConfig(
       file,
       content,
@@ -1658,7 +1671,7 @@ function writeConfigRecord(file: string, source: string | undefined, sourceManag
   mkdirSync(path.dirname(recordFile), { recursive: true });
   writeFileAtomic(recordFile, `${JSON.stringify({
     edited: previous ? previous.edited || sha256Hex(source ?? "") !== previous.sha256 : sourceManaged,
-    file: normalizedFileKey(file),
+    file: recordFileKey(file),
     sha256: sha256Hex(readFileSync(file, "utf8"))
   } satisfies CodexWrittenRecord, null, 2)}\n`, { mode: privateFileMode });
 }
@@ -1714,8 +1727,18 @@ function isAsWritten(record: CodexWrittenRecord | undefined, content: string): b
   return record !== undefined && !record.edited && record.sha256 === sha256Hex(content);
 }
 
+// By the folder's real path, so a linked folder names one record. A linked file keeps its own path: deleting the link is deleting that file.
+function recordFileKey(file: string): string {
+  const resolved = path.resolve(file);
+  try {
+    return normalizedFileKey(path.join(realpathSync(path.dirname(resolved)), path.basename(resolved)));
+  } catch {
+    return normalizedFileKey(resolved);
+  }
+}
+
 function codexWrittenRecordFile(file: string): string {
-  const key = createHash("sha256").update(normalizedFileKey(file)).digest("hex").slice(0, 16);
+  const key = createHash("sha256").update(recordFileKey(file)).digest("hex").slice(0, 16);
   return path.join(CONFIGDIR, "agent-config-state", key, "written.json");
 }
 
@@ -1724,7 +1747,7 @@ function readCodexWrittenRecord(file: string): CodexWrittenRecord | undefined {
   const record = readJsonObject(codexWrittenRecordFile(file));
   const optionalLine = (value: unknown) => value === undefined || typeof value === "string";
   return typeof record.edited === "boolean" &&
-    record.file === normalizedFileKey(file) &&
+    record.file === recordFileKey(file) &&
     typeof record.sha256 === "string" &&
     optionalLine(record.modelLine) &&
     optionalLine(record.showAllSessionsLine)
@@ -3428,6 +3451,8 @@ type RestoreFileResult = {
   backupFile?: string;
   changed: boolean;
   file: string;
+  // The folder that holds LLMR's copies of a file the user deleted after a restore.
+  leftDeleted?: string;
   missingBackup: boolean;
   removed?: boolean;
   restored: boolean;
@@ -4168,6 +4193,10 @@ function restoredConfigMessage(client: ProfileClientKind, result: Partial<Restor
     return undefined;
   }
   const name = codexCompatibleClientName(client);
+  if (result.leftDeleted) {
+    // Switching the profile on does not undo this, so the message does not say it does.
+    return `${name} config was deleted after LLMR gave it back, so LLMR left it deleted. LLMR's copies of it are in ${result.leftDeleted}.${staysDisabled ? " Profile is disabled." : ""}`;
+  }
   const outcome = result.removed
     ? `${name} config was removed because it did not exist before LLMR.`
     : result.absent
@@ -4192,10 +4221,33 @@ function restoreGlobalConfigFile(
 ): RestoreFileResult {
   const result = restoreGlobalConfigFileContent(file, options);
   // Last, so a failure before it leaves the record for the next restore. Not through `onReleased`: the sweep for inactive Codex profiles never calls it. It runs for every agent's file and finds a record only for the agents that write one.
-  if (!options.keepLiveFile && !result.missingBackup) {
-    clearCodexWrittenRecord(file);
+  if (!options.keepLiveFile && !result.missingBackup && !isGivenBack(file)) {
+    // In place of the record, in one write. Only a file that is there and has an original gets the mark: with neither mark nor record a missing file is unexplained, and its original comes back.
+    if (options.stripBeforeSnapshot && (result.restored || result.stripped) && existsSync(file) && existsSync(originalBackupFilePath(file))) {
+      writeGivenBackMarker(file);
+    } else {
+      clearCodexWrittenRecord(file);
+    }
   }
   return result;
+}
+
+function writeGivenBackMarker(file: string): void {
+  try {
+    const recordFile = codexWrittenRecordFile(file);
+    mkdirSync(path.dirname(recordFile), { recursive: true });
+    writeFileAtomic(recordFile, `${JSON.stringify({ file: recordFileKey(file), givenBack: true }, null, 2)}\n`, { mode: privateFileMode });
+  } catch (error) {
+    console.error(`Failed to mark ${resolveUserPath(file)} as given back: ${formatError(error)}`);
+    // The restore has already happened. Without the mark a later deletion is unexplained, and the original comes back.
+    clearCodexWrittenRecord(file);
+  }
+}
+
+// Not a record: `readCodexWrittenRecord` wants `edited` and `sha256`, so every reader of the record sees none.
+function isGivenBack(file: string): boolean {
+  const marker = readJsonObject(codexWrittenRecordFile(file));
+  return marker.givenBack === true && marker.file === recordFileKey(file);
 }
 
 function restoreGlobalConfigFileContent(
@@ -4243,6 +4295,10 @@ function restoreGlobalConfigFileContent(
   }
 
   const snapshot = findSnapshot();
+  // A finished restore marks the file as given back and an apply ends the mark. With the mark, the user deleted a file that was theirs again.
+  if (snapshot && current === undefined && options.stripBeforeSnapshot && !options.keepLiveFile && isGivenBack(file)) {
+    return leaveDeleted(file, snapshot);
+  }
   if (snapshot) {
     if (current === snapshot.content) {
       chmodFileIfRequested(file, options.mode);
@@ -4299,6 +4355,27 @@ function restoreGlobalConfigFileContent(
     missingBackup: Boolean(currentManaged),
     restored: false
   };
+}
+
+// What a restore could write back leaves the file's folder, so the next apply finds no original and the restore after it leaves the file absent.
+function leaveDeleted(file: string, snapshot: { file: string } | undefined): RestoreFileResult {
+  const original = originalBackupFilePath(file);
+  const stateDir = path.dirname(codexWrittenRecordFile(file));
+  // V-17's copy: the newest backup that holds something of the user's, the one this restore would have written back. Older ones would only push earlier safety copies out of the last three.
+  if (snapshot && snapshot.file !== original) {
+    saveRemovedConfigCopy(stateDir, file, readFileSync(snapshot.file, "utf8"), { unlessNewest: true });
+  }
+  if (existsSync(original)) {
+    // Under its own name, so the limit of three counts it apart from the later copies of the file, which would otherwise push it out.
+    saveRemovedConfigCopy(stateDir, original, readFileSync(original, "utf8"), { unlessNewest: true });
+  }
+  // Only after the copies are saved, so a failed save leaves the restore to run again.
+  for (const copy of [...backupFiles(file), original]) {
+    rmSync(copy, { force: true });
+  }
+  // Last, so a failure midway repeats this at the next pass.
+  clearCodexWrittenRecord(file);
+  return { absent: true, changed: false, file, leftDeleted: stateDir, missingBackup: false, restored: false };
 }
 
 function saveConfigSafetyCopy(file: string, content: string): string {

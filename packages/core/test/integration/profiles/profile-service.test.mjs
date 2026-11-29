@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -4483,9 +4483,9 @@ test("restoring a Codex config whose LLMR markers were deleted by hand still rem
   });
 });
 
-// The record is keyed by the path in lower case on Windows, where two spellings name one file.
+// The record is keyed by the folder's real path, and in lower case on Windows, where two spellings name one file.
 function codexRecordedPath(codexConfigFile) {
-  const resolved = path.resolve(codexConfigFile);
+  const resolved = path.join(realpathSync(path.dirname(path.resolve(codexConfigFile))), path.basename(codexConfigFile));
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
@@ -4499,6 +4499,12 @@ function assertPrivateFile(file, message) {
   if (process.platform !== "win32") {
     assert.equal(statSync(file).mode & 0o777, 0o600, message);
   }
+}
+
+// A restore that gave the file back leaves its mark where the record was.
+function holdsCodexWrittenRecord(codexConfigFile) {
+  const file = codexWrittenRecordFile(codexConfigFile);
+  return existsSync(file) && "sha256" in JSON.parse(readFileSync(file, "utf8"));
 }
 
 function readCodexWrittenRecord(codexConfigFile) {
@@ -4527,7 +4533,7 @@ test("an apply records which Codex lines LLMR wrote, and every restore outcome c
       assert.match(record.modelLine, /^model = /, name);
       edit(fixture);
       await recoverGlobalAgentProfile("default-codex");
-      assert.equal(existsSync(codexWrittenRecordFile(fixture.codexConfigFile)), false, name);
+      assert.equal(holdsCodexWrittenRecord(fixture.codexConfigFile), false, name);
     }, original === undefined ? undefined : ({ codexDir }) => {
       mkdirSync(codexDir, { recursive: true });
       writeFileSync(path.join(codexDir, "config.toml"), original);
@@ -6700,7 +6706,7 @@ test("a Codex config edited while LLMR had it keeps the edit and gets back the u
     const copies = safetyCopies(fixture.codexConfigFile);
     assert.equal(copies.length, 1);
     assert.match(readFileSync(copies[0], "utf8"), /\[mcp_servers\.x\]/);
-    assert.equal(existsSync(codexWrittenRecordFile(fixture.codexConfigFile)), false);
+    assert.equal(holdsCodexWrittenRecord(fixture.codexConfigFile), false);
   }, plantCodexOriginal());
 });
 
@@ -8799,4 +8805,534 @@ test("a save leaves a restored file alone when the profile reaches ~/.claude thr
   } finally {
     rmSync(link, { force: true });
   }
+});
+
+for (const agent of ["opencode", "kilo"]) {
+  test(`a ${agent} config the user deletes after a finished restore is not written back from its original`, { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+    const original = `${JSON.stringify({ theme: "dark" }, null, 2)}\n`;
+    await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+      apply();
+      restore();
+      assert.equal(readFileSync(file, "utf8"), original);
+      assert.equal(existsSync(`${file}.llmr-original`), true);
+      assert.equal(restore().ok, true, "a pass with nothing to give back");
+      rmSync(file);
+      const status = restore();
+      assert.equal(status.ok, true, status.message);
+      assert.equal(existsSync(file), false, "the file the user deleted stays deleted");
+      assert.deepEqual(readdirSync(root), [], "nothing a later restore could write back is left beside it");
+      const copies = safetyCopies(file);
+      assert.deepEqual(copies.map((copy) => readFileSync(copy, "utf8")), [original]);
+      assert.equal(status.message, `${agent === "kilo" ? "Kilo CLI" : "OpenCode"} config was deleted after LLMR gave it back, so LLMR left it deleted. LLMR's copies of it are in ${path.dirname(copies[0])}. Profile is disabled.`);
+      assert.equal(apply().ok, true);
+      assert.equal(restore().ok, true);
+      assert.equal(existsSync(file), false, "a later switch-on and switch-off does not bring it back");
+    }, { agent, original });
+  });
+}
+
+test("a Pi models.json the user deletes after a finished restore is not written back by the next sweep", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedPiProfile(async ({ apply, piModels, profile }) => {
+    assert.equal(apply().ok, true);
+    restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(piModels, "utf8")).providers), ["my-ollama"]);
+    rmSync(piModels);
+    assert.deepEqual(restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]), []);
+    assert.equal(existsSync(piModels), false, "the file the user deleted stays deleted");
+  });
+});
+
+test("a ZCode config the user deletes after a finished restore is not written back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withZcodeProfile(async ({ apply, files, restore }) => {
+    assert.equal(apply().ok, true);
+    assert.equal(restore().ok, true);
+    assert.equal(readFileSync(files.cli, "utf8"), zcodeCliOriginal);
+    rmSync(files.cli);
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(files.cli), false, "the file the user deleted stays deleted");
+  }, { cli: zcodeCliOriginal });
+});
+
+test("a config.toml with an original that the user deletes after a restore is not written back by the next sweep", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "model = \"gpt-5\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    await recoverGlobalAgentProfile("default-codex");
+    assert.equal(readFileSync(fixture.codexConfigFile, "utf8"), original);
+    assert.equal(existsSync(`${fixture.codexConfigFile}.llmr-original`), true);
+    rmSync(fixture.codexConfigFile);
+    const profile = fixture.config.profile.profiles.find((item) => item.id === "default-codex");
+    assert.deepEqual(restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]), []);
+    assert.equal(existsSync(fixture.codexConfigFile), false, "the file the user deleted stays deleted");
+  }, ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "config.toml"), original);
+  });
+});
+
+test("a Claude Code settings.json the user deleted during the takeover comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n";
+  await withAppliedDefaultProfiles(["default-claude-code"], async ({ claudeDir }) => {
+    const file = path.join(claudeDir, "settings.json");
+    assert.notEqual(readFileSync(file, "utf8"), original);
+    rmSync(file);
+    await recoverGlobalAgentProfile("default-claude-code");
+    assert.equal(existsSync(file), true, "the original comes back");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), JSON.parse(original));
+  }, ({ claudeDir }) => {
+    mkdirSync(claudeDir, { recursive: true });
+    writeFileSync(path.join(claudeDir, "settings.json"), original);
+  });
+});
+
+test("a Codex config.toml the user deleted during the takeover comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "model = \"gpt-5\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    rmSync(fixture.codexConfigFile);
+    await recoverGlobalAgentProfile("default-codex");
+    assert.equal(existsSync(fixture.codexConfigFile), true, "the original comes back");
+    assert.equal(readFileSync(fixture.codexConfigFile, "utf8"), original);
+  }, ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "config.toml"), original);
+  });
+});
+
+test("a config deleted during a takeover comes back when the profile is switched off through a linked folder", { skip: process.platform === "win32" || !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = `${JSON.stringify({ theme: "dark" }, null, 2)}\n`;
+  await withProviderJsonRoot(async (root) => {
+    const real = path.join(root, "real");
+    const link = path.join(root, "link");
+    mkdirSync(real);
+    symlinkSync(real, link);
+    const file = path.join(real, "opencode.jsonc");
+    const linked = path.join(link, "opencode.jsonc");
+    writeFileSync(file, original);
+    const run = (configFile, enabled) => {
+      const profile = { ...providerJsonProfile("opencode", configFile), enabled };
+      return applyProfileRuntimeConfig(providerJsonConfig([profile]), profile, providerJsonKey);
+    };
+    run(file, true);
+    assert.equal(run(linked, false).ok, true);
+    assert.equal(readFileSync(file, "utf8"), original);
+    run(file, true);
+    rmSync(file);
+    assert.equal(run(linked, false).ok, true);
+    assert.equal(existsSync(file), true, "the original comes back");
+    assert.equal(readFileSync(file, "utf8"), original);
+  });
+});
+
+const themeOriginal = `${JSON.stringify({ theme: "dark" }, null, 2)}\n`;
+const deletedDuringTakeover = {
+  kilo: (run) => withProviderJsonProfile(run, { agent: "kilo", original: themeOriginal }),
+  opencode: (run) => withProviderJsonProfile(run, { original: themeOriginal }),
+  pi: (run) => withAppliedPiProfile(({ apply, piModels, profile }) => run({ apply, file: piModels, restore: () => restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]) })),
+  zcode: (run) => withZcodeProfile(({ apply, files, restore }) => run({ apply, file: files.cli, restore }), { cli: zcodeCliOriginal })
+};
+
+for (const [agent, withProfile] of Object.entries(deletedDuringTakeover)) {
+  test(`a ${agent} config the user deleted during the takeover comes back from its original`, { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+    await withProfile(async ({ apply, file, restore }) => {
+      const original = readFileSync(file, "utf8");
+      apply();
+      rmSync(file);
+      restore();
+      assert.equal(existsSync(file), true, "the original comes back");
+      assert.equal(readFileSync(file, "utf8"), original);
+    });
+  });
+
+  test(`a ${agent} config deleted during a takeover whose record is lost or damaged comes back from its original`, { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+    for (const damage of [(record) => rmSync(path.dirname(record), { recursive: true }), (record) => writeFileSync(record, "{\"edited\":fal")]) {
+      await withProfile(async ({ apply, file, restore }) => {
+        const original = readFileSync(file, "utf8");
+        apply();
+        damage(codexWrittenRecordFile(file));
+        rmSync(file);
+        restore();
+        assert.equal(existsSync(file), true, "the original comes back");
+        assert.equal(readFileSync(file, "utf8"), original);
+      });
+    }
+  });
+}
+
+test("a Codex config.toml deleted during a takeover whose record is lost or damaged comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "model = \"gpt-5\"\n";
+  for (const damage of [(record) => rmSync(path.dirname(record), { recursive: true }), (record) => writeFileSync(record, "{\"edited\":fal")]) {
+    await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+      damage(codexWrittenRecordFile(fixture.codexConfigFile));
+      rmSync(fixture.codexConfigFile);
+      const profile = fixture.config.profile.profiles.find((item) => item.id === "default-codex");
+      const statuses = restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]);
+      assert.match(String(statuses[0]?.message), /was restored to what it was before LLMR/);
+      assert.equal(readFileSync(fixture.codexConfigFile, "utf8"), original);
+    }, ({ codexDir }) => {
+      mkdirSync(codexDir, { recursive: true });
+      writeFileSync(path.join(codexDir, "config.toml"), original);
+    });
+  }
+});
+
+test("a config given back by a restore made before LLM Router marked it comes back once, and the next delete stays", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = `${JSON.stringify({ theme: "dark" }, null, 2)}\n`;
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    restore();
+    rmSync(path.dirname(codexWrittenRecordFile(file)), { force: true, recursive: true });
+    rmSync(file);
+    restore();
+    assert.equal(existsSync(file), true, "with nothing to say who deleted it, the original comes back");
+    assert.equal(readFileSync(file, "utf8"), original);
+    rmSync(file);
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false, "the file the user deleted stays deleted");
+  }, { original });
+});
+
+test("a mark that names another file does not leave a config deleted during the takeover absent", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    writeFileSync(codexWrittenRecordFile(file), `${JSON.stringify({ file: path.join(path.dirname(file), "another.jsonc"), givenBack: true })}\n`);
+    rmSync(file);
+    restore();
+    assert.equal(existsSync(file), true, "the original comes back");
+    assert.equal(readFileSync(file, "utf8"), themeOriginal);
+  }, { original: themeOriginal });
+});
+
+test("a backup beside a config the user deleted after a restore goes with the original, and neither comes back", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    addProviderJsonMcp(file);
+    apply({ model: "other-model" });
+    restore();
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), userOpenCodeEdited);
+    const beside = readdirSync(root).filter((entry) => entry.includes(".llmr-")).sort();
+    assert.deepEqual(beside.map((entry) => entry.replace(/-backup-.*/, "-backup")), ["opencode.jsonc.llmr-backup", "opencode.jsonc.llmr-original"], "the restore came from a backup, which stays beside the file");
+    const held = beside.map((entry) => readFileSync(path.join(root, entry), "utf8"));
+    const before = safetyCopies(file);
+    rmSync(file);
+    restore();
+    assert.deepEqual(readdirSync(root), []);
+    const copies = safetyCopies(file).filter((copy) => !before.includes(copy)).map((copy) => readFileSync(copy, "utf8"));
+    assert.deepEqual(copies.sort(), held.sort(), "one copy of the backup and one of the original");
+    assert.deepEqual(copies.filter((copy) => copy.includes(providerJsonKey)), []);
+    apply();
+    restore();
+    assert.equal(existsSync(file), false, "a later switch-on and switch-off does not bring it back");
+  }, { original: userOpenCodeOriginal });
+});
+
+test("the copy of an original the user deleted outlives three later copies of the same file", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    restore();
+    rmSync(file);
+    restore();
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      apply();
+      writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), cycle }, null, 2)}\n`);
+      restore();
+    }
+    const copies = safetyCopies(file).map((copy) => readFileSync(copy, "utf8"));
+    assert.equal(copies.length, 4, "three copies of the edited file, and the original");
+    assert.equal(copies.includes(themeOriginal), true, "the original's copy is still there");
+  }, { original: themeOriginal });
+});
+
+test("a Workbuddy config.toml the user deletes after a finished restore is not written back, and the sweep says nothing", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "model = \"gpt-5\"\n";
+  await withAppliedWorkbuddyProfile(async ({ profile, restore, workbuddyConfigFile }) => {
+    await restore();
+    assert.equal(readFileSync(workbuddyConfigFile, "utf8"), original);
+    rmSync(workbuddyConfigFile);
+    assert.deepEqual(restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]), []);
+    assert.equal(existsSync(workbuddyConfigFile), false, "the file the user deleted stays deleted");
+    assert.equal(existsSync(`${workbuddyConfigFile}.llmr-original`), false);
+    assert.deepEqual(safetyCopies(workbuddyConfigFile).map((copy) => readFileSync(copy, "utf8")), [original]);
+  }, plantWorkbuddyConfig(original));
+});
+
+test("a config deleted after an apply began over a given-back file comes back, even when that apply failed", { skip: modeTestSkip }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    restore();
+    chmodSync(root, 0o500);
+    try {
+      assert.equal(apply().ok, false);
+    } finally {
+      chmodSync(root, 0o700);
+    }
+    rmSync(file);
+    restore();
+    assert.equal(existsSync(file), true, "the original comes back");
+    assert.equal(readFileSync(file, "utf8"), themeOriginal);
+  }, { original: themeOriginal });
+});
+
+test("a config the user deleted keeps every copy beside it while LLM Router cannot save its own", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async (t) => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    restore();
+    rmSync(file);
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-29T00:00:00.000Z") });
+    const copyInTheWay = path.join(path.dirname(codexWrittenRecordFile(file)), `${path.basename(file)}.llmr-original.llmr-backup-2026-11-29T00-00-00-000Z`);
+    mkdirSync(copyInTheWay, { recursive: true });
+    const failed = restore();
+    assert.equal(failed.ok, false);
+    assert.match(failed.message, /EISDIR/);
+    assert.equal(readFileSync(`${file}.llmr-original`, "utf8"), themeOriginal);
+    rmSync(copyInTheWay, { recursive: true });
+    t.mock.timers.reset();
+    assert.equal(restore().ok, true);
+    assert.deepEqual(readdirSync(root), []);
+    assert.deepEqual(safetyCopies(file).map((copy) => readFileSync(copy, "utf8")), [themeOriginal]);
+  }, { original: themeOriginal });
+});
+
+test("a Claude Code settings.json deleted during a second takeover comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n";
+  await withAppliedDefaultProfiles(["default-claude-code"], async ({ claudeDir, config }) => {
+    const file = path.join(claudeDir, "settings.json");
+    await recoverGlobalAgentProfile("default-claude-code");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), JSON.parse(original));
+    await applyProfileConfig(config);
+    await replacePersistedAppConfig(config);
+    assert.notDeepEqual(JSON.parse(readFileSync(file, "utf8")), JSON.parse(original));
+    rmSync(file);
+    await recoverGlobalAgentProfile("default-claude-code");
+    assert.equal(existsSync(file), true, "the original comes back");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), JSON.parse(original));
+  }, ({ claudeDir }) => {
+    mkdirSync(claudeDir, { recursive: true });
+    writeFileSync(path.join(claudeDir, "settings.json"), original);
+  });
+});
+
+test("a config the user deletes after a restore that stripped it keeps the copy of what it gave back, with three backups beside it", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    for (let edit = 0; edit < 3; edit += 1) {
+      writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), [`setting${edit}`]: edit }, null, 2)}\n`);
+      apply({ model: `model-${edit}` });
+    }
+    writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), onlyHere: true }, null, 2)}\n`);
+    assert.match(restore().message, /your own settings were kept/);
+    assert.equal(readdirSync(root).filter((entry) => entry.includes(".llmr-backup-")).length, 3);
+    rmSync(file);
+    restore();
+    assert.deepEqual(readdirSync(root), []);
+    assert.equal(safetyCopies(file).filter((copy) => readFileSync(copy, "utf8").includes("\"onlyHere\": true")).length, 1, "the only copy of what the restore gave back");
+  }, { original: themeOriginal });
+});
+
+test("a config the user deleted after a restore stays deleted when the profile is switched on before any other save", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    restore();
+    rmSync(file);
+    assert.equal(apply().ok, true);
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false, "the switch-off does not bring it back");
+    assert.deepEqual(readdirSync(root), []);
+    assert.deepEqual(safetyCopies(file).map((copy) => readFileSync(copy, "utf8")), [themeOriginal]);
+  }, { original: themeOriginal });
+  const original = "model = \"gpt-5\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    await recoverGlobalAgentProfile("default-codex");
+    rmSync(fixture.codexConfigFile);
+    await applyProfileConfig(fixture.config);
+    await replacePersistedAppConfig(fixture.config);
+    await recoverGlobalAgentProfile("default-codex");
+    assert.equal(existsSync(fixture.codexConfigFile), false, "the switch-off does not bring it back");
+  }, ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "config.toml"), original);
+  });
+});
+
+test("a backup beside a config the user deleted after a restore is copied when the profile is switched on before any other save", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    addProviderJsonMcp(file);
+    apply({ model: "other-model" });
+    restore();
+    const held = readdirSync(root).filter((entry) => entry.includes(".llmr-")).map((entry) => readFileSync(path.join(root, entry), "utf8"));
+    assert.equal(held.length, 2, "a backup and the original");
+    const before = safetyCopies(file);
+    rmSync(file);
+    assert.equal(apply().ok, true);
+    const copies = safetyCopies(file).filter((copy) => !before.includes(copy)).map((copy) => readFileSync(copy, "utf8"));
+    assert.deepEqual(copies.sort(), held.sort(), "one copy of the backup and one of the original");
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false, "the switch-off does not bring it back");
+  }, { original: userOpenCodeOriginal });
+});
+
+test("a Codex config deleted during the takeover and applied again before the switch-off comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const original = "model = \"gpt-5\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    rmSync(fixture.codexConfigFile);
+    await applyProfileConfig(fixture.config);
+    await replacePersistedAppConfig(fixture.config);
+    await recoverGlobalAgentProfile("default-codex");
+    assert.equal(readFileSync(fixture.codexConfigFile, "utf8"), original);
+  }, plantCodexOriginal(original));
+});
+
+test("a Codex backup beside a config the user deleted after a restore is copied when the profile is switched on before any other save", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
+    const dir = path.dirname(fixture.codexConfigFile);
+    writeFileSync(fixture.codexConfigFile, `${readFileSync(fixture.codexConfigFile, "utf8")}\n[mcp_servers.probe]\ncommand = "probe"\n`);
+    await recoverGlobalAgentProfile("default-codex");
+    await applyProfileConfig(fixture.config);
+    await replacePersistedAppConfig(fixture.config);
+    await recoverGlobalAgentProfile("default-codex");
+    const held = readdirSync(dir).filter((entry) => entry.startsWith("config.toml.llmr-")).map((entry) => readFileSync(path.join(dir, entry), "utf8"));
+    assert.equal(held.length, 2, "a backup and the original");
+    const before = safetyCopies(fixture.codexConfigFile);
+    rmSync(fixture.codexConfigFile);
+    await applyProfileConfig(fixture.config);
+    await replacePersistedAppConfig(fixture.config);
+    const copies = safetyCopies(fixture.codexConfigFile).filter((copy) => !before.includes(copy)).map((copy) => readFileSync(copy, "utf8"));
+    assert.deepEqual(copies.sort(), held.sort(), "one copy of the backup and one of the original");
+  }, plantCodexOriginal());
+});
+
+test("a config the user replaced during the takeover and deleted after the switch-off comes back from its original", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    writeFileSync(file, `${JSON.stringify({ theme: "light" }, null, 2)}\n`);
+    assert.match(restore().message, /found nothing to restore/);
+    rmSync(file);
+    restore();
+    assert.equal(readFileSync(file, "utf8"), themeOriginal);
+  }, { original: themeOriginal });
+});
+
+test("a switch-on after the user deleted a given-back config and its original works, and the switch-off leaves it absent", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    restore();
+    rmSync(file);
+    rmSync(`${file}.llmr-original`);
+    const on = apply();
+    assert.equal(on.ok, true, on.message);
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false);
+  }, { original: themeOriginal });
+});
+
+test("a switch-off after the user deleted a given-back config and its original, with a backup beside it, leaves nothing beside it", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    addProviderJsonMcp(file);
+    apply({ model: "other-model" });
+    restore();
+    rmSync(file);
+    rmSync(`${file}.llmr-original`);
+    const off = restore();
+    assert.equal(off.ok, true, off.message);
+    assert.equal(existsSync(file), false);
+    assert.deepEqual(readdirSync(root), []);
+  }, { original: themeOriginal });
+});
+
+test("a switch-off over a given-back config with nothing left to restore does not say LLMR kept copies", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    restore();
+    rmSync(file);
+    rmSync(`${file}.llmr-original`);
+    const off = restore();
+    assert.equal(off.ok, true);
+    assert.doesNotMatch(off.message, /left it deleted/);
+  }, { original: themeOriginal });
+});
+
+test("the copy of a backup beside a config the user deleted is saved with the file's other safety copies", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    addProviderJsonMcp(file);
+    apply({ model: "other-model" });
+    restore();
+    const before = safetyCopies(file);
+    rmSync(file);
+    restore();
+    const names = safetyCopies(file).filter((copy) => !before.includes(copy)).map((copy) => path.basename(copy));
+    assert.equal(names.filter((name) => name.startsWith(`${path.basename(file)}.llmr-backup-`)).length, 1);
+    assert.equal(names.filter((name) => name.startsWith(`${path.basename(file)}.llmr-original.llmr-backup-`)).length, 1);
+  }, { original: themeOriginal });
+});
+
+test("a deleted config whose backups cannot be removed keeps the copy of what a strip gave back over repeated passes", { skip: modeTestSkip }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    for (let edit = 0; edit < 3; edit += 1) {
+      writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), [`setting${edit}`]: edit }, null, 2)}\n`);
+      apply({ model: `model-${edit}` });
+    }
+    writeFileSync(file, `${JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), onlyHere: true }, null, 2)}\n`);
+    assert.match(restore().message, /your own settings were kept/);
+    const before = safetyCopies(file);
+    rmSync(file);
+    chmodSync(root, 0o500);
+    try {
+      for (let pass = 0; pass < 3; pass += 1) {
+        assert.equal(restore().ok, false);
+      }
+    } finally {
+      chmodSync(root, 0o700);
+    }
+    const holdsOnlyHere = () => safetyCopies(file).filter((copy) => readFileSync(copy, "utf8").includes("\"onlyHere\": true")).length;
+    assert.equal(holdsOnlyHere(), 1, "the copy of what the strip gave back is still there");
+    assert.equal(safetyCopies(file).filter((copy) => !before.includes(copy)).length, 2, "one copy of the backup and one of the original, however many passes failed");
+    assert.equal(restore().ok, true);
+    assert.equal(existsSync(file), false);
+    assert.deepEqual(readdirSync(root), []);
+    assert.equal(holdsOnlyHere(), 1);
+  }, { original: themeOriginal });
+});
+
+test("a deleted config whose original cannot be read saves its backup's copy once over repeated passes", { skip: modeTestSkip }, async () => {
+  await withProviderJsonProfile(async ({ apply, file, restore, root }) => {
+    apply();
+    addProviderJsonMcp(file);
+    apply({ model: "other-model" });
+    restore();
+    const held = readdirSync(root).filter((entry) => entry.includes(".llmr-")).map((entry) => readFileSync(path.join(root, entry), "utf8"));
+    const before = safetyCopies(file);
+    rmSync(file);
+    chmodSync(`${file}.llmr-original`, 0o000);
+    try {
+      for (let pass = 0; pass < 3; pass += 1) {
+        assert.equal(restore().ok, false);
+      }
+    } finally {
+      chmodSync(`${file}.llmr-original`, 0o600);
+    }
+    assert.equal(restore().ok, true);
+    assert.deepEqual(readdirSync(root), []);
+    const copies = safetyCopies(file).filter((copy) => !before.includes(copy)).map((copy) => readFileSync(copy, "utf8"));
+    assert.deepEqual(copies.sort(), held.sort(), "one copy of the backup and one of the original");
+  }, { original: userOpenCodeOriginal });
+});
+
+test("a restore that cannot write the given-back mark says so in the log", { skip: modeTestSkip }, async (t) => {
+  await withProviderJsonProfile(async ({ apply, file, restore }) => {
+    apply();
+    const stateDir = path.dirname(codexWrittenRecordFile(file));
+    const errors = [];
+    t.mock.method(console, "error", (...args) => errors.push(args.join(" ")));
+    chmodSync(stateDir, 0o500);
+    try {
+      assert.equal(restore().ok, true);
+    } finally {
+      chmodSync(stateDir, 0o700);
+    }
+    assert.equal(errors.length, 1, errors.join("\n"));
+    assert.match(errors[0], /^Failed to mark .* as given back: .*EACCES/);
+    assert.equal(errors[0].includes(path.basename(file)), true);
+  }, { original: themeOriginal });
 });
