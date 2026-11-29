@@ -488,6 +488,39 @@ test("RequestLogStore persists stream experience metrics and derives authoritati
   }
 });
 
+test("a chunk that states only a reasoning count is read into the Logs row", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-request-log-reasoning-test-"));
+  let store;
+  try {
+    store = new RequestLogStore(path.join(dir, "request-logs.sqlite"));
+    await store.record({
+      completedAt: new Date().toISOString(),
+      durationMs: 1,
+      method: "POST",
+      path: "/v1/chat/completions",
+      requestBody: Buffer.from(JSON.stringify({ messages: [], model: "asked-model", stream: true })),
+      requestHeaders: { "content-type": "application/json" },
+      requestId: "reasoning-only-chunk",
+      responseBodyText: [
+        `data: ${JSON.stringify({ model: "counted-model", usage: { completion_tokens: 5, prompt_tokens: 10 } })}`,
+        `data: ${JSON.stringify({ model: "reasoning-only-model", usage: { completion_tokens_details: { reasoning_tokens: 2 } } })}`
+      ].join("\n"),
+      responseHeaders: { "content-type": "text/event-stream" },
+      startedAt: new Date().toISOString(),
+      statusCode: 200,
+      url: "http://127.0.0.1:3456/v1/chat/completions"
+    });
+    const entry = (await store.list({ pageSize: 25 })).items[0];
+    assert.equal(entry.model, "reasoning-only-model");
+    assert.equal(entry.reasoningTokens, 2);
+    assert.equal(entry.inputTokens, 10);
+    assert.equal(entry.outputTokens, 5);
+  } finally {
+    await store?.close();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
 test("RequestLogStore keeps large request bodies in sidecar storage and reads them by chunk", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "llmr-request-log-sidecar-test-"));
   let store;

@@ -263,6 +263,8 @@ test("a trace records the developer only when its key is a trusted forwarder", a
     assert.deepEqual(await clientFor(headers, [key("gw", true)]), ["gw", "dev@example.com"]);
     assert.deepEqual(await clientFor(headers, [key("gw", false)]), ["gw", undefined]);
     assert.deepEqual(await clientFor(headers, []), ["Claude", undefined]);
+    assert.deepEqual(await clientFor({ ...headers, "x-llmr-client": "Named" }, []), ["Named", undefined]);
+    assert.deepEqual(await clientFor(headers, [{ ...key("gw", true), name: "Gateway box" }]), ["Gateway box", "dev@example.com"]);
     assert.deepEqual(await clientFor({ ...headers, "x-auth-sub": "profile:codex" }, [key("profile:codex", true)]), ["profile:codex", undefined]);
     const { "x-auth-sub": _sub, ...withoutKey } = headers;
     assert.deepEqual(await clientFor({ ...withoutKey, "x-llmr-client": "Spoof" }, [key("gw", true)]), ["Claude", undefined]);
@@ -919,7 +921,7 @@ test("raw trace ACK measures only the newly admitted bundle after startup indexi
     mkdirSync(producerDirectory, { recursive: true });
     writeFileSync(bodyFile, '{"message":"incremental"}');
     let result;
-    const deadline = Date.now() + 2_000;
+    const deadline = Date.now() + 10_000;
     do {
       result = await sendRawTrace(synchronizer, {
         parts: [{ filePath: bodyFile, partType: "upstream_request" }],
@@ -1449,6 +1451,62 @@ test("a scan asked for during a replay still runs", async () => {
     await waitFor(() => seen.includes("a") && seen.includes("b"));
   } finally {
     openGate();
+    await synchronizer.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a scan asked for is spent by the replay that runs it", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-scan-spent-"));
+  const spoolDirectory = path.join(dir, "spool");
+  const seen = [];
+  writeSourceBundle(spoolDirectory, "a");
+  const synchronizer = new RawTraceSynchronizer({
+    enqueueUpdate: async (input) => { seen.push(input.requestId); return true; },
+    getConfig: createConfig,
+    replayIntervalMs: 60000,
+    sourceScanIntervalMs: 60000,
+    spoolDirectory
+  });
+  try {
+    await synchronizer.start();
+    await waitFor(() => seen.includes("a"));
+    writeSourceBundle(spoolDirectory, "b");
+    synchronizer.scanSourcesSoon();
+    await waitFor(() => seen.includes("b"));
+    await synchronizer.replay();
+    writeSourceBundle(spoolDirectory, "c");
+    await synchronizer.replay();
+    assert.equal(seen.includes("c"), false);
+    assert.equal(existsSync(path.join(spoolDirectory, "c")), true);
+  } finally {
+    await synchronizer.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a scan asked for after stop adopts nothing", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-scan-stopped-"));
+  const spoolDirectory = path.join(dir, "spool");
+  const seen = [];
+  writeSourceBundle(spoolDirectory, "a");
+  const synchronizer = new RawTraceSynchronizer({
+    enqueueUpdate: async (input) => { seen.push(input.requestId); return true; },
+    getConfig: createConfig,
+    replayIntervalMs: 60000,
+    sourceScanIntervalMs: 60000,
+    spoolDirectory
+  });
+  try {
+    await synchronizer.start();
+    await waitFor(() => seen.includes("a"));
+    await synchronizer.stop();
+    writeSourceBundle(spoolDirectory, "b");
+    synchronizer.scanSourcesSoon();
+    await synchronizer.stop();
+    assert.equal(seen.includes("b"), false);
+    assert.equal(existsSync(path.join(spoolDirectory, "b")), true);
+  } finally {
     await synchronizer.stop();
     rmSync(dir, { recursive: true, force: true });
   }

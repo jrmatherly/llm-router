@@ -247,8 +247,14 @@ test("a key reload whose config load failed leaves the gateway alone, is logged 
   service.updateConfig = async (config) => { taken.push(config); };
   await loadAppConfig();
   const database = new Database(APP_CONFIG_DB_FILE);
+  const stored = database.prepare("SELECT value_json FROM app_config WHERE key = 'default'").get().value_json;
   assert.equal(database.prepare("UPDATE app_config SET value_json = '{' WHERE key = 'default'").run().changes, 1);
   database.close();
+  t.after(() => {
+    const restore = new Database(APP_CONFIG_DB_FILE);
+    restore.prepare("UPDATE app_config SET value_json = ? WHERE key = 'default'").run(stored);
+    restore.close();
+  });
   await service.reloadPersistedRuntimeConfig(undefined, false);
   await service.reloadPersistedRuntimeConfig(undefined, false);
   assert.deepEqual(taken, []);
