@@ -3694,14 +3694,18 @@ export function restoreInactiveGlobalProfileConfigs(profiles: ProfileConfig[]): 
       if (sharedWithEnabledProfile(profiles, "workbuddy", file)) {
         continue;
       }
-      const restoreResult = restoreGlobalConfigFile(file, { ...codexManagedContent("workbuddy", providerIds, file), mode: privateFileMode });
-      if (restoreResult.changed || restoreResult.missingBackup) {
-        statuses.push(inactiveGlobalCleanupStatus("workbuddy", file, restoreResult));
-      }
-      const modelsFile = workbuddyModelsFile(file);
-      const modelsResult = restoreGlobalConfigFile(modelsFile, { isManagedContent: isManagedWorkbuddyModelsContent });
-      if (modelsResult.changed || modelsResult.missingBackup) {
-        statuses.push(toleratingMissingBackup(inactiveGlobalCleanupStatus("workbuddy", modelsFile, modelsResult), modelsResult));
+      try {
+        const restoreResult = restoreGlobalConfigFile(file, { ...codexManagedContent("workbuddy", providerIds, file), mode: privateFileMode });
+        if (restoreResult.changed || restoreResult.missingBackup) {
+          statuses.push(inactiveGlobalCleanupStatus("workbuddy", file, restoreResult));
+        }
+        const modelsFile = workbuddyModelsFile(file);
+        const modelsResult = restoreGlobalConfigFile(modelsFile, { isManagedContent: isManagedWorkbuddyModelsContent });
+        if (modelsResult.changed || modelsResult.missingBackup) {
+          statuses.push(toleratingMissingBackup(inactiveGlobalCleanupStatus("workbuddy", modelsFile, modelsResult), modelsResult));
+        }
+      } catch (error) {
+        statuses.push(failedRestoreStatus("workbuddy", file, error));
       }
     }
   }
@@ -3745,9 +3749,13 @@ export function restoreInactiveGlobalProfileConfigs(profiles: ProfileConfig[]): 
       if (!hasTakeoverSnapshot(file)) {
         continue;
       }
-      const restoreResult = restoreGlobalConfigFile(file, { ...piManagedContent(providerIds), mode: privateFileMode });
-      if (restoreResult.changed || restoreResult.missingBackup) {
-        statuses.push(toleratingMissingBackup(inactiveGlobalCleanupStatus("pi", file, restoreResult), restoreResult));
+      try {
+        const restoreResult = restoreGlobalConfigFile(file, { ...piManagedContent(providerIds), mode: privateFileMode });
+        if (restoreResult.changed || restoreResult.missingBackup) {
+          statuses.push(toleratingMissingBackup(inactiveGlobalCleanupStatus("pi", file, restoreResult), restoreResult));
+        }
+      } catch (error) {
+        statuses.push(failedRestoreStatus("pi", file, error));
       }
     }
   }

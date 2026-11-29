@@ -4509,6 +4509,21 @@ test("a failed Restore original settings keeps the helper files the settings sti
   });
 });
 
+test("the sweep reports a Workbuddy config it cannot read and goes on", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "llmr-sweep-unreadable-"));
+  try {
+    const configFile = path.join(root, "config.toml");
+    mkdirSync(configFile);
+    const statuses = restoreInactiveGlobalProfileConfigs([
+      { agent: "workbuddy", configFile, enabled: false, env: {}, id: "wb-unreadable", model: "", name: "Workbuddy", providerId: "llm-router", scope: "global", surface: "app" }
+    ]);
+    assert.deepEqual(statuses.map((status) => [status.client, status.ok]), [["workbuddy", false]]);
+    assert.match(statuses[0].message, /EISDIR/);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 const userProxyEnv = { CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT: "0", NO_PROXY: "localhost,corp.internal", no_proxy: "127.0.0.1" };
 const corpUrl = "https://corp-gateway.example.test";
 const userBaseUrls = { ANTHROPIC_API_BASE_URL: corpUrl, ANTHROPIC_BASE_URL: corpUrl, CLAUDE_AGENT_API_BASE_URL: corpUrl };
