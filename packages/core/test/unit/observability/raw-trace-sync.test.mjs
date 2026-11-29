@@ -657,6 +657,52 @@ test("raw trace durable ACK waits for every part fsync and refuses ACK when fsyn
   }
 });
 
+test("raw trace flushes a bundle's part files together", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-parallel-fsync-test-"));
+  const spoolDirectory = path.join(dir, "spool");
+  const bundleDirectory = path.join(spoolDirectory, "bundle");
+  mkdirSync(bundleDirectory, { recursive: true });
+  const parts = ["client_request_metadata", "upstream_request", "upstream_response"].map((partType) => {
+    const filePath = path.join(bundleDirectory, `${partType}.json`);
+    writeFileSync(filePath, "{}");
+    return { filePath, partType, storedBytes: 2 };
+  });
+  let calls = 0;
+  let open = 0;
+  let mostOpenAtOnce = 0;
+  let releaseAll;
+  const allOpen = new Promise((resolve) => {
+    releaseAll = resolve;
+  });
+  const synchronizer = new RawTraceSynchronizer({
+    enqueueUpdate: async () => ({ accepted: false, degraded: false, reason: "record_dropped" }),
+    getConfig: createConfig,
+    spoolDirectory,
+    syncPartFile: async () => {
+      calls += 1;
+      open += 1;
+      mostOpenAtOnce = Math.max(mostOpenAtOnce, open);
+      if (open === parts.length) releaseAll();
+      // Each part is stat-ed before its flush, so a flush held for one tick can end before the last one starts.
+      await Promise.race([allOpen, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+      open -= 1;
+    }
+  });
+  try {
+    const result = await sendRawTrace(synchronizer, {
+      parts,
+      requestId: "parallel-fsync-bundle",
+      turnKey: "parallel-fsync-request"
+    });
+    assert.equal(result.statusCode, 202);
+    assert.equal(calls, 3);
+    assert.equal(mostOpenAtOnce, 3);
+  } finally {
+    await synchronizer.stop();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
 test("raw trace publishes a fully durable staging directory atomically", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-atomic-publish-test-"));
   const spoolDirectory = path.join(dir, "spool");

@@ -1107,9 +1107,9 @@ async function syncRawTracePartFiles(
   directory: string,
   syncPartFile?: (filePath: string) => Promise<void>
 ): Promise<void> {
-  for (const part of rawTraceManifestParts(manifest)) {
+  await Promise.all(rawTraceManifestParts(manifest).map(async (part) => {
     const filePath = stringValue(part.filePath);
-    if (!filePath) continue;
+    if (!filePath) return;
     if (pathResolve(dirname(filePath)) !== pathResolve(directory)) {
       throw new Error(`Raw trace part is outside its durable bundle: ${filePath}`);
     }
@@ -1120,7 +1120,7 @@ async function syncRawTracePartFiles(
     }
     if (syncPartFile) await syncPartFile(filePath);
     else await syncFile(filePath);
-  }
+  }));
   await syncDirectory(directory);
 }
 
