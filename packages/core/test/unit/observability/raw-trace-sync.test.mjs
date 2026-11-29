@@ -1454,6 +1454,62 @@ test("a scan asked for during a replay still runs", async () => {
   }
 });
 
+test("a scan asked for is spent by the replay that runs it", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-scan-spent-"));
+  const spoolDirectory = path.join(dir, "spool");
+  const seen = [];
+  writeSourceBundle(spoolDirectory, "a");
+  const synchronizer = new RawTraceSynchronizer({
+    enqueueUpdate: async (input) => { seen.push(input.requestId); return true; },
+    getConfig: createConfig,
+    replayIntervalMs: 60000,
+    sourceScanIntervalMs: 60000,
+    spoolDirectory
+  });
+  try {
+    await synchronizer.start();
+    await waitFor(() => seen.includes("a"));
+    writeSourceBundle(spoolDirectory, "b");
+    synchronizer.scanSourcesSoon();
+    await waitFor(() => seen.includes("b"));
+    await synchronizer.replay();
+    writeSourceBundle(spoolDirectory, "c");
+    await synchronizer.replay();
+    assert.equal(seen.includes("c"), false);
+    assert.equal(existsSync(path.join(spoolDirectory, "c")), true);
+  } finally {
+    await synchronizer.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a scan asked for after stop adopts nothing", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-scan-stopped-"));
+  const spoolDirectory = path.join(dir, "spool");
+  const seen = [];
+  writeSourceBundle(spoolDirectory, "a");
+  const synchronizer = new RawTraceSynchronizer({
+    enqueueUpdate: async (input) => { seen.push(input.requestId); return true; },
+    getConfig: createConfig,
+    replayIntervalMs: 60000,
+    sourceScanIntervalMs: 60000,
+    spoolDirectory
+  });
+  try {
+    await synchronizer.start();
+    await waitFor(() => seen.includes("a"));
+    await synchronizer.stop();
+    writeSourceBundle(spoolDirectory, "b");
+    synchronizer.scanSourcesSoon();
+    await synchronizer.stop();
+    assert.equal(seen.includes("b"), false);
+    assert.equal(existsSync(path.join(spoolDirectory, "b")), true);
+  } finally {
+    await synchronizer.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("#1867 broken source bundles expire even below inbox capacity", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-broken-source-"));
   const spoolDirectory = path.join(dir, "spool");

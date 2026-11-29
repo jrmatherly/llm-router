@@ -160,6 +160,8 @@ test("a trace-ready message from the current child asks for a scan, and one from
   service.rawTraceSynchronizer.scanSourcesSoon = () => { scans += 1; };
   service.handleCoreGatewayMessage(child, { protocolVersion: 1, type: llmrRawTraceReadyMessageType });
   assert.equal(scans, 1);
+  service.handleCoreGatewayMessage(child, { protocolVersion: 2, type: llmrRawTraceReadyMessageType });
+  assert.equal(scans, 1);
   service.adoptCoreGatewayChild({});
   service.handleCoreGatewayMessage(child, { protocolVersion: 1, type: llmrRawTraceReadyMessageType });
   assert.equal(scans, 1);
