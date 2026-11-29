@@ -1,4 +1,5 @@
 import {
+  listedCostSources,
   totalCostBasis,
   type AgentAnalysisSnapshot,
   type AgentKind,
@@ -200,11 +201,13 @@ const priceSourceLabels = new Map([
   ["unpriced", "No price found"]
 ]);
 
-export function priceSourceLabel(costSource: string | undefined, basis: CostBasis | undefined): string {
+export function priceSourceLabel(costSource: string | undefined, basis: CostBasis | undefined, serviceTier?: string): string {
   if (!costSource && basis === "unknown") {
     return "Not priced yet";
   }
-  return priceSourceLabels.get(costSource ?? "") ?? "Not recorded";
+  const label = priceSourceLabels.get(costSource ?? "") ?? "Not recorded";
+  const catalogRate = listedCostSources.includes(costSource ?? "") || costSource === "models.dev-median";
+  return serviceTier && basis === "estimate" && catalogRate ? `${label}, at the standard rate. This request ran as ${serviceTier}.` : label;
 }
 
 export function formatAxisNumber(value: number): string {

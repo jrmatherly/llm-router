@@ -2318,14 +2318,15 @@ export type CostBasis = "listed" | "estimate" | "user" | "unknown";
 
 export const listedCostSources = ["listed-free", "litellm", "models.dev", "openrouter"];
 
-export function costBasisFor(row: { billableTokens: number; costSource: string; costUsd: number | undefined }): CostBasis | undefined {
+export function costBasisFor(row: { billableTokens: number; costSource: string; costUsd: number | undefined; serviceTier?: string }): CostBasis | undefined {
   if (row.costUsd === undefined || (row.billableTokens <= 0 && row.costUsd <= 0)) {
     return row.billableTokens > 0 ? "unknown" : undefined;
   }
   if (row.costSource === "custom") {
     return "user";
   }
-  return row.costUsd === 0 || listedCostSources.includes(row.costSource) ? "listed" : "estimate";
+  // A listed price is the standard rate, so a request served on a tier billed otherwise is approximate.
+  return row.costUsd === 0 || (!row.serviceTier && listedCostSources.includes(row.costSource)) ? "listed" : "estimate";
 }
 
 export type RequestLogEntry = {
@@ -2372,6 +2373,7 @@ export type RequestLogEntry = {
   responseBody?: RequestLogBody;
   responseModel?: string;
   responseHeaders: Record<string, string | string[]>;
+  serviceTier?: string;
   statusCode: number;
   streamSpeedSampleStatus?: StreamSpeedSampleStatus;
   tailMs?: number;

@@ -8,8 +8,11 @@ export type ResponseUsage = {
   model?: string;
   outputTokens?: number;
   reasoningTokens?: number;
+  serviceTier?: string;
   totalTokens?: number;
 };
+
+const separatelyPricedTiers = ["priority", "fast", "flex", "ultrafast"];
 
 // The usage store passes false: its rows hold no reasoning count, so a chunk that states
 // only one must not name the row's model or its cache convention.
@@ -171,6 +174,7 @@ function extractUsageSnapshot(payload: unknown): ResponseUsage | undefined {
       asNumber(outputDetails?.thinking_tokens) ??
       asNumber(usage.reasoning_tokens) ??
       asNumber(usage.thinking_tokens),
+    serviceTier: usage.speed === "fast" ? "fast" : separatelyPricedTiers.find((tier) => tier === (response.service_tier ?? payload.service_tier)),
     totalTokens: asNumber(usage.total_tokens)
   };
 }

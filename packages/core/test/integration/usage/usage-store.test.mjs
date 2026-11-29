@@ -490,6 +490,30 @@ test("a chunk that states only a reasoning count does not name the usage row's m
   }
 });
 
+test("recordCapture keeps the tier an OpenAI response says served it, and nothing for the standard tier", async () => {
+  const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-service-tier-test-"));
+  try {
+    const store = new UsageStore(path.join(dir, "usage.sqlite"), { estimateCost: async () => undefined });
+    const openAi = (tier) => JSON.stringify({ model: "m", service_tier: tier, usage: { completion_tokens: 5, prompt_tokens: 10 } });
+    for (const tier of ["priority", "default"]) {
+      await store.recordCapture({
+        bodyText: openAi(tier),
+        config: { Providers: [] },
+        durationMs: 1,
+        method: "POST",
+        path: "/v1/chat/completions",
+        requestId: tier,
+        responseHeaders: new Headers({ "content-type": "application/json" }),
+        statusCode: 200
+      });
+    }
+    const rows = (await store.getDatabase()).prepare("SELECT request_id, service_tier FROM usage_events ORDER BY id").all().map((row) => ({ ...row }));
+    assert.deepEqual(rows, [{ request_id: "priority", service_tier: "priority" }, { request_id: "default", service_tier: "" }]);
+  } finally {
+    removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]);
+  }
+});
+
 test("#1791 UsageStore records DeepSeek-native prompt cache hits", async () => {
   const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-deepseek-cache-test-"));
   try {

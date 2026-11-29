@@ -56,6 +56,7 @@ type UsageNumbers = {
   inputIncludesCacheTokens?: boolean;
   inputTokens?: number;
   outputTokens?: number;
+  serviceTier?: string;
   totalTokens?: number;
 };
 
@@ -269,8 +270,9 @@ export class UsageStore {
         cost_source,
         forwarded_user_email,
         forwarded_user_id,
-        price_model
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        price_model,
+        service_tier
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     statement.run(
@@ -294,7 +296,8 @@ export class UsageStore {
       costSource,
       event.forwardedUserEmail ?? "",
       event.forwardedUserId ?? "",
-      priceModel
+      priceModel,
+      normalizeLabel(usage.serviceTier, "")
     );
     usageEvents.emit("recorded");
     if (costUsd === undefined && write.estimate && totalTokens > 0 && model !== "unknown" &&
@@ -461,6 +464,25 @@ export class UsageStore {
     });
   }
 
+  async recordCaptureIfMissing(input: UsageCaptureInput): Promise<void> {
+    const requestId = input.requestId?.trim();
+    if (requestId && await this.hasRequestId(requestId)) {
+      await this.setProviderIfUnknown(requestId, resolveUsagePricingTarget(input.config, input).provider);
+      await this.setServiceTierIfMissing(requestId, extractUsageFromBody(input.bodyText, false)?.serviceTier);
+      return;
+    }
+    await this.recordCapture(input);
+  }
+
+  // The client's body loses the tier when the gateway translates a reply; the raw trace's upstream body keeps it.
+  private async setServiceTierIfMissing(requestId: string, serviceTier: string | undefined): Promise<void> {
+    const tier = normalizeLabel(serviceTier, "");
+    if (!tier) return;
+    const database = await this.getDatabase();
+    const result = database.prepare("UPDATE usage_events SET service_tier = ? WHERE request_id = ? AND service_tier = ''").run(tier, requestId);
+    if (Number(result.changes) > 0) usageEvents.emit("recorded");
+  }
+
   async setProviderIfUnknown(requestId: string, provider: string | undefined): Promise<void> {
     const normalizedRequestId = requestId.trim();
     const normalizedProvider = normalizeLabel(provider, "unknown");
@@ -569,7 +591,8 @@ export class UsageStore {
         cost_source TEXT NOT NULL DEFAULT '',
         forwarded_user_email TEXT NOT NULL DEFAULT '',
         forwarded_user_id TEXT NOT NULL DEFAULT '',
-        price_model TEXT NOT NULL DEFAULT ''
+        price_model TEXT NOT NULL DEFAULT '',
+        service_tier TEXT NOT NULL DEFAULT ''
       );
       CREATE INDEX IF NOT EXISTS usage_events_created_at_idx ON usage_events(created_at);
       CREATE INDEX IF NOT EXISTS usage_events_model_idx ON usage_events(model);
@@ -649,6 +672,7 @@ export class UsageStore {
       const hasCostSource = sourceColumns.has("cost_source");
       const hasResolvedModel = sourceColumns.has("resolved_model");
       const hasForwardedIdentity = sourceColumns.has("forwarded_user_email") && sourceColumns.has("forwarded_user_id");
+      const hasServiceTier = sourceColumns.has("service_tier");
       return Number(database.prepare(`
           INSERT INTO usage_events (
             created_at,
@@ -671,7 +695,8 @@ export class UsageStore {
             cost_usd,
             cost_source,
             forwarded_user_email,
-            forwarded_user_id
+            forwarded_user_id,
+            service_tier
           )
           SELECT
             logs.created_at,
@@ -694,7 +719,8 @@ export class UsageStore {
             logs.cost_usd,
             ${hasCostSource ? "COALESCE(NULLIF(logs.cost_source, ''), 'request_log')" : "'request_log'"},
             ${hasForwardedIdentity ? "logs.forwarded_user_email" : "''"},
-            ${hasForwardedIdentity ? "logs.forwarded_user_id" : "''"}
+            ${hasForwardedIdentity ? "logs.forwarded_user_id" : "''"},
+            ${hasServiceTier ? "logs.service_tier" : "''"}
           FROM request_log_source.request_logs AS logs
           WHERE logs.source_usage_id IS NULL
             AND logs.path NOT LIKE ?
@@ -733,7 +759,7 @@ export function onUsageRecorded(listener: () => void): () => void {
 }
 
 // A column that ensureUsageSchema adds goes into this list too.
-const usageSchemaColumns = ["client", "cost_usd", "cost_source", "logical_model", "credential_id", "forwarded_user_email", "forwarded_user_id", "price_model"];
+const usageSchemaColumns = ["client", "cost_usd", "cost_source", "logical_model", "credential_id", "forwarded_user_email", "forwarded_user_id", "price_model", "service_tier"];
 
 function ensureUsageSchema(database: SqlDatabase): void {
   const columns = new Set(
@@ -766,6 +792,9 @@ function ensureUsageSchema(database: SqlDatabase): void {
   }
   if (!columns.has("price_model")) {
     database.exec("ALTER TABLE usage_events ADD COLUMN price_model TEXT NOT NULL DEFAULT ''");
+  }
+  if (!columns.has("service_tier")) {
+    database.exec("ALTER TABLE usage_events ADD COLUMN service_tier TEXT NOT NULL DEFAULT ''");
   }
   database.exec("CREATE INDEX IF NOT EXISTS usage_events_client_idx ON usage_events(client)");
   database.exec("CREATE INDEX IF NOT EXISTS usage_events_created_at_idx ON usage_events(created_at)");
@@ -825,12 +854,7 @@ export async function recordGatewayUsageCapture(input: UsageCaptureInput): Promi
 
 export async function recordGatewayUsageCaptureIfMissing(input: UsageCaptureInput): Promise<void> {
   try {
-    const requestId = input.requestId?.trim();
-    if (requestId && await usageStore.hasRequestId(requestId)) {
-      await usageStore.setProviderIfUnknown(requestId, resolveUsagePricingTarget(input.config, input).provider);
-      return;
-    }
-    await usageStore.recordCapture(input);
+    await usageStore.recordCaptureIfMissing(input);
   } catch (error) {
     console.warn(`[usage] Failed to record usage: ${formatError(error)}`);
   }
@@ -1009,7 +1033,8 @@ function toStoredUsageEvent(row: Record<string, SqlValue>): StoredUsageEvent {
     costBasis: costBasisFor({
       billableTokens: Math.max(inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens, normalizeCount(row.total_tokens)),
       costSource,
-      costUsd: row.cost_usd === null || row.cost_usd === undefined ? undefined : normalizeCost(row.cost_usd)
+      costUsd: row.cost_usd === null || row.cost_usd === undefined ? undefined : normalizeCost(row.cost_usd),
+      serviceTier: String(row.service_tier ?? "")
     }),
     costSource,
     costUsd: normalizeCost(row.cost_usd),
@@ -1035,7 +1060,7 @@ const usageTotalsSelect = `
             COUNT(*) AS request_count,
             COALESCE(SUM(CASE
               WHEN cost_usd IS NOT NULL AND (${billableTokensSql} > 0 OR cost_usd > 0)
-                AND cost_source NOT IN (${["custom", ...listedCostSources].map((source) => `'${source}'`).join(", ")})
+                AND (cost_source NOT IN (${["custom", ...listedCostSources].map((source) => `'${source}'`).join(", ")}) OR (service_tier <> '' AND cost_source <> 'custom'))
               THEN cost_usd ELSE 0
             END), 0) AS estimated_cost_usd,
             COALESCE(SUM(CASE WHEN cost_usd IS NOT NULL AND (${billableTokensSql} > 0 OR cost_usd > 0) THEN 1 ELSE 0 END), 0) AS priced_request_count,
@@ -1221,7 +1246,8 @@ function readRecentRequestRows(database: SqlDatabase, query: UsageWhereClause): 
         cache_write_tokens,
         total_tokens,
         cost_usd,
-        cost_source
+        cost_source,
+        service_tier
       FROM usage_events
       WHERE ${query.where}
       ORDER BY created_at DESC, id DESC
