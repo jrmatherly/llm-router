@@ -5,8 +5,11 @@ import {
   AppConfigConflictError,
   appConfigRevision,
   archiveLegacyJsonConfigFiles,
+  deletePersistedSecret,
   loadPersistedApiKeys,
   loadPersistedAppConfig,
+  loadPersistedSecret,
+  replacePersistedSecret,
   updatePersistedApiKeys,
   updatePersistedAppConfig,
   replacePersistedConfigSnapshot
@@ -29,6 +32,7 @@ import { findProviderPresetByBaseUrl, primaryProviderPresetEndpoint, providerApi
 import { withoutClaudeCodeStoredLogin } from "@llmr/core/providers/oauth-plugin";
 import type {
   AppConfig,
+  AppsGatewayAdminKeyAccess,
   ApiKeyConfig,
   ApiKeyLimitConfig,
   BotGatewayRuntimeConfig,
@@ -472,18 +476,85 @@ export async function removeAppsGateway(id: unknown): Promise<ManagedAppsGateway
   return enqueueAppConfigWrite(async () => {
     await loadAppConfig();
     let next: ManagedAppsGateway[] = [];
+    let removedRefs: string[] = [];
     await updatePersistedAppConfig((current) => {
-      const written = storedAppsGateways(current).filter((gateway) => !isObject(gateway) || gateway.id !== id);
+      const stored = storedAppsGateways(current);
+      const written = stored.filter((gateway) => !isObject(gateway) || gateway.id !== id);
+      removedRefs = stored.filter((gateway) => !written.includes(gateway)).flatMap(storedAdminKeyRef);
       next = parseAppsGateways(written);
       return { ...(isObject(current) ? current : {}), appsGateways: written };
     });
+    for (const ref of removedRefs) await deletePersistedSecret(ref);
     return next;
   });
+}
+
+export async function setAppsGatewayAdminKey(gatewayId: string, key: string, access: AppsGatewayAdminKeyAccess): Promise<ManagedAppsGateway[]> {
+  return enqueueAppConfigWrite(async () => {
+    if (!(await loadAppConfig()).appsGateways.some((gateway) => gateway.id === gatewayId)) {
+      throw new Error("This gateway is not listed.");
+    }
+    const keyRef = randomUUID();
+    await replacePersistedSecret(keyRef, key);
+    let written: { next: ManagedAppsGateway[]; previousRefs: string[] };
+    try {
+      written = await writeAppsGatewayAdminKey(gatewayId, { access, keyRef });
+    } catch (error) {
+      await deletePersistedSecret(keyRef).catch(() => undefined);
+      throw error;
+    }
+    for (const ref of written.previousRefs) await deletePersistedSecret(ref);
+    return written.next;
+  });
+}
+
+export async function clearAppsGatewayAdminKey(gatewayId: unknown): Promise<ManagedAppsGateway[]> {
+  return enqueueAppConfigWrite(async () => {
+    await loadAppConfig();
+    const { next, previousRefs } = await writeAppsGatewayAdminKey(gatewayId, undefined);
+    for (const ref of previousRefs) await deletePersistedSecret(ref);
+    return next;
+  });
+}
+
+export async function readAppsGatewayAdminKey(gateway: ManagedAppsGateway): Promise<string | undefined> {
+  return gateway.adminKey ? loadPersistedSecret(gateway.adminKey.keyRef) : undefined;
+}
+
+async function writeAppsGatewayAdminKey(
+  id: unknown,
+  adminKey: ManagedAppsGateway["adminKey"]
+): Promise<{ next: ManagedAppsGateway[]; previousRefs: string[] }> {
+  let next: ManagedAppsGateway[] = [];
+  let previousRefs: string[] = [];
+  await updatePersistedAppConfig((current) => {
+    const stored = storedAppsGateways(current);
+    previousRefs = stored.filter((gateway) => isObject(gateway) && gateway.id === id).flatMap(storedAdminKeyRef);
+    const written = stored.map((gateway) => {
+      if (!isObject(gateway) || gateway.id !== id) return gateway;
+      const { adminKey: _previous, ...rest } = gateway;
+      return adminKey ? { ...rest, adminKey } : rest;
+    });
+    next = parseAppsGateways(written);
+    return { ...(isObject(current) ? current : {}), appsGateways: written };
+  });
+  return { next, previousRefs };
 }
 
 // An entry this version cannot read may come from a newer one, so an add or a remove writes it back as it was.
 function storedAppsGateways(current: unknown): unknown[] {
   return isObject(current) && Array.isArray(current.appsGateways) ? current.appsGateways : [];
+}
+
+function storedAdminKeyRef(gateway: unknown): string[] {
+  return isObject(gateway) && isObject(gateway.adminKey) && typeof gateway.adminKey.keyRef === "string" && gateway.adminKey.keyRef ? [gateway.adminKey.keyRef] : [];
+}
+
+function parseAppsGatewayAdminKey(value: unknown): ManagedAppsGateway["adminKey"] {
+  if (!isObject(value) || (value.access !== "read" && value.access !== "write") || typeof value.keyRef !== "string" || !value.keyRef) {
+    return undefined;
+  }
+  return { access: value.access, keyRef: value.keyRef };
 }
 
 export function parseAppsGateways(value: unknown): ManagedAppsGateway[] {
@@ -503,7 +574,8 @@ export function parseAppsGateways(value: unknown): ManagedAppsGateway[] {
     if (!id || !name || gateways.some((gateway) => gateway.id === id || gateway.url === url)) {
       continue;
     }
-    gateways.push({ id, mode: "remote", name, url });
+    const adminKey = parseAppsGatewayAdminKey(item.adminKey);
+    gateways.push({ ...(adminKey ? { adminKey } : {}), id, mode: "remote", name, url });
   }
   return gateways;
 }
