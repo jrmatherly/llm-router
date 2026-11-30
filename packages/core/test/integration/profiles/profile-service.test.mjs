@@ -7657,8 +7657,8 @@ test("a profile table the user added to a Codex config LLMR created stays in the
 });
 
 test("a Codex profile file the user rewrote without LLMR's lines while the profile is on is left as it is at the restore", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
-  const mine = "# mine\nsandbox_mode = \"read-only\"\n";
-  for (const own of [undefined, "approval_policy = \"never\"\n"]) {
+  const cases = ["# mine\nsandbox_mode = \"read-only\"\n", "\n\n# mine\nsandbox_mode = \"read-only\""].flatMap((mine) => [undefined, "approval_policy = \"never\"\n"].map((own) => ({ mine, own })));
+  for (const { mine, own } of cases) {
     await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir }) => {
       const profileFile = path.join(codexDir, "llm-router.config.toml");
       writeFileSync(profileFile, mine);
@@ -7719,6 +7719,8 @@ test("a restore that fails after it saved a copy of the user's Codex profile lin
   assert.notEqual(copies.length, 0);
   assert.equal(copies.every(({ text }) => text.includes("model_reasoning_effort = \"high\"")), true);
   assert.equal(copies.some(({ copy }) => result.status.message.includes(copy)), true, result.status.message);
+  // `copies` was read from disk before the fixture's home went, so a match is a copy that existed.
+  assert.equal(copies.some(({ copy }) => copy === result.status.copy), true, result.status.copy);
 });
 
 test("a restore that cannot rewrite the user's own Codex profile file names the copy it saved first", { skip: process.platform === "win32" || !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
