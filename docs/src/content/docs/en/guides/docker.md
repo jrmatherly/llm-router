@@ -172,7 +172,7 @@ On a brand-new data directory with neither `config.json` nor `config.sqlite`, th
 
 ## Backup and restore
 
-For application-level backup, prefer **Settings → Export data**. For a complete file-level backup, stop writes first:
+**Settings → Export data** writes a JSON copy of your configuration and data. LLMR cannot restore from it. For a backup you can restore, stop writes first:
 
 ```sh
 docker compose stop llmr
