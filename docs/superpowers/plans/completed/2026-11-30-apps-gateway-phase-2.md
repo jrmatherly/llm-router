@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 2 Implementation Plan
 
-> **Status, 2026-11-30: built as PR 227, not merged.** The owner's go-ahead that day was to build it with subagents. The branch is `feat/apps-gateway-spend`, fourteen commits on `main` `71f8273e`, head `98c07558`. The merge needs the owner's word. What the build ruled, where it departs from this text and what the harness proof showed are under "Build" at the end. The text above that section is the plan as it was written and audited, with two exceptions added to "Global Constraints". The audit's note is under "Audit".
+> **Status, 2026-11-30: built and merged as PR 227 (`d68006e8`), not released.** The owner's go-ahead that day was to build it with subagents. The branch is `feat/apps-gateway-spend`, fourteen commits on `main` `71f8273e`, head `98c07558`. A review of the PR by five reviewers and one fix round followed the fourteen, which took the branch to nineteen commits at head `7a8ec400`. The owner had it merged that day once CI was green. What the build ruled, where it departs from this text and what the harness proof showed are under "Build" at the end. The text above that section is the plan as it was written and audited, with two exceptions added to "Global Constraints". The audit's note is under "Audit".
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,9 +10,9 @@
 
 **Tech Stack:** TypeScript, Electron 45, React, better-sqlite3, `node:test` with `node:assert/strict`.
 
-**Spec:** [`docs/superpowers/specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md). Gap id G-4 comes from it. Read "Owner's decisions" (D-1 to D-6), "The data shape", "One page, sections by capability", "Decisions on the researched questions" (O-1, O-3, O-9, O-10) and "Decided after the first acceptance" (O-11) before you start. This plan is the spec's phase 2.
+**Spec:** [`docs/superpowers/specs/2026-11-24-claude-apps-gateway-management.md`](../../specs/2026-11-24-claude-apps-gateway-management.md). Gap id G-4 comes from it. Read "Owner's decisions" (D-1 to D-6), "The data shape", "One page, sections by capability", "Decisions on the researched questions" (O-1, O-3, O-9, O-10) and "Decided after the first acceptance" (O-11) before you start. This plan is the spec's phase 2.
 
-**Built after** [`completed/2026-11-25-apps-gateway-phase-1.md`](completed/2026-11-25-apps-gateway-phase-1.md), merged as PR 221 (`f4556832`). It uses that plan's record, its status and identity module, its web sign-in held in memory, and its page.
+**Built after** [`completed/2026-11-25-apps-gateway-phase-1.md`](2026-11-25-apps-gateway-phase-1.md), merged as PR 221 (`f4556832`). It uses that plan's record, its status and identity module, its web sign-in held in memory, and its page.
 
 **Evidence status.** The plan author read the files named below at `main` `78c0b770` on 2026-11-30. Every gateway answer in "Measured for this plan" was run that day against Claude Code 2.1.332 on the local harness in `--load-test` mode, with a scratch home, and the real home's `settings.json` hashed equal before and after. Anthropic's spend limits page was read the same day. No test in this plan was run by its author. The audit built Tasks 1 and 2 from this text and ran them.
 
@@ -836,7 +836,7 @@ git commit -m "docs(apps-gateway): the guide covers spend, caps and the admin ke
 
 ## Build
 
-2026-11-30, as PR 227 on `feat/apps-gateway-spend`, head `98c07558`, not merged. One builder and one reviewer per task, each a subagent on another model, then a review of the whole branch, a fix wave and a scoped review of that wave. The controller is the session that ran them.
+2026-11-30, as PR 227 on `feat/apps-gateway-spend`, head `98c07558` when this section was written, merged the same day as `d68006e8` from head `7a8ec400`. One builder and one reviewer per task, each a subagent on another model, then a review of the whole branch, a fix wave and a scoped review of that wave. The controller is the session that ran them.
 
 **Commits by task.**
 
@@ -903,4 +903,4 @@ Also seen in the run. With a provider session stored on disk and no handle, the 
 
 The proof found five things. Three are fixed in the fix wave: Spend kept the old cap after the page's own change, check 7's line, and a model's id shown twice. Two are register rows: the audit row cut short at 390 wide (F-UI-18) and the zero cap (F-GATEWAY-58).
 
-**What is left** is in the register, [`2026-11-27-open-findings.md`](2026-11-27-open-findings.md): rows F-GATEWAY-58 to F-GATEWAY-67, F-UI-11 to F-UI-18, F-TEST-89 to F-TEST-93 and F-DOCS-6. Four of them are questions for the owner.
+**What is left** is in the register, [`2026-11-27-open-findings.md`](../2026-11-27-open-findings.md): rows F-GATEWAY-58 to F-GATEWAY-67, F-UI-11 to F-UI-18, F-TEST-89 to F-TEST-93 and F-DOCS-6. Four of them are questions for the owner.
