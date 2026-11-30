@@ -36,7 +36,7 @@ import {
   VirtualModelDraft, virtualModelProfileFromDraft, virtualModelProfilesUseMediaTools, watchRouteDiagnostics
 } from "./shared/index";
 import { preserveEqualPollingSnapshot, startVisiblePolling } from "./shared/polling";
-import { configsEqual, createConfigSaveQueue, mergeSavedApiKeys, reconcileRecoveredProfileConfig, reconcileSavedConfig } from "./shared/config-persistence";
+import { configsEqual, createConfigSaveQueue, mergeSavedApiKeys, reconcileRecoveredProfileConfig, reconcileSavedConfig, withSavedAppsGateways } from "./shared/config-persistence";
 import { onboardingProfileIndex, withOnboardingProfile } from "./shared/onboarding-profile";
 import { profileErrorText, profileStatusNotices } from "./shared/profile-status-notices";
 import { renameProviderReferences } from "./shared/provider-references";
@@ -1176,7 +1176,8 @@ function App() {
   async function persistAppsGateways(write: () => Promise<ManagedAppsGateway[]>): Promise<string | undefined> {
     try {
       await configSaveQueue.current.run(write, (saved) => {
-        setConfigSnapshots({ ...currentSaved.current, appsGateways: saved }, { ...currentDraft.current, appsGateways: saved });
+        const next = withSavedAppsGateways(currentSaved.current, currentDraft.current, saved);
+        setConfigSnapshots(next.saved, next.draft);
       });
       return undefined;
     } catch (error) {

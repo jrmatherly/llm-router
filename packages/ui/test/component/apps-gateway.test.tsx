@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AppInfo, AppsGatewayIdentity, AppsGatewayStatus } from "@llmr/core/contracts/app.ts";
-import { AppsGatewayView } from "@llmr/ui/pages/home/components/apps-gateway.tsx";
+import type { ClaudeAppsGatewayLoginStartResult } from "@llmr/core/contracts/app.ts";
+import { AppsGatewayView, SignedIn } from "@llmr/ui/pages/home/components/apps-gateway.tsx";
 import {
   appsGatewayAdminHandleKey,
   appsGatewayAdminLine,
@@ -111,6 +112,17 @@ test("an identity call that fails still gives a loaded view, with the error and 
   assert.equal(storage.values.get(key), "h-1");
 });
 
+test("an identity error from the desktop app loses Electron's remote-method wrapper", async () => {
+  const api: AppsGatewayApi = {
+    ...fakeApi({ calls: [], desktop: true }),
+    getAppsGatewayIdentity: async () => {
+      throw new Error("Error invoking remote method 'app:get-apps-gateway-identity': Error: identity read failed");
+    }
+  };
+  const view = await loadAppsGatewayView(api, undefined, gatewayUrl);
+  assert.equal(view.state === "loaded" ? view.identityError : undefined, "identity read failed");
+});
+
 test("a kept handle is read back for its own gateway and not for another", () => {
   const storage = memoryStorage();
   writeAppsGatewayAdminHandle(storage, gatewayUrl, "h-1");
@@ -167,7 +179,7 @@ test("each admin answer has its own sentence", () => {
   assert.equal(appsGatewayAdminLine("yes"), "Admin: yes");
   assert.equal(appsGatewayAdminLine("no"), "Admin: no");
   assert.equal(appsGatewayAdminLine("no-admin-api"), "This gateway has no admin API.");
-  assert.equal(appsGatewayAdminLine("unknown"), "Could not ask the gateway whether you are an admin.");
+  assert.equal(appsGatewayAdminLine("unknown"), "LLM Router could not tell whether you are an admin.");
 });
 
 function renderPage(appsGateways: Array<{ id: string; mode: "remote"; name: string; url: string }>) {
@@ -193,4 +205,49 @@ test("the add form's inputs have labels", () => {
   const html = renderPage([]);
   assert.match(html, /<label[^>]*>(?:(?!<\/label>).)*Name(?:(?!<\/label>).)*<input/);
   assert.match(html, /<label[^>]*>(?:(?!<\/label>).)*Address(?:(?!<\/label>).)*<input/);
+  assert.match(html, /<input[^>]*aria-label="Name"/);
+  assert.match(html, /<input[^>]*aria-label="Address"/);
+});
+
+const gateway = { id: "g-1", mode: "remote" as const, name: "Team", url: gatewayUrl };
+
+function renderSignedIn({ identity, loginPrompt, signInEnded = false, status = ready, web = false }: {
+  identity?: AppsGatewayIdentity;
+  loginPrompt?: ClaudeAppsGatewayLoginStartResult;
+  signInEnded?: boolean;
+  status?: AppsGatewayStatus;
+  web?: boolean;
+}) {
+  return renderToStaticMarkup(
+    <SignedIn
+      gateway={gateway}
+      loginPrompt={loginPrompt}
+      onSignIn={() => undefined}
+      onSignOut={async () => undefined}
+      view={{ identity, signInEnded, state: "loaded", status, web }}
+    />
+  );
+}
+
+test("a signed-in person is shown by e-mail, by id when there is none, and as Signed in when there is neither", () => {
+  assert.match(renderSignedIn({ identity: { ...signedIn, email: "dev@example.test", sub: "u-1" } }), />dev@example\.test</);
+  assert.match(renderSignedIn({ identity: { ...signedIn, sub: "u-1" } }), />u-1</);
+  assert.match(renderSignedIn({ identity: signedIn }), /<div class="font-semibold">Signed in<\/div>/);
+});
+
+test("the web sign-in says it lasts for this tab, a gateway without device sign-in says so, and an ended sign-in says so", () => {
+  assert.match(renderSignedIn({ identity: { state: "signed-out" }, web: true }), /lasts for this browser tab/);
+  assert.match(renderSignedIn({ identity: { state: "signed-out" }, status: { ...ready, signIn: false } }), /This gateway offers no device sign-in\./);
+  assert.match(renderSignedIn({ identity: { rejected: true, state: "signed-out" }, signInEnded: true }), /Your sign-in to this gateway ended\. Sign in again\./);
+});
+
+test("a token that renews says so", () => {
+  assert.match(renderSignedIn({ identity: signedIn }), /Token expires [^<]*\. It renews on its own\./);
+  const once = renderSignedIn({ identity: { ...signedIn, canRefresh: false } });
+  assert.match(once, /Token expires [^<]*\./);
+  assert.doesNotMatch(once, /renews/);
+});
+
+test("an admin check that failed says LLM Router could not tell, and why", () => {
+  assert.match(renderSignedIn({ identity: { ...signedIn, admin: "unknown", adminError: "fetch failed: ECONNRESET" } }), /LLM Router could not tell whether you are an admin\. fetch failed: ECONNRESET/);
 });

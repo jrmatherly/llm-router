@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config";
-import { configsEqual, createConfigSaveQueue, mergeSavedApiKeys, reconcileRecoveredProfileConfig, reconcileSavedConfig } from "@llmr/ui/pages/home/shared/config-persistence";
+import { configsEqual, createConfigSaveQueue, mergeSavedApiKeys, reconcileRecoveredProfileConfig, reconcileSavedConfig, withSavedAppsGateways } from "@llmr/ui/pages/home/shared/config-persistence";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -134,4 +134,24 @@ test("#1951 a recovered profile stays disabled while unrelated unsaved edits sur
   assert.equal(next.profile.profiles.find((profile) => profile.id === target.id)?.enabled, false, "an unsaved toggle must not re-enable the recovered profile");
   assert.equal(next.trayShowTokenRate, true, "an unsaved unrelated edit is kept for the next autosave");
   assert.equal(next.configRevision, "after-recovery");
+});
+
+const savedGateways = [{ id: "g-1", mode: "remote" as const, name: "Team", url: "https://gw.example.test" }];
+
+test("a gateway list saved with no unsaved edits leaves the draft clean, so autosave does not run", () => {
+  const saved = createDefaultAppConfig();
+  const draft = structuredClone(saved);
+  const result = withSavedAppsGateways(saved, draft, savedGateways);
+  assert.equal(result.draft, result.saved);
+  assert.deepEqual(result.saved.appsGateways, savedGateways);
+});
+
+test("a gateway list saved over an unsaved edit keeps the edit, and both hold the list", () => {
+  const saved = createDefaultAppConfig();
+  const draft = { ...structuredClone(saved), HOST: "edited.example.test" };
+  const result = withSavedAppsGateways(saved, draft, savedGateways);
+  assert.notEqual(result.draft, result.saved);
+  assert.equal(result.draft.HOST, "edited.example.test");
+  assert.deepEqual(result.draft.appsGateways, savedGateways);
+  assert.deepEqual(result.saved.appsGateways, savedGateways);
 });

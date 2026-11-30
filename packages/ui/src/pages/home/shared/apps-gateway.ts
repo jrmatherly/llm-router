@@ -1,4 +1,5 @@
 import type { AppsGatewayAdmin, AppsGatewayIdentity, AppsGatewayStatus, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import { formatAppError } from "./i18n";
 
 export type AppsGatewayApi = Pick<
   NonNullable<Window["llmr"]>,
@@ -43,7 +44,7 @@ export async function loadAppsGatewayView(
   try {
     identity = await api.getAppsGatewayIdentity({ adminHandle, url });
   } catch (error) {
-    return { identityError: error instanceof Error ? error.message : String(error), signInEnded: false, state: "loaded", status, web };
+    return { identityError: formatAppError(error), signInEnded: false, state: "loaded", status, web };
   }
   const handleForgotten = Boolean(adminHandle) && identity.state === "signed-out";
   if (handleForgotten) writeAppsGatewayAdminHandle(storage, url, undefined);
@@ -69,7 +70,7 @@ export function appsGatewayAdminLine(admin: AppsGatewayAdmin): string {
   return {
     "no": "Admin: no",
     "no-admin-api": "This gateway has no admin API.",
-    "unknown": "Could not ask the gateway whether you are an admin.",
+    "unknown": "LLM Router could not tell whether you are an admin.",
     "yes": "Admin: yes"
   }[admin];
 }

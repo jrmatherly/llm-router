@@ -9,6 +9,8 @@ import {
   LoaderCircle, motion, Plus, RefreshCw, Trash2, useEffect, useRef, useState
 } from "../shared/index";
 
+const sessionStorageRefused = "This browser does not allow session storage, so the sign-in cannot be kept.";
+
 function adminStorage(): Storage | undefined {
   try {
     return window.sessionStorage;
@@ -67,14 +69,16 @@ export function AppsGatewayView({
     const api = window.llmr;
     if (!api) return;
     const request = ++statusRequest.current;
-    const entries = await Promise.all(gateways.map(async (gateway): Promise<[string, AppsGatewayStatus]> => {
+    const entries = await Promise.all(gateways.map(async (gateway): Promise<[string, AppsGatewayStatus] | undefined> => {
       try {
         return [gateway.id, await api.getAppsGatewayStatus({ url: gateway.url })];
       } catch (error) {
-        return [gateway.id, { error: formatAppError(error), state: "unreachable" }];
+        // The status call answers every stored address, so a rejection is LLM Router's own fault, not the gateway's.
+        if (request === statusRequest.current) setPageError(formatAppError(error));
+        return undefined;
       }
     }));
-    if (request === statusRequest.current) setStatuses(Object.fromEntries(entries));
+    if (request === statusRequest.current) setStatuses(Object.fromEntries(entries.filter((entry) => entry !== undefined)));
   }
 
   async function readView(gateway: ManagedAppsGateway | undefined) {
@@ -143,8 +147,15 @@ export function AppsGatewayView({
     const run = runClaudeAppsGatewayLogin(api, gateway.url, {
       onConfirmed: (result) => {
         setLoginPrompt(undefined);
-        if (web) writeAppsGatewayAdminHandle(adminStorage(), gateway.url, result.adminHandle);
-        void readView(gateway);
+        if (!web) {
+          void readView(gateway);
+          return;
+        }
+        writeAppsGatewayAdminHandle(adminStorage(), gateway.url, result.adminHandle);
+        const kept = Boolean(readAppsGatewayAdminHandle(adminStorage(), gateway.url));
+        void readView(gateway).then(() => {
+          if (!kept && gateway.id === selectedGatewayId.current) setIdentityError(sessionStorageRefused);
+        });
       },
       onError: (message) => {
         setLoginPrompt(undefined);
@@ -166,12 +177,13 @@ export function AppsGatewayView({
       if (web) writeAppsGatewayAdminHandle(adminStorage(), gateway.url, undefined);
       await readView(gateway);
     } catch (error) {
-      setIdentityError(formatAppError(error));
+      if (gateway.id === selectedGatewayId.current) setIdentityError(formatAppError(error));
     }
   }
 
   const formShown = addOpen || gateways.length === 0;
   const status = selected ? statuses[selected.id] : undefined;
+  const viewReady = view.state === "loaded" && view.status.state === "ready";
 
   return (
     <motion.div
@@ -197,10 +209,10 @@ export function AppsGatewayView({
             <div className="space-y-2 rounded-lg border border-border bg-background p-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label="Name">
-                  <Input onChange={(event) => setDraft({ ...draft, name: event.target.value })} value={draft.name} />
+                  <Input aria-label="Name" onChange={(event) => setDraft({ ...draft, name: event.target.value })} value={draft.name} />
                 </Field>
                 <Field label="Address">
-                  <Input onChange={(event) => setDraft({ ...draft, url: event.target.value })} placeholder="https://claude-gateway.internal.example.com" value={draft.url} />
+                  <Input aria-label="Address" onChange={(event) => setDraft({ ...draft, url: event.target.value })} placeholder="https://claude-gateway.internal.example.com" value={draft.url} />
                 </Field>
               </div>
               <Button disabled={busy} onClick={() => void addGateway()} type="button">
@@ -258,12 +270,13 @@ export function AppsGatewayView({
                   </>
                 ) : null}
                 {status && status.state !== "ready" ? (
-                  <div className="text-muted-foreground">
-                    {status.state === "not-ready" ? status.reason : status.error} Check the address, or ask whoever runs the gateway.
-                  </div>
+                  <>
+                    <div className="break-words text-muted-foreground">{status.state === "not-ready" ? status.reason : status.error}</div>
+                    <div className="text-muted-foreground">Check the address, or ask whoever runs the gateway.</div>
+                  </>
                 ) : null}
               </div>
-              {status?.state === "ready" ? (
+              {viewReady || (view.state === "loading" && identityError) ? (
                 <div className="space-y-2 text-[12px]">
                   <SectionTitle>Signed in</SectionTitle>
                   {identityError ? <ErrorBox message={identityError} /> : null}
@@ -278,7 +291,7 @@ export function AppsGatewayView({
   );
 }
 
-function SignedIn({
+export function SignedIn({
   gateway,
   loginPrompt,
   onSignIn,
@@ -302,20 +315,22 @@ function SignedIn({
       ) : null}
       {identity?.state === "signed-in" ? (
         <>
-          <div className="font-semibold">{identity.email ?? identity.sub}</div>
+          <div className="font-semibold">{identity.email ?? identity.sub ?? "Signed in"}</div>
           {identity.groups.length > 0 ? (
             <div className="flex flex-wrap gap-1">
               {identity.groups.map((group) => <Badge key={group} variant="secondary">{group}</Badge>)}
             </div>
           ) : null}
-          <div>Session ends {new Date(identity.expiresAt * 1000).toLocaleString()}</div>
-          <div>{appsGatewayAdminLine(identity.admin)}</div>
+          <div>
+            Token expires {new Date(identity.expiresAt * 1000).toLocaleString()}.{identity.canRefresh ? " It renews on its own." : ""}
+          </div>
+          <div>{appsGatewayAdminLine(identity.admin)}{identity.adminError ? ` ${identity.adminError}` : ""}</div>
           <div className="flex items-center gap-2">
             <Button onClick={() => void onSignOut(gateway, web)} size="sm" type="button" variant="outline">Sign out</Button>
             <span className="text-muted-foreground">
               {web
                 ? "Signing out here forgets this sign-in. The gateway keeps the token valid until it expires."
-                : "Signing out stops every provider imported from this gateway until you sign in again."}
+                : "Signing out deletes the stored sign-in that providers imported from this gateway use."}
             </span>
           </div>
         </>

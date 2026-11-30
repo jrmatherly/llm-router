@@ -37,17 +37,17 @@ Open **Apps gateway** under **Setup**, after **Providers**. Click **Add gateway*
 
 Each gateway in the list shows one of three states:
 
-- **Ready**: the gateway answers its health check and its sign-in discovery. The detail shows its version and protocol version.
-- **Not ready**: the address answers, but not as a working gateway. Either it is not a Claude apps gateway, or the gateway says it cannot serve yet, for example because its database is down. When the gateway's readiness check gives the reason, it is shown in the gateway's own words. When the address does not answer as a Claude apps gateway, or its health check fails, the sentence is LLM Router's.
-- **Unreachable**: nothing answered at the address. The connection error is shown.
+- **Ready**: the gateway answers its health check, its readiness check and its sign-in discovery. The detail shows its protocol version, and its version when the gateway's landing page names one.
+- **Not ready**: the address answers, but not as a working gateway. Its health check fails, it does not answer as a Claude apps gateway, or its readiness check answers anything but ready. When the readiness check answers 503, for example because the gateway's database is down, its reason is shown in the gateway's own words. Every other reason is a sentence of LLM Router's.
+- **Unreachable**: a request to the address failed or timed out. The connection error is shown.
 
 **Check again** reads every listed gateway once more. The page does not poll.
 
-Once a gateway is ready, **Sign in** runs the same device sign-in as the provider panel. The page then shows who you are signed in as, your groups and when the session ends, and an admin line. The gateway decides that line, not LLMR: **Admin: yes** or **Admin: no** is its answer to an admin request made with your sign-in, **This gateway has no admin API.** means its config has no `admin:` block, and the last line means the gateway could not be asked.
+Once a gateway is ready, **Sign in** runs the same device sign-in as the provider panel. The page then shows who you are signed in as, your groups, when the current token expires, and an admin line. The gateway decides that line, not LLMR: **Admin: yes** or **Admin: no** is its answer to an admin request made with your sign-in, **This gateway has no admin API.** means its config has no `admin:` block, and the last line means the gateway could not be asked or gave an answer LLM Router does not read.
 
-In the desktop app the page uses the stored sign-in, the same one providers imported from that gateway use, so signing out there stops those providers until you sign in again.
+In the desktop app the page uses the stored sign-in, the same one providers imported from that gateway use. Signing out there deletes the stored sign-in, so those providers fail until you sign in again. The exceptions are the ones listed under sign-out in [Use a gateway as an LLMR provider](#use-a-gateway-as-an-llmr-provider).
 
-In the web interface (`llmr serve` or Docker) each browser signs in as its own person, for the length of its tab. That sign-in is apart from the one provider traffic uses, is kept in the server's memory and is never written to disk. It ends after an hour without use, after eight hours, or when LLM Router restarts. Signing out there forgets the sign-in in LLM Router and revokes nothing: the gateway has no revocation, so its token stays valid until it expires.
+In the web interface (`llmr serve` or Docker) each browser tab signs in as its own person, for as long as the tab is open. That sign-in is apart from the one provider traffic uses, is kept in the server's memory and is never written to disk. It ends after an hour without use, after eight hours, or when LLM Router restarts. It also ends when more than 64 sign-ins are held and this one was used longest ago. Signing out there forgets the sign-in in LLM Router and revokes nothing: the gateway has no revocation, so its token stays valid until it expires.
 
 ## Claude Code profiles on a gateway-pinned machine
 
