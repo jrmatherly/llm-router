@@ -810,7 +810,7 @@ export class GatewayRequestPipeline {
       const upstreamPreparationChanges: RequestRouteTraceChange[] = contentLengthHeader === undefined
         ? []
         : [{ before: contentLengthHeader, operation: "remove", path: "/headers/content-length", scope: "headers" }];
-      const upstreamRequestUrl = new URL(upstreamPath, this.status.coreEndpoint);
+      const upstreamRequestUrl = coreGatewayUrl(upstreamPath, this.status.coreEndpoint);
       upstreamRequestUrl.search = new URL(requestUrl).search;
       const upstreamUrl = upstreamRequestUrl.toString();
       let upstreamResult: UpstreamFetchResult;
@@ -1288,7 +1288,7 @@ export class GatewayRequestPipeline {
       headers["x-gateway-target-provider"] = route.logicalProvider;
     }
 
-    const upstreamUrl = new URL(input.snapshot.path, this.status.coreEndpoint).toString();
+    const upstreamUrl = coreGatewayUrl(input.snapshot.path, this.status.coreEndpoint).toString();
     const result = await fetchUpstreamWithFallback({
       body: input.body,
       config,
@@ -1308,6 +1308,14 @@ export class GatewayRequestPipeline {
       statusCode: result.response.status
     };
   }
+}
+
+function coreGatewayUrl(path: string, coreEndpoint: string): URL {
+  const url = new URL(path, coreEndpoint);
+  if (url.origin !== new URL(coreEndpoint).origin) {
+    throw new Error("The request path names a host other than LLMR's gateway.");
+  }
+  return url;
 }
 
 async function routeRequestWithCoreGatewayPlugin(input: {

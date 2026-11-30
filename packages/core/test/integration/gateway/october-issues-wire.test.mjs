@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer, request as httpRequest } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after, mock } from "node:test";
@@ -229,6 +230,50 @@ for (const layout of ["single", "compat"]) {
       return flushed.pending === 0 && !flushed.timedOut && Date.now() - rowFoundAt >= 2000;
     }, 10000);
     await readUsage(2);
+  });
+}
+
+for (const layout of ["single", "compat"]) {
+  test(`a request path that names another host is not found and goes nowhere (${layout})`, { skip, timeout: 60000 }, async (t) => {
+    const otherHostCalls = [];
+    const otherHost = createServer((req, res) => {
+      otherHostCalls.push(req.url);
+      req.resume();
+      res.end("{}");
+    });
+    t.after(() => close(otherHost));
+    const otherAuthority = new URL(await listen(otherHost)).host;
+    const { port, upstreamCalls } = await startWireService(t, layout);
+    for (const prefix of ["/./", "/../", "/%2e/", "/.\\"]) {
+      const requestPath = `${prefix}/${otherAuthority}/v1/messages`;
+      const statusLine = await rawPostStatusLine(port, requestPath);
+      assert.match(statusLine, /^HTTP\/1\.1 404 /, requestPath);
+    }
+    assert.deepEqual(otherHostCalls, []);
+    assert.deepEqual(upstreamCalls, []);
+  });
+}
+
+// fetch and http.request normalize dot segments, so the request line is written to the socket as it is.
+function rawPostStatusLine(port, requestPath) {
+  const body = JSON.stringify({ max_tokens: 8, messages: [{ content: "hi", role: "user" }], model: "native" });
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1");
+    let text = "";
+    socket.setTimeout(15000, () => socket.destroy(new Error(`no answer to ${requestPath}`)));
+    socket.on("data", chunk => { text += chunk; });
+    socket.on("error", reject);
+    socket.on("close", () => resolve(text.split("\r\n")[0]));
+    socket.write([
+      `POST ${requestPath} HTTP/1.1`,
+      `host: 127.0.0.1:${port}`,
+      "authorization: Bearer sk-wire-key-0001",
+      "content-type: application/json",
+      `content-length: ${Buffer.byteLength(body)}`,
+      "connection: close",
+      "",
+      body
+    ].join("\r\n"));
   });
 }
 
