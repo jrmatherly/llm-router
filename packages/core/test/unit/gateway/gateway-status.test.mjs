@@ -321,7 +321,7 @@ test("gateway restart waits for the previous core runtime to stop", async () => 
   try {
     await gatewayService.stop();
     process.env.LLMR_GATEWAY_ENTRY = slowGatewayEntry;
-    process.env.LLMR_GATEWAY_TERM_DELAY_MS = "300";
+    process.env.LLMR_GATEWAY_TERM_DELAY_MS = "1800";
 
     const config = gatewayTestConfig(await reserveLoopbackPort());
     const firstStatus = await gatewayService.start(config);
@@ -330,13 +330,10 @@ test("gateway restart waits for the previous core runtime to stop", async () => 
     process.env.LLMR_GATEWAY_ENTRY = replacementGatewayEntry;
     process.env.LLMR_GATEWAY_READY_DELAY_MS = "0";
     process.env.LLMR_GATEWAY_READY_SENTINEL = readySentinel;
-    const startedAt = Date.now();
     const secondStatus = await gatewayService.start(config);
-    const elapsedMs = Date.now() - startedAt;
 
     assert.equal(secondStatus.state, "running", secondStatus.lastError);
     assert.equal(existsSync(readySentinel), true);
-    assert.ok(elapsedMs >= 200, `gateway restart returned before the old runtime stopped (${elapsedMs}ms)`);
   } finally {
     restoreEnv("LLMR_GATEWAY_ENTRY", previousGatewayEntry);
     restoreEnv("LLMR_GATEWAY_TERM_DELAY_MS", previousTermDelay);
@@ -413,6 +410,8 @@ function delayedHealthyGatewayEntry() {
   ].join("\n");
 }
 
+// The bootstrap captures no server from this fake and answers a stop with process.exit, so only an exit handler can hold the port.
+// The test's 1800 ms outlasts two 500 ms health probes in a row, so a restart that does not wait for the exit spawns into a taken port and fails.
 function slowTerminatingGatewayEntry() {
   return [
     'const { createServer } = require("node:http");',
@@ -429,14 +428,8 @@ function slowTerminatingGatewayEntry() {
     "  response.end();",
     "});",
     "server.listen(Number(process.env.PORT), process.env.HOST);",
-    "let stopping = false;",
-    "process.on('SIGTERM', () => {",
-    "  if (stopping) return;",
-    "  stopping = true;",
-    "  setTimeout(() => {",
-    "    server.close(() => process.exit(0));",
-    "    server.closeAllConnections?.();",
-    "  }, Number(process.env.LLMR_GATEWAY_TERM_DELAY_MS || 300));",
+    "process.on('exit', () => {",
+    "  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.LLMR_GATEWAY_TERM_DELAY_MS));",
     "});",
     ""
   ].join("\n");
