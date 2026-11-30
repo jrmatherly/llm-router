@@ -541,7 +541,7 @@ async function writeAppsGatewayAdminKey(
   return { next, previousRefs };
 }
 
-// An entry this version cannot read may come from a newer one, so an add or a remove writes it back as it was.
+// An entry this version cannot read may come from a newer one, so every write of the list writes it back as it was.
 function storedAppsGateways(current: unknown): unknown[] {
   return isObject(current) && Array.isArray(current.appsGateways) ? current.appsGateways : [];
 }
