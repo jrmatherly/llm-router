@@ -1,4 +1,4 @@
-import type { AppSaveResult } from "@llmr/core/contracts/app";
+import type { AppSaveResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 import {
   AddApiKeyDraft, AddProfileDraft, AddProviderDraft, AddRoutingRuleDraft, AgentAnalysisSessionSelection, AgentAnalysisSnapshot, AgentFilterValue,
@@ -1170,6 +1170,17 @@ function App() {
       return false;
     } finally {
       apiKeySaveBusy.current = false;
+    }
+  }
+
+  async function persistAppsGateways(write: () => Promise<ManagedAppsGateway[]>): Promise<string | undefined> {
+    try {
+      await configSaveQueue.current.run(write, (saved) => {
+        setConfigSnapshots({ ...currentSaved.current, appsGateways: saved }, { ...currentDraft.current, appsGateways: saved });
+      });
+      return undefined;
+    } catch (error) {
+      return formatAppError(error);
     }
   }
 
@@ -3285,6 +3296,11 @@ function App() {
                 error: apiKeyError,
                 notify: showToast,
                 removeApiKey
+              },
+              appsGateway: {
+                config: draftConfig,
+                onAddGateway: (draft) => persistAppsGateways(() => window.llmr!.addAppsGateway(draft)),
+                onRemoveGateway: (id) => persistAppsGateways(() => window.llmr!.removeAppsGateway(id))
               },
               extensions: {
                 configureExtension: openConfigureExtension,

@@ -8,6 +8,7 @@ import {
   reducedMotionTransition, ServiceControlButton, Settings, ViewId, ViewMotionShell, viewUsesInternalScroll
 } from "../shared/index";
 import { ApiKeysView } from "./api-keys";
+import { AppsGatewayView } from "./apps-gateway";
 import { AgentAnalysisView, OverviewView } from "./dashboard";
 import { ExtensionsView } from "./extensions";
 import { GatewayStartupErrorBanner } from "./gateway-startup-error-banner";
@@ -35,7 +36,7 @@ const sidebarNavigationGroupDefinitions: Array<{
   label: string;
 }> = [
   { id: "workspace", itemIds: ["overview"], label: "Workspace" },
-  { id: "setup", itemIds: ["providers", "profile", "routing"], label: "Setup" },
+  { id: "setup", itemIds: ["providers", "apps-gateway", "profile", "routing"], label: "Setup" },
   { id: "monitor", itemIds: ["logs", "observability"], label: "Monitor" },
   { id: "advanced", itemIds: ["virtual-models", "models", "api-keys", "extensions"], label: "Advanced" }
 ];
@@ -55,6 +56,7 @@ export function groupSidebarNavigation(visibleNavigation: MainNavigationItem[]):
 
 type MainViewProps = {
   apiKeys: ComponentProps<typeof ApiKeysView>;
+  appsGateway: ComponentProps<typeof AppsGatewayView>;
   extensions: ComponentProps<typeof ExtensionsView>;
   logs: ComponentProps<typeof LogsView>;
   models: ComponentProps<typeof ModelsView>;
@@ -405,6 +407,7 @@ function MainViewSwitch({
         {activeView === "networking" && networkCaptureEnabled ? <NetworkingView {...viewProps.networking} /> : null}
         {activeView === "logs" ? <LogsView {...viewProps.logs} /> : null}
         {activeView === "providers" ? <ProvidersView {...viewProps.providers} /> : null}
+        {activeView === "apps-gateway" ? <AppsGatewayView {...viewProps.appsGateway} /> : null}
         {activeView === "models" ? <ModelsView {...viewProps.models} /> : null}
         {activeView === "routing" ? <RoutingView {...viewProps.routing} /> : null}
         {activeView === "virtual-models" ? <VirtualModelsView {...viewProps.virtualModels} /> : null}

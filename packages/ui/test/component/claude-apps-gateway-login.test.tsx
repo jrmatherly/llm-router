@@ -128,6 +128,25 @@ test("cancel while start is in flight releases the session without opening the b
   assert.deepEqual(calls, ["start:http://127.0.0.1:18080", "cancel:s1"]);
 });
 
+test("a sign-in kept in memory asks for it at the start, and the handle the wait returns reaches the caller", async () => {
+  const calls: string[] = [];
+  const api = fakeApi({ calls, waitResults: [{ adminHandle: "h-1", confirmed: true, status: "confirmed" }] });
+  const starts: Array<{ gatewayUrl: string; inMemory?: boolean }> = [];
+  const realStart = api.startClaudeAppsGatewayLogin;
+  api.startClaudeAppsGatewayLogin = (request) => {
+    starts.push(request);
+    return realStart(request);
+  };
+  const handles: Array<string | undefined> = [];
+  await runClaudeAppsGatewayLogin(api, "http://127.0.0.1:18080", {
+    onConfirmed: (result) => handles.push(result.adminHandle),
+    onError: (message) => calls.push(`error:${message}`),
+    onPrompt: () => undefined
+  }, { inMemory: true }).done;
+  assert.deepEqual(starts, [{ gatewayUrl: "http://127.0.0.1:18080", inMemory: true }]);
+  assert.deepEqual(handles, ["h-1"]);
+});
+
 test("sign-in form renders the URL field and the Sign in button", () => {
   const html = renderToStaticMarkup(<ClaudeAppsGatewaySignInForm onConfirmed={() => undefined} />);
   assert.match(html, /Sign in to a Claude apps gateway/);

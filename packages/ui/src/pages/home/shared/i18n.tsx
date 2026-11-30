@@ -101,6 +101,7 @@ export const appCopy: AppCopy = {
   navigation: {
     onboarding: "Onboarding",
     "api-keys": "API Keys",
+    "apps-gateway": "Apps gateway",
     extensions: "Extensions",
     logs: "Logs",
     networking: "Networking",

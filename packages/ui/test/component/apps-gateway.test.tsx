@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { AppInfo, AppsGatewayIdentity, AppsGatewayStatus } from "@llmr/core/contracts/app.ts";
+import { AppsGatewayView } from "@llmr/ui/pages/home/components/apps-gateway.tsx";
 import {
   appsGatewayAdminHandleKey,
   appsGatewayAdminLine,
@@ -11,6 +13,7 @@ import {
   writeAppsGatewayAdminHandle,
   type AppsGatewayApi
 } from "@llmr/ui/pages/home/shared/apps-gateway.ts";
+import { appConfigFixture } from "../fixtures/index.ts";
 
 const gatewayUrl = "http://127.0.0.1:18080";
 const ready: AppsGatewayStatus = { protocolVersion: 1, signIn: true, state: "ready", version: "2.1.332" };
@@ -149,4 +152,29 @@ test("each admin answer has its own sentence", () => {
   assert.equal(appsGatewayAdminLine("no"), "Admin: no");
   assert.equal(appsGatewayAdminLine("no-admin-api"), "This gateway has no admin API.");
   assert.equal(appsGatewayAdminLine("unknown"), "Could not ask the gateway whether you are an admin.");
+});
+
+function renderPage(appsGateways: Array<{ id: string; mode: "remote"; name: string; url: string }>) {
+  return renderToStaticMarkup(
+    <AppsGatewayView config={{ ...appConfigFixture(), appsGateways }} onAddGateway={async () => undefined} onRemoveGateway={async () => undefined} />
+  );
+}
+
+test("with no gateway the page says how to add one", () => {
+  const html = renderPage([]);
+  assert.match(html, /Manage Anthropic&#x27;s Claude apps gateway from here\./);
+  assert.match(html, /No gateway yet\. Add one by its address to see its status and sign in\./);
+});
+
+test("a gateway's row shows its name and address", () => {
+  const html = renderPage([{ id: "g-1", mode: "remote", name: "Team gateway", url: "https://gw.example.test" }]);
+  assert.match(html, /Team gateway/);
+  assert.match(html, /https:\/\/gw\.example\.test/);
+  assert.match(html, />Checking</);
+});
+
+test("the add form's inputs have labels", () => {
+  const html = renderPage([]);
+  assert.match(html, /<label[^>]*>(?:(?!<\/label>).)*Name(?:(?!<\/label>).)*<input/);
+  assert.match(html, /<label[^>]*>(?:(?!<\/label>).)*Address(?:(?!<\/label>).)*<input/);
 });
