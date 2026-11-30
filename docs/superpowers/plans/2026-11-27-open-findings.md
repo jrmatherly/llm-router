@@ -144,6 +144,7 @@ The tables below are the proposal as first written. These answers came the same 
   - **PR 229 is merged, 2026-11-30, as `9f839014`, on his word: "You merge it once CI is green".** All seven checks passed on head `a29cd6e2` and the merge was pinned to it (run). F-TEST-95 leaves the TEST table for "Closed since found". `test` falls by one, to 59, and the total to 253.
   - **The Tests run on `main` for that merge failed, run 46499786247, on a test PR 229 did not touch, and it is F-TEST-98.** PR 230's session-start notice named the run. `test` rises by one, to 60, and the total to 254.
   - **PR 231 is merged, 2026-11-30, as `f1238a85`, on his word: "You merge it once CI is green".** It fixes F-TEST-98, which failed twice more that day: on `feat/apps-gateway-spend` (run 46479779691) and on `main` at `f3ccd29b`, PR 230's merge (run 46503662089). Three reviews on another model ran on the PR and each confirmed finding was fixed in a second push. All seven checks passed on head `4ae350c0` and the merge was pinned to it (run). F-TEST-98 leaves the TEST table for "Closed since found". `test` falls by one, to 59, and the total to 253. One note of the test review is outside the PR and has no row: `waitForCoreGatewayStop` reads a health probe that gets no answer as stopped (read, the reviewer's and the lead's, `supervisor.ts`).
+  - **The Tests run on `main` for that merge failed, run 46510385058, on the Docker smoke job's image build and on no test, and it is F-TEST-99.** The run for the next commit, `f1644def`, passed on every job (run, `gh run list --branch main`). `test` rises by one, to 60, and the total to 254.
 
 ## Counts
 
@@ -159,9 +160,9 @@ Counted by a script over the tables below.
 | GATEWAY | 0 | 3 | 14 | 0 | 41 | 58 |
 | UI | 0 | 0 | 0 | 0 | 13 | 13 |
 | WIN | 0 | 0 | 0 | 0 | 2 | 2 |
-| TEST | 0 | 2 | 0 | 59 | 0 | 61 |
+| TEST | 0 | 2 | 0 | 60 | 0 | 62 |
 | DOCS | 0 | 1 | 0 | 0 | 2 | 3 |
-| Total | 0 | 11 | 42 | 59 | 141 | 253 |
+| Total | 0 | 11 | 42 | 60 | 141 | 254 |
 
 ## Before release
 
@@ -474,6 +475,7 @@ Question 17 of the delivery index, whether merges can go without his review line
 | F-TEST-94 | `RequestLogStore bounded heap regression` failed once on the Intel Mac job of the Tests workflow, after 45 seconds, at PR 228's head `091ced72`, a commit that changed only this register. The same job passed on the next head, `4d4a5a92`, whose change was text on the Apps gateway page. The cause was not looked for. | PR 228's CI, 2026-11-30 | not known | run, the failed job's log read for the name of the failing test. Not reproduced | Find the cause before it is called a flake | none | test |
 | F-TEST-96 | `LLMR router core plugin publishes live token rate snapshots from the single runtime` (`router-plugin.test.mjs`) failed once on the Intel Mac job of the Tests workflow, at `main` `fc52b533`, a commit that changed only docs (run 46484640993). Its last assertion, that a snapshot with one active request and a rate above zero was sent, was false. The test sends a second chunk 275 ms after the first and closes the stream at 325 ms. The job passed on the two later runs on `main`. The cause was not looked for. | A later session's read of the Tests runs on `main`, 2026-11-30 | not known | run, the failed job's log read for the failing test and its assertion; read, the test. Not reproduced | Find the cause before it is called a flake | none | test |
 | F-TEST-97 | `a gateway that cannot be reached is named in the error, and the key is not` (`claude-apps-gateway-admin-key.test.mjs`) gets its unreachable address from `closedPortUrl`, which opens a server on port 0, closes it and returns the port. Test files run at the same time, each in its own process, so another file can be handed that port before the save is tried, and the test would then get an answer where it expects "Could not reach". It has not been seen to fail. | PR 229's test review, 2026-11-30 | new, with PR 227, unreleased | read, the reviewer's and the lead's, at `51be9296`. Not produced | Proposed by an agent and not reviewed by the owner: an address nothing can listen on, or accept the race and say so | none | test |
+| F-TEST-99 | The Docker smoke job of the Tests workflow failed once at its image build, at `main` `f1238a85`, PR 231's merge, which changed one test file and this register (run 46510385058). `npm ci --omit=dev --workspace=@llm-router/core` in the Dockerfile's `production-deps` stage ended after 72 seconds with `npm error code E618` and `618 jwt:expired` on the GET of the gateway's release asset, `the-next-ai-ai-gateway-1.0.22-llmr.4.tgz`, from `release-assets.githubusercontent.com`. The signed address in the error carries an expiry of 21:31:22 UTC and the error is from 20:52:04 UTC, so the address had not expired by its own stamp. No test ran in that job. The same job passed on the PR's head `4ae350c0` minutes before and on the next commit. The cause was not looked for: whether GitHub's asset host refused a good address, or the build spent long enough between the redirect and the download, is not known. | A later session's read of the Tests runs on `main`, 2026-11-30 | not known | run, the failed job's log read for the step and the error. Not reproduced | Find the cause before it is called a flake: every install of the gateway goes through this address | none | test |
 
 ## DOCS
 
