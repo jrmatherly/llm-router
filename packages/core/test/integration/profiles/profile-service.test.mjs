@@ -5305,7 +5305,7 @@ test("a restore that meets a link to a folder where LLMR wrote a file says it co
       symlinkSync(folder, catalog);
       const result = await recoverGlobalAgentProfile("default-codex");
       assert.equal(result.status.ok, false);
-      assert.match(result.status.message, /could not remove all of its own files beside it: .*directory/i);
+      assert.match(result.status.message, /could not finish with its own files beside it: .*directory/i);
       assert.ok(lstatSync(catalog).isSymbolicLink());
       assert.equal(readFileSync(path.join(folder, "keep.txt"), "utf8"), "mine");
     });
@@ -7639,6 +7639,48 @@ test("a Codex profile file the user rewrote without LLMR's lines while the profi
       writeFileSync(path.join(codexDir, "llm-router.config.toml"), own);
     }));
   }
+});
+
+async function restoreCodexWithProfileFileInLockedFolder(added, beforeApply) {
+  const folder = path.join(process.env.LLMR_INTERNAL_HOME_DIR ?? "", "locked-dotfiles");
+  let outcome;
+  try {
+    await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir }) => {
+      const profileFile = path.join(codexDir, "llm-router.config.toml");
+      const target = path.join(folder, "llm-router.config.toml");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(target, `${readFileSync(profileFile, "utf8")}${added}`);
+      rmSync(profileFile);
+      symlinkSync(target, profileFile);
+      chmodSync(folder, 0o500);
+      try {
+        outcome = { copies: [], result: await recoverGlobalAgentProfile("default-codex") };
+      } finally {
+        chmodSync(folder, 0o700);
+      }
+      outcome.copies = safetyCopies(profileFile).map((copy) => ({ copy, text: readFileSync(copy, "utf8") }));
+    }, beforeApply, { parseAfter: false });
+  } finally {
+    rmSync(folder, { force: true, recursive: true });
+  }
+  return outcome;
+}
+
+test("a Codex profile file LLMR cannot rewrite at the restore is named as a file it could not finish with", { skip: process.platform === "win32" || !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const { result } = await restoreCodexWithProfileFileInLockedFolder("sandbox_mode = \"read-only\"\n");
+  assert.equal(result.status.ok, false);
+  assert.match(result.status.message, /LLMR could not finish with its own files beside it: .*EACCES/);
+});
+
+test("a restore that fails after it saved a copy of the user's Codex profile lines names the copy", { skip: process.platform === "win32" || !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const { copies, result } = await restoreCodexWithProfileFileInLockedFolder(
+    "model_reasoning_effort = \"high\"\n",
+    plantCodexOriginal("model = \"gpt-mine\"\n\n[profiles.llm-router]\nsandbox_mode = \"read-only\"\n")
+  );
+  assert.equal(result.status.ok, false);
+  assert.notEqual(copies.length, 0);
+  assert.equal(copies.every(({ text }) => text.includes("model_reasoning_effort = \"high\"")), true);
+  assert.equal(copies.some(({ copy }) => result.status.message.includes(copy)), true, result.status.message);
 });
 
 test("a profile table from the user's original Codex config is not doubled by the copy in the profile file", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {

@@ -3523,26 +3523,30 @@ function restoreDisabledCodexProfile(profile: ProfileConfig, configFile: string,
   }
   const name = codexCompatibleClientName(profile.agent);
   const suffix = staysDisabled ? ` Profile is disabled. Switch it on to undo this. ${name} may ask you to log in.` : "";
+  const profileFile = path.join(dir, `${providerId}.config.toml`);
+  const copySentence = (copy: string) => ` LLMR kept a copy of what else you had in ${providerId}.config.toml at ${copy}.`;
+  let copy: string | undefined;
   try {
-    const { copy, stayed } = restoreCodexSideFiles(profile, configFile, providerId);
+    // Runs after config.toml is settled, so the profile file is compared with a profile table the snapshot gave back.
+    const kept = keepUsersCodexProfileLines(configFile, profileFile, providerId);
+    copy = kept.copy;
+    restoreCodexSideFiles(profile, configFile, profileFile);
     const base = suffix && status.message.endsWith(suffix) ? status.message.slice(0, -suffix.length) : status.message;
-    const message = stayed
+    const message = kept.stayed
       ? `${base} LLMR's settings were removed from ${providerId}.config.toml and your own settings in it were kept.${base === status.message ? "" : suffix}`
       : status.message;
-    const changed = status.changed || stayed;
-    return copy ? { ...status, changed, copy, message: `${message} LLMR kept a copy of what else you had in ${providerId}.config.toml at ${copy}.` } : { ...status, changed, message };
+    const changed = status.changed || kept.stayed;
+    return copy ? { ...status, changed, copy, message: `${message}${copySentence(copy)}` } : { ...status, changed, message };
   } catch (error) {
     // config.toml is settled by now, so the message keeps what happened to it and names the file that failed.
-    console.error(`Failed to remove LLMR's files beside ${resolveUserPath(configFile)}: ${formatError(error)}`);
-    return { ...status, message: `${status.message} LLMR could not remove all of its own files beside it: ${formatError(error)}`, ok: false };
+    console.error(`Failed to finish with LLMR's files beside ${resolveUserPath(configFile)}: ${formatError(error)}`);
+    const message = `${status.message} LLMR could not finish with its own files beside it: ${formatError(error)}${copy ? copySentence(copy) : ""}`;
+    return copy ? { ...status, copy, message, ok: false } : { ...status, message, ok: false };
   }
 }
 
-// Runs after config.toml is settled, so the profile file is compared with a profile table the snapshot gave back.
-function restoreCodexSideFiles(profile: ProfileConfig, configFile: string, providerId: string): { copy?: string; stayed: boolean } {
+function restoreCodexSideFiles(profile: ProfileConfig, configFile: string, profileFile: string): void {
   const dir = path.dirname(configFile);
-  const profileFile = path.join(dir, `${providerId}.config.toml`);
-  const result = keepUsersCodexProfileLines(configFile, profileFile, providerId);
   restoreSideFile(profileFile);
   restoreSideFile(codexModelCatalogFile(configFile));
   const appCatalog = codexAppModelCatalogPath(dir, profile);
@@ -3558,7 +3562,6 @@ function restoreCodexSideFiles(profile: ProfileConfig, configFile: string, provi
       break;
     }
   }
-  return result;
 }
 
 // What the user has in the profile file is theirs: an apply moved their `[profiles.<provider>]` table into it, or they wrote there since.
