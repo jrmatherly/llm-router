@@ -66,7 +66,9 @@ Each of the three says which credential answered it. "As" followed by your e-mai
 
 An admin key lets the page read the admin sections when no signed-in admin can answer. It is a key from the `admin:` block of the gateway's config. Enter it under **Admin key**, choose **Read-only** or **Read and write**, and click **Save key**. LLM Router first checks the key with a read and refuses one the gateway does not accept for reading. A read key passes that check too, so LLM Router cannot tell a read key from a write key. Choose **Read-only** for a key the gateway lets only read, and **Read and write** for a key it lets change caps. A read key saved as **Read and write** still reads the sections, and its first change answers "The stored key is read-only. Sign in as an admin to change caps." followed by the gateway's message.
 
-The key is stored in LLM Router's config database on the machine LLM Router runs on, and the gateway's entry keeps only a reference to it. The page never shows the key again; it says only that a key is stored, read-only or read and write. **Remove key** deletes it. Removing the gateway deletes it too.
+With **Read and write** chosen, the form says "A change made with this key names no person. The gateway's audit trail records it under the id its config gives the key."
+
+The key is stored in LLM Router's config database on the machine LLM Router runs on, and the gateway's entry keeps only a reference to it. The page never shows the key again; it says only that a key is stored, read-only or read and write. **Remove key** deletes it. Removing the gateway deletes it too. A file made with **Settings → Export data** holds the config database, so it holds a stored admin key as it holds API keys: keep it as you would the key.
 
 Your sign-in still comes first. The stored key is used only when nobody is signed in or the gateway does not treat you as an admin. A key stored as read-only never sends a change: adding or removing a cap with it answers "The stored key is read-only. Sign in as an admin to change caps."
 

@@ -941,7 +941,8 @@ async function writeSanitizedConfig(config: AppConfig): Promise<void> {
     }
     return {
       ...sanitized,
-      appsGateways: isObject(current) && Array.isArray(current.appsGateways) ? current.appsGateways : config.appsGateways,
+      // The list has its own writes. A settings snapshot never supplies it, or a caller could plant a record that names another secret.
+      appsGateways: storedAppsGateways(current),
       theme: isObject(current) && current.theme !== undefined ? current.theme : config.theme
     };
   });

@@ -326,6 +326,8 @@ export function AdminKeySection({ access, busy, draft, error, gateway, onAccessC
           />
         </Field>
       </div>
+      <AppsGatewayMuted>LLM Router cannot tell a read key from a write key. Choose Read-only for a key the gateway lets only read.</AppsGatewayMuted>
+      {access === "write" ? <div>A change made with this key names no person. The gateway's audit trail records it under the id its config gives the key.</div> : null}
       <div className="flex items-center gap-2">
         <Button disabled={busy || !draft.trim()} onClick={onSave} size="sm" type="button">
           {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
