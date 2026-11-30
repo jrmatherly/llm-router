@@ -1,6 +1,6 @@
 import type { AppsGatewayServed } from "@llmr/core/contracts/app";
+import { credentialEchoed, list, malformed, parseAnswer, record, statusSentence, text } from "@llmr/core/agents/claude-apps-gateway/answer-shape";
 import { claudeAppsGatewaySessionExpired, gatewayRequest, type ClaudeAppsGatewayAdminSession } from "@llmr/core/agents/claude-apps-gateway/session-store";
-import { isRecord } from "@llmr/core/agents/local-providers/shared";
 
 type SignedIn = Extract<AppsGatewayServed, { state: "signed-in" }>;
 type Answer = { error: string } | { payload: Record<string, unknown> | undefined; response: Response; text: string };
@@ -10,7 +10,7 @@ const maxBytes = 65536;
 export async function readAppsGatewayServed(session: ClaudeAppsGatewayAdminSession | undefined): Promise<AppsGatewayServed> {
   if (!session || claudeAppsGatewaySessionExpired(session)) return { state: "signed-out" };
   // A gateway that echoes the bearer must not get it into an error the page shows.
-  const safe = (message: string) => (message.includes(session.accessToken) ? "The gateway's answer repeated a credential, so it is not shown." : message);
+  const safe = (message: string) => (message.includes(session.accessToken) ? credentialEchoed : message);
   const get = (path: string, label: string): Promise<Answer> =>
     gatewayRequest(`${session.gatewayUrl}${path}`, {
       headers: { accept: "application/json", authorization: `Bearer ${session.accessToken}` },
@@ -35,7 +35,7 @@ function readSettings(answer: Answer): SignedIn["managedSettings"] {
   if ("error" in answer) return { error: answer.error, state: "unknown" };
   const { status } = answer.response;
   if (status === 404) return { state: "not-configured" };
-  if (status < 200 || status >= 300) return { error: `The gateway answered ${status} to the managed settings call.`, state: "unknown" };
+  if (status < 200 || status >= 300) return { error: statusSentence(status, "managed settings"), state: "unknown" };
   if (Buffer.byteLength(answer.text) >= maxBytes) return { error: "The gateway's managed settings are larger than LLM Router reads.", state: "unknown" };
   return { state: "configured", text: answer.text };
 }
@@ -43,11 +43,11 @@ function readSettings(answer: Answer): SignedIn["managedSettings"] {
 function readJson<T>(answer: Answer, label: string, parse: (payload: Record<string, unknown>) => T): T | { error: string } {
   if ("error" in answer) return { error: answer.error };
   const { status } = answer.response;
-  if (status < 200 || status >= 300) return { error: `The gateway answered ${status} to the ${label} call.` };
+  if (status < 200 || status >= 300) return { error: statusSentence(status, label) };
   try {
-    return parse(answer.payload ?? malformed());
-  } catch {
-    return { error: `LLM Router could not read the gateway's ${label} answer.` };
+    return parseAnswer(label, answer.payload, parse);
+  } catch (error) {
+    return { error: (error as Error).message };
   }
 }
 
@@ -70,20 +70,4 @@ function readUsage(payload: Record<string, unknown>): Exclude<SignedIn["usage"],
 
 function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : malformed();
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? value : malformed();
-}
-
-function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : malformed();
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" && value ? value : malformed();
-}
-
-function malformed(): never {
-  throw new Error("The answer does not have the route's shape.");
 }

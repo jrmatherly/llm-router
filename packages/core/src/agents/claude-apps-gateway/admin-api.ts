@@ -10,6 +10,7 @@ import type {
   AppsGatewaySpendRow,
   ManagedAppsGateway
 } from "@llmr/core/contracts/app";
+import { credentialEchoed, list, malformed, parseAnswer, record, statusSentence, text } from "@llmr/core/agents/claude-apps-gateway/answer-shape";
 import { claudeAppsGatewaySessionExpired, gatewayRequest, type ClaudeAppsGatewayAdminSession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { readAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/status";
 import { isRecord, readString } from "@llmr/core/agents/local-providers/shared";
@@ -94,7 +95,7 @@ async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promi
     // A gateway that echoes a credential must not get it into an error the page shows or a log keeps.
     const secrets = [session?.accessToken, await readKey()].filter((secret): secret is string => Boolean(secret));
     const echoed = secrets.some((secret) => message.includes(secret));
-    return { message: echoed ? "The gateway's answer repeated a credential, so it is not shown." : message, payload, status: response.status };
+    return { message: echoed ? credentialEchoed : message, payload, status: response.status };
   };
   let refusal: AdminReply | undefined;
   if (session && !claudeAppsGatewaySessionExpired(session) && call.only !== "key") {
@@ -125,16 +126,12 @@ async function readAnswer<T>(target: AppsGatewayAdminTarget, call: AdminCall, pa
 
 function readReply<T>(label: string, reply: AdminReply, parse: (payload: Record<string, unknown>) => T): T {
   if (reply.status >= 200 && reply.status < 300) {
-    try {
-      return parse(reply.payload ?? malformed());
-    } catch {
-      throw new Error(`LLM Router could not read the gateway's ${label} answer.`);
-    }
+    return parseAnswer(label, reply.payload, parse);
   }
   if (reply.status === 400 && reply.message) {
     throw new Error(reply.message);
   }
-  throw new Error(`The gateway answered ${reply.status} to the ${label} call.`);
+  throw new Error(statusSentence(reply.status, label));
 }
 
 async function readCostByDay(
@@ -268,22 +265,6 @@ function isPeriod(value: unknown): value is AppsGatewayCapPeriod {
   return value === "daily" || value === "monthly" || value === "weekly";
 }
 
-function record(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? value : malformed();
-}
-
-function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : malformed();
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" && value ? value : malformed();
-}
-
 function bool(value: unknown): boolean {
   return typeof value === "boolean" ? value : malformed();
-}
-
-function malformed(): never {
-  throw new Error("The answer does not have the route's shape.");
 }
