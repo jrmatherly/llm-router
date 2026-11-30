@@ -20,6 +20,12 @@ export type ClaudeAppsGatewaySession = {
   sourceFile: string;
 };
 
+export type GatewayRequestOptions = {
+  maxBytes?: number;
+  redirect?: RequestRedirect;
+  timeoutMs?: number;
+};
+
 export class ClaudeAppsGatewayAuthError extends Error {
   constructor(public readonly status: number, message: string) {
     super(message);
@@ -205,21 +211,55 @@ export function claudeAppsGatewayTokenResponse(
   };
 }
 
+// The gateway verifies the token; these claims are read only to show who is signed in.
+export function claudeAppsGatewayTokenClaims(accessToken: string): { groups: string[]; sub?: string } {
+  const segment = accessToken.split(".")[1];
+  const payload = segment ? parseJsonRecord(Buffer.from(segment, "base64url").toString("utf8")) : undefined;
+  const sub = readString(payload?.sub);
+  const groups = Array.isArray(payload?.groups) ? payload.groups.filter((group): group is string => typeof group === "string") : [];
+  return sub ? { groups, sub } : { groups };
+}
+
 export async function gatewayRequest(
   url: string,
   init: RequestInit,
-  label: string
+  label: string,
+  options: GatewayRequestOptions = {}
 ): Promise<{ payload: Record<string, unknown> | undefined; response: Response; text: string }> {
+  const timeoutMs = options.timeoutMs ?? gatewayRequestTimeoutMs;
   try {
-    const response = await fetchWithSystemProxy(url, { ...init, signal: AbortSignal.timeout(gatewayRequestTimeoutMs) });
-    const text = await response.text();
+    const response = await fetchWithSystemProxy(url, {
+      ...init,
+      ...(options.redirect ? { redirect: options.redirect } : {}),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const text = options.maxBytes === undefined ? await response.text() : await readCappedText(response, options.maxBytes);
     return { payload: parseJsonRecord(text), response, text };
   } catch (error) {
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-      throw new Error(`Claude apps gateway ${label} timed out after ${gatewayRequestTimeoutMs}ms.`);
+      throw new Error(`Claude apps gateway ${label} timed out after ${timeoutMs}ms.`);
     }
     throw error;
   }
+}
+
+// content-length alone would miss a chunked body, so the stream is read and cancelled at the cap.
+async function readCappedText(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.byteLength;
+    if (size >= maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      break;
+    }
+  }
+  return Buffer.concat(chunks).subarray(0, maxBytes).toString("utf8");
 }
 
 function adoptPeerRotatedSession(session: ClaudeAppsGatewaySession, error: unknown): ClaudeAppsGatewaySession {

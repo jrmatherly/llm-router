@@ -1,0 +1,105 @@
+import type { AppsGatewayAdmin, AppsGatewayIdentity, AppsGatewayStatus } from "@llmr/core/contracts/app";
+import {
+  claudeAppsGatewaySessionExpired,
+  claudeAppsGatewayTokenClaims,
+  gatewayRequest,
+  normalizeClaudeAppsGatewayUrl,
+  type ClaudeAppsGatewaySession,
+  type GatewayRequestOptions
+} from "@llmr/core/agents/claude-apps-gateway/session-store";
+
+const deviceCodeGrant = "urn:ietf:params:oauth:grant-type:device_code";
+const notAGateway = "This address does not answer as a Claude apps gateway.";
+const statusRequestOptions: GatewayRequestOptions = { maxBytes: 65536, redirect: "manual", timeoutMs: 5000 };
+
+export async function readAppsGatewayStatus(gatewayUrl: string): Promise<AppsGatewayStatus> {
+  const url = normalizeClaudeAppsGatewayUrl(gatewayUrl);
+  let health: Awaited<ReturnType<typeof gatewayRequest>>;
+  try {
+    health = await get(`${url}/healthz`, "health check");
+  } catch (error) {
+    return { error: errorMessage(error), state: "unreachable" };
+  }
+  if (health.response.status !== 200) {
+    return { reason: `health check answered ${health.response.status}`, state: "not-ready" };
+  }
+  const [readiness, discovery, landing] = await Promise.allSettled([
+    get(`${url}/readyz`, "readiness check"),
+    get(`${url}/.well-known/oauth-authorization-server`, "discovery"),
+    get(`${url}/`, "landing page")
+  ]);
+  if (discovery.status === "rejected") {
+    return { error: errorMessage(discovery.reason), state: "unreachable" };
+  }
+  const protocolVersion = discovery.value.payload?.gateway_protocol_version;
+  if (discovery.value.response.status !== 200 || typeof protocolVersion !== "number") {
+    return { reason: notAGateway, state: "not-ready" };
+  }
+  if (readiness.status === "rejected") {
+    return { error: errorMessage(readiness.reason), state: "unreachable" };
+  }
+  if (readiness.value.response.status === 503) {
+    return { reason: readiness.value.text.trim().slice(0, 200) || "readiness check answered 503", state: "not-ready" };
+  }
+  const grants = discovery.value.payload?.grant_types_supported;
+  const version = landing.status === "fulfilled" && landing.value.response.status === 200
+    ? /Version\s+(\d[\w.-]*)/.exec(landing.value.text.replace(/<[^>]+>/g, ""))?.[1]
+    : undefined;
+  return {
+    protocolVersion,
+    signIn: Array.isArray(grants) && grants.includes(deviceCodeGrant),
+    state: "ready",
+    ...(version ? { version } : {})
+  };
+}
+
+export async function readAppsGatewayIdentity(session: ClaudeAppsGatewaySession | undefined): Promise<AppsGatewayIdentity> {
+  if (!session || claudeAppsGatewaySessionExpired(session)) {
+    return { state: "signed-out" };
+  }
+  const admin = await readAdmin(session);
+  if (admin === "rejected") {
+    return { rejected: true, state: "signed-out" };
+  }
+  const claims = claudeAppsGatewayTokenClaims(session.accessToken);
+  return {
+    admin,
+    canRefresh: Boolean(session.refreshToken),
+    ...(session.email ? { email: session.email } : {}),
+    expiresAt: session.expiresAt,
+    groups: claims.groups,
+    state: "signed-in",
+    ...(claims.sub ? { sub: claims.sub } : {})
+  };
+}
+
+async function readAdmin(session: ClaudeAppsGatewaySession): Promise<AppsGatewayAdmin | "rejected"> {
+  let status: number;
+  try {
+    status = (await get(`${session.gatewayUrl}/v1/organizations/spend_limits?limit=1`, "admin check", session.accessToken)).response.status;
+  } catch {
+    return "unknown";
+  }
+  if (status === 200) return "yes";
+  if (status === 403) return "no";
+  if (status === 404) return "no-admin-api";
+  if (status !== 401) return "unknown";
+  // The admin route answers a person who is not an admin and a bearer it rejects with the same 401; this route tells them apart.
+  try {
+    const settings = await get(`${session.gatewayUrl}/managed/settings`, "settings check", session.accessToken);
+    return settings.response.status === 401 ? "rejected" : "no";
+  } catch {
+    return "unknown";
+  }
+}
+
+function get(url: string, label: string, bearer?: string): ReturnType<typeof gatewayRequest> {
+  return gatewayRequest(url, {
+    headers: { accept: "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+    method: "GET"
+  }, label, statusRequestOptions);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

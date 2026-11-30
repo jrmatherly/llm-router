@@ -1872,6 +1872,25 @@ export type ClaudeAppsGatewaySignOutResult = {
   signedOut: boolean;
 };
 
+export type AppsGatewayStatus =
+  | { error: string; state: "unreachable" }
+  | { reason: string; state: "not-ready" }
+  | { protocolVersion: number; signIn: boolean; state: "ready"; version?: string };
+
+export type AppsGatewayAdmin = "no" | "no-admin-api" | "unknown" | "yes";
+
+export type AppsGatewayIdentity =
+  | { rejected?: true; state: "signed-out" }
+  | {
+      admin: AppsGatewayAdmin;
+      canRefresh: boolean;
+      email?: string;
+      expiresAt: number;
+      groups: string[];
+      state: "signed-in";
+      sub?: string;
+    };
+
 export type ManagedAppsGateway = {
   id: string;
   mode: "remote";
