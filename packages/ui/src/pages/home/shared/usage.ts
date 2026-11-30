@@ -197,6 +197,7 @@ const priceSourceLabels = new Map([
   ["litellm", "LiteLLM list price"],
   ["models.dev", "models.dev list price"],
   ["models.dev-median", "Median of reseller prices on models.dev"],
+  ["models.dev-sole-offer", "The only models.dev listing for this model name, which may not be this provider's price"],
   ["openrouter", "OpenRouter list price"],
   ["unpriced", "No price found"]
 ]);
@@ -206,7 +207,7 @@ export function priceSourceLabel(costSource: string | undefined, basis: CostBasi
     return "Not priced yet";
   }
   const label = priceSourceLabels.get(costSource ?? "") ?? "Not recorded";
-  const catalogRate = basis === "estimate" && (listedCostSources.includes(costSource ?? "") || costSource === "models.dev-median");
+  const catalogRate = basis === "estimate" && [...listedCostSources, "models.dev-median", "models.dev-sole-offer"].includes(costSource ?? "");
   const tier = catalogRate && serviceTier;
   const late = catalogRate && pricedLate;
   if (!tier && !late) return label;

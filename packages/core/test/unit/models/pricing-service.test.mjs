@@ -392,11 +392,24 @@ test("a bare name with more than one canonical id skips the maker and is priced 
   });
 });
 
-test("the only offer of a bare name prices it when exactly one provider lists it", async () => {
+test("the only offer of a bare name, requested through a provider no catalog maps, prices it as an estimate", async () => {
   const modelsDev = { "small-host": { models: { "org/rare-model": { cost: { input: 0.4, output: 0.6 } } } } };
   const liteLlm = { "rare-model": { input_cost_per_token: 0.000009, output_cost_per_token: 0.000009 } };
   await withPriceCatalogs({ liteLlm, modelsDev }, () => {
     assert.deepEqual(resolveRequestPrice(customConfig, "VM Custom", "rare-model"), priced({
+      pricing: { inputUsdPerMillionTokens: 0.4, outputUsdPerMillionTokens: 0.6 },
+      source: "models.dev-sole-offer"
+    }));
+  });
+  assert.equal(costBasisFor({ billableTokens: 10, costSource: "models.dev-sole-offer", costUsd: 0.1 }), "estimate");
+  assert.equal(parseUsagePricingSource("models.dev-sole-offer"), "models.dev-sole-offer");
+});
+
+test("the only offer of a bare name is a list price when the request's own provider lists it", async () => {
+  const modelsDev = { deepseek: { models: { "org/rare-model": { cost: { input: 0.4, output: 0.6 } } } } };
+  const config = { Providers: [{ baseUrl: "https://api.deepseek.com", models: ["rare-model"], name: "My DS" }] };
+  await withPriceCatalogs({ modelsDev }, () => {
+    assert.deepEqual(resolveRequestPrice(config, "My DS", "rare-model"), priced({
       pricing: { inputUsdPerMillionTokens: 0.4, outputUsdPerMillionTokens: 0.6 },
       source: "models.dev"
     }));

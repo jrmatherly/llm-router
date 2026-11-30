@@ -152,6 +152,7 @@ test("a request that ran on a separately priced tier says its cost is at the sta
   assert.equal(priceSourceLabel("models.dev", "listed", undefined), "models.dev list price");
   assert.equal(priceSourceLabel("custom", "user", "fast"), "Your price");
   assert.equal(priceSourceLabel("models.dev-median", "estimate", "flex"), "Median of reseller prices on models.dev, at the standard rate. This request ran as flex.");
+  assert.equal(priceSourceLabel("models.dev-sole-offer", "estimate", "flex"), "The only models.dev listing for this model name, which may not be this provider's price, at the standard rate. This request ran as flex.");
   assert.equal(priceSourceLabel("gateway_billing", "estimate", "priority"), "Calculated by the gateway from its billing rates");
   assert.equal(priceSourceLabel(undefined, "estimate", "priority"), "Not recorded");
   assert.equal(priceSourceLabel("something-new", "estimate", "fast"), "Not recorded");
