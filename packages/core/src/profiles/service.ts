@@ -3564,7 +3564,7 @@ function restoreCodexSideFiles(profile: ProfileConfig, configFile: string, profi
   }
 }
 
-// What the user has in the profile file is theirs: an apply moved their `[profiles.<provider>]` table into it, or they wrote there since.
+// What the user has in the profile file is theirs: an apply moved their `[profiles.<provider>]` table into it, or they wrote there.
 // It stays in that file, where Codex 0.134.0 and later reads a profile, and only LLMR's lines leave. It is never written into config.toml: Codex refuses `--profile` beside a `[profiles.<provider>]` table there.
 function keepUsersCodexProfileLines(configFile: string, profileFile: string, providerId: string): { copy?: string; stayed: boolean } {
   if (!existsSync(profileFile)) {
@@ -3578,11 +3578,11 @@ function keepUsersCodexProfileLines(configFile: string, profileFile: string, pro
   const originalFile = originalBackupFilePath(profileFile);
   if (existsSync(originalFile)) {
     const original = readFileSync(originalFile, "utf8");
-    // Untouched since the takeover, so the original goes back as it was, with the lines the apply displaced.
+    // Compared with what an apply writes from the original, which drops lines such as its `model_provider`, so an untouched file gets the original back whole.
     if (kept === usersContent(buildSeparateCodexProfileToml(original, { model: "", providerId, showAllSessions: false }))) {
       return { stayed: false };
     }
-    // The user changed the file while the profile was on, so their lines stay and nothing older is written over them. What only the original holds is saved as a copy.
+    // Changed while the profile was on, so nothing older is written over the user's lines, and a setting only the original had goes to a copy.
     const has = new Set(settings(kept));
     const copy = settings(original).some((setting) => !has.has(setting)) ? saveConfigSafetyCopy(profileFile, original) : undefined;
     if (holdsLlmrsLines) {
