@@ -17,7 +17,15 @@ import { readAppsGatewayAdminKey } from "@llmr/core/config/config";
 
 export type AppsGatewayAdminTarget = { gateway: ManagedAppsGateway; session: ClaudeAppsGatewayAdminSession | undefined };
 
-type AdminCall = { body?: unknown; label: string; maxBytes?: number; method: "DELETE" | "GET" | "POST"; path: string; write: boolean };
+type AdminCall = {
+  body?: unknown;
+  label: string;
+  maxBytes?: number;
+  method: "DELETE" | "GET" | "POST";
+  only?: "bearer" | "key";
+  path: string;
+  write: boolean;
+};
 type AdminReply = { message?: string; payload: Record<string, unknown> | undefined; status: number };
 
 const capsPath = "/v1/organizations/spend_limits";
@@ -58,10 +66,7 @@ export async function readAppsGatewaySpend(target: AppsGatewayAdminTarget, perio
     readAppsGatewayVersion(target.gateway.url)
   ]);
   if (spend.state !== "ok") return spend;
-  const sameCredential = spend.via === "bearer"
-    ? { gateway: { ...target.gateway, adminKey: undefined }, session: target.session }
-    : { gateway: target.gateway, session: undefined };
-  const cost = await readCostByDay(sameCredential, version, nowMs);
+  const cost = await readCostByDay(target, spend.via, version, nowMs);
   return { state: "ok", value: { ...cost, more: spend.value.more, period, rows: spend.value.rows }, via: spend.via };
 }
 
@@ -92,12 +97,12 @@ async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promi
     return { message: echoed ? "The gateway's answer repeated a credential, so it is not shown." : message, payload, status: response.status };
   };
   let refusal: AdminReply | undefined;
-  if (session && !claudeAppsGatewaySessionExpired(session)) {
+  if (session && !claudeAppsGatewaySessionExpired(session) && call.only !== "key") {
     const reply = await send({ authorization: `Bearer ${session.accessToken}` });
     if (reply.status !== 401 && reply.status !== 403) return answered(reply, "bearer");
     refusal = reply;
   }
-  const key = await readKey();
+  const key = call.only === "bearer" ? undefined : await readKey();
   if (!key) return refusal ? unavailable("not-admin", refusal.message) : unavailable("signed-out");
   if (gateway.adminKey?.access === "read" && call.write) return unavailable("read-only-key");
   const reply = await send({ "x-api-key": key });
@@ -134,6 +139,7 @@ function readReply<T>(label: string, reply: AdminReply, parse: (payload: Record<
 
 async function readCostByDay(
   target: AppsGatewayAdminTarget,
+  only: "bearer" | "key",
   version: string | undefined,
   nowMs: number
 ): Promise<Pick<AppsGatewaySpend, "costByDay" | "costUnavailable">> {
@@ -143,9 +149,8 @@ async function readCostByDay(
   const today = Math.floor(nowMs / dayMs) * dayMs;
   const query = new URLSearchParams({ starting_at: utcStamp(today - 30 * dayMs), ending_at: utcStamp(today + dayMs), time_bucket_width: "1d" });
   try {
-    const result = await readAnswer(target, { label: "cost report", method: "GET", path: `/v1/organizations/analytics/cost?${query}`, write: false }, (payload) =>
-      list(payload.data).map(readCostDay)
-    );
+    const call: AdminCall = { label: "cost report", method: "GET", only, path: `/v1/organizations/analytics/cost?${query}`, write: false };
+    const result = await readAnswer(target, call, (payload) => list(payload.data).map(readCostDay));
     return result.state === "ok" ? { costByDay: result.value } : { costUnavailable: "The gateway gave no cost report." };
   } catch (error) {
     return { costUnavailable: error instanceof Error ? error.message : String(error) };

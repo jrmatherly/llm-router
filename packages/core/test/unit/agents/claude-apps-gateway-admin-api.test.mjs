@@ -449,7 +449,18 @@ test("no error carries the bearer or the key", async (t) => {
   messages.push((await readAppsGatewayCaps({ gateway: refusedBearer.gateway, session: refusedBearer.session })).message);
   const broken = await setup(t, () => ({ status: 500, text: `${bearer} ${storedKey}` }), { key: storedKey });
   messages.push(await rejectionMessage(readAppsGatewayAudit({ gateway: broken.gateway, session: undefined })));
-  assert.equal(messages.length, 6);
+  const costEchoes = (secret) => (request) => (request.path === costPath ? refusal(400, `known: ${secret}`, "invalid_request_error") : undefined);
+  const rowsByBearer = await setup(t, (request) => costEchoes(storedKey)(request) ?? routes({ [`GET ${effectivePath}`]: ok(effectiveRows) })(request), {
+    key: storedKey
+  });
+  const byBearer = await readAppsGatewaySpend({ gateway: rowsByBearer.gateway, session: rowsByBearer.session }, "monthly");
+  assert.equal(byBearer.via, "bearer");
+  messages.push(byBearer.value.costUnavailable);
+  const rowsByKey = await setup(t, (request) => costEchoes(bearer)(request) ?? adminOnlyByKey(routes({ [`GET ${effectivePath}`]: ok(effectiveRows) }))(request), { key: storedKey });
+  const byKey = await readAppsGatewaySpend({ gateway: rowsByKey.gateway, session: rowsByKey.session }, "monthly");
+  assert.equal(byKey.via, "key");
+  messages.push(byKey.value.costUnavailable);
+  assert.equal(messages.length, 8);
   for (const message of messages) {
     assert.equal(typeof message, "string");
     assert.equal(message.includes(bearer), false, message);
