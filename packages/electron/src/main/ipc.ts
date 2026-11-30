@@ -9,13 +9,16 @@ import { builtInBrowserService } from "./built-in-browser";
 import { scanBotHandoffBluetoothTargets, scanBotHandoffWifiTargets } from "@llmr/core/agents/bot-gateway/handoff-scan-service";
 import { cancelBotGatewayQrLogin, startBotGatewayQrLogin, waitBotGatewayQrLogin } from "@llmr/core/agents/bot-gateway/qr-login-service";
 import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLogin } from "@llmr/core/agents/claude-apps-gateway/device-login-service";
-import { desktopAppsGatewayLoginStartRequest, readDesktopAppsGatewayIdentity, signOutDesktopAppsGateway } from "@llmr/core/agents/claude-apps-gateway/desktop";
+import { desktopAppsGatewayAdminTarget, desktopAppsGatewayLoginStartRequest, readDesktopAppsGatewayIdentity, signOutDesktopAppsGateway } from "@llmr/core/agents/claude-apps-gateway/desktop";
+import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readAppsGatewayCaps, readAppsGatewaySpend } from "@llmr/core/agents/claude-apps-gateway/admin-api";
+import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
+import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import { readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import { closeBotGatewayQrWindow, openBotGatewayQrWindow } from "./bot-gateway-qr-window-service";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
 import { modelCatalogRefreshError } from "@llmr/core/models/catalog-file";
-import { addAppsGateway, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig, saveAppThemePreference } from "@llmr/core/config/config";
+import { addAppsGateway, clearAppsGatewayAdminKey, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig, saveAppThemePreference } from "@llmr/core/config/config";
 import {
   APP_CONFIG_DB_FILE,
   APP_NAME,
@@ -59,7 +62,7 @@ import { getUsageStats, resetOverviewStatistics } from "@llmr/core/usage/store";
 import { applyNativeThemePreference } from "./native-theme";
 import { registerProviderAccountWebContentFetchHandler } from "./provider-account-webcontent";
 import windowsManager from "./windows";
-import { GATEWAY_PLUGIN_PERMISSION_IDS, GATEWAY_PLUGIN_SURFACE_IDS, type AgentAnalysisFilter, type AgentAnalysisTracePayloadRequest, type ApiKeyConfig, type AppCaptureElementPngRequest, type AppCaptureElementPngResult, type AppConfig, type AppDataExportResult, type AppImageExportTargetRequest, type AppImageExportTargetResult, type AppInfo, type AppRenderHtmlPngRequest, type AppRenderHtmlPngResult, type AppSaveConfigOptions, type AppsGatewayIdentityRequest, type AppsGatewaySignOutRequest, type AppsGatewayStatusRequest, type BotGatewayQrLoginCancelRequest, type BotGatewayQrLoginStartRequest, type BotGatewayQrLoginWaitRequest, type BotGatewayQrWindowCloseRequest, type BotGatewayQrWindowOpenRequest, type ChromeLoginImportRequest, type ClaudeAppsGatewayLoginCancelRequest, type ClaudeAppsGatewayLoginStartRequest, type ClaudeAppsGatewayLoginWaitRequest, type ClaudeAppsGatewaySignOutRequest, type GatewayPluginAppConfig, type GatewayPluginPermission, type GatewayPluginSurface, type GatewayProviderConnectivityCheckRequest, type GatewayProviderProbeCandidatesRequest, type GatewayProviderProbeRequest, type GatewayStatus, type LocalAgentProviderImportRequest, type OpenRouterProviderCatalogRequest, type PluginDependency, type PluginDirectorySelection, type ProfileApplyResult, type ProfileOpenRequest, type ProviderAccountResetRequest, type ProviderAccountSnapshotRequestOptions, type ProviderAccountTestRequest, type ProviderCatalogModelsRequest, type ProviderIconDetectionRequest, type ProviderManifestFetchRequest, type RequestLogListFilter, type RouteScriptTestRequest, type RouteScriptValidationRequest, type UsageStatsFilter, type UsageStatsRange } from "@llmr/core/contracts/app";
+import { GATEWAY_PLUGIN_PERMISSION_IDS, GATEWAY_PLUGIN_SURFACE_IDS, type AgentAnalysisFilter, type AgentAnalysisTracePayloadRequest, type ApiKeyConfig, type AppCaptureElementPngRequest, type AppCaptureElementPngResult, type AppConfig, type AppDataExportResult, type AppImageExportTargetRequest, type AppImageExportTargetResult, type AppInfo, type AppRenderHtmlPngRequest, type AppRenderHtmlPngResult, type AppSaveConfigOptions, type AppsGatewayAdminRequest, type AppsGatewayAuditRequest, type AppsGatewayCapCreateRequest, type AppsGatewayCapDeleteRequest, type AppsGatewayIdentityRequest, type AppsGatewaySignOutRequest, type AppsGatewaySpendRequest, type AppsGatewayStatusRequest, type BotGatewayQrLoginCancelRequest, type BotGatewayQrLoginStartRequest, type BotGatewayQrLoginWaitRequest, type BotGatewayQrWindowCloseRequest, type BotGatewayQrWindowOpenRequest, type ChromeLoginImportRequest, type ClaudeAppsGatewayLoginCancelRequest, type ClaudeAppsGatewayLoginStartRequest, type ClaudeAppsGatewayLoginWaitRequest, type ClaudeAppsGatewaySignOutRequest, type GatewayPluginAppConfig, type GatewayPluginPermission, type GatewayPluginSurface, type GatewayProviderConnectivityCheckRequest, type GatewayProviderProbeCandidatesRequest, type GatewayProviderProbeRequest, type GatewayStatus, type LocalAgentProviderImportRequest, type OpenRouterProviderCatalogRequest, type PluginDependency, type PluginDirectorySelection, type ProfileApplyResult, type ProfileOpenRequest, type ProviderAccountResetRequest, type ProviderAccountSnapshotRequestOptions, type ProviderAccountTestRequest, type ProviderCatalogModelsRequest, type ProviderIconDetectionRequest, type ProviderManifestFetchRequest, type RequestLogListFilter, type RouteScriptTestRequest, type RouteScriptValidationRequest, type UsageStatsFilter, type UsageStatsRange } from "@llmr/core/contracts/app";
 const imageExportTargets = new Map<string, string>();
 const gatewayPluginPermissionIdSet = new Set<string>(GATEWAY_PLUGIN_PERMISSION_IDS);
 const gatewayPluginSurfaceIdSet = new Set<string>(GATEWAY_PLUGIN_SURFACE_IDS);
@@ -287,6 +290,30 @@ handle(IPC_CHANNELS.appAddAppsGateway, (_event, draft: unknown) => {
 });
 handle(IPC_CHANNELS.appRemoveAppsGateway, (_event, id: unknown) => {
   return removeAppsGateway(id);
+});
+handle(IPC_CHANNELS.appSetAppsGatewayAdminKey, (_event, request: unknown) => {
+  return saveAppsGatewayAdminKey(request);
+});
+handle(IPC_CHANNELS.appClearAppsGatewayAdminKey, (_event, gatewayId: unknown) => {
+  return clearAppsGatewayAdminKey(gatewayId);
+});
+handle(IPC_CHANNELS.appGetAppsGatewayCaps, async (_event, request: AppsGatewayAdminRequest) => {
+  return readAppsGatewayCaps(await desktopAppsGatewayAdminTarget(request.gatewayId));
+});
+handle(IPC_CHANNELS.appCreateAppsGatewayCap, async (_event, request: AppsGatewayCapCreateRequest) => {
+  return createAppsGatewayCap(await desktopAppsGatewayAdminTarget(request.gatewayId), request.draft);
+});
+handle(IPC_CHANNELS.appDeleteAppsGatewayCap, async (_event, request: AppsGatewayCapDeleteRequest) => {
+  return deleteAppsGatewayCap(await desktopAppsGatewayAdminTarget(request.gatewayId), request.capId);
+});
+handle(IPC_CHANNELS.appGetAppsGatewaySpend, async (_event, request: AppsGatewaySpendRequest) => {
+  return readAppsGatewaySpend(await desktopAppsGatewayAdminTarget(request.gatewayId), request.period);
+});
+handle(IPC_CHANNELS.appGetAppsGatewayAudit, async (_event, request: AppsGatewayAuditRequest) => {
+  return readAppsGatewayAudit(await desktopAppsGatewayAdminTarget(request.gatewayId), request.afterId);
+});
+handle(IPC_CHANNELS.appGetAppsGatewayServed, async (_event, request: AppsGatewayAdminRequest) => {
+  return readAppsGatewayServed((await desktopAppsGatewayAdminTarget(request.gatewayId)).session);
 });
 handle(IPC_CHANNELS.appBotGatewayQrWindowOpen, (_event, request: BotGatewayQrWindowOpenRequest) => {
   return openBotGatewayQrWindow(request);

@@ -5,12 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  desktopAppsGatewayAdminTarget,
   desktopAppsGatewayLoginStartRequest,
   readDesktopAppsGatewayIdentity,
   signOutDesktopAppsGateway
 } from "@llmr/core/agents/claude-apps-gateway/desktop.ts";
 import { startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLoginSession } from "@llmr/core/agents/claude-apps-gateway/device-login-service.ts";
 import { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store.ts";
+import { addAppsGateway, removeAppsGateway } from "@llmr/core/config/config.ts";
 
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -57,6 +59,46 @@ test("desktop sign-out removes the stored session and says whether there was one
   assert.equal(existsSync(claudeAppsGatewaySessionFile(url, configDir)), false);
   assert.deepEqual(await signOutDesktopAppsGateway(url, { configDir }), { signedOut: false });
 });
+
+test("the desktop app's admin call carries the stored session", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t, () => [500, { error: "server_error" }]);
+  const gatewayId = await listGateway(t, gateway.url);
+  persistClaudeAppsGatewaySession({
+    accessToken: "stored-desktop-token",
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    gatewayUrl: gateway.url,
+    models: [],
+    sourceFile: claudeAppsGatewaySessionFile(gateway.url, configDir)
+  });
+
+  const target = await desktopAppsGatewayAdminTarget(gatewayId, { configDir });
+
+  assert.equal(target.gateway.id, gatewayId);
+  assert.equal(target.session.accessToken, "stored-desktop-token");
+});
+
+test("a stored session the gateway will not refresh reads as no session", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t, () => [401, { error: "invalid_grant" }]);
+  const gatewayId = await listGateway(t, gateway.url);
+  storeExpiredSession(gateway.url, configDir);
+
+  const target = await desktopAppsGatewayAdminTarget(gatewayId, { configDir });
+
+  assert.equal(target.gateway.id, gatewayId);
+  assert.equal(target.session, undefined);
+});
+
+test("a desktop admin call for a gateway that is not listed is refused", async () => {
+  await assert.rejects(desktopAppsGatewayAdminTarget("not-listed"), { message: "This gateway is not listed." });
+});
+
+async function listGateway(t, url) {
+  const { id } = (await addAppsGateway({ name: "Team", url })).find((gateway) => gateway.url === url);
+  t.after(() => removeAppsGateway(id));
+  return id;
+}
 
 function storeExpiredSession(gatewayUrl, configDir) {
   persistClaudeAppsGatewaySession({

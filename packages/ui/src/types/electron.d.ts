@@ -15,9 +15,20 @@ import type {
   AppSaveConfigOptions,
   AppSaveResult,
   AppUpdateStatus,
+  AppsGatewayAdminKeyRequest,
+  AppsGatewayAdminRequest,
+  AppsGatewayAdminResult,
+  AppsGatewayAudit,
+  AppsGatewayAuditRequest,
+  AppsGatewayCap,
+  AppsGatewayCapCreateRequest,
+  AppsGatewayCapDeleteRequest,
   AppsGatewayIdentity,
   AppsGatewayIdentityRequest,
+  AppsGatewayServed,
   AppsGatewaySignOutRequest,
+  AppsGatewaySpend,
+  AppsGatewaySpendRequest,
   AppsGatewayStatus,
   AppsGatewayStatusRequest,
   ApiKeyConfig,
@@ -113,9 +124,12 @@ declare global {
       cancelClaudeAppsGatewayLogin: (request: ClaudeAppsGatewayLoginCancelRequest) => Promise<ClaudeAppsGatewayLoginCancelResult>;
       captureElementPng?: (request: AppCaptureElementPngRequest) => Promise<AppCaptureElementPngResult>;
       checkProviderConnectivity: (request: GatewayProviderConnectivityCheckRequest) => Promise<GatewayProviderConnectivityCheckReport>;
+      clearAppsGatewayAdminKey: (gatewayId: string) => Promise<ManagedAppsGateway[]>;
       closeBotGatewayQrWindow: (request: BotGatewayQrWindowCloseRequest) => Promise<BotGatewayQrWindowCloseResult>;
       clearProxyNetworkCaptures: () => Promise<ProxyNetworkSnapshot>;
       closeTray: () => Promise<void>;
+      createAppsGatewayCap: (request: AppsGatewayCapCreateRequest) => Promise<AppsGatewayAdminResult<AppsGatewayCap>>;
+      deleteAppsGatewayCap: (request: AppsGatewayCapDeleteRequest) => Promise<AppsGatewayAdminResult<{ deleted: true }>>;
       detectProviderIcon: (request: ProviderIconDetectionRequest) => Promise<ProviderIconDetectionResult>;
       exportData: () => Promise<AppDataExportResult>;
       fetchProviderManifest: (request: ProviderManifestFetchRequest) => Promise<ProviderManifestFetchResult>;
@@ -123,7 +137,11 @@ declare global {
       getAgentTracePayload: (request: AgentAnalysisTracePayloadRequest) => Promise<AgentAnalysisTracePayloadFullResult>;
       getAppInfo: () => Promise<AppInfo>;
       getChromeLoginImport?: (id: string) => Promise<ChromeLoginImportJob | undefined>;
+      getAppsGatewayAudit: (request: AppsGatewayAuditRequest) => Promise<AppsGatewayAdminResult<AppsGatewayAudit>>;
+      getAppsGatewayCaps: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayAdminResult<{ caps: AppsGatewayCap[]; more: boolean }>>;
       getAppsGatewayIdentity: (request: AppsGatewayIdentityRequest) => Promise<AppsGatewayIdentity>;
+      getAppsGatewayServed: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayServed>;
+      getAppsGatewaySpend: (request: AppsGatewaySpendRequest) => Promise<AppsGatewayAdminResult<AppsGatewaySpend>>;
       getAppsGatewayStatus: (request: AppsGatewayStatusRequest) => Promise<AppsGatewayStatus>;
       getConfig: () => Promise<AppConfig>;
       getFilePath?: (file: File) => string;
@@ -173,6 +191,7 @@ declare global {
       /** Saves settings while preserving the credentials managed by saveApiKeys. */
       saveConfig: (config: AppConfig, options?: AppSaveConfigOptions) => Promise<AppSaveResult>;
       selectPluginDirectory: () => Promise<PluginDirectorySelection | undefined>;
+      setAppsGatewayAdminKey: (request: AppsGatewayAdminKeyRequest) => Promise<ManagedAppsGateway[]>;
       setOnboardingFinished: () => Promise<boolean>;
       setProxyNetworkCaptureEnabled: (enabled: boolean) => Promise<ProxyNetworkSnapshot>;
       setThemePreference?: (theme: AppConfig["theme"]) => Promise<AppConfig["theme"]>;
