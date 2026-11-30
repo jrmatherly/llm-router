@@ -3570,10 +3570,21 @@ function keepUsersCodexProfileLines(configFile: string, profileFile: string, pro
   const current = readFileSync(profileFile, "utf8");
   const usersContent = (content: string) => codexProfileFileUsersContent(content, providerId);
   const kept = usersContent(current);
+  const settings = (text: string) => scanTomlStatements(text).filter(({ kind }) => kind === "assignment").map(({ lines }) => lines.join("").trim());
   const originalFile = originalBackupFilePath(profileFile);
   if (existsSync(originalFile)) {
-    // The original is about to be written back over whatever was added to the file since.
-    return { copy: kept !== usersContent(readFileSync(originalFile, "utf8")) ? saveConfigSafetyCopy(profileFile, current) : undefined, stayed: false };
+    const original = readFileSync(originalFile, "utf8");
+    // Untouched since the takeover, so the original goes back as it was, with the lines the apply displaced.
+    if (kept === usersContent(buildSeparateCodexProfileToml(original, { model: "", providerId, showAllSessions: false }))) {
+      return { stayed: false };
+    }
+    // The user changed the file while the profile was on, so their lines stay and nothing older is written over them. What only the original holds is saved as a copy.
+    const has = new Set(settings(kept));
+    const copy = settings(original).some((setting) => !has.has(setting)) ? saveConfigSafetyCopy(profileFile, original) : undefined;
+    writeFileAtomic(profileFile, kept ? `${kept}\n` : "");
+    forgetMissingOriginal(profileFile);
+    rmSync(originalFile, { force: true });
+    return { copy, stayed: true };
   }
   if (!kept || !existsSync(originalMissingFilePath(profileFile))) {
     return { stayed: false };
@@ -3588,7 +3599,6 @@ function keepUsersCodexProfileLines(configFile: string, profileFile: string, pro
   // The config.toml LLMR gave back holds the user's own profile table again, so the file goes, and what the table lacks is saved as a copy first.
   const tableStart = firstCodexTableIndex(kept);
   const body = (tableStart === -1 ? kept : kept.slice(0, tableStart)).trim();
-  const settings = (text: string) => scanTomlStatements(text).filter(({ kind }) => kind === "assignment").map(({ lines }) => lines.join("").trim());
   const inConfig = new Set(settings(codexProfileTableBody(config, providerId)));
   return { copy: tableStart !== -1 || settings(body).some((setting) => !inConfig.has(setting)) ? saveConfigSafetyCopy(profileFile, current) : undefined, stayed: false };
 }
