@@ -5305,7 +5305,7 @@ test("a restore that meets a link to a folder where LLMR wrote a file says it co
       symlinkSync(folder, catalog);
       const result = await recoverGlobalAgentProfile("default-codex");
       assert.equal(result.status.ok, false);
-      assert.match(result.status.message, /could not remove all of its own files beside it: .*directory/i);
+      assert.match(result.status.message, /could not finish with its own files beside it: .*directory/i);
       assert.ok(lstatSync(catalog).isSymbolicLink());
       assert.equal(readFileSync(path.join(folder, "keep.txt"), "utf8"), "mine");
     });
@@ -7313,20 +7313,113 @@ test("a restore gives back the user's own Codex profile file and catalog byte fo
   });
 });
 
-test("a restore that replaces the user's own Codex profile file keeps a copy of what they added to it since", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+test("a restore of the user's own Codex profile file keeps what they added to it since and writes nothing older over it", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   const own = "approval_policy = \"never\"\n";
   await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir }) => {
     const profileFile = path.join(codexDir, "llm-router.config.toml");
     writeFileSync(profileFile, `${readFileSync(profileFile, "utf8")}sandbox_mode = "read-only"\n`);
-    await recoverGlobalAgentProfile("default-codex");
-    assert.equal(readFileSync(profileFile, "utf8"), own);
-    const copies = safetyCopies(profileFile);
-    assert.equal(copies.length, 1);
-    assert.match(readFileSync(copies[0], "utf8"), /sandbox_mode = "read-only"/);
+    const result = await recoverGlobalAgentProfile("default-codex");
+    assert.equal(readFileSync(profileFile, "utf8"), `${own}sandbox_mode = "read-only"\n`);
+    assert.deepEqual(safetyCopies(profileFile), []);
+    assert.deepEqual(readdirSync(codexDir), ["llm-router.config.toml"]);
+    assert.match(result.status.message, /LLMR's settings were removed from llm-router\.config\.toml and your own settings in it were kept\./);
   }, ({ codexDir }) => {
     mkdirSync(codexDir, { recursive: true });
     writeFileSync(path.join(codexDir, "llm-router.config.toml"), own);
   });
+});
+
+test("a profile table the user adds to a Codex config after the first switch-off stays in the profile file at the next one", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, codexDir, config }) => {
+    const profileFile = path.join(codexDir, "llm-router.config.toml");
+    writeFileSync(profileFile, `${readFileSync(profileFile, "utf8")}sandbox_mode = "read-only"\n`);
+    await recoverGlobalAgentProfile("default-codex");
+    config.profile.profiles.find((item) => item.id === "default-codex").enabled = true;
+    await applyProfileConfig(config);
+    writeFileSync(codexConfigFile, `${readFileSync(codexConfigFile, "utf8")}\n[profiles.llm-router]\nsandbox_mode = "workspace-write"\n`);
+    await applyProfileConfig(config);
+    await replacePersistedAppConfig(config);
+    await recoverGlobalAgentProfile("default-codex");
+    assert.equal(readFileSync(profileFile, "utf8"), "sandbox_mode = \"workspace-write\"\n");
+    assert.deepEqual(readdirSync(codexDir), ["llm-router.config.toml"]);
+  });
+});
+
+test("a line the user deletes from their Codex profile file while the profile is on stays deleted at the restore", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  for (const [left, after] of [["sandbox_mode = \"read-only\"\n", "sandbox_mode = \"read-only\"\n"], ["", ""]]) {
+    await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir }) => {
+      const profileFile = path.join(codexDir, "llm-router.config.toml");
+      writeFileSync(profileFile, `${readFileSync(profileFile, "utf8").replace(/^(sandbox_mode|approval_policy) = .*\n/gm, "")}${left}`);
+      await recoverGlobalAgentProfile("default-codex");
+      assert.equal(readFileSync(profileFile, "utf8"), after, left);
+      assert.equal(existsSync(`${profileFile}.llmr-original`), false, left);
+    }, ({ codexDir }) => {
+      mkdirSync(codexDir, { recursive: true });
+      writeFileSync(path.join(codexDir, "llm-router.config.toml"), "sandbox_mode = \"read-only\"\napproval_policy = \"never\"\n");
+    });
+  }
+});
+
+test("a restore of a Codex profile file the user changed keeps a copy of a provider line the takeover displaced, and gives an untouched one back byte for byte", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const own = "# mine\nmodel = \"gpt-mine\"\nmodel_provider = \"openai\"\nsandbox_mode = \"read-only\"\n\n[features]\nweb_search = true\n";
+  for (const added of ["", "approval_policy = \"never\"\n"]) {
+    await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir, config }) => {
+      const profileFile = path.join(codexDir, "llm-router.config.toml");
+      await applyProfileConfig(config);
+      writeFileSync(profileFile, readFileSync(profileFile, "utf8").replace("\n[features]", `${added}\n[features]`));
+      const result = await recoverGlobalAgentProfile("default-codex");
+      const copies = safetyCopies(profileFile);
+      if (added) {
+        assert.equal(readFileSync(profileFile, "utf8"), "model = \"gpt-mine\"\n# mine\nsandbox_mode = \"read-only\"\napproval_policy = \"never\"\n\n[features]\nweb_search = true\n");
+        assert.deepEqual(copies.map((copy) => readFileSync(copy, "utf8")), [own]);
+        assert.equal(result.status.message.includes(copies[0]), true, result.status.message);
+      } else {
+        assert.equal(readFileSync(profileFile, "utf8"), own);
+        assert.deepEqual(copies, []);
+      }
+    }, ({ codexDir }) => {
+      mkdirSync(codexDir, { recursive: true });
+      writeFileSync(path.join(codexDir, "llm-router.config.toml"), own);
+    });
+  }
+});
+
+test("a root setting of the user's original Codex profile file that the file now holds only under another table is kept as a copy", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const own = "model_provider = \"openai\"\nsandbox_mode = \"read-only\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir }) => {
+    const profileFile = path.join(codexDir, "llm-router.config.toml");
+    writeFileSync(profileFile, `${readFileSync(profileFile, "utf8")}\n[profiles.other]\nmodel_provider = "openai"\n`);
+    const result = await recoverGlobalAgentProfile("default-codex");
+    const copies = safetyCopies(profileFile);
+    assert.deepEqual(copies.map((copy) => readFileSync(copy, "utf8")), [own]);
+    assert.equal(result.status.copy, copies[0]);
+  }, ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "llm-router.config.toml"), own);
+  }, { parseAfter: false });
+});
+
+test("a Codex profile file nobody edited comes back byte for byte after the profile's model changed while it was on", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const own = "model = \"gpt-mine\"\nsandbox_mode = \"read-only\"\n";
+  const releases = {
+    button: () => recoverGlobalAgentProfile("default-codex"),
+    quit: (config) => restoreGlobalProfileConfigsOnExit(config.profile.profiles)
+  };
+  for (const [name, release] of Object.entries(releases)) {
+    await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir, config }) => {
+      const profileFile = path.join(codexDir, "llm-router.config.toml");
+      await applySecondCodexModel(config);
+      await replacePersistedAppConfig(config);
+      assert.doesNotMatch(readFileSync(profileFile, "utf8"), /gpt-mine/, name);
+      await release(config);
+      assert.equal(readFileSync(profileFile, "utf8"), own, name);
+      assert.deepEqual(safetyCopies(profileFile), [], name);
+      assert.deepEqual(readdirSync(codexDir), ["llm-router.config.toml"], name);
+    }, ({ codexDir }) => {
+      mkdirSync(codexDir, { recursive: true });
+      writeFileSync(path.join(codexDir, "llm-router.config.toml"), own);
+    }, { parseAfter: false });
+  }
 });
 
 test("restoring a Codex profile leaves the side files another enabled Codex profile in the same directory uses", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
@@ -7500,15 +7593,16 @@ test("the sweep strips a Workbuddy config no profile restores, and keeps what th
   });
 });
 
-test("a profile table the user added to a Workbuddy config LLM Router created comes back, and the message names Workbuddy", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
-  await withAppliedWorkbuddyProfile(async ({ config, restore, workbuddyConfigFile }) => {
+test("a profile table the user added to a Workbuddy config LLM Router created stays in the profile file, and the message names Workbuddy", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedWorkbuddyProfile(async ({ config, restore, workbuddyConfigFile, workbuddyHome }) => {
     writeFileSync(workbuddyConfigFile, `${readFileSync(workbuddyConfigFile, "utf8")}\n[profiles.llm-router]\napproval_policy = "never"\n`);
     await applyProfileConfig(config);
     const result = await restore();
-    assert.equal(readFileSync(workbuddyConfigFile, "utf8"), "[profiles.llm-router]\napproval_policy = \"never\"\n");
+    assert.equal(existsSync(workbuddyConfigFile), false);
+    assert.equal(readFileSync(path.join(workbuddyHome, "llm-router.config.toml"), "utf8"), "approval_policy = \"never\"\n");
     assert.equal(
       result.clients.find((status) => status.client === "workbuddy")?.message,
-      "Workbuddy config now holds only your own profile settings, which LLMR had moved to llm-router.config.toml. Profile is disabled. Switch it on to undo this. Workbuddy may ask you to log in."
+      "Workbuddy config was removed because it did not exist before LLMR. LLMR's settings were removed from llm-router.config.toml and your own settings in it were kept. Profile is disabled. Switch it on to undo this. Workbuddy may ask you to log in."
     );
   });
 });
@@ -7535,7 +7629,7 @@ test("a router-scoped Workbuddy profile keeps no record of what it wrote", { ski
   }
 });
 
-test("a profile table the user added to a Codex config LLMR created comes back once at the restore", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+test("a profile table the user added to a Codex config LLMR created stays in the profile file at the restore, and the config is not written again", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
     const { codexConfigFile, codexDir, config } = fixture;
     const profileFile = path.join(codexDir, "llm-router.config.toml");
@@ -7549,10 +7643,96 @@ test("a profile table the user added to a Codex config LLMR created comes back o
     await replacePersistedAppConfig(config);
     const result = await recoverGlobalAgentProfile("default-codex");
     assert.equal(result.status.ok, true, result.status.message);
-    assert.equal(result.status.message, `Codex config now holds only your own profile settings, which LLMR had moved to llm-router.config.toml.${disabledCodexSentence}`);
-    assert.equal(readFileSync(codexConfigFile, "utf8"), "[profiles.llm-router]\napproval_policy = \"on-request\"\nsandbox_mode = \"read-only\"\n");
-    assert.deepEqual(readdirSync(codexDir), ["config.toml"]);
+    assert.equal(result.status.changed, true);
+    assert.equal(result.status.message, `Codex config was removed because it did not exist before LLMR. LLMR's settings were removed from llm-router.config.toml and your own settings in it were kept.${disabledCodexSentence}`);
+    assert.equal(readFileSync(profileFile, "utf8"), "approval_policy = \"on-request\"\nsandbox_mode = \"read-only\"\n");
+    assert.deepEqual(readdirSync(codexDir), ["llm-router.config.toml"]);
+    writeFileSync(profileFile, "# mine\n\napproval_policy = \"on-request\"\n");
+    const again = (await applyProfileConfig(await loadAppConfig())).clients.find((status) => status.client === "codex");
+    assert.equal(again.message, `Codex config is absent, so LLMR had nothing to restore.${disabledCodexSentence}`);
+    assert.equal(again.changed, false);
+    assert.equal(readFileSync(profileFile, "utf8"), "# mine\n\napproval_policy = \"on-request\"\n");
+    assert.deepEqual(readdirSync(codexDir), ["llm-router.config.toml"]);
   });
+});
+
+test("a Codex profile file the user rewrote without LLMR's lines while the profile is on is left as it is at the restore", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const cases = ["# mine\nsandbox_mode = \"read-only\"\n", "\n\n# mine\nsandbox_mode = \"read-only\""].flatMap((mine) => [undefined, "approval_policy = \"never\"\n"].map((own) => ({ mine, own })));
+  for (const { mine, own } of cases) {
+    await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir }) => {
+      const profileFile = path.join(codexDir, "llm-router.config.toml");
+      writeFileSync(profileFile, mine);
+      const result = await recoverGlobalAgentProfile("default-codex");
+      assert.equal(result.status.ok, true, result.status.message);
+      assert.doesNotMatch(result.status.message, /LLMR's settings were removed/, own);
+      assert.equal(readFileSync(profileFile, "utf8"), mine, own);
+      assert.deepEqual(readdirSync(codexDir), ["llm-router.config.toml"], own);
+      const copies = safetyCopies(profileFile);
+      assert.deepEqual(copies.map((copy) => readFileSync(copy, "utf8")), own ? [own] : [], own);
+      if (own) {
+        assert.equal(result.status.message.includes(copies[0]), true, result.status.message);
+      }
+    }, own && (({ codexDir }) => {
+      mkdirSync(codexDir, { recursive: true });
+      writeFileSync(path.join(codexDir, "llm-router.config.toml"), own);
+    }));
+  }
+});
+
+async function restoreCodexWithProfileFileInLockedFolder(added, beforeApply) {
+  const folder = path.join(process.env.LLMR_INTERNAL_HOME_DIR ?? "", "locked-dotfiles");
+  let outcome;
+  try {
+    await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir }) => {
+      const profileFile = path.join(codexDir, "llm-router.config.toml");
+      const target = path.join(folder, "llm-router.config.toml");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(target, `${readFileSync(profileFile, "utf8")}${added}`);
+      rmSync(profileFile);
+      symlinkSync(target, profileFile);
+      chmodSync(folder, 0o500);
+      try {
+        outcome = { copies: [], result: await recoverGlobalAgentProfile("default-codex") };
+      } finally {
+        chmodSync(folder, 0o700);
+      }
+      outcome.copies = safetyCopies(profileFile).map((copy) => ({ copy, text: readFileSync(copy, "utf8") }));
+    }, beforeApply, { parseAfter: false });
+  } finally {
+    rmSync(folder, { force: true, recursive: true });
+  }
+  return outcome;
+}
+
+test("a Codex profile file LLMR cannot rewrite at the restore is named as a file it could not finish with", { skip: process.platform === "win32" || !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const { result } = await restoreCodexWithProfileFileInLockedFolder("sandbox_mode = \"read-only\"\n");
+  assert.equal(result.status.ok, false);
+  assert.match(result.status.message, /LLMR could not finish with its own files beside it: .*EACCES/);
+});
+
+test("a restore that fails after it saved a copy of the user's Codex profile lines names the copy", { skip: process.platform === "win32" || !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const { copies, result } = await restoreCodexWithProfileFileInLockedFolder(
+    "model_reasoning_effort = \"high\"\n",
+    plantCodexOriginal("model = \"gpt-mine\"\n\n[profiles.llm-router]\nsandbox_mode = \"read-only\"\n")
+  );
+  assert.equal(result.status.ok, false);
+  assert.notEqual(copies.length, 0);
+  assert.equal(copies.every(({ text }) => text.includes("model_reasoning_effort = \"high\"")), true);
+  assert.equal(copies.some(({ copy }) => result.status.message.includes(copy)), true, result.status.message);
+  // `copies` was read from disk before the fixture's home went, so a match is a copy that existed.
+  assert.equal(copies.some(({ copy }) => copy === result.status.copy), true, result.status.copy);
+});
+
+test("a restore that cannot rewrite the user's own Codex profile file names the copy it saved first", { skip: process.platform === "win32" || !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const { copies, result } = await restoreCodexWithProfileFileInLockedFolder("approval_policy = \"never\"\n", ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "llm-router.config.toml"), "model_provider = \"openai\"\nsandbox_mode = \"read-only\"\n");
+  });
+  assert.equal(result.status.ok, false);
+  const named = copies.find(({ copy }) => result.status.message.includes(copy));
+  assert.notEqual(named, undefined, result.status.message);
+  assert.match(named.text, /^model_provider = "openai"$/m);
+  assert.equal(result.status.copy, named.copy);
 });
 
 test("a profile table from the user's original Codex config is not doubled by the copy in the profile file", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
@@ -8174,7 +8354,7 @@ test("a line added to LLMR's Codex profile file is copied even when the user's o
   }, plantCodexOriginal(original));
 });
 
-test("a profile table the user adds to a Codex config replaces their settings in LLMR's profile file whole, and the earlier ones are kept as a copy", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+test("a profile table the user adds to a Codex config replaces their settings in LLMR's profile file whole, the earlier ones are kept as a copy, and it stays there at the restore", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   for (const [name, { existing, moved }] of Object.entries(awkwardProfileTables)) {
     await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, codexDir, config }) => {
       const profileFile = path.join(codexDir, "llm-router.config.toml");
@@ -8202,15 +8382,16 @@ test("a profile table the user adds to a Codex config replaces their settings in
       const result = await recoverGlobalAgentProfile("default-codex");
       assert.equal(result.status.ok, true, result.status.message);
       const restored = readFileSync(codexConfigFile, "utf8");
-      assert.equal(countOf(restored, `[profiles.llm-router]\n${moved}`), 1, `${name}: ${restored}`);
+      assert.doesNotMatch(restored, /^\[profiles\.llm-router\]/m, `${name}: ${restored}`);
+      assert.equal(restored.includes(moved), false, name);
       assert.match(restored, /\[mcp_servers\.after\]\ncommand = "after"/, name);
       assert.doesNotMatch(restored, /model_providers|LLMR|llmr-/, name);
-      assert.equal(existsSync(profileFile), false, name);
+      assert.equal(readFileSync(profileFile, "utf8"), moved, name);
     });
   }
 });
 
-test("a profile table the user adds to a Codex config LLMR created moves to the profile file whole and comes back whole", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+test("a profile table the user adds to a Codex config LLMR created moves to the profile file whole and stays there whole", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   for (const [name, { moved }] of Object.entries(awkwardProfileTables)) {
     for (const profileFileExists of [true, false]) {
       await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, codexDir, config }) => {
@@ -8226,7 +8407,8 @@ test("a profile table the user adds to a Codex config LLMR created moves to the 
         assert.equal(readFileSync(codexConfigFile, "utf8").includes(moved), false, name);
         assert.deepEqual(safetyCopies(profileFile), [], name);
         await recoverGlobalAgentProfile("default-codex");
-        assert.equal(readFileSync(codexConfigFile, "utf8"), `[profiles.llm-router]\n${moved}`, name);
+        assert.equal(existsSync(codexConfigFile), false, name);
+        assert.equal(readFileSync(profileFile, "utf8"), moved, name);
         assert.deepEqual(safetyCopies(profileFile), [], name);
       });
     }
@@ -8247,13 +8429,14 @@ test("a moved profile table's own model setting that spans lines comes into the 
   });
 });
 
-test("a restore that writes the original Codex config back says so, and that the user's profile settings are in it again", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+test("a restore that writes the original Codex config back says so, and that the user's settings in the profile file were kept", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, codexDir }) => {
     const profileFile = path.join(codexDir, "llm-router.config.toml");
     writeFileSync(profileFile, `${readFileSync(profileFile, "utf8")}approval_policy = "never"\n`);
     const result = await recoverGlobalAgentProfile("default-codex");
-    assert.equal(result.status.message, `Codex config was restored to what it was before LLMR. Your own profile settings, which LLMR had moved to llm-router.config.toml, are in it again.${disabledCodexSentence}`);
-    assert.equal(readFileSync(codexConfigFile, "utf8"), "model = \"gpt-mine\"\n\n[profiles.llm-router]\napproval_policy = \"never\"\n");
+    assert.equal(result.status.message, `Codex config was restored to what it was before LLMR. LLMR's settings were removed from llm-router.config.toml and your own settings in it were kept.${disabledCodexSentence}`);
+    assert.equal(readFileSync(codexConfigFile, "utf8"), "model = \"gpt-mine\"\n");
+    assert.equal(readFileSync(profileFile, "utf8"), "approval_policy = \"never\"\n");
   }, plantCodexOriginal("model = \"gpt-mine\"\n"));
 });
 
@@ -8655,16 +8838,72 @@ test("a save that restores a ZCode profile just switched off says it changed the
   }
 });
 
-test("a save that puts the user's profile table back into a Codex config they deleted says it changed the file", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
-  await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, config }) => {
+test("a save after the user deleted a Codex config LLMR created leaves it deleted, keeps their profile settings in the profile file and says it changed that file", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, codexDir, config }) => {
     writeFileSync(codexConfigFile, `${readFileSync(codexConfigFile, "utf8")}\n[profiles.llm-router]\napproval_policy = "never"\n`);
     await applyProfileConfig(config);
     rmSync(codexConfigFile);
     await switchOff(config, "default-codex");
     const [status] = await reconcileProfileApiKeys(config);
-    assert.match(readFileSync(codexConfigFile, "utf8"), /approval_policy = "never"/);
+    assert.equal(existsSync(codexConfigFile), false);
+    assert.equal(readFileSync(path.join(codexDir, "llm-router.config.toml"), "utf8"), "approval_policy = \"never\"\n");
     assert.equal(status.changed, true, status.message);
+    assert.equal(status.message, `Codex config is already absent, as before LLMR. LLMR's settings were removed from llm-router.config.toml and your own settings in it were kept.${disabledCodexSentence}`);
   });
+});
+
+test("a Codex config the user deletes after a sweep gave it back is not written again by the restore, and their settings stay in the profile file", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, codexDir, config }) => {
+    const profileFile = path.join(codexDir, "llm-router.config.toml");
+    writeFileSync(profileFile, `${readFileSync(profileFile, "utf8")}sandbox_mode = "read-only"\n`);
+    const profile = config.profile.profiles.find((item) => item.id === "default-codex");
+    restoreInactiveGlobalProfileConfigs([{ ...profile, enabled: false }]);
+    assert.equal(readFileSync(codexConfigFile, "utf8"), "model = \"gpt-mine\"\n");
+    assert.equal(existsSync(profileFile), true);
+    rmSync(codexConfigFile);
+    await switchOff(config, "default-codex");
+    const result = await recoverGlobalAgentProfile("default-codex");
+    assert.equal(result.status.ok, true, result.status.message);
+    assert.equal(existsSync(codexConfigFile), false);
+    assert.equal(readFileSync(profileFile, "utf8"), "sandbox_mode = \"read-only\"\n");
+    assert.deepEqual(readdirSync(codexDir), ["llm-router.config.toml"]);
+    assert.match(result.status.message, /^Codex config was deleted after LLMR gave it back, so LLMR left it deleted\. LLMR's copies of it are in .+\. Profile is disabled\. LLMR's settings were removed from llm-router\.config\.toml and your own settings in it were kept\.$/);
+  }, plantCodexOriginal("model = \"gpt-mine\"\n"));
+});
+
+test("the user's settings a Codex restore left in the profile file are still there after the profile is switched on and off again", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, codexDir, config }) => {
+    const profileFile = path.join(codexDir, "llm-router.config.toml");
+    writeFileSync(profileFile, `${readFileSync(profileFile, "utf8")}sandbox_mode = "read-only"\n\n[features]\nweb_search = true\n`);
+    await recoverGlobalAgentProfile("default-codex");
+    const kept = "sandbox_mode = \"read-only\"\n\n[features]\nweb_search = true\n";
+    assert.equal(readFileSync(profileFile, "utf8"), kept);
+    assert.deepEqual(safetyCopies(profileFile), []);
+    config.profile.profiles.find((item) => item.id === "default-codex").enabled = true;
+    await applyProfileConfig(config);
+    assert.match(readFileSync(profileFile, "utf8"), /^model_provider = "llm-router"$/m);
+    await replacePersistedAppConfig(config);
+    const result = await recoverGlobalAgentProfile("default-codex");
+    assert.equal(result.status.message, `Codex config was restored to what it was before LLMR.${disabledCodexSentence}`);
+    assert.equal(readFileSync(profileFile, "utf8"), kept);
+    assert.equal(readFileSync(codexConfigFile, "utf8"), "model = \"gpt-mine\"\n");
+    assert.deepEqual(readdirSync(codexDir).sort(), ["config.toml", "config.toml.llmr-original", "llm-router.config.toml"]);
+  }, plantCodexOriginal("model = \"gpt-mine\"\n"));
+});
+
+test("a Codex restore that gives back a config with the user's own profile table removes the profile file and keeps what the table lacks as a copy", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  for (const [added, copies] of [["", 0], ["sandbox_mode = \"danger-full-access\"\n", 0], ["approval_policy = \"never\"\n", 1], ["\n[features]\nweb_search = true\n", 1]]) {
+    await withAppliedDefaultProfiles(["default-codex"], async ({ codexConfigFile, codexDir }) => {
+      const profileFile = path.join(codexDir, "llm-router.config.toml");
+      writeFileSync(profileFile, `${readFileSync(profileFile, "utf8")}${added}`);
+      const result = await recoverGlobalAgentProfile("default-codex");
+      assert.equal(readFileSync(codexConfigFile, "utf8"), "model = \"gpt-mine\"\n\n[profiles.llm-router]\nsandbox_mode = \"danger-full-access\"\n", added);
+      assert.equal(existsSync(profileFile), false, added);
+      assert.equal(safetyCopies(profileFile).length, copies, added);
+      assert.equal(result.status.message.includes("were kept"), false, result.status.message);
+      assert.equal(result.status.message.includes("LLMR kept a copy of what else you had in llm-router.config.toml at"), copies === 1, result.status.message);
+    }, plantCodexOriginal("model = \"gpt-mine\"\n\n[profiles.llm-router]\nsandbox_mode = \"danger-full-access\"\n"));
+  }
 });
 
 test("a re-enable whose record could not be written is still undone when the profile is switched off", { skip: modeTestSkip }, async () => {
