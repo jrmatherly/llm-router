@@ -1285,6 +1285,14 @@ function App() {
     setProviderAddOpen(true);
   }
 
+  function closeProviderDialog() {
+    providerProbeRequestId.current += 1;
+    setProviderAddOpen(false);
+    setProviderEditIndex(undefined);
+    setProviderImportOpen(false);
+    setProviderImportPayload(undefined);
+  }
+
   function openEditProviderDialog(index: number) {
     if (!providerPresetsLoaded) {
       return;
@@ -3301,6 +3309,7 @@ function App() {
               appsGateway: {
                 config: draftConfig,
                 onAddGateway: (draft) => persistAppsGateways(() => window.llmr!.addAppsGateway(draft)),
+                onChangeKey: (write) => persistAppsGateways(write),
                 onRemoveGateway: (id) => persistAppsGateways(() => window.llmr!.removeAppsGateway(id))
               },
               extensions: {
@@ -3535,6 +3544,7 @@ function App() {
             provider: providerDeleteItem
           } : undefined}
           providerUpsert={providerAddOpen ? {
+            appsGateways: savedConfig.appsGateways,
             canSubmit: canSubmitProvider,
             connectivityLoading: providerConnectivityLoading,
             connectivityProbe: providerConnectivityProbe,
@@ -3544,15 +3554,13 @@ function App() {
             importProvider: providerImportOpen ? providerImportPayload : undefined,
             onChange: updateProviderDraft,
             mode: providerEditIndex === undefined ? "add" : "edit",
-            onClose: () => {
-              providerProbeRequestId.current += 1;
-              setProviderAddOpen(false);
-              setProviderEditIndex(undefined);
-              setProviderImportOpen(false);
-              setProviderImportPayload(undefined);
-            },
+            onClose: closeProviderDialog,
             onCheck: checkProviderDraft,
             onDetect: providerImportOpen && providerImportDetectPending ? detectImportedProvider : undefined,
+            onOpenAppsGateway: () => {
+              closeProviderDialog();
+              setActiveView("apps-gateway");
+            },
             onRefreshModels: refreshProviderModels,
             onSubmit: submitProviderDraft,
             probe: providerProbe,
