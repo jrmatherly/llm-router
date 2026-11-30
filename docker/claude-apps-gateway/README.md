@@ -11,7 +11,7 @@ Runs Anthropic's Claude apps gateway on this machine with LLM Router as its sing
 | Dex | Docker, `http://127.0.0.1:15556` | Mock OIDC issuer. The `mockCallback` connector signs every login in as `kilgore@kilgore.trout` with groups `[authors]`. |
 | LLM Router | Wherever you run it, default `http://127.0.0.1:3456` | The gateway forwards `/v1/messages` here with `forward_user_identity: true`, so LLMR's request log attributes each call to the developer's e-mail when the client key is marked as a trusted forwarder. |
 
-The script renders `dex.rendered.yaml` and `gateway.rendered.yaml` into this directory from one options object, so the gateway's `public_url`, Dex's `issuer` and the registered redirect URI always agree. Both rendered files and `.env` are gitignored. The JWT secret and the admin write key are generated per run and never committed; the admin write key is printed once, the JWT secret lives only in `gateway.rendered.yaml`.
+The script renders `dex.rendered.yaml` and `gateway.rendered.yaml` into this directory from one options object, so the gateway's `public_url`, Dex's `issuer` and the registered redirect URI always agree. Both rendered files and `.env` are gitignored. The JWT secret, the admin write key and the admin read key are generated per run and never committed; each admin key is printed once, the JWT secret lives only in `gateway.rendered.yaml`.
 
 ## Run it
 
@@ -63,3 +63,16 @@ docker compose -f docker/claude-apps-gateway/compose.yaml down -v
 Since the release that carries the trusted forwarder mark, a request sent to LLMR directly with those headers and an unmarked key is labelled by its key name or `User-Agent`. Not run again against this harness.
 
 2026-11-24, Claude Code 2.1.332, load-test mode with a scratch home: boot, device-flow sign-in as the mock user, the spend-limit and cost-report admin routes with that user's bearer, and a restart that kept the session.
+
+2026-11-30, Claude Code 2.1.332, Dex v2.46.1, postgres:16-alpine, load-test mode, scratch homes for the gateway and for LLM Router. The Apps gateway page of an LLM Router build was driven in a browser against this harness, for the spend, caps and audit sections.
+
+- Signed in as `kilgore@kilgore.trout`, a monthly cap of $500.00 for the group `authors` was added and removed from the page, and the audit trail showed both events under `oidc:` and the mock user's id. Served to me listed the gateway's models and said no managed settings are configured.
+- A person is in the gateway's effective spend rows only after their first request. Before it the route answers an empty list, with or without a group cap, and the page says "No spend in this period." After one `POST /v1/messages` the mock user's row showed `$0.00 of $500.00`.
+- Signed out, every admin section asked for a sign-in or a stored key. With the read key stored as read-only, the three sections loaded with the key, and adding a cap was refused by LLM Router with no POST in the gateway's log.
+- A write made with a read key is HTTP 403 `{"type":"error","error":{"type":"permission_error","message":"requires write:spend_limits"}}`. This was measured by storing the read key marked as read and write.
+- With the write key, a cap was added and removed, and the audit trail showed both under `admin-key:dev`. After the key was cleared, LLM Router's record held no key and its scratch database's `secrets` table had no row.
+- `/managed/settings` answers 401 to a bearer the gateway refuses.
+- Not confirmed: that a cap of zero blocks every request. An organization cap of 0 did not block a load-test `POST /v1/messages` (HTTP 200, the canned reply). Load-test replies cost nothing, so this says nothing about a real upstream.
+- The real home's Claude settings file and LLM Router's config database hashed equal before and after the run.
+
+The run was at the commit before PR 227's last three, which changed the line the page shows for a refused key. That line was not seen on the harness.
