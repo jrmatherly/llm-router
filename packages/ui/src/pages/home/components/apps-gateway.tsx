@@ -69,16 +69,19 @@ export function AppsGatewayView({
     const api = window.llmr;
     if (!api) return;
     const request = ++statusRequest.current;
+    let failure = "";
     const entries = await Promise.all(gateways.map(async (gateway): Promise<[string, AppsGatewayStatus] | undefined> => {
       try {
         return [gateway.id, await api.getAppsGatewayStatus({ url: gateway.url })];
       } catch (error) {
         // The status call answers every stored address, so a rejection is LLM Router's own fault, not the gateway's.
-        if (request === statusRequest.current) setPageError(formatAppError(error));
+        failure = formatAppError(error);
         return undefined;
       }
     }));
-    if (request === statusRequest.current) setStatuses(Object.fromEntries(entries.filter((entry) => entry !== undefined)));
+    if (request !== statusRequest.current) return;
+    setStatuses(Object.fromEntries(entries.filter((entry) => entry !== undefined)));
+    setPageError(failure);
   }
 
   async function readView(gateway: ManagedAppsGateway | undefined) {
