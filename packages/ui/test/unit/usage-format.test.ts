@@ -154,6 +154,7 @@ test("a price source reads as words for every stored value", () => {
   assert.equal(priceSourceLabel("custom", "user"), "Your price");
   assert.equal(priceSourceLabel("models.dev", "listed"), "models.dev list price");
   assert.equal(priceSourceLabel("models.dev-median", "estimate"), "Median of reseller prices on models.dev");
+  assert.equal(priceSourceLabel("models.dev-sole-offer", "estimate"), "One reseller's price for this model name on models.dev, not the provider's list price");
   assert.equal(priceSourceLabel("gateway_billing", "estimate"), "Calculated by the gateway from its billing rates");
   assert.equal(priceSourceLabel("unpriced", "unknown"), "No price found");
   assert.equal(priceSourceLabel("", "unknown"), "Not priced yet");

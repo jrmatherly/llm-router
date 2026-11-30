@@ -392,15 +392,17 @@ test("a bare name with more than one canonical id skips the maker and is priced 
   });
 });
 
-test("the only offer of a bare name prices it when exactly one provider lists it", async () => {
+test("the only offer of a bare name, requested through another provider, prices it as an estimate", async () => {
   const modelsDev = { "small-host": { models: { "org/rare-model": { cost: { input: 0.4, output: 0.6 } } } } };
   const liteLlm = { "rare-model": { input_cost_per_token: 0.000009, output_cost_per_token: 0.000009 } };
   await withPriceCatalogs({ liteLlm, modelsDev }, () => {
     assert.deepEqual(resolveRequestPrice(customConfig, "VM Custom", "rare-model"), priced({
       pricing: { inputUsdPerMillionTokens: 0.4, outputUsdPerMillionTokens: 0.6 },
-      source: "models.dev"
+      source: "models.dev-sole-offer"
     }));
   });
+  assert.equal(costBasisFor({ billableTokens: 10, costSource: "models.dev-sole-offer", costUsd: 0.1 }), "estimate");
+  assert.equal(parseUsagePricingSource("models.dev-sole-offer"), "models.dev-sole-offer");
 });
 
 test("LiteLLM prices a model by its exact key, then by its bare name", async () => {

@@ -4,8 +4,8 @@ import { catalogProviderIdsForBaseUrl } from "@llmr/core/providers/model-catalog
 import { modelRegistryForConfig } from "@llmr/core/routing/model-registry";
 
 type ModelPricingSource = "litellm" | "models.dev" | "openrouter";
-// "models.dev-median" is an estimate from reseller offers, never a listed price.
-type CatalogPricingSource = ModelPricingSource | "listed-free" | "models.dev-median";
+// "models.dev-median" and "models.dev-sole-offer" are estimates from reseller offers, never a listed price.
+type CatalogPricingSource = ModelPricingSource | "listed-free" | "models.dev-median" | "models.dev-sole-offer";
 export type UsagePricingSource = CatalogPricingSource | "custom";
 
 export type CompleteModelPricing = ProviderModelPricing & {
@@ -115,6 +115,7 @@ const pricingSources = new Set(Object.keys({
   litellm: true,
   "models.dev": true,
   "models.dev-median": true,
+  "models.dev-sole-offer": true,
   openrouter: true
 } satisfies Record<UsagePricingSource, true>));
 
@@ -401,7 +402,8 @@ function soleOfferEntry(context: CatalogRuleContext): CatalogEntry | undefined {
     return undefined;
   }
   const [offerKey] = offers.offerKeys;
-  return modelsDev.byKey.get(offerKey);
+  const offer = modelsDev.byKey.get(offerKey);
+  return offer && { ...offer, source: "models.dev-sole-offer" };
 }
 
 function liteLlmEntry(context: CatalogRuleContext): CatalogEntry | undefined {
