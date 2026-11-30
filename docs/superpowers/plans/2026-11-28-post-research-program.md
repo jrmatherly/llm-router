@@ -3489,9 +3489,9 @@ After Task 28 has run. Task 28 already does the fourteen removals, the six new r
 
 Added when the restore plan and the finish plan moved to `completed/`, so that the one task of theirs that nobody ran has a place in a plan that stays. The text is restore Task 9 in [`2026-11-22-backlog-restore.md`](completed/2026-11-22-backlog-restore.md), unchanged, and the finish plan's Task 9 pointed at it. It is an investigation and changes no product code. Its deliverable is `docs/superpowers/research/2026-11-22-codex-token-command.md`, which does not exist (run, `ls docs/superpowers/research`, 2026-11-29). Its "Home safety" paragraph is binding. It runs on the installed Codex only (that plan's question 3, closed 2026-11-27). When it runs is not decided: the finish plan's default was after the release, and no gate of this plan names it.
 
-- [ ] **Step 1:** Run restore Task 9 Steps 1 to 4 as written.
+- [x] **Step 1:** Run restore Task 9 Steps 1 to 4 as written. *Done 2026-11-30 UTC (the evening of 2026-11-29 EST), on his word "Start G2.4": the result is [`../research/2026-11-22-codex-token-command.md`](../research/2026-11-22-codex-token-command.md). Verdict partly: on Codex 0.172.0 the command supplies the token, but a command that fails or times out leaves Codex sending the request with no `Authorization` header.*
 - [ ] **Step 2: Put its question to the owner.** It is restore Task 9 Step 5, and nobody has put it: with the result, should a plan be written to move the Codex provider token to the command, to leave it as it is, or to move it only for the launches LLM Router makes itself.
-- [ ] **Step 3:** Commit the result file to `main`.
+- [x] **Step 3:** Commit the result file to `main`.
 
 ### Not in this phase
 
