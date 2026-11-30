@@ -49,6 +49,29 @@ In the desktop app the page uses the stored sign-in, the same one providers impo
 
 In the web interface (`llmr serve` or Docker) each browser tab signs in as its own person, for as long as the tab is open. That sign-in is apart from the one provider traffic uses, is kept in the server's memory and is never written to disk. It ends after an hour without use, after eight hours, or when LLM Router restarts. It also ends when more than 64 sign-ins are held and this one was used longest ago. Signing out there forgets the sign-in in LLM Router and revokes nothing: the gateway has no revocation, so its token stays valid until it expires.
 
+## See spend and set caps
+
+Once a gateway is ready, the page shows five more sections under **Signed in**: **Spend**, **Caps**, **Audit**, **Served to me** and **Admin key**.
+
+**Spend**, **Caps** and **Audit** are the gateway's admin API, so only an admin sees them. The gateway decides who is an admin, not LLM Router. LLM Router asks with your sign-in first. When nobody is signed in, or the gateway does not treat you as an admin, it asks with the stored admin key, if there is one. With neither, each section says "Sign in to this gateway, or store an admin key, to see this." A gateway whose config has no `admin:` block shows "This gateway has no admin API."
+
+Each of the three says which credential answered it. "As" and your e-mail means your sign-in. "With the stored admin key. A change made with it names no person." means the key.
+
+- **Spend** lists what each person has spent in one period, with their cap as "$12.00 of $500.00" or "No limit". Pick **Monthly**, **Weekly** or **Daily** to switch periods. It shows the 200 highest spenders and says so when there are more. Below the list is the organization's cost for each of the last 31 days. That report needs gateway version 2.1.317 or later; an older gateway shows a line saying so instead.
+- **Caps** lists the gateway's spend caps, each for everyone, a group or a user, with its period and amount. To add one, choose what it applies to, the period and the amount in dollars, or tick **No limit**, then click **Add cap**. A cap of `$0.00` blocks every request, and the form says so before you add it. A group's monthly cap can also have a pool in dollars. **Remove** asks "Remove this cap?" in the row before it deletes anything. A cap cannot be edited in place: remove it and add a new one.
+- **Audit** shows the gateway's last 100 changes to caps: who made each one, what it was, when, and the amount it changed from and to. **Show older** loads the next 100.
+- **Served to me** is what the gateway gives you, read with your sign-in only: its version, the models you may use, what you have used this month against your limit and caps, and its managed settings for Claude Code. It needs a sign-in, not an admin key, and says "Sign in to see what this gateway serves you." without one.
+
+### Store an admin key
+
+An admin key lets the page read the admin sections when no signed-in admin can answer. It is a key from the `admin:` block of the gateway's config. Enter it under **Admin key**, choose **Read-only** or **Read and write**, and click **Save key**. LLM Router first checks the key with the gateway and refuses one the gateway does not accept.
+
+The key is stored in LLM Router's config database on this machine, and the gateway's entry keeps only a reference to it. The page never shows the key again; it says only that a key is stored, read-only or read and write. **Remove key** deletes it. Removing the gateway deletes it too.
+
+Your sign-in still comes first. The stored key is used only when nobody is signed in or the gateway does not treat you as an admin. A key stored as read-only never sends a change: adding or removing a cap with it answers "The stored key is read-only. Sign in as an admin to change caps."
+
+In the web interface (`llmr serve` or Docker), the key belongs to the LLM Router, not to a browser tab. Everyone who can open this LLM Router uses the stored key, and the page says so.
+
 ## Claude Code profiles on a gateway-pinned machine
 
 A machine whose managed settings set `forceLoginMethod: "gateway"` or `allowedProviders: ["gateway"]` runs Claude Code against the gateway only; a session that authenticates with an API key or `apiKeyHelper` exits at startup. LLMR's Claude Code profile apply writes exactly that kind of authentication (an API key or `apiKeyHelper`), so before writing it reads the per-OS managed settings (`/Library/Application Support/ClaudeCode/managed-settings.json` on macOS, `/etc/claude-code/managed-settings.json` on Linux and WSL, `%ProgramFiles%\ClaudeCode\managed-settings.json` on Windows, plus `managed-settings.d/*.json` beside each) and the profile's own settings file. When either pins the machine, the apply is refused with:

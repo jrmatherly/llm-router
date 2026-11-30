@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { gatewayChildEnv, parseArgs, renderDexConfig, renderGatewayConfig } from "../../scripts/claude-apps-gateway-dev.mjs";
 
-const base = { adminWriteKey: "a".repeat(32), dexPort: 15556, gatewayPort: 18080, jwtSecret: "b".repeat(48) };
+const base = { adminReadKey: "c".repeat(32), adminWriteKey: "a".repeat(32), dexPort: 15556, gatewayPort: 18080, jwtSecret: "b".repeat(48) };
 
 test("rendered gateway.yaml points the anthropic upstream at LLMR with identity forwarding", () => {
   const yaml = renderGatewayConfig({ ...base, loadTest: false, upstreamApiKey: "llmr-key", upstreamBaseUrl: "http://127.0.0.1:3456" });
@@ -28,6 +28,12 @@ test("renderer refuses secrets below the gateway's floors and a missing upstream
   assert.throws(() => renderGatewayConfig({ ...base, adminWriteKey: "short", loadTest: true, upstreamBaseUrl: "x" }), /32/);
   assert.throws(() => renderGatewayConfig({ ...base, jwtSecret: "short", loadTest: true, upstreamBaseUrl: "x" }), /32/);
   assert.throws(() => renderGatewayConfig({ ...base, loadTest: false, upstreamBaseUrl: "x" }), /--api-key/);
+});
+
+test("rendered gateway.yaml has a read key beside the write key, and refuses a short one", () => {
+  const yaml = renderGatewayConfig({ ...base, loadTest: true, upstreamBaseUrl: "x" });
+  assert.match(yaml, /admin:\n {2}write_keys:\n {4}- id: dev\n {6}key: a{32}\n {2}read_keys:\n {4}- id: dev-read\n {6}key: c{32}\n/);
+  assert.throws(() => renderGatewayConfig({ ...base, adminReadKey: "c".repeat(31), loadTest: true, upstreamBaseUrl: "x" }), /read key must be at least 32/);
 });
 
 test("gateway and Dex configs move ports together", () => {
