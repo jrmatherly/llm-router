@@ -29,6 +29,7 @@ type PendingLogin = {
   deviceCode: string;
   expiresAtMs: number;
   gatewayUrl: string;
+  inMemory: boolean;
   intervalMs: number;
   lastTransientError?: string;
   nextPollAtMs: number;
@@ -82,6 +83,7 @@ export async function startClaudeAppsGatewayLogin(
     deviceCode,
     expiresAtMs: now + expiresIn * 1000,
     gatewayUrl,
+    inMemory: request.inMemory === true,
     intervalMs: intervalSeconds * 1000,
     nextPollAtMs: now
   });
@@ -97,23 +99,30 @@ export async function startClaudeAppsGatewayLogin(
 }
 
 export async function waitClaudeAppsGatewayLogin(request: ClaudeAppsGatewayLoginWaitRequest): Promise<ClaudeAppsGatewayLoginWaitResult> {
+  return (await waitClaudeAppsGatewayLoginSession(request)).result;
+}
+
+// A confirmed poll deletes the pending login, so the session can only be handed back from the same call.
+export async function waitClaudeAppsGatewayLoginSession(
+  request: ClaudeAppsGatewayLoginWaitRequest
+): Promise<{ result: ClaudeAppsGatewayLoginWaitResult; session?: ClaudeAppsGatewaySession }> {
   const deadline = Date.now() + normalizeLoginWaitTimeoutMs(request.timeoutMs);
   for (;;) {
     const login = pendingLogins.get(request.sessionId);
     if (!login) {
-      return waitResult(request.sessionId, "canceled", "");
+      return { result: waitResult(request.sessionId, "canceled", "") };
     }
     if (Date.now() >= login.expiresAtMs) {
       pendingLogins.delete(request.sessionId);
       const expired = waitResult(request.sessionId, "expired", login.gatewayUrl);
-      return login.lastTransientError ? { ...expired, message: `${expired.message} Last gateway error: ${login.lastTransientError}` } : expired;
+      return { result: login.lastTransientError ? { ...expired, message: `${expired.message} Last gateway error: ${login.lastTransientError}` } : expired };
     }
     // A wait call that arrives before the interval is up must not poll early, or the gateway answers slow_down.
     const untilNextPoll = login.nextPollAtMs - Date.now();
     if (untilNextPoll > 0) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        return waitResult(request.sessionId, "pending", login.gatewayUrl);
+        return { result: waitResult(request.sessionId, "pending", login.gatewayUrl) };
       }
       await new Promise((resolve) => setTimeout(resolve, Math.min(untilNextPoll, remaining)));
       continue;
@@ -124,22 +133,23 @@ export async function waitClaudeAppsGatewayLogin(request: ClaudeAppsGatewayLogin
       throw error;
     });
     if (pendingLogins.get(request.sessionId) !== login) {
-      return waitResult(request.sessionId, "canceled", login.gatewayUrl);
+      return { result: waitResult(request.sessionId, "canceled", login.gatewayUrl) };
     }
     if (outcome.status === "confirmed") {
       pendingLogins.delete(request.sessionId);
-      return { ...waitResult(request.sessionId, "confirmed", login.gatewayUrl), email: outcome.session.email, models: outcome.session.models };
+      const result = { ...waitResult(request.sessionId, "confirmed", login.gatewayUrl), email: outcome.session.email, models: outcome.session.models };
+      return login.inMemory ? { result, session: outcome.session } : { result };
     }
     if (outcome.status !== "pending") {
       pendingLogins.delete(request.sessionId);
-      return waitResult(request.sessionId, outcome.status, login.gatewayUrl);
+      return { result: waitResult(request.sessionId, outcome.status, login.gatewayUrl) };
     }
     if (outcome.slowDown) {
       login.intervalMs += slowDownStepMs;
     }
     login.nextPollAtMs = Date.now() + login.intervalMs;
     if (Date.now() >= deadline) {
-      return waitResult(request.sessionId, "pending", login.gatewayUrl);
+      return { result: waitResult(request.sessionId, "pending", login.gatewayUrl) };
     }
   }
 }
@@ -183,6 +193,9 @@ async function pollToken(login: PendingLogin): Promise<PollOutcome> {
       ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
       sourceFile: claudeAppsGatewaySessionFile(login.gatewayUrl, login.configDir)
     };
+    if (login.inMemory) {
+      return { session, status: "confirmed" };
+    }
     // The device code is spent by now; losing the tokens over a model-list hiccup would force a new sign-in, and import refetches the list.
     const catalog = await fetchClaudeAppsGatewayModels(session).catch(() => ({ modelDisplayNames: {}, models: [] }));
     session.models = catalog.models;

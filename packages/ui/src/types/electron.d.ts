@@ -15,6 +15,11 @@ import type {
   AppSaveConfigOptions,
   AppSaveResult,
   AppUpdateStatus,
+  AppsGatewayIdentity,
+  AppsGatewayIdentityRequest,
+  AppsGatewaySignOutRequest,
+  AppsGatewayStatus,
+  AppsGatewayStatusRequest,
   ApiKeyConfig,
   BotGatewayQrLoginCancelRequest,
   BotGatewayQrLoginCancelResult,
@@ -118,6 +123,8 @@ declare global {
       getAgentTracePayload: (request: AgentAnalysisTracePayloadRequest) => Promise<AgentAnalysisTracePayloadFullResult>;
       getAppInfo: () => Promise<AppInfo>;
       getChromeLoginImport?: (id: string) => Promise<ChromeLoginImportJob | undefined>;
+      getAppsGatewayIdentity: (request: AppsGatewayIdentityRequest) => Promise<AppsGatewayIdentity>;
+      getAppsGatewayStatus: (request: AppsGatewayStatusRequest) => Promise<AppsGatewayStatus>;
       getConfig: () => Promise<AppConfig>;
       getFilePath?: (file: File) => string;
       getGatewayStatus: () => Promise<GatewayStatus>;
@@ -171,6 +178,7 @@ declare global {
       setThemePreference?: (theme: AppConfig["theme"]) => Promise<AppConfig["theme"]>;
       setTrayDetailOpen: (open: boolean, provider?: string) => Promise<void>;
       showMainWindow: () => Promise<void>;
+      signOutAppsGateway: (request: AppsGatewaySignOutRequest) => Promise<ClaudeAppsGatewaySignOutResult>;
       signOutClaudeAppsGateway: (request: ClaudeAppsGatewaySignOutRequest) => Promise<ClaudeAppsGatewaySignOutResult>;
       startChromeLoginImport?: (request: ChromeLoginImportRequest) => Promise<ChromeLoginImportJob>;
       startGateway: () => Promise<GatewayStatus>;

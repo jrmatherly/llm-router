@@ -9,6 +9,8 @@ import { builtInBrowserService } from "./built-in-browser";
 import { scanBotHandoffBluetoothTargets, scanBotHandoffWifiTargets } from "@llmr/core/agents/bot-gateway/handoff-scan-service";
 import { cancelBotGatewayQrLogin, startBotGatewayQrLogin, waitBotGatewayQrLogin } from "@llmr/core/agents/bot-gateway/qr-login-service";
 import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLogin } from "@llmr/core/agents/claude-apps-gateway/device-login-service";
+import { ClaudeAppsGatewayAuthError, readClaudeAppsGatewaySession, removeClaudeAppsGatewaySession, resolveClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { readAppsGatewayIdentity, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import { closeBotGatewayQrWindow, openBotGatewayQrWindow } from "./bot-gateway-qr-window-service";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
@@ -57,7 +59,7 @@ import { getUsageStats, resetOverviewStatistics } from "@llmr/core/usage/store";
 import { applyNativeThemePreference } from "./native-theme";
 import { registerProviderAccountWebContentFetchHandler } from "./provider-account-webcontent";
 import windowsManager from "./windows";
-import { GATEWAY_PLUGIN_PERMISSION_IDS, GATEWAY_PLUGIN_SURFACE_IDS, type AgentAnalysisFilter, type AgentAnalysisTracePayloadRequest, type ApiKeyConfig, type AppCaptureElementPngRequest, type AppCaptureElementPngResult, type AppConfig, type AppDataExportResult, type AppImageExportTargetRequest, type AppImageExportTargetResult, type AppInfo, type AppRenderHtmlPngRequest, type AppRenderHtmlPngResult, type AppSaveConfigOptions, type BotGatewayQrLoginCancelRequest, type BotGatewayQrLoginStartRequest, type BotGatewayQrLoginWaitRequest, type BotGatewayQrWindowCloseRequest, type BotGatewayQrWindowOpenRequest, type ChromeLoginImportRequest, type ClaudeAppsGatewayLoginCancelRequest, type ClaudeAppsGatewayLoginStartRequest, type ClaudeAppsGatewayLoginWaitRequest, type ClaudeAppsGatewaySignOutRequest, type GatewayPluginAppConfig, type GatewayPluginPermission, type GatewayPluginSurface, type GatewayProviderConnectivityCheckRequest, type GatewayProviderProbeCandidatesRequest, type GatewayProviderProbeRequest, type GatewayStatus, type LocalAgentProviderImportRequest, type OpenRouterProviderCatalogRequest, type PluginDependency, type PluginDirectorySelection, type ProfileApplyResult, type ProfileOpenRequest, type ProviderAccountResetRequest, type ProviderAccountSnapshotRequestOptions, type ProviderAccountTestRequest, type ProviderCatalogModelsRequest, type ProviderIconDetectionRequest, type ProviderManifestFetchRequest, type RequestLogListFilter, type RouteScriptTestRequest, type RouteScriptValidationRequest, type UsageStatsFilter, type UsageStatsRange } from "@llmr/core/contracts/app";
+import { GATEWAY_PLUGIN_PERMISSION_IDS, GATEWAY_PLUGIN_SURFACE_IDS, type AgentAnalysisFilter, type AgentAnalysisTracePayloadRequest, type ApiKeyConfig, type AppCaptureElementPngRequest, type AppCaptureElementPngResult, type AppConfig, type AppDataExportResult, type AppImageExportTargetRequest, type AppImageExportTargetResult, type AppInfo, type AppRenderHtmlPngRequest, type AppRenderHtmlPngResult, type AppSaveConfigOptions, type AppsGatewayIdentityRequest, type AppsGatewaySignOutRequest, type AppsGatewayStatusRequest, type BotGatewayQrLoginCancelRequest, type BotGatewayQrLoginStartRequest, type BotGatewayQrLoginWaitRequest, type BotGatewayQrWindowCloseRequest, type BotGatewayQrWindowOpenRequest, type ChromeLoginImportRequest, type ClaudeAppsGatewayLoginCancelRequest, type ClaudeAppsGatewayLoginStartRequest, type ClaudeAppsGatewayLoginWaitRequest, type ClaudeAppsGatewaySignOutRequest, type GatewayPluginAppConfig, type GatewayPluginPermission, type GatewayPluginSurface, type GatewayProviderConnectivityCheckRequest, type GatewayProviderProbeCandidatesRequest, type GatewayProviderProbeRequest, type GatewayStatus, type LocalAgentProviderImportRequest, type OpenRouterProviderCatalogRequest, type PluginDependency, type PluginDirectorySelection, type ProfileApplyResult, type ProfileOpenRequest, type ProviderAccountResetRequest, type ProviderAccountSnapshotRequestOptions, type ProviderAccountTestRequest, type ProviderCatalogModelsRequest, type ProviderIconDetectionRequest, type ProviderManifestFetchRequest, type RequestLogListFilter, type RouteScriptTestRequest, type RouteScriptValidationRequest, type UsageStatsFilter, type UsageStatsRange } from "@llmr/core/contracts/app";
 const imageExportTargets = new Map<string, string>();
 const gatewayPluginPermissionIdSet = new Set<string>(GATEWAY_PLUGIN_PERMISSION_IDS);
 const gatewayPluginSurfaceIdSet = new Set<string>(GATEWAY_PLUGIN_SURFACE_IDS);
@@ -260,7 +262,8 @@ handle(IPC_CHANNELS.appBotGatewayQrLoginCancel, (_event, request: BotGatewayQrLo
   return cancelBotGatewayQrLogin(request);
 });
 handle(IPC_CHANNELS.appClaudeAppsGatewayLoginStart, (_event, request: ClaudeAppsGatewayLoginStartRequest) => {
-  return startClaudeAppsGatewayLogin(request);
+  // The desktop app has one user, so its sign-in is always stored.
+  return startClaudeAppsGatewayLogin({ gatewayUrl: request.gatewayUrl });
 });
 handle(IPC_CHANNELS.appClaudeAppsGatewayLoginWait, (_event, request: ClaudeAppsGatewayLoginWaitRequest) => {
   return waitClaudeAppsGatewayLogin(request);
@@ -270,6 +273,21 @@ handle(IPC_CHANNELS.appClaudeAppsGatewayLoginCancel, (_event, request: ClaudeApp
 });
 handle(IPC_CHANNELS.appClaudeAppsGatewaySignOut, (_event, request: ClaudeAppsGatewaySignOutRequest) => {
   return signOutClaudeAppsGateway(request);
+});
+handle(IPC_CHANNELS.appGetAppsGatewayStatus, (_event, request: AppsGatewayStatusRequest) => {
+  return readAppsGatewayStatus(request.url);
+});
+handle(IPC_CHANNELS.appGetAppsGatewayIdentity, async (_event, request: AppsGatewayIdentityRequest) => {
+  const session = await resolveClaudeAppsGatewaySession(request.url).catch((error: unknown) => {
+    if (error instanceof ClaudeAppsGatewayAuthError) return undefined;
+    throw error;
+  });
+  return readAppsGatewayIdentity(session);
+});
+handle(IPC_CHANNELS.appSignOutAppsGateway, async (_event, request: AppsGatewaySignOutRequest) => {
+  const stored = readClaudeAppsGatewaySession(request.url);
+  await removeClaudeAppsGatewaySession(request.url);
+  return { signedOut: Boolean(stored) };
 });
 handle(IPC_CHANNELS.appAddAppsGateway, (_event, draft: unknown) => {
   return addAppsGateway(draft);
