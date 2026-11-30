@@ -125,6 +125,14 @@ test("main-process-only observability changes do not restart the gateway runtime
   assert.equal(shouldRestartGatewayForRuntimeConfigChange(previous, next), false);
 });
 
+test("a change to the managed apps gateways does not restart the gateway", () => {
+  const previous = createDefaultAppConfig();
+  const next = createDefaultAppConfig();
+  next.appsGateways = [{ id: "team", mode: "remote", name: "Team", url: "https://gw.example.test" }];
+
+  assert.equal(shouldRestartGatewayForRuntimeConfigChange(previous, next), false);
+});
+
 test("router plugin input changes restart the gateway runtime", () => {
   const previous = createDefaultAppConfig();
   const next = createDefaultAppConfig();

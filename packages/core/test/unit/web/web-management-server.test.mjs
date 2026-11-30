@@ -412,6 +412,164 @@ test("web RPC routes the Claude apps gateway login triplet", async () => {
   }
 });
 
+test("web RPC adds and removes a managed apps gateway", async () => {
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const added = await rpc(runtime.url, authToken, "addAppsGateway", [{ name: "Team", url: "http://127.0.0.1:18080" }]);
+    assert.equal(added.ok, true);
+    assert.equal(added.value.length, 1);
+    assert.equal(added.value[0].name, "Team");
+    assert.equal(added.value[0].url, "http://127.0.0.1:18080");
+    const removed = await rpc(runtime.url, authToken, "removeAppsGateway", [added.value[0].id]);
+    assert.equal(removed.ok, true);
+    assert.deepEqual(removed.value, []);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("web RPC reads a gateway's status", async (t) => {
+  const gateway = await startFakeAppsGateway(t);
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const status = await rpc(runtime.url, authToken, "getAppsGatewayStatus", [{ url: gateway.url }]);
+    assert.equal(status.ok, true);
+    assert.deepEqual(status.value, { protocolVersion: 1, signIn: true, state: "ready", version: "2.1.332" });
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("the web interface never answers an identity question from a stored session", async (t) => {
+  const gateway = await startFakeAppsGateway(t);
+  const { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession, removeClaudeAppsGatewaySession } = await import("@llmr/core/agents/claude-apps-gateway/session-store.ts");
+  persistClaudeAppsGatewaySession(storedAppsGatewaySession(gateway.url, claudeAppsGatewaySessionFile(gateway.url)));
+  t.after(() => removeClaudeAppsGatewaySession(gateway.url));
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const identity = await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ url: gateway.url }]);
+    assert.deepEqual(identity.value, { state: "signed-out" });
+    assert.equal(gateway.requests.length, 0);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("web sign-out with an unknown handle signs nothing out, and leaves a stored session in place", async (t) => {
+  const gateway = await startFakeAppsGateway(t);
+  const { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession, removeClaudeAppsGatewaySession } = await import("@llmr/core/agents/claude-apps-gateway/session-store.ts");
+  const sessionFile = claudeAppsGatewaySessionFile(gateway.url);
+  persistClaudeAppsGatewaySession(storedAppsGatewaySession(gateway.url, sessionFile));
+  t.after(() => removeClaudeAppsGatewaySession(gateway.url));
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const signOut = await rpc(runtime.url, authToken, "signOutAppsGateway", [{ adminHandle: "made-up", url: gateway.url }]);
+    assert.deepEqual(signOut.value, { signedOut: false });
+    assert.equal(existsSync(sessionFile), true);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("a second browser is signed out while the first is signed in", async (t) => {
+  const gateway = await startFakeAppsGateway(t);
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const adminHandle = await webSignIn(runtime.url, authToken, gateway.url);
+    const signedIn = await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle, url: gateway.url }]);
+    assert.equal(signedIn.value.state, "signed-in");
+    assert.equal(signedIn.value.admin, "yes");
+    assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ url: gateway.url }])).value, { state: "signed-out" });
+    assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle: "made-up", url: gateway.url }])).value, { state: "signed-out" });
+    assert.equal(gateway.requests.filter((path) => path === "/v1/models").length, 0);
+    assert.deepEqual((await rpc(runtime.url, authToken, "signOutAppsGateway", [{ adminHandle, url: gateway.url }])).value, { signedOut: true });
+    assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle, url: gateway.url }])).value, { state: "signed-out" });
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("a session the gateway rejects loses its handle", async (t) => {
+  const gateway = await startFakeAppsGateway(t, { adminStatus: 401, settingsStatus: 401 });
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const adminHandle = await webSignIn(runtime.url, authToken, gateway.url);
+    const rejected = await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle, url: gateway.url }]);
+    assert.deepEqual(rejected.value, { rejected: true, state: "signed-out" });
+    const asked = gateway.requests.length;
+    const again = await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle, url: gateway.url }]);
+    assert.deepEqual(again.value, { state: "signed-out" });
+    assert.equal(gateway.requests.length, asked);
+  } finally {
+    await runtime.close();
+  }
+});
+
+async function webSignIn(baseUrl, authToken, gatewayUrl) {
+  const start = await rpc(baseUrl, authToken, "startClaudeAppsGatewayLogin", [{ gatewayUrl, inMemory: true }]);
+  assert.equal(start.ok, true);
+  const wait = await rpc(baseUrl, authToken, "waitClaudeAppsGatewayLogin", [{ sessionId: start.value.sessionId, timeoutMs: 5000 }]);
+  assert.equal(wait.value.status, "confirmed");
+  assert.equal(typeof wait.value.adminHandle, "string");
+  return wait.value.adminHandle;
+}
+
+function storedAppsGatewaySession(gatewayUrl, sourceFile) {
+  return {
+    accessToken: "stored-token",
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    gatewayUrl,
+    models: [],
+    refreshToken: "stored-refresh",
+    sourceFile
+  };
+}
+
+async function startFakeAppsGateway(t, { adminStatus = 200, settingsStatus = 404 } = {}) {
+  const requests = [];
+  const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      const url = `http://127.0.0.1:${server.address().port}`;
+      const pathname = new URL(request.url || "/", url).pathname;
+      requests.push(pathname);
+      if (pathname === "/healthz" || pathname === "/readyz") {
+        response.end("ok");
+      } else if (pathname === "/") {
+        response.end("<html><body>Version 2.1.332</body></html>");
+      } else if (pathname === "/.well-known/oauth-authorization-server") {
+        sendJson(response, 200, { gateway_protocol_version: 1, grant_types_supported: [deviceGrant, "refresh_token"] });
+      } else if (pathname === "/oauth/device_authorization") {
+        sendJson(response, 200, { device_code: "dc-1", expires_in: 600, interval: 1, user_code: "ABCD-EFGH", verification_uri: `${url}/device` });
+      } else if (pathname === "/oauth/token") {
+        sendJson(response, 200, { access_token: "web-token", expires_in: 3600, refresh_token: "web-refresh", token_type: "Bearer" });
+      } else if (pathname === "/v1/organizations/spend_limits") {
+        sendJson(response, adminStatus, adminStatus === 200 ? { data: [] } : { error: "missing or invalid admin credentials" });
+      } else if (pathname === "/managed/settings") {
+        sendJson(response, settingsStatus, { error: settingsStatus === 401 ? "invalid token" : "not configured" });
+      } else {
+        sendJson(response, 404, { error: "not found" });
+      }
+    });
+  });
+  await listen(server, 0);
+  t.after(() => closeServer(server));
+  return { requests, url: `http://127.0.0.1:${server.address().port}` };
+}
+
 test("web RPC answers routeDiagnostics for the page's draft, whose credentials are redacted, without sending a credential back", async () => {
   const { loadAppConfig, saveAppConfig } = await import("@llmr/core/config/config.ts");
   const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");

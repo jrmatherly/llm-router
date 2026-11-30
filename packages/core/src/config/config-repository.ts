@@ -52,9 +52,9 @@ export class AppConfigConflictError extends Error {
   }
 }
 
-/** Theme and gateway credentials have independent, atomic save operations. */
+/** Theme, managed apps gateways and gateway credentials have independent, atomic save operations. */
 export function appConfigRevision(value: unknown): string {
-  const { theme: _theme, configRevision: _revision, APIKEY: _key, APIKEYS: _keys, ...settings } =
+  const { appsGateways: _appsGateways, theme: _theme, configRevision: _revision, APIKEY: _key, APIKEYS: _keys, ...settings } =
     value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   return createHash("sha256").update(JSON.stringify(settings)).digest("hex");
 }

@@ -86,3 +86,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function mergeSavedApiKeys(config: AppConfig, saved: AppConfig): AppConfig {
   return { ...config, APIKEY: saved.APIKEY, APIKEYS: saved.APIKEYS };
 }
+
+export function withSavedAppsGateways(saved: AppConfig, draft: AppConfig, gateways: AppConfig["appsGateways"]): { draft: AppConfig; saved: AppConfig } {
+  const nextSaved = { ...saved, appsGateways: gateways };
+  const nextDraft = { ...draft, appsGateways: gateways };
+  return { draft: configsEqual(nextSaved, nextDraft) ? nextSaved : nextDraft, saved: nextSaved };
+}

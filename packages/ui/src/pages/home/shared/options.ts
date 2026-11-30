@@ -10,6 +10,7 @@ import {
   Network,
   Route,
   UserRound,
+  Waypoints,
   type LucideIcon
 } from "lucide-react";
 import {
@@ -388,6 +389,7 @@ export const mcpServerStartupTimeoutMs = 600000;
 export const navigation: Array<{ icon: LucideIcon; id: NavigationId }> = [
   { icon: Gauge, id: "overview" },
   { icon: Layers3, id: "providers" },
+  { icon: Waypoints, id: "apps-gateway" },
   { icon: UserRound, id: "profile" },
   { icon: Route, id: "routing" },
   { icon: Boxes, id: "virtual-models" },

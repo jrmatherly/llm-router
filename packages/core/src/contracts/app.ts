@@ -1827,6 +1827,7 @@ export type BotGatewayQrLoginCancelResult = {
 
 export type ClaudeAppsGatewayLoginStartRequest = {
   gatewayUrl: string;
+  inMemory?: boolean;
 };
 
 export type ClaudeAppsGatewayLoginStartResult = {
@@ -1847,6 +1848,7 @@ export type ClaudeAppsGatewayLoginWaitRequest = {
 export type ClaudeAppsGatewayLoginStatus = "canceled" | "confirmed" | "denied" | "expired" | "pending";
 
 export type ClaudeAppsGatewayLoginWaitResult = {
+  adminHandle?: string;
   confirmed: boolean;
   email?: string;
   gatewayUrl: string;
@@ -1870,6 +1872,37 @@ export type ClaudeAppsGatewaySignOutRequest = {
 
 export type ClaudeAppsGatewaySignOutResult = {
   signedOut: boolean;
+};
+
+export type AppsGatewayStatus =
+  | { error: string; state: "unreachable" }
+  | { reason: string; state: "not-ready" }
+  | { protocolVersion: number; signIn: boolean; state: "ready"; version?: string };
+
+export type AppsGatewayStatusRequest = { url: string };
+export type AppsGatewayIdentityRequest = { adminHandle?: string; url: string };
+export type AppsGatewaySignOutRequest = { adminHandle?: string; url: string };
+
+export type AppsGatewayAdmin = "no" | "no-admin-api" | "unknown" | "yes";
+
+export type AppsGatewayIdentity =
+  | { rejected?: true; state: "signed-out" }
+  | {
+      admin: AppsGatewayAdmin;
+      adminError?: string;
+      canRefresh: boolean;
+      email?: string;
+      expiresAt: number;
+      groups: string[];
+      state: "signed-in";
+      sub?: string;
+    };
+
+export type ManagedAppsGateway = {
+  id: string;
+  mode: "remote";
+  name: string;
+  url: string;
 };
 
 export type BotGatewayQrWindowOpenRequest = {
@@ -1907,6 +1940,7 @@ export type AppConfig = {
   Providers: GatewayProviderConfig[];
   Router: RouterConfig;
   agent: GatewayAgentConfig;
+  appsGateways: ManagedAppsGateway[];
   autoStart: boolean;
   botConfigs: BotGatewaySavedConfig[];
   botGateway: BotGatewayRuntimeConfig;

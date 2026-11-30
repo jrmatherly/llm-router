@@ -8,7 +8,9 @@ import {
   ClaudeAppsGatewayAuthError,
   claudeAppsGatewaySessionFile,
   claudeAppsGatewaySlug,
+  claudeAppsGatewayTokenClaims,
   fetchClaudeAppsGatewayModels,
+  gatewayRequest,
   listClaudeAppsGatewaySessions,
   normalizeClaudeAppsGatewayUrl,
   persistClaudeAppsGatewaySession,
@@ -204,6 +206,50 @@ test("models come from /v1/models with display names", async (t) => {
     models: ["claude-sonnet-4-6", "claude-haiku-4-5"]
   });
 });
+
+test("token claims read an id and groups, and read nothing from a token that is not a JWT", () => {
+  const payload = Buffer.from(JSON.stringify({ groups: ["authors", 7, "admins"], sub: "u-1" })).toString("base64url");
+  assert.deepEqual(claudeAppsGatewayTokenClaims(`h.${payload}.s`), { groups: ["authors", "admins"], sub: "u-1" });
+  const withEmail = Buffer.from(JSON.stringify({ email: "dev@example.test", sub: "u-1" })).toString("base64url");
+  assert.deepEqual(claudeAppsGatewayTokenClaims(`h.${withEmail}.s`), { email: "dev@example.test", groups: [], sub: "u-1" });
+  const noClaims = Buffer.from(JSON.stringify({ groups: "authors", sub: "" })).toString("base64url");
+  assert.deepEqual(claudeAppsGatewayTokenClaims(`h.${noClaims}.s`), { groups: [] });
+  assert.deepEqual(claudeAppsGatewayTokenClaims("opaque-token"), { groups: [] });
+  assert.deepEqual(claudeAppsGatewayTokenClaims("h.%%%.s"), { groups: [] });
+  assert.deepEqual(claudeAppsGatewayTokenClaims(`h.${Buffer.from("[1]").toString("base64url")}.s`), { groups: [] });
+});
+
+test("a gateway request gives up after the time it was given", async (t) => {
+  const gateway = await openSocketGateway(t, () => undefined);
+  await assert.rejects(
+    gatewayRequest(`${gateway.url}/healthz`, { method: "GET" }, "health check", { timeoutMs: 50 }),
+    /health check timed out after 50ms/
+  );
+});
+
+test("a gateway request stops reading at the cap it was given", async (t) => {
+  const gateway = await openSocketGateway(t, (_request, response) => {
+    response.writeHead(200, { "content-type": "text/plain" });
+    response.write("x".repeat(1024 * 1024));
+  });
+  const { text } = await gatewayRequest(`${gateway.url}/`, { method: "GET" }, "landing page", { maxBytes: 1024 });
+  assert.ok(text.length >= 1024 && text.length <= 4096, `read ${text.length} characters`);
+});
+
+async function openSocketGateway(t, handler) {
+  const sockets = new Set();
+  const server = createServer(handler);
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => {
+    for (const socket of sockets) socket.destroy();
+    server.close(resolve);
+  }));
+  return { url: `http://127.0.0.1:${server.address().port}` };
+}
 
 function tempConfigDir(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-cag-store-"));

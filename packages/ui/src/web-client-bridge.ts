@@ -168,6 +168,7 @@ function normalizeExternalHttpUrl(value: string): string {
 }
 
 const webClientBridge: LlmrApi = {
+  addAppsGateway: (draft) => rpc("addAppsGateway", [draft]) as ReturnType<LlmrApi["addAppsGateway"]>,
   applyClaudeAppGateway: (config) => rpc("applyClaudeAppGateway", [config]) as ReturnType<LlmrApi["applyClaudeAppGateway"]>,
   applyProfile: () => rpc("applyProfile") as ReturnType<LlmrApi["applyProfile"]>,
   cancelBotGatewayQrLogin: (request) => rpc("cancelBotGatewayQrLogin", [request]) as ReturnType<LlmrApi["cancelBotGatewayQrLogin"]>,
@@ -182,6 +183,8 @@ const webClientBridge: LlmrApi = {
   getAgentAnalysis: (filter) => rpc("getAgentAnalysis", [filter]) as ReturnType<LlmrApi["getAgentAnalysis"]>,
   getAgentTracePayload: (request) => rpc("getAgentTracePayload", [request]) as ReturnType<LlmrApi["getAgentTracePayload"]>,
   getAppInfo: () => rpc("getAppInfo") as ReturnType<LlmrApi["getAppInfo"]>,
+  getAppsGatewayIdentity: (request) => rpc("getAppsGatewayIdentity", [request]) as ReturnType<LlmrApi["getAppsGatewayIdentity"]>,
+  getAppsGatewayStatus: (request) => rpc("getAppsGatewayStatus", [request]) as ReturnType<LlmrApi["getAppsGatewayStatus"]>,
   getConfig: () => rpc("getConfig") as ReturnType<LlmrApi["getConfig"]>,
   getGatewayStatus: () => rpc("getGatewayStatus") as ReturnType<LlmrApi["getGatewayStatus"]>,
   getLocalAgentProviderCandidates: () => rpc("getLocalAgentProviderCandidates") as ReturnType<LlmrApi["getLocalAgentProviderCandidates"]>,
@@ -224,6 +227,7 @@ const webClientBridge: LlmrApi = {
   recoverGlobalProfile: (profileId) => rpc("recoverGlobalProfile", [profileId]) as ReturnType<LlmrApi["recoverGlobalProfile"]>,
   restartGateway: () => rpc("restartGateway") as ReturnType<LlmrApi["restartGateway"]>,
   restartProxy: () => rpc("restartProxy") as ReturnType<LlmrApi["restartProxy"]>,
+  removeAppsGateway: (id) => rpc("removeAppsGateway", [id]) as ReturnType<LlmrApi["removeAppsGateway"]>,
   revealProxyCertificate: () => rpc("revealProxyCertificate") as ReturnType<LlmrApi["revealProxyCertificate"]>,
   resetCodexRateLimitCredit: (request) => rpc("resetCodexRateLimitCredit", [request]) as ReturnType<LlmrApi["resetCodexRateLimitCredit"]>,
   resetOverviewStatistics: () => rpc("resetOverviewStatistics") as ReturnType<LlmrApi["resetOverviewStatistics"]>,
@@ -237,6 +241,7 @@ const webClientBridge: LlmrApi = {
   setProxyNetworkCaptureEnabled: (enabled) => rpc("setProxyNetworkCaptureEnabled", [enabled]) as ReturnType<LlmrApi["setProxyNetworkCaptureEnabled"]>,
   setTrayDetailOpen: () => Promise.resolve(),
   showMainWindow: () => Promise.resolve(),
+  signOutAppsGateway: (request) => rpc("signOutAppsGateway", [request]) as ReturnType<LlmrApi["signOutAppsGateway"]>,
   signOutClaudeAppsGateway: (request) => rpc("signOutClaudeAppsGateway", [request]) as ReturnType<LlmrApi["signOutClaudeAppsGateway"]>,
   startBotGatewayQrLogin: (request) => rpc("startBotGatewayQrLogin", [request]) as ReturnType<LlmrApi["startBotGatewayQrLogin"]>,
   startClaudeAppsGatewayLogin: (request) => rpc("startClaudeAppsGatewayLogin", [request]) as ReturnType<LlmrApi["startClaudeAppsGatewayLogin"]>,

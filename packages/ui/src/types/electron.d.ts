@@ -15,6 +15,11 @@ import type {
   AppSaveConfigOptions,
   AppSaveResult,
   AppUpdateStatus,
+  AppsGatewayIdentity,
+  AppsGatewayIdentityRequest,
+  AppsGatewaySignOutRequest,
+  AppsGatewayStatus,
+  AppsGatewayStatusRequest,
   ApiKeyConfig,
   BotGatewayQrLoginCancelRequest,
   BotGatewayQrLoginCancelResult,
@@ -47,6 +52,7 @@ import type {
   GatewayProviderProbeResult,
   GatewayStatus,
   GlobalProfileRecoveryResult,
+  ManagedAppsGateway,
   LocalAgentProviderCandidate,
   LocalAgentProviderImportRequest,
   LocalAgentProviderImportResult,
@@ -100,6 +106,7 @@ import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 declare global {
   interface Window {
     llmr?: {
+      addAppsGateway: (draft: { name: string; url: string }) => Promise<ManagedAppsGateway[]>;
       applyClaudeAppGateway: (config?: AppConfig) => Promise<ClaudeAppGatewayApplyResult>;
       applyProfile: () => Promise<ProfileApplyResult>;
       cancelBotGatewayQrLogin: (request: BotGatewayQrLoginCancelRequest) => Promise<BotGatewayQrLoginCancelResult>;
@@ -116,6 +123,8 @@ declare global {
       getAgentTracePayload: (request: AgentAnalysisTracePayloadRequest) => Promise<AgentAnalysisTracePayloadFullResult>;
       getAppInfo: () => Promise<AppInfo>;
       getChromeLoginImport?: (id: string) => Promise<ChromeLoginImportJob | undefined>;
+      getAppsGatewayIdentity: (request: AppsGatewayIdentityRequest) => Promise<AppsGatewayIdentity>;
+      getAppsGatewayStatus: (request: AppsGatewayStatusRequest) => Promise<AppsGatewayStatus>;
       getConfig: () => Promise<AppConfig>;
       getFilePath?: (file: File) => string;
       getGatewayStatus: () => Promise<GatewayStatus>;
@@ -152,6 +161,7 @@ declare global {
       probeProvider: (request: GatewayProviderProbeRequest) => Promise<GatewayProviderProbeResult>;
       quitApp: () => Promise<void>;
       recoverGlobalProfile: (profileId: string) => Promise<GlobalProfileRecoveryResult>;
+      removeAppsGateway: (id: string) => Promise<ManagedAppsGateway[]>;
       revealProxyCertificate: () => Promise<void>;
       renderHtmlPng?: (request: AppRenderHtmlPngRequest) => Promise<AppRenderHtmlPngResult>;
       resetCodexRateLimitCredit: (request: ProviderAccountResetRequest) => Promise<ProviderAccountResetResult>;
@@ -168,6 +178,7 @@ declare global {
       setThemePreference?: (theme: AppConfig["theme"]) => Promise<AppConfig["theme"]>;
       setTrayDetailOpen: (open: boolean, provider?: string) => Promise<void>;
       showMainWindow: () => Promise<void>;
+      signOutAppsGateway: (request: AppsGatewaySignOutRequest) => Promise<ClaudeAppsGatewaySignOutResult>;
       signOutClaudeAppsGateway: (request: ClaudeAppsGatewaySignOutRequest) => Promise<ClaudeAppsGatewaySignOutResult>;
       startChromeLoginImport?: (request: ChromeLoginImportRequest) => Promise<ChromeLoginImportJob>;
       startGateway: () => Promise<GatewayStatus>;

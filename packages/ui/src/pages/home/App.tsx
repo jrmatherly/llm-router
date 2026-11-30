@@ -1,4 +1,4 @@
-import type { AppSaveResult } from "@llmr/core/contracts/app";
+import type { AppSaveResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 import {
   AddApiKeyDraft, AddProfileDraft, AddProviderDraft, AddRoutingRuleDraft, AgentAnalysisSessionSelection, AgentAnalysisSnapshot, AgentFilterValue,
@@ -36,7 +36,7 @@ import {
   VirtualModelDraft, virtualModelProfileFromDraft, virtualModelProfilesUseMediaTools, watchRouteDiagnostics
 } from "./shared/index";
 import { preserveEqualPollingSnapshot, startVisiblePolling } from "./shared/polling";
-import { configsEqual, createConfigSaveQueue, mergeSavedApiKeys, reconcileRecoveredProfileConfig, reconcileSavedConfig } from "./shared/config-persistence";
+import { configsEqual, createConfigSaveQueue, mergeSavedApiKeys, reconcileRecoveredProfileConfig, reconcileSavedConfig, withSavedAppsGateways } from "./shared/config-persistence";
 import { onboardingProfileIndex, withOnboardingProfile } from "./shared/onboarding-profile";
 import { profileErrorText, profileStatusNotices } from "./shared/profile-status-notices";
 import { renameProviderReferences } from "./shared/provider-references";
@@ -1170,6 +1170,18 @@ function App() {
       return false;
     } finally {
       apiKeySaveBusy.current = false;
+    }
+  }
+
+  async function persistAppsGateways(write: () => Promise<ManagedAppsGateway[]>): Promise<string | undefined> {
+    try {
+      await configSaveQueue.current.run(write, (saved) => {
+        const next = withSavedAppsGateways(currentSaved.current, currentDraft.current, saved);
+        setConfigSnapshots(next.saved, next.draft);
+      });
+      return undefined;
+    } catch (error) {
+      return formatAppError(error);
     }
   }
 
@@ -3285,6 +3297,11 @@ function App() {
                 error: apiKeyError,
                 notify: showToast,
                 removeApiKey
+              },
+              appsGateway: {
+                config: draftConfig,
+                onAddGateway: (draft) => persistAppsGateways(() => window.llmr!.addAppsGateway(draft)),
+                onRemoveGateway: (id) => persistAppsGateways(() => window.llmr!.removeAppsGateway(id))
               },
               extensions: {
                 configureExtension: openConfigureExtension,

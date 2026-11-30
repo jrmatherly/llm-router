@@ -8,7 +8,8 @@ import {
   cancelClaudeAppsGatewayLogin,
   normalizeLoginWaitTimeoutMs,
   startClaudeAppsGatewayLogin,
-  waitClaudeAppsGatewayLogin
+  waitClaudeAppsGatewayLogin,
+  waitClaudeAppsGatewayLoginSession
 } from "@llmr/core/agents/claude-apps-gateway/device-login-service.ts";
 import { claudeAppsGatewaySessionFile, readClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store.ts";
 
@@ -139,6 +140,34 @@ test("a 5xx poll keeps the login alive and a model-list failure still saves the 
   assert.equal(result.status, "confirmed");
   assert.deepEqual(result.models, []);
   assert.equal(readClaudeAppsGatewaySession(gateway.url, configDir)?.accessToken, "no-models");
+});
+
+test("a sign-in kept in memory writes no session file and asks for no model list", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t, { token: () => [200, { access_token: "tok", expires_in: 3600, refresh_token: "ref", token_type: "Bearer" }] });
+  const start = await startClaudeAppsGatewayLogin({ gatewayUrl: gateway.url, inMemory: true }, { configDir });
+
+  const { result, session } = await waitClaudeAppsGatewayLoginSession({ sessionId: start.sessionId, timeoutMs: 5000 });
+
+  assert.equal(result.status, "confirmed");
+  assert.equal(session?.accessToken, "tok");
+  assert.equal(session?.refreshToken, "ref");
+  assert.equal(Object.hasOwn(session, "sourceFile"), false);
+  assert.equal(gateway.requests.filter((request) => request.url === "/v1/models").length, 0);
+  assert.equal(existsSync(claudeAppsGatewaySessionFile(gateway.url, configDir)), false);
+});
+
+test("a sign-in that is stored hands back no session", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t, { token: () => [200, { access_token: "tok", expires_in: 3600, refresh_token: "ref", token_type: "Bearer" }] });
+  const start = await startClaudeAppsGatewayLogin({ gatewayUrl: gateway.url }, { configDir });
+
+  const { result, session } = await waitClaudeAppsGatewayLoginSession({ sessionId: start.sessionId, timeoutMs: 5000 });
+
+  assert.equal(result.status, "confirmed");
+  assert.deepEqual(result.models, ["claude-sonnet-4-6"]);
+  assert.equal(session, undefined);
+  assert.equal(readClaudeAppsGatewaySession(gateway.url, configDir)?.accessToken, "tok");
 });
 
 test("cancel drops a pending login", async (t) => {

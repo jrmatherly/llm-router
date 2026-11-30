@@ -15,7 +15,8 @@ export type ClaudeAppsGatewayLoginEvents = {
 export function runClaudeAppsGatewayLogin(
   api: ClaudeAppsGatewayLoginApi,
   gatewayUrl: string,
-  events: ClaudeAppsGatewayLoginEvents
+  events: ClaudeAppsGatewayLoginEvents,
+  options: { inMemory?: boolean } = {}
 ): { cancel: () => void; done: Promise<void> } {
   let canceled = false;
   let sessionId: string | undefined;
@@ -30,7 +31,7 @@ export function runClaudeAppsGatewayLogin(
 
   const done = (async () => {
     try {
-      const start = await api.startClaudeAppsGatewayLogin({ gatewayUrl });
+      const start = await api.startClaudeAppsGatewayLogin({ gatewayUrl, ...options });
       sessionId = start.sessionId;
       if (canceled) {
         releaseSession();

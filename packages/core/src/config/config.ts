@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -12,6 +12,7 @@ import {
   replacePersistedConfigSnapshot
 } from "@llmr/core/config/config-repository";
 import { LEGACY_ACTIVE_CONFIG_FILE, LEGACY_CONFIG_FILE } from "@llmr/core/config/constants";
+import { normalizeClaudeAppsGatewayUrl } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { normalizeCodexProviderAccountConfig } from "@llmr/core/agents/local-providers/codex";
 import { normalizeGrokProviderAccountConfig, normalizeGrokProviderMediaCapabilities } from "@llmr/core/agents/local-providers/grok";
 import { removeOpenCodeProviderAccountConfig } from "@llmr/core/agents/local-providers/opencode";
@@ -46,6 +47,7 @@ import type {
   GatewayProviderCapability,
   GatewayProviderCapabilityProtocol,
   GatewayProviderConfig,
+  ManagedAppsGateway,
   MediaToolsConfig,
   ObservabilityConfig,
   OverviewAccountCardSize,
@@ -443,6 +445,69 @@ export async function saveAppThemePreference(theme: unknown): Promise<AppConfig[
   });
 }
 
+export async function addAppsGateway(draft: unknown): Promise<ManagedAppsGateway[]> {
+  const record = isObject(draft) ? draft : {};
+  const name = typeof record.name === "string" ? record.name.trim() : "";
+  if (!name) {
+    throw new Error("A gateway needs a name.");
+  }
+  const url = normalizeClaudeAppsGatewayUrl(typeof record.url === "string" ? record.url : "");
+  return enqueueAppConfigWrite(async () => {
+    await loadAppConfig();
+    let next: ManagedAppsGateway[] = [];
+    await updatePersistedAppConfig((current) => {
+      const raw = storedAppsGateways(current);
+      if (parseAppsGateways(raw).some((gateway) => gateway.url === url)) {
+        throw new Error("A gateway at this address is already listed.");
+      }
+      const written = [...raw, { id: randomUUID(), mode: "remote", name, url }];
+      next = parseAppsGateways(written);
+      return { ...(isObject(current) ? current : {}), appsGateways: written };
+    });
+    return next;
+  });
+}
+
+export async function removeAppsGateway(id: unknown): Promise<ManagedAppsGateway[]> {
+  return enqueueAppConfigWrite(async () => {
+    await loadAppConfig();
+    let next: ManagedAppsGateway[] = [];
+    await updatePersistedAppConfig((current) => {
+      const written = storedAppsGateways(current).filter((gateway) => !isObject(gateway) || gateway.id !== id);
+      next = parseAppsGateways(written);
+      return { ...(isObject(current) ? current : {}), appsGateways: written };
+    });
+    return next;
+  });
+}
+
+// An entry this version cannot read may come from a newer one, so an add or a remove writes it back as it was.
+function storedAppsGateways(current: unknown): unknown[] {
+  return isObject(current) && Array.isArray(current.appsGateways) ? current.appsGateways : [];
+}
+
+export function parseAppsGateways(value: unknown): ManagedAppsGateway[] {
+  const gateways: ManagedAppsGateway[] = [];
+  for (const item of Array.isArray(value) ? value : []) {
+    if (!isObject(item) || typeof item.id !== "string" || typeof item.name !== "string" || typeof item.url !== "string") {
+      continue;
+    }
+    const id = item.id.trim();
+    const name = item.name.trim();
+    let url: string;
+    try {
+      url = normalizeClaudeAppsGatewayUrl(item.url);
+    } catch {
+      continue;
+    }
+    if (!id || !name || gateways.some((gateway) => gateway.id === id || gateway.url === url)) {
+      continue;
+    }
+    gateways.push({ id, mode: "remote", name, url });
+  }
+  return gateways;
+}
+
 async function saveAppConfigNow(config: AppConfig): Promise<AppConfig> {
   const normalizedConfig = reconcileProfileModelSelections(withSingleEnabledGlobalProfiles(config));
   assertProviderApiKeysAreSafe(normalizedConfig);
@@ -802,7 +867,11 @@ async function writeSanitizedConfig(config: AppConfig): Promise<void> {
     if (current !== undefined && config.configRevision !== appConfigRevision(current)) {
       throw new AppConfigConflictError();
     }
-    return { ...sanitized, theme: isObject(current) && current.theme !== undefined ? current.theme : config.theme };
+    return {
+      ...sanitized,
+      appsGateways: isObject(current) && Array.isArray(current.appsGateways) ? current.appsGateways : config.appsGateways,
+      theme: isObject(current) && current.theme !== undefined ? current.theme : config.theme
+    };
   });
 }
 
@@ -899,6 +968,10 @@ function pickConfig(value: Partial<AppConfig>): LoadedAppConfig {
   const botConfigs = parseBotGatewaySavedConfigs((value as Record<string, unknown>).botConfigs ?? (value as Record<string, unknown>).bot_configs);
   if (botConfigs) {
     config.botConfigs = botConfigs;
+  }
+  const appsGateways = (value as Record<string, unknown>).appsGateways;
+  if (appsGateways !== undefined) {
+    config.appsGateways = parseAppsGateways(appsGateways);
   }
   const contextArchive = parseContextArchive((value as Record<string, unknown>).contextArchive ?? (value as Record<string, unknown>).context_archive);
   if (contextArchive) {

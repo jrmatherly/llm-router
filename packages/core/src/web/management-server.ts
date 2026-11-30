@@ -11,10 +11,12 @@ import { redactWebRpcValue, redactWebSecrets, rejectWebSecretReferences, restore
 import { loadOnboardingFinished, markOnboardingFinished } from "@llmr/core/config/onboarding-state";
 import { scanBotHandoffBluetoothTargets, scanBotHandoffWifiTargets } from "@llmr/core/agents/bot-gateway/handoff-scan-service";
 import { cancelBotGatewayQrLogin, startBotGatewayQrLogin, waitBotGatewayQrLogin } from "@llmr/core/agents/bot-gateway/qr-login-service";
-import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLogin } from "@llmr/core/agents/claude-apps-gateway/device-login-service";
+import { dropAppsGatewayAdminSession, keepAppsGatewayAdminSession, resolveAppsGatewayAdminSession } from "@llmr/core/agents/claude-apps-gateway/admin-sessions";
+import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLoginSession } from "@llmr/core/agents/claude-apps-gateway/device-login-service";
+import { readAppsGatewayIdentity, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
-import { loadAppConfig, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
+import { addAppsGateway, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
 import {
   APP_CONFIG_DB_FILE,
   APP_NAME,
@@ -60,6 +62,9 @@ import type {
   AppInfo,
   AppSaveConfigOptions,
   AppUpdateStatus,
+  AppsGatewayIdentityRequest,
+  AppsGatewaySignOutRequest,
+  AppsGatewayStatusRequest,
   BotGatewayQrLoginCancelRequest,
   BotGatewayQrLoginStartRequest,
   BotGatewayQrLoginWaitRequest,
@@ -336,6 +341,7 @@ const unsupportedUpdateStatus: AppUpdateStatus = {
 };
 
 const rpcHandlers: Record<string, RpcHandler> = {
+  addAppsGateway: (draft) => addAppsGateway(draft),
   applyClaudeAppGateway: async (config?: unknown) => {
     const previousConfig = await loadAppConfig();
     const baseConfig = config ? await saveAppConfig(config as AppConfig) : previousConfig;
@@ -391,6 +397,13 @@ const rpcHandlers: Record<string, RpcHandler> = {
   getAgentAnalysis: (filter) => getAgentAnalysis(filter as AgentAnalysisFilter | undefined),
   getAgentTracePayload: (request) => getAgentTracePayload(request as AgentAnalysisTracePayloadRequest),
   getAppInfo: () => getCliAppInfo(),
+  getAppsGatewayIdentity: async (request) => {
+    const { adminHandle, url } = request as AppsGatewayIdentityRequest;
+    const identity = await readAppsGatewayIdentity(await resolveAppsGatewayAdminSession(adminHandle, url));
+    if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle);
+    return identity;
+  },
+  getAppsGatewayStatus: (request) => readAppsGatewayStatus((request as AppsGatewayStatusRequest).url),
   getConfig: () => loadAppConfig(),
   getGatewayStatus: () => gatewayService.getStatus(),
   getServiceIdentity: (serviceToken) => ({
@@ -486,6 +499,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     await applyProfileIfServiceRunning(config, status);
     return proxyService.getStatus();
   },
+  removeAppsGateway: (id) => removeAppsGateway(id),
   revealProxyCertificate: async () => {
     ensureProxyCertificateAuthority();
     await revealFile(PROXY_CA_CERT_FILE);
@@ -547,6 +561,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     return true;
   },
   setProxyNetworkCaptureEnabled: (enabled) => proxyService.setNetworkCaptureEnabled(Boolean(enabled)),
+  signOutAppsGateway: (request) => ({ signedOut: dropAppsGatewayAdminSession((request as AppsGatewaySignOutRequest).adminHandle) }),
   signOutClaudeAppsGateway: (request) => signOutClaudeAppsGateway(request as ClaudeAppsGatewaySignOutRequest),
   startBotGatewayQrLogin: (request) => startBotGatewayQrLogin(request as BotGatewayQrLoginStartRequest),
   startClaudeAppsGatewayLogin: (request) => startClaudeAppsGatewayLogin(request as ClaudeAppsGatewayLoginStartRequest),
@@ -573,7 +588,10 @@ const rpcHandlers: Record<string, RpcHandler> = {
     throw new Error("Updates are only available in the desktop app.");
   },
   waitBotGatewayQrLogin: (request) => waitBotGatewayQrLogin(request as BotGatewayQrLoginWaitRequest),
-  waitClaudeAppsGatewayLogin: (request) => waitClaudeAppsGatewayLogin(request as ClaudeAppsGatewayLoginWaitRequest)
+  waitClaudeAppsGatewayLogin: async (request) => {
+    const { result, session } = await waitClaudeAppsGatewayLoginSession(request as ClaudeAppsGatewayLoginWaitRequest);
+    return session ? { ...result, adminHandle: keepAppsGatewayAdminSession(session) } : result;
+  }
 };
 
 async function startConfiguredServices(reason: string): Promise<void> {
