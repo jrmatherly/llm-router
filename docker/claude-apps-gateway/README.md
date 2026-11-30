@@ -72,7 +72,14 @@ Since the release that carries the trusted forwarder mark, a request sent to LLM
 - A write made with a read key is HTTP 403 `{"type":"error","error":{"type":"permission_error","message":"requires write:spend_limits"}}`. This was measured by storing the read key marked as read and write.
 - With the write key, a cap was added and removed, and the audit trail showed both under `admin-key:dev`. After the key was cleared, LLM Router's record held no key and its scratch database's `secrets` table had no row.
 - `/managed/settings` answers 401 to a bearer the gateway refuses.
-- Not confirmed: that a cap of zero blocks every request. An organization cap of 0 did not block a load-test `POST /v1/messages` (HTTP 200, the canned reply). Load-test replies cost nothing, so this says nothing about a real upstream.
+- Not confirmed: that a cap of zero blocks every request. An organization cap of 0 did not block a load-test `POST /v1/messages` (HTTP 200, the canned reply). Load-test replies cost nothing, so this says nothing about a real upstream. Corrected by the run below: the 200 came from the group cap, which overrides the organization's.
 - The real home's Claude settings file and LLM Router's config database hashed equal before and after the run.
+
+2026-11-30, a second run, Claude Code 2.1.332, Dex v2.46.1, postgres:16-alpine, load-test mode, a fresh volume and a scratch home, device-flow sign-in by curl as `kilgore@kilgore.trout` (group `authors`). The same `POST /v1/messages` was sent at each step.
+
+- No cap: HTTP 200, the canned reply.
+- An organization cap of 0 for the month: HTTP 429 `{"type":"error","error":{"type":"billing_error","message":"spend limit reached"}}`, and the gateway logged `spend.blocked` with `cause` `over_limit`, `cap_cents` `0` and `source` `organization`. So a zero cap blocks in load-test mode too, with nothing spent.
+- A monthly cap of 50000 cents for the group `authors` added beside it: HTTP 200. The effective limit's source became the group. A more specific cap overrides the organization's zero.
+- The group cap deleted: HTTP 429 again.
 
 The run was at the commit before PR 227's last three, which changed the line the page shows for a refused key. That line was not seen on the harness.
