@@ -66,6 +66,8 @@ Each read in the code at `e6196214`.
 
 With this result, should a plan be written to move the Codex provider token to the command, to leave it as it is, or to move it only for the launches LLM Router makes itself?
 
+**His answer, 2026-11-30 UTC (the evening of 2026-11-29 EST): "Leave it as is".** The recommendation put with the question was the same: the move would not take the key off disk, would leave the two other copies in the same config, and would turn a broken command into a request with no key. No plan is written.
+
 ## The script
 
 Two files in a scratch directory outside the repo. `run.sh <row> <auth|gateway|both> <ok|fail|slow> <shell|desktop> [extra line]` runs one row.
