@@ -208,12 +208,12 @@ test("the key section in the web interface says everyone uses the key", () => {
 
 test("the key section says a read and write key names no person, where the key is offered", () => {
   const write = renderKey({ access: "write" });
-  assert.match(write, /A change made with this key names no person\. The gateway&#x27;s audit trail records it under the key&#x27;s id\./);
+  assert.match(write, /A change made with this key names no person\. The gateway&#x27;s audit trail records it under the id its config gives the key\./);
   assert.doesNotMatch(renderKey({ access: "read" }), /names no person/);
 });
 
 test("the key section says which access fits which key", () => {
-  assert.match(renderKey({}), /Choose Read-only for a key the gateway lets only read\. LLM Router cannot tell the two kinds apart\./);
+  assert.match(renderKey({}), /LLM Router cannot tell a read key from a write key\. Choose Read-only for a key the gateway lets only read\./);
 });
 
 test("served to me lists the models and says when no managed settings are configured", () => {
