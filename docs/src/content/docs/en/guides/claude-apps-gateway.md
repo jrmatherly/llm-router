@@ -31,6 +31,24 @@ With `forward_user_identity: true` the gateway adds `x-claude-gateway-user-email
 
 LLMR drops the three identity headers before the request leaves it, so the provider it routes the request to never sees the developer's e-mail or user id. There is no per-provider opt-in: a LiteLLM instance behind LLMR does not receive `x-litellm-end-user-id`, so its own spend attribution sees only the LLMR credential, and the request log in LLMR is where per-developer usage lives. Usage events keep the id and e-mail for 90 days, whether or not request logs are on. Request logs are local and keep them for as long as they are kept, 7 days by default. Enable **Request logs** under **Settings → Logs & Observability** to see the rows.
 
+## See a gateway's status
+
+Open **Apps gateway** under **Setup**, after **Providers**. Click **Add gateway** and enter a name and the gateway's address: `https://`, or plain `http://` for `localhost`, `127.0.0.1` or `[::1]` only. LLMR keeps the address as its origin, so a path is dropped, and refuses a second gateway at the same address.
+
+Each gateway in the list shows one of three states:
+
+- **Ready**: the gateway answers its health check and its sign-in discovery. The detail shows its version and protocol version.
+- **Not ready**: the address answers, but not as a working gateway. Either it is not a Claude apps gateway, or the gateway says it cannot serve yet, for example because its database is down. The reason shown is the gateway's own words.
+- **Unreachable**: nothing answered at the address. The connection error is shown.
+
+**Check again** reads every listed gateway once more. The page does not poll.
+
+Once a gateway is ready, **Sign in** runs the same device sign-in as the provider panel. The page then shows who you are signed in as, your groups and when the session ends, and an admin line. The gateway decides that line, not LLMR: **Admin: yes** or **Admin: no** is its answer to an admin request made with your sign-in, **This gateway has no admin API.** means its config has no `admin:` block, and the last line means the gateway could not be asked.
+
+In the desktop app the page uses the stored sign-in, the same one providers imported from that gateway use, so signing out there stops those providers until you sign in again.
+
+In the web interface (`llmr serve` or Docker) each browser signs in as its own person, for the length of its tab. That sign-in is apart from the one provider traffic uses, is kept in the server's memory and is never written to disk. It ends after an hour without use, after eight hours, or when LLM Router restarts. Signing out there forgets the sign-in in LLM Router and revokes nothing: the gateway has no revocation, so its token stays valid until it expires.
+
 ## Claude Code profiles on a gateway-pinned machine
 
 A machine whose managed settings set `forceLoginMethod: "gateway"` or `allowedProviders: ["gateway"]` runs Claude Code against the gateway only; a session that authenticates with an API key or `apiKeyHelper` exits at startup. LLMR's Claude Code profile apply writes exactly that kind of authentication (an API key or `apiKeyHelper`), so before writing it reads the per-OS managed settings (`/Library/Application Support/ClaudeCode/managed-settings.json` on macOS, `/etc/claude-code/managed-settings.json` on Linux and WSL, `%ProgramFiles%\ClaudeCode\managed-settings.json` on Windows, plus `managed-settings.d/*.json` beside each) and the profile's own settings file. When either pins the machine, the apply is refused with:
