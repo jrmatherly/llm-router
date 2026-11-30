@@ -7384,6 +7384,29 @@ test("a restore of a Codex profile file the user changed keeps a copy of a provi
   }
 });
 
+test("a Codex profile file nobody edited comes back byte for byte after the profile's model changed while it was on", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const own = "model = \"gpt-mine\"\nsandbox_mode = \"read-only\"\n";
+  const releases = {
+    button: () => recoverGlobalAgentProfile("default-codex"),
+    quit: (config) => restoreGlobalProfileConfigsOnExit(config.profile.profiles)
+  };
+  for (const [name, release] of Object.entries(releases)) {
+    await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir, config }) => {
+      const profileFile = path.join(codexDir, "llm-router.config.toml");
+      await applySecondCodexModel(config);
+      await replacePersistedAppConfig(config);
+      assert.doesNotMatch(readFileSync(profileFile, "utf8"), /gpt-mine/, name);
+      await release(config);
+      assert.equal(readFileSync(profileFile, "utf8"), own, name);
+      assert.deepEqual(safetyCopies(profileFile), [], name);
+      assert.deepEqual(readdirSync(codexDir), ["llm-router.config.toml"], name);
+    }, ({ codexDir }) => {
+      mkdirSync(codexDir, { recursive: true });
+      writeFileSync(path.join(codexDir, "llm-router.config.toml"), own);
+    }, { parseAfter: false });
+  }
+});
+
 test("restoring a Codex profile leaves the side files another enabled Codex profile in the same directory uses", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   const cases = {
     "enabled, same directory": { configFile: "~/.codex/second.toml", enabled: true, recover: "second-codex", kept: true },

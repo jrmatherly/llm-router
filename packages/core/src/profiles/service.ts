@@ -3579,7 +3579,11 @@ function keepUsersCodexProfileLines(configFile: string, profileFile: string, pro
   if (existsSync(originalFile)) {
     const original = readFileSync(originalFile, "utf8");
     // Compared with what an apply writes from the original, which drops lines such as its `model_provider`, so an untouched file gets the original back whole.
-    if (kept === usersContent(buildSeparateCodexProfileToml(original, { model: "", providerId, showAllSessions: false }))) {
+    // An apply whose model differs from the one before it replaces the user's `model` line, and the original holds no record of the one before, so where the live `model` line is LLMR's the original's goes too.
+    const configuredModel = managedConfiguredModel(current);
+    const modelIsLlmrs = scanTomlStatements(current).some(({ key, table, value }) => table === "" && key === "model" && value === configuredModel);
+    const source = modelIsLlmrs ? removeRootTomlKeys(original, ["model"]) : original;
+    if (kept === usersContent(buildSeparateCodexProfileToml(source, { model: "", providerId, showAllSessions: false }))) {
       return { stayed: false };
     }
     // Changed while the profile was on, so nothing older is written over the user's lines, and a setting only the original had goes to a copy.
