@@ -107,3 +107,41 @@ test("gateway pipeline preserves response retrieval query parameters and encoded
     globalThis.fetch = originalFetch;
   }
 });
+
+test("the pipeline sends nothing for a path that resolves to another host, live or replayed from an archive", async () => {
+  const config = createDefaultAppConfig();
+  config.observability.requestLogs = false;
+  config.contextArchive.enabled = false;
+  const pipeline = new GatewayRequestPipeline({
+    getBrowserWebSearchMcpIntegration: () => undefined,
+    getConfig: () => config,
+    getCoreAuthToken: () => "test-core-token",
+    getPlugin: () => ({}),
+    getStatus: () => ({ coreEndpoint: "http://127.0.0.1:3457", endpoint: "http://127.0.0.1:3456" })
+  });
+  const originalFetch = globalThis.fetch;
+  const forwardedUrls = [];
+  globalThis.fetch = async (url) => {
+    forwardedUrls.push(String(url));
+    return new Response(null, { status: 204 });
+  };
+
+  try {
+    const path = "//127.0.0.1:9/v1/responses/resp-test";
+    const request = Readable.from([]);
+    request.method = "GET";
+    request.url = `/.${path}`;
+    request.headers = {};
+    const response = new Writable({ write(_chunk, _encoding, done) { done(); } });
+    response.writeHead = () => response;
+    await assert.rejects(pipeline.proxyRequest(request, response, path), /names a host other than LLMR's gateway/);
+    await assert.rejects(pipeline.replayContextArchive({
+      body: Buffer.from("{}"),
+      signal: new AbortController().signal,
+      snapshot: { archiveId: "archive-test", method: "POST", path, replayHeaders: {}, route: { routedModel: "Provider/model" } }
+    }), /names a host other than LLMR's gateway/);
+    assert.deepEqual(forwardedUrls, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

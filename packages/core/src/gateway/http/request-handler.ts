@@ -68,6 +68,11 @@ export class GatewayHttpRequestHandler {
 
       const requestUrl = new URL(request.url ?? "/", this.status.endpoint || "http://127.0.0.1");
       const path = requestUrl.pathname;
+      // A path that starts with two slashes resolves against the core endpoint as another host.
+      if (path.startsWith("//")) {
+        sendJson(response, 404, { error: { message: "Route not found." } });
+        return;
+      }
       if (path === billingUsageSyncPath) {
         await this.handleBillingUsageSync(request, response);
         return;
