@@ -222,7 +222,7 @@ What the project's practice implies (read (research), from the tag and commit hi
 
 ### Side findings
 
-**F-6.** After a restore the user's file was `{"theme":"dark","env":{}}` where it had been `{"theme":"dark"}` (ran (research)). `docs/superpowers/plans/2026-11-22-backlog-restore.md`, Task 3, already has the test `a restore leaves no empty env in a file that had none` and the change to `stripManagedClaudeCodeSettingsContent`. It needs no second task.
+**F-6.** After a restore the user's file was `{"theme":"dark","env":{}}` where it had been `{"theme":"dark"}` (ran (research)). `docs/superpowers/plans/completed/2026-11-22-backlog-restore.md`, Task 3, already has the test `a restore leaves no empty env in a file that had none` and the change to `stripManagedClaudeCodeSettingsContent`. It needs no second task.
 
 **F-7.** For a shared-home profile, apply sets every managed model key it left unset to `""`, so the user's own value under `--settings` is cancelled (`service.ts:583-588`, read). With FU-1 a Claude-login profile can have an empty default, so `ANTHROPIC_MODEL` is then `""` in that file. Whether Claude Code treats an empty value as unset is not known. The file content was run. A shared-home apply with an empty default writes `"ANTHROPIC_MODEL": ""`, and a system-default apply writes no such key (ran (review)). A shared-home profile has always written the alias keys as `""` the same way, with no recorded breakage, which settles nothing for `ANTHROPIC_MODEL` (inferred). The question is about the Claude Code binary alone, so it can be settled without LLM Router, as probe P8 in the plan's "Release order". The docs sentence that promises Claude Code's own default waits on it.
 

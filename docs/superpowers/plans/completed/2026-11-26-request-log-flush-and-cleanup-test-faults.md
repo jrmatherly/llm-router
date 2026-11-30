@@ -18,7 +18,7 @@
 
 **Tech Stack:** TypeScript, `node:test` with `node:assert/strict`, `better-sqlite3`.
 
-**Where this sits.** Outside the batches of [`2026-11-25-delivery-order.md`](../2026-11-25-delivery-order.md), on the owner's word of 2026-11-25, before batch 7. It closes that file's finding "A request log `flush()` throws when its checkpoint takes over the caller's budget" and the Windows cleanup failure recorded beside PR 164. The third fault of that day, two backups in one millisecond sharing a file name, is row S-15 and stays in batch 7.
+**Where this sits.** Outside the batches of [`2026-11-25-delivery-order.md`](2026-11-25-delivery-order.md), on the owner's word of 2026-11-25, before batch 7. It closes that file's finding "A request log `flush()` throws when its checkpoint takes over the caller's budget" and the Windows cleanup failure recorded beside PR 164. The third fault of that day, two backups in one millisecond sharing a file name, is row S-15 and stays in batch 7.
 
 ## Evidence
 

@@ -1,10 +1,10 @@
 # Backlog: Logs, Usage Timing, Retention and Layout Implementation Plan
 
-> **Built, 2026-11-27.** Tasks 1 and 2 merged as PR 172 (`1191300a`) and Tasks 3 and 4 as PR 173 (`566f71aa`). Where the build corrected this text, and what its reviews left open, is in [`2026-11-25-delivery-order.md`](../2026-11-25-delivery-order.md) under "Before a batch is built" and "Findings with no task". The task text below is as it was before the build.
+> **Built, 2026-11-27.** Tasks 1 and 2 merged as PR 172 (`1191300a`) and Tasks 3 and 4 as PR 173 (`566f71aa`). Where the build corrected this text, and what its reviews left open, is in [`2026-11-25-delivery-order.md`](2026-11-25-delivery-order.md) under "Before a batch is built" and "Findings with no task". The task text below is as it was before the build.
 
 > **Status, 2026-11-24: fix round done, changed text not yet audited.** Every Blocker and Correction of the 2026-11-22 audit (outside the repo) was checked against `main` `c491eb48`, after PRs 146 to 155. Both Blockers and all nine Corrections hold. C5 needed only a label, since its test pins today's behaviour. The task text below is corrected for each, and for the drift this round found. Run this round: the core unit and integration files these tasks change (135 tests, all pass), the wire file with the gateway entry (12 pass), and one throwaway test of a retention write under a held lock, since deleted. Not run: any step's new test, the browser checks, and the fix-round text itself. The delivery index wants this text audited once on another model before batch 11 is built.
 
-> **Delivery, 2026-11-25.** [`2026-11-25-delivery-order.md`](../2026-11-25-delivery-order.md) groups this plan's unbuilt tasks into batches with other plans' tasks and sets the order. It overrides this plan's lines on branches, on one PR per task, and on waiting for a VM check: the owner's VM pass comes once, at the end.
+> **Delivery, 2026-11-25.** [`2026-11-25-delivery-order.md`](2026-11-25-delivery-order.md) groups this plan's unbuilt tasks into batches with other plans' tasks and sets the order. It overrides this plan's lines on branches, on one PR per task, and on waiting for a VM check: the owner's VM pass comes once, at the end.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

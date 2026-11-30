@@ -2,7 +2,7 @@
 
 > **Status, 2026-11-28: built in full. Tasks 1 to 4 merged as PR 160 (`922626dc`) and Task 5 as part of batch 16, PR 174 (`1768107e`). Task 4 Step 6 items 3 to 5 were not run and are OFF-1 in the VM checklist. The checkboxes below were not kept. The status as written on 2026-11-25 follows.** The plan was written and audited once on another model with its three blockers and nine corrections applied. Building each PR needs the owner's word, as does each merge.
 
-> **Delivery.** [`2026-11-25-delivery-order.md`](../2026-11-25-delivery-order.md) lists Tasks 1 to 4 as its batch 17 and Task 5 as the last commit of its batch 16. "Where this fits" below repeats that. Where that file and this one disagree on order or branch, that file is right.
+> **Delivery.** [`2026-11-25-delivery-order.md`](2026-11-25-delivery-order.md) lists Tasks 1 to 4 as its batch 17 and Task 5 as the last commit of its batch 16. "Where this fits" below repeats that. Where that file and this one disagree on order or branch, that file is right.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

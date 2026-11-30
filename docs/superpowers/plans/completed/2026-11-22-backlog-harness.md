@@ -1,5 +1,7 @@
 # Backlog: Test Harness, CI and the Gateway Fork Implementation Plan
 
+> **Status, 2026-11-29: moved to `completed/` on the owner's word of that day.** His words, as the lead recorded them: "Unless there is additional coding work to be done, documentation updates, or VM pass/verification that has not been captured/tracked elsewhere, do not hold the files from moving to completed." **Done:** Tasks 1, 2 and 3 merged as PR 158 (`033c1281`), Task 4 as PR 159 (`1b09fc2d`) and Task 6 as the last commit of PR 176 (`d92548df`). Task 5 Steps 1 to 5 are fork commit `d35913c`. It is on the fork's remote as the branch `fastify-log-controller` since 2026-11-28, and the branch `refusal-reason` (`6a35311`) is built on it (run, `git ls-remote origin` in `~/dev/llmr-gateway`, 2026-11-29). No step box below is ticked: the headings say what is built. **The line below is stale where it says Tasks 4, 5 and 6 still owe their text audit.** No text audit of the three is recorded. Task 4 was built and reviewed in its PR, Task 6 was built from text that was not audited (the delivery index, batch 13b's record), and Task 5 Steps 1 to 5 were built on 2026-11-27. **Left, and where each is tracked now:** Task 5 Step 6, the fork's merge, release commit and `llmr.5` tag, is Task D2.2 Steps 8 and 9 of [`2026-11-28-post-research-program.md`](../2026-11-28-post-research-program.md), behind GATEs D-4 and D-5, neither answered. Task 5 Step 7, the pin bump, is PR D3 of that plan. Both are row F-GATEWAY-1 of [`2026-11-27-open-findings.md`](../2026-11-27-open-findings.md). H-7, the owner's Claude Desktop check, is VM-24 of [`../research/2026-11-27-vm-pass-9.1.0-checklist.md`](../../research/2026-11-27-vm-pass-9.1.0-checklist.md). The two questions under "Open with the owner" are answered, each with a note there. Nothing else of this plan is open.
+
 > **Status, 2026-11-25 (UTC): Tasks 1, 2 and 3 audited on another model at `main` `fddb278a` and corrected; Tasks 4, 5 and 6 still owe their text audit.** The audit built Tasks 1 and 2 in a throwaway worktree and ran every suite (3 Blockers, 4 Corrections), and built Task 3 with the stripper plan's Task 1 (no Blocker, 5 Corrections across the two). The session reproduced two Blockers itself before changing the text: `process.argv[1]` is missing in an `-e` child, and a worker given an `env` object is guarded without the runner. The third narrowed Task 1's title. The audits are outside the repo, `private/audits/2026-11-25-audit-batch3-*.md`. What follows is the fix round's status, which the audit did not change. Every Blocker and Correction of the 2026-11-22 audit was checked against `main` at `c491eb48` and the fork at `4d902e6` (`v1.0.22-llmr.4`), and the task text below is corrected for each one that holds. A throwaway copy of Task 2's guard ran under every package suite and the architecture suite (run, all green, 29 refusals). The connections it found are listed under Task 2, Step 7. Not verified in this round: anything on a Windows or Intel Mac runner, `smol-toml` against LLM Router's Codex output, the fork's vitest suite, and the corrected text as a whole. The delivery index asks for one audit of the changed text on another model before batch 3 is built.
 
 > **Delivery, 2026-11-25.** [`2026-11-25-delivery-order.md`](2026-11-25-delivery-order.md) groups this plan's unbuilt tasks into batches with other plans' tasks and sets the order. It overrides this plan's lines on branches, on one PR per task, and on waiting for a VM check: the owner's VM pass comes once, at the end.
@@ -12,7 +14,7 @@
 
 **Tech Stack:** Node 24, `node:test` with `node:assert/strict`, esbuild test bundles (`build/test.mjs`), GitHub Actions, `smol-toml` 1.9.1 (dev only), Fastify 5 and vitest in the fork.
 
-**Spec:** [`docs/superpowers/research/2026-11-22-open-items-validation.md`](../research/2026-11-22-open-items-validation.md). Row ids H-1 to H-6 come from its "H. Test harness, CI and the fork" table. Read each row a task names before you start the task.
+**Spec:** [`docs/superpowers/research/2026-11-22-open-items-validation.md`](../../research/2026-11-22-open-items-validation.md). Row ids H-1 to H-6 come from its "H. Test harness, CI and the fork" table. Read each row a task names before you start the task.
 
 **Evidence status.** Written 2026-11-22 against `main` at `eb84a3ba` and the fork at `26e74df` (`v1.0.22-llmr.3`). Every path, symbol and line named below was read in the code that day. Three things were run for this plan, in a scratch folder, on Node 24.22.3 and Electron 45.3.3:
 
@@ -77,7 +79,7 @@ Each line names a condition no row's own test covers. The test that pins it sits
 | H-5 | Task 4 |
 | H-6 | Task 5 |
 
-H-7 has no task. It waits for the owner's Claude Desktop check.
+H-7 has no task. It waits for the owner's Claude Desktop check. *Since: it is VM-24 of the VM checklist, [`../research/2026-11-27-vm-pass-9.1.0-checklist.md`](../../research/2026-11-27-vm-pass-9.1.0-checklist.md). Not run.*
 
 ## Order
 
@@ -94,7 +96,7 @@ Tasks 3, 4 and 5 do not depend on each other.
 
 ---
 
-### Task 1: Remove the temporary home a test run makes (H-1, H-2)
+### Task 1: Remove the temporary home a test run makes (H-1, H-2). Built, PR 158
 
 **Merged, 2026-11-25: PR 158, `033c1281`, batch 3.** Two additions from its review. `isolateTestHome` also deletes `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lowercase forms, because a proxy on loopback carried a test's request outside (run by a reviewer). A home that cannot be removed is reported with `console.warn`, in the direct run and in the runner.
 
@@ -151,7 +153,7 @@ Add `existsSync` and `readdirSync` to the file's `node:fs` import. The run fails
 
 ---
 
-### Task 2: Refuse and report every connection a test makes to an outside host (H-3, first step)
+### Task 2: Refuse and report every connection a test makes to an outside host (H-3, first step). Built, PR 158
 
 **Merged, 2026-11-25: PR 158, `033c1281`, batch 3.** Changes from its review. The `127.` and `::ffff:127.` forms count as loopback only for an IP literal, since `127.evil.example` passed the guard and went to DNS (run). A refusal that cannot be logged is written to stderr with the error's code. Four gateway wire tests that started their child with a bare env now pass `NODE_OPTIONS`, `LLMR_TEST_NETWORK_LOG` and `LLMR_TEST_FILE` to it. The runner's printed report has a test that runs the real runner on a planted file in a temporary root, with `NODE_TEST_CONTEXT` removed so the nested `node --test` runs. `refusalReport(lines)` builds the sentence for both callers. The PR's CI run refused 1 connection in cli and 19 in core. Not run on Windows: that runner test symlinks `node_modules`.
 
@@ -238,7 +240,7 @@ Today seven or eight core test files and one CLI test's child process connect to
 
 ---
 
-### Task 3: Parse the Codex files the profile tests write with a real TOML parser (H-4, B-4)
+### Task 3: Parse the Codex files the profile tests write with a real TOML parser (H-4, B-4). Built, PR 158
 
 **Merged, 2026-11-25: PR 158, `033c1281`, batch 3.** Built as written. The helper's import in `profile-service.test.mjs` sits after the `@llmr/...` aliases.
 
@@ -316,7 +318,7 @@ The existing test in that file, "every package a workspace's source imports is d
 
 ---
 
-### Task 4: Run the package suites on Windows and an Intel Mac (H-5, B-6)
+### Task 4: Run the package suites on Windows and an Intel Mac (H-5, B-6). Built, PR 159
 
 Today every test runs on `ubuntu-26.04` only, and the release builds for Windows and both Macs with no test on any of them. After this task each push and pull request also runs the four package suites on `windows-2025` and `macos-26-intel`, the two runner labels `release.yml` already builds on.
 
@@ -390,7 +392,7 @@ Its steps are the `test` job's checkout, Node setup and `npm ci` steps, copied w
 
 ---
 
-### Task 5: Turn request logging off through a `LogController` in the gateway fork (H-6)
+### Task 5: Turn request logging off through a `LogController` in the gateway fork (H-6). Steps 1 to 5 built as fork commit `d35913c`. Steps 6 and 7 wait on GATEs D-4 and D-5 of the program plan
 
 Today the fork sets Fastify's top-level `disableRequestLogging` (`src/index.ts:73`, read at `4d902e6`, the `v1.0.22-llmr.4` release, which did not change it), so every gateway start under LLM Router's Fastify 5.12.7 emits the FSTDEP023 warning, and the option is gone in Fastify 6 (X-14). After this task the fork passes the same switch through a `LogController`, and a start prints no deprecation warning. LLM Router keeps the gateway child's stderr in memory (`gatewayChildOutput` in `supervisor.ts`) and shows it only when the child fails, so a user sees the warning today only inside a gateway failure message.
 
@@ -423,13 +425,13 @@ Run: `npx vitest run src/index.test.ts`. Expected: the case FAILS on `FSTDEP023`
 
 - [ ] **Step 5: Run the fork's checks and commit.** `npm run typecheck && npm run typecheck:all && npx vitest run && npm run build`. Expected: all pass, the same count as Step 1. Commit on the branch: `fix(gateway): turn request logging off through a LogController`. The body says that Fastify 6 removes the top-level option, that the `fastify` range is now `^5.10.0` because earlier versions do not export `LogController`, and that `pnpm-lock.yaml` is removed and why.
 
-- [ ] **Step 6: GATE. The owner's word (V-10), then release.** Nothing in this step runs before the owner says so, and the owner also answers question 2 under "Open with the owner" (release now, or with the next fork release). On the word: merge the branch into `llmr`, set the version with `npm version 1.0.22-llmr.5 --no-git-tag-version`, commit `chore: release 1.0.22-llmr.5` as `4d902e6` did for `.4`, push, then `git tag -m v1.0.22-llmr.5 v1.0.22-llmr.5 && git push origin v1.0.22-llmr.5`. The fork's release workflow refuses a tag that does not match `package.json`. The full recipe, the `gh run watch` note and the asset check are in [`completed/2026-11-18-gateway-fork.md`](completed/2026-11-18-gateway-fork.md), Task 1 Step 7 and Task 3 Step 6. If the owner chooses to wait, this task ends here with the branch pushed nowhere, and the next fork release carries the commit and this plan's Step 7.
+- [ ] **Step 6: GATE. The owner's word (V-10), then release.** Nothing in this step runs before the owner says so, and the owner also answers question 2 under "Open with the owner" (release now, or with the next fork release). On the word: merge the branch into `llmr`, set the version with `npm version 1.0.22-llmr.5 --no-git-tag-version`, commit `chore: release 1.0.22-llmr.5` as `4d902e6` did for `.4`, push, then `git tag -m v1.0.22-llmr.5 v1.0.22-llmr.5 && git push origin v1.0.22-llmr.5`. The fork's release workflow refuses a tag that does not match `package.json`. The full recipe, the `gh run watch` note and the asset check are in [`completed/2026-11-18-gateway-fork.md`](2026-11-18-gateway-fork.md), Task 1 Step 7 and Task 3 Step 6. If the owner chooses to wait, this task ends here with the branch pushed nowhere, and the next fork release carries the commit and this plan's Step 7.
 
 - [ ] **Step 7: Bump LLM Router.** On a branch from `main`: change `v1.0.22-llmr.4` and `1.0.22-llmr.4` to `.5` in the gateway URL in `packages/core/package.json` and `packages/cli/package.json`, then `npm install`. Expected: `git diff --stat` shows the two manifests and `package-lock.json`, and the lock still resolves one `node_modules/fastify` at 5.10.0 or later. Run `npm run typecheck`, `npm run lint`, `npm run test:architecture` (its `gateway-dependency.test.mjs` checks the URL, the version and the `sha512`), and `npm run test:core` with `LLMR_TEST_GATEWAY_ENTRY` set, so the wire files run against the new build. There is no new LLM Router test. The child's stderr is not reachable from a test without a product change, and the fork's test is the proof. Commit: `fix(gateway): move to gateway 1.0.22-llmr.5, which starts without the Fastify deprecation warning`
 
 ---
 
-### Task 6: Fail a test run that tried to reach an outside host (H-3, second step)
+### Task 6: Fail a test run that tried to reach an outside host (H-3, second step). Built, PR 176
 
 After Task 2 a connection to an outside host is refused and printed, and the run still passes, because the code that fetches a catalog catches the error. After this task such a run fails, so a new test that depends on an outside host cannot merge.
 
@@ -477,11 +479,15 @@ After Task 2 a connection to an outside host is refused and printed, and the run
 
    Recommendation: (a) when the fault loses or corrupts a user's file on that platform, (b) otherwise. Separately, the two new checks are not added to the ruleset's required list by this plan. Say so if they should be, once they have been green for a while.
 
+   *Since: answered. PR 159 merged on 2026-11-25 with the Windows entry allowed to fail, on the owner's review line for that PR (the delivery index, question 12), which is option (b). PRs 161 and 162 then fixed the Windows faults. Both platform jobs are required checks now: the Intel Mac since 2026-11-28 on his answer of that day (the remediation plan, Task 8's row), and Windows since 2026-11-29 (GATE G-4 of the program plan). `.github/workflows/test.yml` holds no `continue-on-error` (run, `grep`, 2026-11-29).*
+
 2. **When the fork commit is released (Task 5, Step 6).** Task 5 Steps 1 to 5 do not wait. Steps 6 and 7 do.
    - (a) Release `v1.0.22-llmr.5` with this commit alone, then bump LLM Router.
    - (b) Hold the branch and let the next fork release carry it with the fork items that already wait in the private plan.
 
    Recommendation: (b). The warning reaches a user only inside a gateway failure message, and Fastify 6 has no release date (X-14), so nothing is lost by waiting, and one release costs one owner gate instead of two. Since this plan was written, `v1.0.22-llmr.4` shipped without this commit (read), and no plan under `docs/superpowers/plans/` schedules another fork release (read, grep for `llmr.5`). So (b) holds the branch until a fork release has another reason, which may be a long time. Choose (a) if that wait is not wanted.
+
+   *Since: answered on 2026-11-28, as (b). GATE G-3 of the program plan: `llmr.5` is tagged with PR D2, the fork change for F-LOGS-1, in the release after 9.2.0. The branch was pushed with no tag the same day, on his word (the remediation plan, Task 10's row). The merge and the tag are GATEs D-4 and D-5.*
 
 ## Self-review
 

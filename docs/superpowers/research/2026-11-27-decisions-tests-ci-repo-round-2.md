@@ -1,6 +1,6 @@
 # Decisions on tests, CI and repository settings, round two
 
-Second round for group D of [`../plans/2026-11-27-finish-and-release.md`](../plans/2026-11-27-finish-and-release.md). It re-measures what [round one](2026-11-27-decisions-tests-ci-repo.md) rests on and closes what it left open. Run on 2026-11-27 at `v9.1.0` (`6596e807`) and at `1191300a`, in throwaway worktrees since removed. Nothing in the product, the workflows or the GitHub settings was changed. Every claim is labelled run, read or inferred.
+Second round for group D of [`../plans/completed/2026-11-27-finish-and-release.md`](../plans/completed/2026-11-27-finish-and-release.md). It re-measures what [round one](2026-11-27-decisions-tests-ci-repo.md) rests on and closes what it left open. Run on 2026-11-27 at `v9.1.0` (`6596e807`) and at `1191300a`, in throwaway worktrees since removed. Nothing in the product, the workflows or the GitHub settings was changed. Every claim is labelled run, read or inferred.
 
 Evidence, outside git, is in `private/research/2026-11-27-decisions-round-2/tests-ci-repo/`: the CI script and its output (`ci-failures.mjs`, `ci-job-attempts.json`, every failed job log), the two preloads (`sync-lag-preload.cjs`, `fs-lag-preload.cjs`), the loop runner (`loop.sh`), two patches, the ruleset JSON and both updater configs.
 

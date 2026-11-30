@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Delivery, 2026-11-25.** [`2026-11-25-delivery-order.md`](../2026-11-25-delivery-order.md) groups this plan's unbuilt tasks into batches with other plans' tasks and sets the order. It overrides this plan's lines on branches, on one PR per task, and on waiting for a VM check: the owner's VM pass comes once, at the end.
+> **Delivery, 2026-11-25.** [`2026-11-25-delivery-order.md`](2026-11-25-delivery-order.md) groups this plan's unbuilt tasks into batches with other plans' tasks and sets the order. It overrides this plan's lines on branches, on one PR per task, and on waiting for a VM check: the owner's VM pass comes once, at the end.
 
 **Goal:** A person who turns on "Sign in with my Claude login" gets a form, a provider dialog, model pickers, a saved config and an upgrade note that all say what PR 146 does, before that change is released.
 
@@ -75,7 +75,7 @@ Each line is a condition no single task's own test covers alone. The test that p
 
 ## Conflicts with other plans
 
-`docs/superpowers/plans/2026-11-22-backlog-restore.md` is a draft with unchecked audit Blockers. Nothing here relies on it, and this plan edits none of it.
+`docs/superpowers/plans/completed/2026-11-22-backlog-restore.md` is a draft with unchecked audit Blockers. Nothing here relies on it, and this plan edits none of it.
 
 - **Its Task 3** changes what `isManagedClaudeCodeSettingsContent` calls managed, which Task 7, Step 1 here depends on. Whichever merges second, its builder runs Task 7, Step 1 and Step 5 again on the merged code and reports any result that changed before adjusting a test.
 - **Its Tasks 4 and 6** edit `backup-files.ts` and the type `RestoreManagedContentMatchers` beside the edits of Task 7 here. The edits do not overlap. The second builder keeps both and rebases.

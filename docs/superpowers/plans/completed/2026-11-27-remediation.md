@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Status, 2026-11-29: moved to `completed/` on the owner's word of that day.** His words, as the lead recorded them: "Unless there is additional coding work to be done, documentation updates, or VM pass/verification that has not been captured/tracked elsewhere, do not hold the files from moving to completed." **"Not built" in the line below is stale.** Done: Tasks 5 and 7 merged as PR 182 (`05ce1d74`), Task 3 as PR 183 (`4b6bccb6`), Task 4 as PR 184 (`0c9f6068`), Task 1 as PR 185 (`47f258ef`), Task 2 as PR 186 (`7eeace42`), Tasks 12 to 15 and Task 8 Step 1 as PR 195 (`89d4135c`), Task 16 as `348dda7c`, Tasks 24 to 27 as PR 197 (`928277ff`) and Tasks 18 to 23 as PR 198 (`e3ddc8c4`). Tasks 11, 17 and 28 are docs on `main`. Task 6 was removed by the audit. Task 9 is superseded: the owner chose Renovate, PR 187 (`07b165ef`). Task 8 Steps 2 and 3 are done: both platform jobs are required checks (GATE G-4, 2026-11-29). The boxes of Tasks 8, 10 Step 1 and 18 to 28 were ticked today on those merges and records, as Tasks 1 to 17 were. No step was checked one by one. **Left, and where each is tracked now:** everything merged after `v9.1.0` is unreleased, and the release of 9.2.0 is PR B1 of [`2026-11-28-post-research-program.md`](../2026-11-28-post-research-program.md), behind GATE B-1, open. Task 10 Step 2, the fork's release as `llmr.5` and the pin bump, is Task D2.2 Steps 8 and 9 and PR D3 of that plan, behind GATEs D-4 and D-5. Task 23 Step 6, the read of issue 188 after Renovate's next run, is Task A1.1 Step 9 of that plan. The four boxes of "When the VM pass has run" are copied into PR B3 of that plan. Under "Not in this plan", the three ZCode findings are F-RESTORE-47 to F-RESTORE-49 of [`2026-11-27-open-findings.md`](../2026-11-27-open-findings.md), the provider-name strip is F-PRICE-59, and Task 9's install-script gap is F-TEST-79, all rows since today. F-LOGS-1's fork change is PR D2 and F-LABEL-5 is a row.
+
 > **Status, 2026-11-27: written, audited by building, not built.** An audit on another model built Tasks 1 to 7 from this text alone, without the prototypes: 1 Blocker, 19 Corrections, 3 design findings and 4 gaps, all applied below. With every task built, typecheck and lint pass, the architecture suite is 218 of 218, the core suite with the gateway entry is 2,537 passed and 16 skipped, and the UI suite 337 of 337 (its run). It ran 13 mutants: 9 killed and 4 survivors, three of which now have a test here. The audit removed one task: the fault Task 6 fixed was already gone. The text its corrections changed was not built again. Its build and tests are outside the repo in `private/audits/2026-11-27-audit-remediation-plan/`. What follows is the status as first written.
 
 > **Reviewed against the code, 2026-11-27, by the lead.** Every file, symbol, test name, helper and line reference the tasks name was checked at `main` (`2636b447`), and the tests' expected values against the audit's patches. Nothing was built or run. Five changes: Task 4 Step 1 counted three `gw` assertions where the audit's patch changes four; Task 2 Step 4 now makes its check inside the function's `try`, on the text already read; Task 1 gains a docs step and a stale assertion message to reword; Task 2 names what its tests do not cover; and "Order" carries the three points of the build method it had left out. Task 2 Step 4's placement and Task 1 Step 7c were not built.
@@ -18,7 +20,7 @@
 
 **Spec:** This plan argues from these, and an executor reads the first two.
 - [`2026-11-27-finish-and-release.md`](2026-11-27-finish-and-release.md), section "Open with the owner" and its "Round two" table. Where the two rounds disagree, round two is right.
-- [`2026-11-27-open-findings.md`](2026-11-27-open-findings.md), the register. Every `F-...` id below is a row of its tables, except F-PRICE-36, which is a bullet under "The owner's answers".
+- [`2026-11-27-open-findings.md`](../2026-11-27-open-findings.md), the register. Every `F-...` id below is a row of its tables, except F-PRICE-36, which is a bullet under "The owner's answers".
 - The round two notes under `../research/2026-11-27-decisions-*-round-2.md`, one per area.
 - [`2026-11-25-delivery-order.md`](2026-11-25-delivery-order.md), decisions 1 to 9, which bind this plan.
 
@@ -47,7 +49,7 @@ No task starts before the owner answers its row. A row he answers with "no" take
 | 3 | F-UI-1 | A saved local login shows grey until checked, green on a pass, amber on a failure | yes, 2026-11-27. **Merged, PR 183, `4b6bccb6`** |
 | 4 | F-LABEL-1 | A request is named by its key in both layouts | yes, 2026-11-27. **Merged, PR 184, `0c9f6068`** |
 | 5, 7 | F-TEST-13, F-TEST-1 | Fix one test fault and prove route scripts run side by side | yes, 2026-11-27. **Merged, PR 182, `05ce1d74`** |
-| 8 | F-TEST-3 | Make the Windows and Intel Mac jobs required checks | open. Task 5 is merged. Windows passed on the merge commit and failed on the next commit of `main` in another test (F-TEST-34), which put the count of three at zero. Since then the Windows and Intel Mac jobs passed on six runs of `main` in a row, each on its first attempt, from `46087588250` to `46092022296` (read, 2026-11-27), so the count is met. F-TEST-34 and F-TEST-35 still have no known cause. Checked 2026-11-28: nothing of this task is built. The ruleset lists three checks and the name-pinning test of Step 1 does not exist **Measured 2026-11-28, over 377 run attempts with only first attempts counted:** since 2026-11-26 03:00 UTC Windows failed 6 of 143, the Intel Mac 2 of 141 and the required Linux job 4 of 144. A count of three clean runs proves nothing at these rates: at 4.2% it happens by chance 88 times in 100. **His answer, 2026-11-28: the Intel Mac now, Windows later.** Done the same day: the ruleset `main: tests must pass` requires `🧪 Unit (Intel Mac)` as its fourth check, pinned to the GitHub Actions app, read back from `rules/branches/main` at 15:04 UTC. Step 1's test rides the branch of Tasks 12 to 15. Windows waits until Tasks 13 and 15 have merged and its rate is measured again |
+| 8 | F-TEST-3 | Make the Windows and Intel Mac jobs required checks | open. Task 5 is merged. Windows passed on the merge commit and failed on the next commit of `main` in another test (F-TEST-34), which put the count of three at zero. Since then the Windows and Intel Mac jobs passed on six runs of `main` in a row, each on its first attempt, from `46087588250` to `46092022296` (read, 2026-11-27), so the count is met. F-TEST-34 and F-TEST-35 still have no known cause. Checked 2026-11-28: nothing of this task is built. The ruleset lists three checks and the name-pinning test of Step 1 does not exist **Measured 2026-11-28, over 377 run attempts with only first attempts counted:** since 2026-11-26 03:00 UTC Windows failed 6 of 143, the Intel Mac 2 of 141 and the required Linux job 4 of 144. A count of three clean runs proves nothing at these rates: at 4.2% it happens by chance 88 times in 100. **His answer, 2026-11-28: the Intel Mac now, Windows later.** Done the same day: the ruleset `main: tests must pass` requires `🧪 Unit (Intel Mac)` as its fourth check, pinned to the GitHub Actions app, read back from `rules/branches/main` at 15:04 UTC. Step 1's test rides the branch of Tasks 12 to 15. Windows waits until Tasks 13 and 15 have merged and its rate is measured again. *Since: "Windows waits" is stale. His answer of 2026-11-29, GATE G-4 of the program plan: `🧪 Unit (Windows)` is a required check now, the fifth of the ruleset since 17:25 UTC that day, with a written exit rule (the register, F-TEST-3 under "Closed since found")* |
 | 9 | F-TEST-5 | Dependabot version updates, and close Renovate's PR 168 | Renovate, 2026-11-27, set up as in his other repositories. **Merged, PR 187, `07b165ef`**, which adds `renovate.json` and empties `.github/dependabot.yml`. Three reviewers and one fix round first. Open after the merge: Renovate's onboarding PR 168 was still open, Dependabot security updates are off so no bot raises a security fix (Task 23 is the fix), and no Renovate run or validator has read the config. Task 9's steps below are written for Dependabot and no longer apply |
 | 10 | F-GATEWAY-1 | Release the gateway fork as `llmr.5` | "not yet", 2026-11-27. Checked 2026-11-28: not done. `d35913c` is on no remote, and the fork's newest tag and release is `v1.0.22-llmr.4` **His answer, 2026-11-28: push the branch, no tag.** Done the same day: `fastify-log-controller` is on `jrmatherly/llmr-gateway` at `d35913c`, and no workflow ran. The `llmr.5` tag and release still wait on his word. **His answer on when, 2026-11-28 (GATE G-3 of the program plan): with PR D2, in the release after 9.2.0** |
 | 11 | F-RESTORE-3, F-GATEWAY-2, F-PRICE-7 | Correct three plans' text | none needed, docs only. Steps 1 and 3 done on 2026-11-27, audited on another model first. Step 2 done the same day on his word that no other session owns that plan. Checked by the lead against the delivery index, not audited on another model |
@@ -453,7 +455,7 @@ Not code, apart from one test. A red platform job already stops `npm run release
 **Files:**
 - Modify: `tests/architecture/workflow-permissions.test.mjs`, beside its test `the package suites also run on Windows and an Intel Mac`
 
-- [ ] **Step 1: Pin the names.** The job is named `🧪 Unit (${{ matrix.display_name }})`, with the display names `Windows` and `Intel Mac`, so a rename in `.github/workflows/test.yml` would leave every PR waiting for a check that never reports. Add this test and land it as its own small PR:
+- [x] **Step 1: Pin the names.** The job is named `🧪 Unit (${{ matrix.display_name }})`, with the display names `Windows` and `Intel Mac`, so a rename in `.github/workflows/test.yml` would leave every PR waiting for a check that never reports. Add this test and land it as its own small PR:
 
 ```js
 test("the Tests workflow still reports the required platform check names", () => {
@@ -468,14 +470,16 @@ test("the Tests workflow still reports the required platform check names", () =>
 ```
 
   It passes today, and renaming `Intel Mac` in the workflow makes it fail (the audit's run). Use the file's own way of reading the workflow if it has one.
-- [ ] **Step 2: GATE. The owner's word.** Then add both names to the ruleset `main: tests must pass`, pinned to the GitHub Actions app as its three checks already are. Keep "require branches to be up to date" off: with about three direct pushes to `main` for each PR merge, it would leave almost every PR behind.
-- [ ] **Step 3: Check it.** `gh api repos/jrmatherly/llm-router/rules/branches/main` lists five checks, where it lists three today. An open PR whose five checks passed reads clean to merge.
+- [x] **Step 2: GATE. The owner's word.** Then add both names to the ruleset `main: tests must pass`, pinned to the GitHub Actions app as its three checks already are. Keep "require branches to be up to date" off: with about three direct pushes to `main` for each PR merge, it would leave almost every PR behind.
+- [x] **Step 3: Check it.** `gh api repos/jrmatherly/llm-router/rules/branches/main` lists five checks, where it lists three today. An open PR whose five checks passed reads clean to merge.
+
+*Since: Step 1 merged in PR 195 (`89d4135c`). Step 2 was done in two parts on his word, the Intel Mac on 2026-11-28 and Windows on 2026-11-29 (GATE G-4). Step 3 was read on 2026-11-29: the rules list five checks, and PR 217 merged with all five green (the register, F-TEST-3 under "Closed since found"). The "Before" line above was replaced by GATE G-4's measurement.*
 
 No merge queue. They are for repositories an organization owns, and this one is a user's.
 
 ---
 
-### Task 9: Turn on Dependabot version updates, and close Renovate's PR (F-TEST-5). The owner's decision
+### Task 9: Turn on Dependabot version updates, and close Renovate's PR (F-TEST-5). The owner's decision. Superseded: he chose Renovate, PR 187
 
 Round two leans to Dependabot. Renovate also covers the Dockerfile `ARG` digests and `.node-version`, which Dependabot does not, and it holds third-party write access to a repository that signs releases. Neither tool updates the version-pinned `allowScripts` list in the root `package.json`.
 
@@ -490,6 +494,8 @@ Round two leans to Dependabot. Renovate also covers the Dockerfile `ARG` digests
 
 A gap neither tool closes: `npm install-scripts ls` exits 0 with an unreviewed script, so a bump can merge green with its script skipped. A CI step that compares that command's output with the `allowScripts` list would catch it. It has no task.
 
+*Since: the steps above were not run and no longer apply. The owner chose Renovate on 2026-11-27, PR 187 (`07b165ef`), and Task 23 has it raise security fixes (PR 198). The gap in the paragraph above is register row F-TEST-79 since 2026-11-29.*
+
 ---
 
 ### Task 10: Release the gateway fork as `llmr.5` (F-GATEWAY-1). Waits on the owner's word
@@ -498,8 +504,8 @@ This is Task 1 of [`2026-11-27-finish-and-release.md`](2026-11-27-finish-and-rel
 
 Two facts round two added. Fastify 6.0.0-alpha.6 neither throws nor warns on the option that commit removes. It ignores it and turns access logging back on, so without the commit a move to Fastify 6 would switch request logging on silently. Nothing forces that move yet, since LLM Router's range cannot take version 6 and version 6 has no date. And pushing the commit as a branch with no tag starts no workflow, makes the branch public, and ends the one-disk risk.
 
-- [ ] **Step 1: GATE.** The owner's word for a push to the fork. He may give it for the branch alone, with no tag.
-- [ ] **Step 2:** Run that plan's Task 1 as written.
+- [x] **Step 1: GATE.** The owner's word for a push to the fork. He may give it for the branch alone, with no tag.
+- [ ] **Step 2:** Run that plan's Task 1 as written. *Since: Step 1's word was given on 2026-11-28 for the branch alone, and the branch is on the fork's remote. This step is not done. It is Task D2.2 Steps 8 and 9 and PR D3 of the program plan, behind GATEs D-4 and D-5, with `refusal-reason` in place of this branch.*
 
 Not in this task: the fork change for F-LOGS-1. In the single layout a refusal that reads "All target providers failed" keeps its real reason only in a nested field, so Claude Code and the OpenAI SDK show the bare message, and the error code sits one level too deep for the OpenAI SDK. The fix is in the fork and nobody has designed it. It should ride the same fork release if it is ready.
 
@@ -629,11 +635,11 @@ Where the code and the research disagree, this text follows the code and says so
 **Files:**
 - Modify: `packages/core/test/integration/gateway/october-issues-wire.test.mjs`: that one test
 
-- [ ] **Step 1: Prove the cause first.** In `packages/core/src/observability/raw-trace-sync.ts`, add `await new Promise((resolve) => setTimeout(resolve, 200));` as the line after `await handle.sync();` in `syncFile` and in `syncDirectory`. These are temporary. Run `node build/test.mjs core && LLMR_TEST_GATEWAY_ENTRY="$PWD/node_modules/@the-next-ai/ai-gateway/bin/next-ai-gateway.js" node --test --test-name-pattern="Logs rows sent before" .test-dist/core/test/integration/gateway/october-issues-wire.test.js`. Expected: FAIL after 11 to 12 s with `Timed out waiting for gateway/logs. Listed 1 of 3`, or another count below 3, followed by the pending and spool counts. The log need not hold any `Failed to read raw trace part` warning. If it passes, stop and report: the cause is then not this one. Keep the delay for Step 3.
-- [ ] **Step 2: Raise the wait and the test's own timeout.** In that test, the `10000` passed to `until` becomes `45000`, and the test's `timeout: 60000` becomes `timeout: 90000`. The second keeps the test's own report, with its counts, ahead of the runner's "test timed out" when the gateway's start is slow too: the research measured 22.9 s for the whole test at 400 ms a fsync, and at 2 s a fsync the audit's run ended on the test's own message, 102.6 s with teardown. Nothing else changes. A test that passes waits no longer than before.
-- [ ] **Step 3: Run it again with the delay.** Expected: PASS in about 12.5 s. Then remove both delay lines and check `git diff --stat` names only the test file.
-- [ ] **Step 4: Run the file** with no delay and no name pattern. Expected: PASS, the test in about a second.
-- [ ] **Step 5: Commit.** `test(core): give the Logs-after-stop test 45 seconds for a disk that stalls`
+- [x] **Step 1: Prove the cause first.** In `packages/core/src/observability/raw-trace-sync.ts`, add `await new Promise((resolve) => setTimeout(resolve, 200));` as the line after `await handle.sync();` in `syncFile` and in `syncDirectory`. These are temporary. Run `node build/test.mjs core && LLMR_TEST_GATEWAY_ENTRY="$PWD/node_modules/@the-next-ai/ai-gateway/bin/next-ai-gateway.js" node --test --test-name-pattern="Logs rows sent before" .test-dist/core/test/integration/gateway/october-issues-wire.test.js`. Expected: FAIL after 11 to 12 s with `Timed out waiting for gateway/logs. Listed 1 of 3`, or another count below 3, followed by the pending and spool counts. The log need not hold any `Failed to read raw trace part` warning. If it passes, stop and report: the cause is then not this one. Keep the delay for Step 3.
+- [x] **Step 2: Raise the wait and the test's own timeout.** In that test, the `10000` passed to `until` becomes `45000`, and the test's `timeout: 60000` becomes `timeout: 90000`. The second keeps the test's own report, with its counts, ahead of the runner's "test timed out" when the gateway's start is slow too: the research measured 22.9 s for the whole test at 400 ms a fsync, and at 2 s a fsync the audit's run ended on the test's own message, 102.6 s with teardown. Nothing else changes. A test that passes waits no longer than before.
+- [x] **Step 3: Run it again with the delay.** Expected: PASS in about 12.5 s. Then remove both delay lines and check `git diff --stat` names only the test file.
+- [x] **Step 4: Run the file** with no delay and no name pattern. Expected: PASS, the test in about a second.
+- [x] **Step 5: Commit.** `test(core): give the Logs-after-stop test 45 seconds for a disk that stalls`
 
 Not in this task: fewer fsyncs (F-LOGS-12), and the rows a stop loses when it does not wait, which the research found beside this and Task 28 gives a row.
 
@@ -646,10 +652,10 @@ Only `-shm` is skipped. That file is SQLite's wal-index: page numbers, frame num
 **Files:**
 - Modify: `packages/core/test/integration/gateway/claude-login-pass-through-wire.test.mjs`: `filesHolding`
 
-- [ ] **Step 1:** In `filesHolding`'s `scan`, a file whose name ends in `-shm` gives `[]` before the read. One comment line says why: SQLite's wal-index holds no row data, and on Windows a read of it fails with EBUSY while a connection holds a lock.
-- [ ] **Step 2: Check the scan still finds a login.** Temporarily, just before the two final `filesHolding(home, ...)` assertions of `no file under the data folder holds the login`, write the login into two files under the home: `writeFileSync(path.join(home, "planted.txt"), login)` and `writeFileSync(path.join(home, "planted.sqlite-wal"), login)`. The second proves the `-wal` file is still read, so a skip widened past `-shm` fails. Run the file as in Step 3. Expected: FAIL in both layouts, the first assertion listing both files. Remove the two lines. The audit planted only the first: both layouts failed, 32 passed and 2 failed (its run). The second is not run.
-- [ ] **Step 3: Run the file.** `node build/test.mjs core && LLMR_TEST_GATEWAY_ENTRY="$PWD/node_modules/@the-next-ai/ai-gateway/bin/next-ai-gateway.js" node --test .test-dist/core/test/integration/gateway/claude-login-pass-through-wire.test.js`. Expected: PASS.
-- [ ] **Step 4: Commit.** `test(core): leave SQLite's wal-index out of the scan for a stored login`
+- [x] **Step 1:** In `filesHolding`'s `scan`, a file whose name ends in `-shm` gives `[]` before the read. One comment line says why: SQLite's wal-index holds no row data, and on Windows a read of it fails with EBUSY while a connection holds a lock.
+- [x] **Step 2: Check the scan still finds a login.** Temporarily, just before the two final `filesHolding(home, ...)` assertions of `no file under the data folder holds the login`, write the login into two files under the home: `writeFileSync(path.join(home, "planted.txt"), login)` and `writeFileSync(path.join(home, "planted.sqlite-wal"), login)`. The second proves the `-wal` file is still read, so a skip widened past `-shm` fails. Run the file as in Step 3. Expected: FAIL in both layouts, the first assertion listing both files. Remove the two lines. The audit planted only the first: both layouts failed, 32 passed and 2 failed (its run). The second is not run.
+- [x] **Step 3: Run the file.** `node build/test.mjs core && LLMR_TEST_GATEWAY_ENTRY="$PWD/node_modules/@the-next-ai/ai-gateway/bin/next-ai-gateway.js" node --test .test-dist/core/test/integration/gateway/claude-login-pass-through-wire.test.js`. Expected: PASS.
+- [x] **Step 4: Commit.** `test(core): leave SQLite's wal-index out of the scan for a stored login`
 
 Not proven by this task: that the file was a `-shm` file. The job log does not name it. If the test fails with `EBUSY` again after this, the cause is another one.
 
@@ -664,11 +670,11 @@ Three tests need a backend that answers `initialize`, and take `shortTimeouts` t
 **Files:**
 - Modify: `packages/core/test/integration/mcp/toolhub-mcp-runtime.test.mjs`: one new constant beside `shortTimeouts`, and those three tests
 
-- [ ] **Step 1: See it fail.** Temporarily add `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2100);` as a line of its own in `CLOSES_STDIN_STDBACKEND_SCRIPT`, `STALLS_AFTER_HANDSHAKE_STDBACKEND_SCRIPT` and `LONG_ERROR_STDBACKEND_SCRIPT`, before each script's first read of stdin. Run `node build/test.mjs core && node --test --test-name-pattern="closes its stdin|stalls after its handshake|cuts a long backend error" .test-dist/core/test/integration/mcp/toolhub-mcp-runtime.test.js`. Expected: all three FAIL, each message naming `timed out (stdio-test): initialize`. Keep the waits for Step 3. The build writes the runtime these tests start to `.test-dist/core/runtime/toolhub-mcp.js`, and a test that cannot find it skips, so a run that reports skips proves nothing.
-- [ ] **Step 2: The bound.** Add `const slowStartTimeouts = { requestTimeoutMs: 1000, startupTimeoutMs: 8000 };` under `shortTimeouts`, and use it in those three tests in place of `shortTimeouts`. Eight seconds is what the two framing tests above already give. The helper's own waits are longer: it gives the runtime 10 s through `TOOLHUB_REQUEST_TIMEOUT_MS` and waits 12 s for the answer.
-- [ ] **Step 3: Run again with the waits.** Expected: all three PASS. The stall test still reports `tools/list`, the stdin test still reports `write EPIPE` off Windows, and the long error is still cut. Remove the three waits.
-- [ ] **Step 4: Run the file.** Expected: PASS, no skip, and the three tests take what they took before.
-- [ ] **Step 5: Commit.** `test(core): give three toolhub backends eight seconds to start, apart from the request timeout`
+- [x] **Step 1: See it fail.** Temporarily add `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2100);` as a line of its own in `CLOSES_STDIN_STDBACKEND_SCRIPT`, `STALLS_AFTER_HANDSHAKE_STDBACKEND_SCRIPT` and `LONG_ERROR_STDBACKEND_SCRIPT`, before each script's first read of stdin. Run `node build/test.mjs core && node --test --test-name-pattern="closes its stdin|stalls after its handshake|cuts a long backend error" .test-dist/core/test/integration/mcp/toolhub-mcp-runtime.test.js`. Expected: all three FAIL, each message naming `timed out (stdio-test): initialize`. Keep the waits for Step 3. The build writes the runtime these tests start to `.test-dist/core/runtime/toolhub-mcp.js`, and a test that cannot find it skips, so a run that reports skips proves nothing.
+- [x] **Step 2: The bound.** Add `const slowStartTimeouts = { requestTimeoutMs: 1000, startupTimeoutMs: 8000 };` under `shortTimeouts`, and use it in those three tests in place of `shortTimeouts`. Eight seconds is what the two framing tests above already give. The helper's own waits are longer: it gives the runtime 10 s through `TOOLHUB_REQUEST_TIMEOUT_MS` and waits 12 s for the answer.
+- [x] **Step 3: Run again with the waits.** Expected: all three PASS. The stall test still reports `tools/list`, the stdin test still reports `write EPIPE` off Windows, and the long error is still cut. Remove the three waits.
+- [x] **Step 4: Run the file.** Expected: PASS, no skip, and the three tests take what they took before.
+- [x] **Step 5: Commit.** `test(core): give three toolhub backends eight seconds to start, apart from the request timeout`
 
 The lead did not run Steps 1 and 3. The audit did: at 2,100 ms all three fail before the change and pass after it, and at 1,100 ms the long-error test passes 3 runs of 3, for the retry above (its run; `toolhub-mcp.ts` lines 378 to 381, read). What each test proves does not change: every assertion and each one second request bound stay.
 
@@ -679,10 +685,10 @@ Three tests of `tests/architecture/release-publish-step.test.mjs` fail on a Mac 
 **Files:**
 - Modify: `.github/workflows/release.yml`: line 370, in the `publish` job
 
-- [ ] **Step 1: See it fail.** `node build/test.mjs architecture && env PATH="/usr/bin:/bin" "$(command -v node)" --test .test-dist/architecture/test/release-publish-step.test.js`. Expected on a Mac: 4 pass and 3 fail, each failure on `notEqual(result.status, 0)`. On a machine whose `/bin/bash` is 4 or later all seven pass, and the step is skipped with a note saying so.
-- [ ] **Step 2:** `(( missing == 0 ))` becomes `[ "$missing" -eq 0 ]`. Nothing else in the step changes.
-- [ ] **Step 3: Run it both ways**, with the reduced `PATH` as in Step 1 and with the full one. Expected: 7 pass each time. Then `npm run test:architecture`. Two architecture files read `release.yml`, and both must pass unchanged: `release-publish-step.test.mjs`, and `workflow-permissions.test.mjs`, through its loop over every workflow and five tests of its own. The audit's run: 220 of 220, and bash 5.3 exits 1 on `missing=1` and 0 on `missing=0` with the new line, as bash 3.2 now does.
-- [ ] **Step 4: Commit.** `ci(release): fail the publish step on a missing asset under bash 3.2 as well`
+- [x] **Step 1: See it fail.** `node build/test.mjs architecture && env PATH="/usr/bin:/bin" "$(command -v node)" --test .test-dist/architecture/test/release-publish-step.test.js`. Expected on a Mac: 4 pass and 3 fail, each failure on `notEqual(result.status, 0)`. On a machine whose `/bin/bash` is 4 or later all seven pass, and the step is skipped with a note saying so.
+- [x] **Step 2:** `(( missing == 0 ))` becomes `[ "$missing" -eq 0 ]`. Nothing else in the step changes.
+- [x] **Step 3: Run it both ways**, with the reduced `PATH` as in Step 1 and with the full one. Expected: 7 pass each time. Then `npm run test:architecture`. Two architecture files read `release.yml`, and both must pass unchanged: `release-publish-step.test.mjs`, and `workflow-permissions.test.mjs`, through its loop over every workflow and five tests of its own. The audit's run: 220 of 220, and bash 5.3 exits 1 on `missing=1` and 0 on `missing=0` with the new line, as bash 3.2 now does.
+- [x] **Step 4: Commit.** `ci(release): fail the publish step on a missing asset under bash 3.2 as well`
 
 Not in this task: the other `(( ... ))` uses in the workflows. The three `create-draft` tests pass under bash 3.2 (the lead's run), and no other step has a test.
 
@@ -698,7 +704,7 @@ No CI job runs on Node 26, the active LTS, so Task 12's wire test proves the HTT
 - Modify: `.github/workflows/test.yml`: a new job between `platforms` and `e2e`
 - Modify: `tests/architecture/workflow-permissions.test.mjs`: one new test
 
-- [ ] **Step 1: The failing test**, after `the Tests workflow still reports the required platform check names`:
+- [x] **Step 1: The failing test**, after `the Tests workflow still reports the required platform check names`:
 
 ```js
 test("the core suite also runs on Node 26, installed under the pinned Node", () => {
@@ -715,8 +721,8 @@ test("the core suite also runs on Node 26, installed under the pinned Node", () 
 });
 ```
 
-- [ ] **Step 2: Run it.** `node build/test.mjs architecture && node --test .test-dist/architecture/test/workflow-permissions.test.js`. Expected: FAIL on `test.yml has no node26 job`, and every other test passes.
-- [ ] **Step 3: The job.**
+- [x] **Step 2: Run it.** `node build/test.mjs architecture && node --test .test-dist/architecture/test/workflow-permissions.test.js`. Expected: FAIL on `test.yml has no node26 job`, and every other test passes.
+- [x] **Step 3: The job.**
 
 ```yaml
   node26:
@@ -750,9 +756,9 @@ test("the core suite also runs on Node 26, installed under the pinned Node", () 
 ```
 
   Copy the two `uses:` lines from the `test` job as they stand on the branch, so a Renovate bump that lands first is not undone.
-- [ ] **Step 4: Run** `npm run test:architecture`. Expected: PASS. The assertions of the existing tests that reach the new job, all met by the text above: every `actions/checkout` has `persist-credentials: false`; `runs-on` names an image with its version; each `uses:` is a 40-character commit with a `# vX.Y.Z` comment. No existing assertion changes: no test lists the jobs of `test.yml`, `tests and releases run the locked gateway` reads only `test` and `e2e`, the platform tests read only `platforms`, and `package-scripts.test.mjs` reads only the `test` job's lint step.
-- [ ] **Step 5: Read the job in CI by hand** on the PR. Expected: the last step prints `v26.` and then the suite's totals, with the count of the `test` job's core suite, none failed and 16 skipped. The job cannot be run locally as CI runs it. Its local equivalent is `mise exec node@26 -- npm run test:core` with `LLMR_TEST_GATEWAY_ENTRY` set, after `npm ci` under Node 24.
-- [ ] **Step 6: Commit.** `ci(tests): run the core suite on Node 26, installed under the pinned Node`
+- [x] **Step 4: Run** `npm run test:architecture`. Expected: PASS. The assertions of the existing tests that reach the new job, all met by the text above: every `actions/checkout` has `persist-credentials: false`; `runs-on` names an image with its version; each `uses:` is a 40-character commit with a `# vX.Y.Z` comment. No existing assertion changes: no test lists the jobs of `test.yml`, `tests and releases run the locked gateway` reads only `test` and `e2e`, the platform tests read only `platforms`, and `package-scripts.test.mjs` reads only the `test` job's lint step.
+- [x] **Step 5: Read the job in CI by hand** on the PR. Expected: the last step prints `v26.` and then the suite's totals, with the count of the `test` job's core suite, none failed and 16 skipped. The job cannot be run locally as CI runs it. Its local equivalent is `mise exec node@26 -- npm run test:core` with `LLMR_TEST_GATEWAY_ENTRY` set, after `npm ci` under Node 24.
+- [x] **Step 6: Commit.** `ci(tests): run the core suite on Node 26, installed under the pinned Node`
 
 Not in this task: the job as a required check, which waits for a record of runs. The UI, CLI, Electron and architecture suites on Node 26.
 
@@ -768,7 +774,7 @@ No bot raises a security fix today. `renovate.json` sets `vulnerabilityAlerts.en
 - Modify: `renovate.json`
 - Modify: `tests/architecture/workflow-permissions.test.mjs`: that Renovate test
 
-- [ ] **Step 1: The failing assertions**, at the end of that test:
+- [x] **Step 1: The failing assertions**, at the end of that test:
 
 ```js
   assert.notEqual(renovate.vulnerabilityAlerts?.enabled, false, "Dependabot security updates are off, so with this off no bot raises a security fix");
@@ -779,8 +785,8 @@ No bot raises a security fix today. `renovate.json` sets `vulnerabilityAlerts.en
 
   The `npmGroup >= 0` is there because `findIndex` gives -1 when the "npm dependencies" rule is gone, and the order check alone would then pass (the audit's gap G4).
 
-- [ ] **Step 2: Run it.** `node build/test.mjs architecture && node --test .test-dist/architecture/test/workflow-permissions.test.js`. Expected: FAIL on the first new assertion.
-- [ ] **Step 3: The config.** `"vulnerabilityAlerts": { "enabled": true }`. In `description`, the last two sentences, "Renovate raises no security fixes. Those are left to Dependabot security updates, a repository setting.", become "Renovate also raises security fixes, from the repository's Dependabot alerts: each in its own PR, outside the Monday schedule and the 7-day wait. Dependabot security updates stay off." Add this rule directly after the "Electron" rule, since a later rule wins over the "npm dependencies" rule above it:
+- [x] **Step 2: Run it.** `node build/test.mjs architecture && node --test .test-dist/architecture/test/workflow-permissions.test.js`. Expected: FAIL on the first new assertion.
+- [x] **Step 3: The config.** `"vulnerabilityAlerts": { "enabled": true }`. In `description`, the last two sentences, "Renovate raises no security fixes. Those are left to Dependabot security updates, a repository setting.", become "Renovate also raises security fixes, from the repository's Dependabot alerts: each in its own PR, outside the Monday schedule and the 7-day wait. Dependabot security updates stay off." Add this rule directly after the "Electron" rule, since a later rule wins over the "npm dependencies" rule above it:
 
 ```json
     {
@@ -793,9 +799,9 @@ No bot raises a security fix today. `renovate.json` sets `vulnerabilityAlerts.en
 ```
 
   A major version update of `undici` still waits on the dashboard. A security fix does not.
-- [ ] **Step 4: Run** `npm run test:architecture`, and `node -e 'JSON.parse(require("fs").readFileSync("renovate.json","utf8"))'`. Expected: PASS, and no output.
-- [ ] **Step 5: Commit.** `chore(renovate): raise security fixes, and give undici its own PR`
-- [ ] **Step 6: After the merge**, read issue 188 after Renovate's next run. Expected: no config error, and `undici` listed under its own group. Report what Renovate did with alert 144.
+- [x] **Step 4: Run** `npm run test:architecture`, and `node -e 'JSON.parse(require("fs").readFileSync("renovate.json","utf8"))'`. Expected: PASS, and no output.
+- [x] **Step 5: Commit.** `chore(renovate): raise security fixes, and give undici its own PR`
+- [ ] **Step 6: After the merge**, read issue 188 after Renovate's next run. Expected: no config error, and `undici` listed under its own group. Report what Renovate did with alert 144. *Since: not recorded as done. It is Task A1.1 Step 9 of the program plan.*
 
 Not in this task: SHA pinning and squash-only merges, the two repository settings left of F-TEST-5, which are the owner's clicks. `lucide-astro`, which is deprecated and for which Renovate will never open a PR (the research's read).
 
@@ -809,7 +815,7 @@ One function decides for every store LLM Router writes. Its callers, all read: `
 - Modify: `packages/core/src/observability/sensitive-headers.ts`: `sensitiveRequestLogHeaderPattern`
 - Modify: `packages/core/test/unit/observability/route-trace.test.mjs`: one new test beside `request log header redaction fails closed for custom authentication headers`
 
-- [ ] **Step 1: The failing test.**
+- [x] **Step 1: The failing test.**
 
 ```js
 test("request log header redaction masks a forwarded client certificate", () => {
@@ -830,12 +836,12 @@ test("request log header redaction masks a forwarded client certificate", () => 
 });
 ```
 
-- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/unit/observability/route-trace.test.js`. Expected: FAIL on `client-cert`.
-- [ ] **Step 3: The rule.** Add `(?:client)?cert(?:ificate)?` to the pattern's alternation, in its alphabetical place after `bearer`. It matches a whole segment, as the others do, so `cert`, `certificate`, `clientcert` and `clientcertificate` match and `concert` and `certified` do not. The name list does not change.
+- [x] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/unit/observability/route-trace.test.js`. Expected: FAIL on `client-cert`.
+- [x] **Step 3: The rule.** Add `(?:client)?cert(?:ificate)?` to the pattern's alternation, in its alphabetical place after `bearer`. It matches a whole segment, as the others do, so `cert`, `certificate`, `clientcert` and `clientcertificate` match and `concert` and `certified` do not. The name list does not change.
 
   Because the rule is per segment, it also masks status headers that carry no secret: `x-client-cert-verified`, `x-ssl-client-cert-present`, `x-client-certificate-verified`, `x-cert-expires` and `certificate-transparency` (the audit's run). Someone debugging mutual TLS would want to read those. It does not mask `x-ssl-client-verify`, or `x-ssl-client-s-dn`, the certificate's subject name. Over the 273 header names in the repository's tests and fixtures, exactly seven change, all certificate names: `ssl-client-cert`, `x-amzn-mtls-clientcert-leaf`, `x-arr-clientcert`, `x-certificate`, `x-client-cert`, `x-forwarded-client-cert` and `x-ssl-client-certificate` (the audit's run).
-- [ ] **Step 4: Run** the file, then `upstream-header-sanitizer.test.js` under `unit/gateway`, which uses the same function. Expected: PASS.
-- [ ] **Step 5: Commit.** `fix(logs): mask a forwarded client certificate header in Logs`
+- [x] **Step 4: Run** the file, then `upstream-header-sanitizer.test.js` under `unit/gateway`, which uses the same function. Expected: PASS.
+- [x] **Step 5: Commit.** `fix(logs): mask a forwarded client certificate header in Logs`
 
 Not in this task: rows already stored, which keep the value until the retention removes them. `x-client-name`. Unmasking the status headers above, and masking `x-ssl-client-s-dn`. The two other patterns: `route-trace.ts` has its own `sensitiveNames` pattern at line 40, which is not changed (it is ORed with this one at line 355, so route traces mask `cert` through this rule), and the gateway fork has its own copy for the trace bundle, which does not gain `cert` (the audit's read). No other copy is under `packages/*/src`.
 
@@ -849,16 +855,16 @@ The research says to delete the test at line 35 of `gateway-fetch-preload.test.m
 - Modify: `packages/core/src/gateway/core-runtime/supervisor.ts`: `gatewayFetchPreloadScript`
 - Modify: `packages/core/test/unit/gateway/gateway-fetch-preload.test.mjs`
 
-- [ ] **Step 1: The failing test.** `gateway fetch preload applies API_TIMEOUT_MS to direct upstream fetches` is renamed `gateway fetch preload ignores an inherited LLMR_UPSTREAM_TIMEOUT_MS`. It keeps its environment, the variable included. Its two timeout assertions become `assert.deepEqual(Object.keys(harness.agentOptions[0]), ["allowH2"]);`, which reads the keys because the options object is made inside `vm` and has another realm's prototype. Every other line of it stays: one agent, `allowH2` false, no proxy agent, and the fetch sent through the bundled `fetch` on the direct agent.
-- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/unit/gateway/gateway-fetch-preload.test.js`. Expected: FAIL on that assertion, with `headersTimeout` and `bodyTimeout` in the actual keys.
-- [ ] **Step 3: The script.** Delete the three lines that define `rawTimeout`, `parsedTimeout` and `hasTimeout`. The `dispatcherOptions` line becomes `"  const dispatcherOptions = { allowH2: false };",`. The `ProxyAgent` line is unchanged.
-- [ ] **Step 4: The other tests of the file.**
+- [x] **Step 1: The failing test.** `gateway fetch preload applies API_TIMEOUT_MS to direct upstream fetches` is renamed `gateway fetch preload ignores an inherited LLMR_UPSTREAM_TIMEOUT_MS`. It keeps its environment, the variable included. Its two timeout assertions become `assert.deepEqual(Object.keys(harness.agentOptions[0]), ["allowH2"]);`, which reads the keys because the options object is made inside `vm` and has another realm's prototype. Every other line of it stays: one agent, `allowH2` false, no proxy agent, and the fetch sent through the bundled `fetch` on the direct agent.
+- [x] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/unit/gateway/gateway-fetch-preload.test.js`. Expected: FAIL on that assertion, with `headersTimeout` and `bodyTimeout` in the actual keys.
+- [x] **Step 3: The script.** Delete the three lines that define `rawTimeout`, `parsedTimeout` and `hasTimeout`. The `dispatcherOptions` line becomes `"  const dispatcherOptions = { allowH2: false };",`. The `ProxyAgent` line is unchanged.
+- [x] **Step 4: The other tests of the file.**
   - `gateway fetch preload combines proxy routing with timeout dispatcher options` loses its `LLMR_UPSTREAM_TIMEOUT_MS` line and its two timeout assertions and is renamed `gateway fetch preload routes by the proxy and NO_PROXY`. It still proves the proxy agent's address and `allowH2`, and which of four addresses go to the proxy.
   - `gateway fetch preload preserves explicit fetch dispatchers` loses its `LLMR_UPSTREAM_TIMEOUT_MS` line. It still proves a call with its own dispatcher goes to the real `fetch`.
   - `startPreloadWire` drops the name from the list of variables it deletes from the child's environment.
   - Unchanged: the permissions test, `keeps a proxy without a timeout on HTTP/1.1`, the wire test of a direct fetch on both undici majors, and the two tests of a module that does not load.
-- [ ] **Step 5: Run** the file, then `grep -rn LLMR_UPSTREAM_TIMEOUT_MS packages tests build scripts docs/src`. Expected: PASS, and hits only in the renamed test.
-- [ ] **Step 6: Commit.** `fix(gateway): stop the fetch preload reading a timeout variable nothing sets`
+- [x] **Step 5: Run** the file, then `grep -rn LLMR_UPSTREAM_TIMEOUT_MS packages tests build scripts docs/src`. Expected: PASS, and hits only in the renamed test.
+- [x] **Step 6: Commit.** `fix(gateway): stop the fetch preload reading a timeout variable nothing sets`
 
 Not in this task: a timeout for the side requests and the fusion servers, which keep undici's own 300 s. Nobody has asked for one.
 
@@ -895,7 +901,7 @@ The desktop app and the background service are long-running: once one outside re
 
 No other task on `fix/pre-release-small` touches either file.
 
-- [ ] **Step 1: The failing tests, in a new file.** The first case needs a process in which no request has loaded the config, and each test file is its own process, so the test is first in a file of its own and no export is added for it. `system-proxy-fetch.test.mjs` does not change. The file in full:
+- [x] **Step 1: The failing tests, in a new file.** The first case needs a process in which no request has loaded the config, and each test file is its own process, so the test is first in a file of its own and no export is added for it. `system-proxy-fetch.test.mjs` does not change. The file in full:
 
 ```js
 import assert from "node:assert/strict";
@@ -968,8 +974,8 @@ function stubFetch(t) {
 ```
 
   The second test tells the routes apart by the dispatcher the stubbed `fetch` is handed: `proxyDispatcher` keeps one per proxy URL and the direct route has one of its own, so two requests that went the same way carry the same object. The broken row is the one `a config load that fails with no stored key stores the key it hands out` in `test/unit/config/config-credential-writes.test.mjs` makes. The first `loadAppConfig()` creates the database; it is not made through `fetchWithSystemProxy`, so it is not remembered.
-- [ ] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/integration/proxy/system-proxy-fetch-config-failure.test.js`. Expected: both FAIL, the first with `Missing expected rejection` and the second with `the failed load did not keep the custom proxy`, since a tagged config takes the default's system mode. The run prints `[config] Failed to load config` lines, which is the fault being made. Before the change the system mode reads this machine's proxy setting; the second test fails whatever it finds, since that route is not the custom proxy at `127.0.0.1:9`.
-- [ ] **Step 3: The rule.** Import `appConfigLoadError` beside `loadAppConfig`. Add the type above `SystemProxyCache` and the variable after `systemProxyReadPromise`:
+- [x] **Step 2: Run it.** `node build/test.mjs core && node --test .test-dist/core/test/integration/proxy/system-proxy-fetch-config-failure.test.js`. Expected: both FAIL, the first with `Missing expected rejection` and the second with `the failed load did not keep the custom proxy`, since a tagged config takes the default's system mode. The run prints `[config] Failed to load config` lines, which is the fault being made. Before the change the system mode reads this machine's proxy setting; the second test fails whatever it finds, since that route is not the custom proxy at `127.0.0.1:9`.
+- [x] **Step 3: The rule.** Import `appConfigLoadError` beside `loadAppConfig`. Add the type above `SystemProxyCache` and the variable after `systemProxyReadPromise`:
 
 ```ts
 type ProxySettings = Pick<AppConfig, "gateway" | "proxy">;
@@ -996,8 +1002,8 @@ async function proxySettingsForRequest(): Promise<ProxySettings | undefined> {
 ```
 
   In `readSystemProxy`, `readSystemProxyUncached` and `readManagedProxyEndpoint`, `config?: AppConfig` becomes `config?: ProxySettings`, and in `managedProxyEndpointUrl`, `config: AppConfig` becomes `config: ProxySettings`. They read only those two sections, and an `AppConfig` still fits each. Nothing else changes. `fetchWithSystemProxy` still decides loopback and `NO_PROXY` before it asks for a proxy. `getSystemProxyUrlForProtocol` still calls `loadProxyConfig` itself: its one caller passes the config it starts the gateway with. The `undefined` that `loadProxyConfig` returns after its own catch keeps today's behaviour: that catch needs `loadAppConfig` to reject, which only an error inside its fallback could cause.
-- [ ] **Step 4: Run** the new file and `system-proxy-fetch.test.js` beside it, then the gate. Expected: 2 of 2 and 4 of 4. The prototype's gate with this task alone at `70fefd51`, on Node 24.22.3: typecheck and lint pass, the architecture suite is 220 of 220, and the core suite with the gateway entry is 2,573 tests, 2,557 passed, 16 skipped and none failed, with the new message in its log 0 times (the second run's). A test elsewhere that fails with the new message was sending to an outside host from a process that had never loaded the config: report it, do not loosen the rule.
-- [ ] **Step 5: Prove the tests catch the rule's faults.** Make each change below in `system-proxy-fetch.ts` on its own, rebuild, run the new file, and put the line back. Each must fail where the table says (the second run's, each run once).
+- [x] **Step 4: Run** the new file and `system-proxy-fetch.test.js` beside it, then the gate. Expected: 2 of 2 and 4 of 4. The prototype's gate with this task alone at `70fefd51`, on Node 24.22.3: typecheck and lint pass, the architecture suite is 220 of 220, and the core suite with the gateway entry is 2,573 tests, 2,557 passed, 16 skipped and none failed, with the new message in its log 0 times (the second run's). A test elsewhere that fails with the new message was sending to an outside host from a process that had never loaded the config: report it, do not loosen the rule.
+- [x] **Step 5: Prove the tests catch the rule's faults.** Make each change below in `system-proxy-fetch.ts` on its own, rebuild, run the new file, and put the line back. Each must fail where the table says (the second run's, each run once).
 
 | The fault | The change | The test that fails, and on what |
 |---|---|---|
@@ -1007,7 +1013,7 @@ async function proxySettingsForRequest(): Promise<ProxySettings | undefined> {
 | A loopback request is failed | in `fetchWithSystemProxy`, `configuredProxyUrlForRequest(url)` is awaited before `shouldBypassProxy(url)` is checked | the first test: its loopback request throws the new error |
 | Nothing ever loaded, and the request goes out | `return config;` in place of the `throw` | the first test: `Missing expected rejection` |
 
-- [ ] **Step 6: Commit.** `fix(network): keep the last loaded proxy setting through a failed config load, and fail an outside request only when none was loaded`
+- [x] **Step 6: Commit.** `fix(network): keep the last loaded proxy setting through a failed config load, and fail an outside request only when none was loaded`
 
 Not in this task, each for the register: the message reaches the user only where the caller shows its error, and a background service started with no terminal still logs nowhere (the research's read). Whether the gateway child can be started on a tagged default config, and with which proxy, was not traced: `GatewayService` takes its proxy from the config it is handed. A check that tells a transient failure from a lasting one. Remembering a clean load made outside `fetchWithSystemProxy`, which would need `config.ts` to keep it.
 
@@ -1025,12 +1031,12 @@ No existing test reaches the probe. `resolveGatewayNodeRuntime` and `canLoadGate
 - Modify: `packages/core/src/gateway/core-runtime/supervisor.ts`: `canLoadGatewayNativeProbe`, one constant and one export
 - Create: `packages/core/test/unit/gateway/gateway-node-probe.test.mjs`
 
-- [ ] **Step 1: The failing test.** It imports `gatewayNodeProbeScriptForTest` from `@llmr/core/gateway/core-runtime/supervisor.ts` and has three tests.
+- [x] **Step 1: The failing test.** It imports `gatewayNodeProbeScriptForTest` from `@llmr/core/gateway/core-runtime/supervisor.ts` and has three tests.
   - `the gateway Node probe refuses a Node below 24 before it loads the module`: run the script with `vm.runInNewContext` and a fake `process` whose `versions.node` is `"22.23.5"`, then `"23.11.0"`, whose `argv` is `["node", "module-path"]`, and whose `exit` records its code and throws; and a `require` that records its argument. Expected for each: `exit` was called with 1 and `require` was not called.
   - `the gateway Node probe loads the module on Node 24 and later`: the same with `"24.0.0"` and `"26.13.1"`. Expected: `require` was called with `"module-path"` and `exit` was not called.
   - `the gateway Node probe's floor is the engines floor, and the test's own Node passes it`: the root `package.json`'s `engines.node` is `>=24` and the script contains `< 24`; and `spawnSync(process.execPath, ["-e", script, modulePath])` exits 0, with `modulePath` resolved for `better-sqlite3` from `packages/core/package.json` through `createRequire`.
-- [ ] **Step 2: Run it.** `node build/test.mjs core`. Expected: the build fails with `No matching export in "packages/core/src/gateway/core-runtime/supervisor.ts" for import "gatewayNodeProbeScriptForTest"`, so no test file is rebuilt, and a `node --test` run now would run whatever `.test-dist` held before. That build error is this step's failure. Run the test only after Step 3 (the audit's run).
-- [ ] **Step 3: The probe.** Add beside the function:
+- [x] **Step 2: Run it.** `node build/test.mjs core`. Expected: the build fails with `No matching export in "packages/core/src/gateway/core-runtime/supervisor.ts" for import "gatewayNodeProbeScriptForTest"`, so no test file is rebuilt, and a `node --test` run now would run whatever `.test-dist` held before. That build error is this step's failure. Run the test only after Step 3 (the audit's run).
+- [x] **Step 3: The probe.** Add beside the function:
 
 ```ts
 const minimumGatewayNodeMajor = 24;
@@ -1042,8 +1048,8 @@ export function gatewayNodeProbeScriptForTest(): string {
 ```
 
   In `canLoadGatewayNativeProbe`, the `"require(process.argv[1])"` argument becomes `gatewayNodeProbeScript`. Nothing else in the function changes: the 3 second timeout, the environment, and `status === 0` as the answer.
-- [ ] **Step 4: Run** the new file, then the gate with `LLMR_TEST_GATEWAY_ENTRY` set, since every wire test starts a gateway child through this probe. Expected: PASS. Read the Electron e2e job in CI by hand: it runs the probe with Electron as Node.
-- [ ] **Step 5: Commit.** `fix(gateway): skip a Node below 24 when choosing the gateway child's runtime`
+- [x] **Step 4: Run** the new file, then the gate with `LLMR_TEST_GATEWAY_ENTRY` set, since every wire test starts a gateway child through this probe. Expected: PASS. Read the Electron e2e job in CI by hand: it runs the probe with Electron as Node.
+- [x] **Step 5: Commit.** `fix(gateway): skip a Node below 24 when choosing the gateway child's runtime`
 
 Stated, not fixed: an `LLMR_NODE_BIN` that names a Node below 24 is now passed over with no message, as one that cannot load better-sqlite3 already is. Not in this task: a startup error in the CLI for a Node below 24, the research's second option. A ceiling: Task 12 covers Node 26.
 
@@ -1051,7 +1057,7 @@ Stated, not fixed: an `LLMR_NODE_BIN` that names a Node below 24 is now passed o
 
 Written to be done now, before Tasks 18 to 27 are built. When one of those merges, its row moves to "Closed since found" in the same way and its count drops by one. That is not part of the counts below.
 
-- [ ] **Step 1: Fourteen rows leave their tables in `2026-11-27-open-findings.md`.** Each gets a bullet under "Closed since found" with the evidence given here.
+- [x] **Step 1: Fourteen rows leave their tables in `2026-11-27-open-findings.md`.** Each gets a bullet under "Closed since found" with the evidence given here.
   - **F-PRICE-11, F-PRICE-28, F-LOGS-5, F-LABEL-4.** PR 180 (`0500d2f3`), Tasks 4, 2, 7 and 6 of the finish-and-release plan, in `v9.1.0` (`git tag --contains 0500d2f3`, the lead's run). The copy from Logs carries `resolved_model` into `price_model`, a tier's 0 is dropped, the pending line compares with the page's own retention, and both stores add columns under an immediate transaction (the research's read at `70fefd51`). "The owner's answers" already says so and the rows stayed. Reword that bullet's "The last five are listed below as `remediation`": four are closed, and F-LABEL-5 stays, since Task 8's commit was dropped.
   - **F-DOCS-3.** PR 174 (`1768107e`), in `v9.1.0`. The gateway guide now says usage events keep the id and e-mail 90 days whether or not request logs are on (the research's read of `guides/claude-apps-gateway.md`, line 32).
   - **F-TEST-35 and F-TEST-38.** PR 195 (`89d4135c`), Tasks 14 and 13 above. Each cause stays inferred.
@@ -1062,7 +1068,7 @@ Written to be done now, before Tasks 18 to 27 are built. When one of those merge
   - **F-RESTORE-3.** Overtaken: Task 11 Step 1 wrote "the installed version only" into the restore plan. That records the default, not a word from him. Whether to run restore Task 9 is scheduling.
   - **F-TEST-4.** Overtaken: it is VM-24 of the 9.1.0 checklist.
   - **F-DOCS-1.** Overtaken, and not a decision: the checklist carries the open steps as VM-24, VM-37 and OFF-3 to OFF-7, and he answers in its Results table.
-- [ ] **Step 2: Six new rows**, with the next free ids.
+- [x] **Step 2: Six new rows**, with the next free ids.
   - **F-LOGS-17**, `remediation`, since 9.0.0 `unknown`, evidence "run, the research's, 4 of 4". In the single layout a stop within a moment of a request's answer loses that request's Logs row and usage event. Three requests, then `service.stop()` at once: 0 of 3 rows after the stop and 1 of 3 after a restart, with one bundle left incomplete and sent to the dead-letter folder at the 60 second grace. A stop tens of milliseconds later lost nothing in 6 of 6 runs. `stopGateway` kills the child with SIGTERM before it stops the synchronizer, and nothing in `packages/core/src/gateway` or the gateway bundle handles the signal (read). Not run: the compatibility layout, Windows, a slow disk, and whether a config save restarts the child. Recommendation: needs a design, the child finishing its open trace writes on SIGTERM or the stop waiting for the spool. Source: research of 2026-11-28, `test-failures.md`.
   - **F-TEST-45**, `test`, `old`, evidence "run, `gh api`". No bot raised a security fix: Dependabot security updates are off and `renovate.json` turned `vulnerabilityAlerts` off. Recommendation: Task 23.
   - **F-PRICE-38**, `remediation`, `new`, run by PR 180's build. A virtual model profile's row copied from Logs stays unpriced, because the copy prices by `resolved_model`, which holds the profile's name. Recommendation: the sweep tries `model` when `price_model` gives no price.
@@ -1070,18 +1076,18 @@ Written to be done now, before Tasks 18 to 27 are built. When one of those merge
   - **F-PRICE-40**, `limit`, `new`, run. A Logs row written with tiers and then traced by 9.0.0 code is priced at its base price. Recommendation: one line in the release notes if downgrades are supported.
   - **F-PRICE-41**, `remediation`, `new`, run. A NULL `resolved_model` fails the whole copy from Logs with a NOT NULL error. Only a hand-built database has one. Recommendation: `COALESCE(logs.resolved_model, '')`, at `usage/store.ts` line 657.
   - The fifth item the research lists from PR 180, an identity value that starts with a comma, gets no row. It was a fault of Task 8's first-value rule, and that commit was dropped: `gateway/http/io.ts` is unchanged since PR 174 and reads the joined header whole (the lead's read and `git log`). Say so in the bullet under "The owner's answers", and point each of the other four bullets there at its new id.
-- [ ] **Step 3: Rows that gain a cause or a wider reach.**
+- [x] **Step 3: Rows that gain a cause or a wider reach.**
   - F-TEST-34: confirmed by reproduction with a 200 ms delay on each fsync. Task 18. F-TEST-41: likely, a Windows byte-range lock on a `-shm` file, not reproduced. Task 19. F-TEST-44: the text reproduced with a 1,100 ms start delay for the stdin test, and with 2,100 ms for all three tests (the audit's run), the slow start on the runner inferred. Task 20. F-TEST-27: run, bash 3.2 under `-e` goes on past a false `(( ... ))`. Task 21. F-TEST-40: Task 22, with the research's local run on 26.13.1.
   - F-CODEX-6 is wider since PR 186: its two new refusals, a headerless provider and one written inline at the root, are two more ways to a refused first apply (the research's read).
   - F-RESTORE-6: add the side finding, read and unverified. `resolveZcodeConfigFile` in `agents/zcode/profile-config.ts` takes only `codexHome` and `configFile` and has no branch on scope, so a generated-scope ZCode profile with no `configFile` resolves to `~/.zcode` itself. Whether the UI always sets `configFile` for that scope was not checked.
   - F-LABEL-8 is wider since PR 184: a key's name now names rows in both layouts. F-PRICE-10 is narrower since PR 180: the copied row is no longer marked `unpriced` for good, and the back-fill still starts no sweep. F-RESTORE-14 and F-RESTORE-35: the UI cannot produce either state, so each needs a hand-edited config (the research's read).
-- [ ] **Step 4: Corrections.**
+- [x] **Step 4: Corrections.**
   - F-GATEWAY-22's text: the catch it names almost never runs. The path is the tagged default config, as Task 26's first paragraph says. Point the row at Task 26 and its rule, the owner's choice of 2026-11-28: a failed load keeps the proxy settings this process last loaded, and an outside request, from any of the 12 callers that can send one, fails only in a process that never loaded the config. Add the two limits Task 26 states: a default-mode user in such a process now gets a failed request where today's route was right, and no caller retries.
   - F-GATEWAY-21's text: since PR 195 the variable acts by itself when inherited. Point it at Task 25. F-GATEWAY-23: point it at Task 27, and say what Task 27 leaves. F-LABEL-11: point it at Task 24, and say `x-client-name` is left as a decision.
   - F-TEST-20's count. The row says 10 test files and the research says 5. Neither was reproduced. `GatewayService` is not exported: one is built when the module is imported, at `gateway-service.ts` line 1073, and 22 test files import that module or the `gateway/service` facade by name (the lead's `grep -rlE "gateway/application/gateway-service|gateway/service(\.ts)?[\"']" packages/*/test | wc -l`). Write the row from that, and say that a file that reaches the module through another import is not counted.
   - F-TEST-5, the decide row: the security fixes it left open are F-TEST-45 and Task 23, and what is left for him is SHA pinning and squash-only merges.
   - Duplicates. Note each in both rows and merge none: F-PRICE-18, 20, 10 and 19 share one root, that the catalog load and the sweep run only from a request. F-PRICE-12 and F-PRICE-33. F-PRICE-14 and F-PRICE-23. F-LABEL-3 and F-LABEL-9. F-LABEL-12 and F-LABEL-14. F-LABEL-5 and the dropped Task 8 bullet. F-GATEWAY-3 and F-UI-6. F-CODEX-6 and F-CODEX-9. F-RESTORE-22 and the raw-list half of F-RESTORE-31. F-RESTORE-8 and F-RESTORE-34. F-RESTORE-16 and F-RESTORE-17. F-RESTORE-23 and F-RESTORE-24.
-- [ ] **Step 5: The counts table**, after Steps 1 and 2. Fourteen rows out and six in takes 185 to 177.
+- [x] **Step 5: The counts table**, after Steps 1 and 2. Fourteen rows out and six in takes 185 to 177.
 
 | Area | before release | decide | limit | test | remediation | Total |
 |---|---|---|---|---|---|---|
@@ -1104,8 +1110,8 @@ awk -F'|' '/^## /{sec=$0} /^\| F-[A-Z]+-[0-9]+ /{id=$2; gsub(/ /,"",id); split(i
 ```
 
   If the command and this table disagree, the command is right: find the row that differs and say which.
-- [ ] **Step 6: This plan.** Under "Not in this plan", "The 91 `remediation` and 31 `test` rows of the register" becomes "The 92 `remediation` and 35 `test` rows", from Step 5's table. In "What each task waits on", Task 9's row says no bot raises a security fix: add that Task 23 is the fix.
-- [ ] **Step 7:** Commit each file as its own docs commit.
+- [x] **Step 6: This plan.** Under "Not in this plan", "The 91 `remediation` and 31 `test` rows of the register" becomes "The 92 `remediation` and 35 `test` rows", from Step 5's table. In "What each task waits on", Task 9's row says no bot raises a security fix: add that Task 23 is the fix.
+- [x] **Step 7:** Commit each file as its own docs commit.
 
 Not checked by the lead: the four PR 180 fixes and F-DOCS-3 in the code beyond `usage/store.ts` lines 623 and 657. They rest on the research's read.
 
@@ -1113,7 +1119,9 @@ Not checked by the lead: the four PR 180 fixes and F-DOCS-3 in the code beyond `
 
 ## When the VM pass has run
 
-The checklist is [`../research/2026-11-27-vm-pass-9.1.0-checklist.md`](../research/2026-11-27-vm-pass-9.1.0-checklist.md). The owner runs it on new installs, Claude Code first.
+The checklist is [`../research/2026-11-27-vm-pass-9.1.0-checklist.md`](../../research/2026-11-27-vm-pass-9.1.0-checklist.md). The owner runs it on new installs, Claude Code first.
+
+*Since 2026-11-29: the pass has not been run. This plan moved to `completed/` that day and takes no new task. The four boxes below are copied into PR B3 of the program plan and are tracked there.*
 
 - [ ] Fill its Results table from what he reports, and commit it.
 - [ ] A step he could not follow as written is a fault of the checklist. Fix the step and say so. It is not a product finding.
@@ -1124,8 +1132,8 @@ The checklist is [`../research/2026-11-27-vm-pass-9.1.0-checklist.md`](../resear
 
 Each waits for the owner, for the VM pass, or for a design nobody has made.
 
-- **Deferred by the owner on 2026-11-27, ZCode.** Two System default ZCode profiles leave the profile key on disk (the research run). The current ZCode app may ignore every file LLM Router writes (read in its public source). A user's ZCode cache that names LLM Router's id refuses the switch-off. And F-RESTORE-1: the rule round one proposed should not be built as specified, since it makes a failed switch-off stick in 186 of 4,000 generated scenarios.
-- **Deferred against round two's advice.** Round two said to fix the provider-name strip in the price lookup in Task 1's PR, and sketched two ways: try the model id as sent before the stripped form, or strip only when the provider's own model list holds the stripped name. It is left out here because neither way was built, no unit test pins the fault, only a script over the live catalogs shows it, and it changes the lookup for paid models too. It needs a prototype and a failing test of its own first. Until then 23 of the 96 offers Task 1 aims at stay wrong for a provider left at its preset name.
+- **Deferred by the owner on 2026-11-27, ZCode.** Two System default ZCode profiles leave the profile key on disk (the research run). The current ZCode app may ignore every file LLM Router writes (read in its public source). A user's ZCode cache that names LLM Router's id refuses the switch-off. And F-RESTORE-1: the rule round one proposed should not be built as specified, since it makes a failed switch-off stick in 186 of 4,000 generated scenarios. *Since 2026-11-29: the first three are register rows F-RESTORE-47, F-RESTORE-48 and F-RESTORE-49, deferred as here.*
+- **Deferred against round two's advice.** Round two said to fix the provider-name strip in the price lookup in Task 1's PR, and sketched two ways: try the model id as sent before the stripped form, or strip only when the provider's own model list holds the stripped name. It is left out here because neither way was built, no unit test pins the fault, only a script over the live catalogs shows it, and it changes the lookup for paid models too. It needs a prototype and a failing test of its own first. Until then 23 of the 96 offers Task 1 aims at stay wrong for a provider left at its preset name. *Since 2026-11-29: it is register row F-PRICE-59.*
 - **Open, no design.** The fork change for a single-layout refusal's reason (F-LOGS-1). The identity header rule (F-LABEL-5): the gateway replaces a client's copy, so a repeated header never arrives through it, and the rule waits for a case that needs it.
 - **Open, a decision.** Pricing Task 8 itself, once its text is corrected. Squash-only merges and SHA pinning for actions, the two RS-5 settings left beside Task 9. *Since: Pricing Task 8 is merged as PR 213 (`0e00c698`), and both settings read as applied on 2026-11-29 (`sha_pinning_required` is `true`, squash only).* The 92 `remediation` and 35 `test` rows of the register, which nobody has sorted into tasks: the owner says which matter after the VM pass.
 - **Stays as it is, by both rounds.** F-PRICE-4, 5, 6, 8 and 9. F-LOGS-2, F-LABEL-2. F-RESTORE-2, 4 and 5. F-TEST-2. F-GATEWAY-2, apart from the four text lines of Task 11.
