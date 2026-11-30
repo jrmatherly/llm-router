@@ -124,15 +124,21 @@ test("a session start names a red Tests run on main that no file under docs/supe
   const runs = JSON.stringify([
     { conclusion: "failure", databaseId: 111, headSha: "f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3" },
     { conclusion: "failure", databaseId: 222, headSha: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c" },
-    { conclusion: "success", databaseId: 333, headSha: "89abcdef0123456789abcdef0123456789abcdef" }
+    { conclusion: "success", databaseId: 333, headSha: "89abcdef0123456789abcdef0123456789abcdef" },
+    { conclusion: "", databaseId: 444, headSha: "89abcdef0123456789abcdef0123456789abcdef" },
+    { conclusion: "cancelled", databaseId: 555, headSha: "89abcdef0123456789abcdef0123456789abcdef" },
+    { conclusion: "timed_out", databaseId: 666, headSha: "a1b2c3d4e5f60718293a4b5c6d7e8f9001a2b3c4" }
   ]);
-  const r = run("red-main.mjs", { cwd: dir }, { LLMR_RED_MAIN_RUNS: runs });
-  assert.equal(r.status, 0);
-  assert.match(r.stdout, /failed at f0e1d2c3 .*gh run view 111 --log-failed/);
-  assert.equal(r.stdout.trim().split("\n").length, 1, r.stdout);
+  mkdirSync(path.join(dir, "packages", "core"), { recursive: true });
+  for (const cwd of [dir, path.join(dir, "packages", "core")]) {
+    const r = run("red-main.mjs", { cwd }, { LLMR_RED_MAIN_RUNS: runs });
+    assert.equal(r.status, 0);
+    assert.deepEqual(r.stdout.trim().split("\n").map((line) => line.match(/gh run view (\d+) --log-failed/)?.[1]), ["111", "666"], r.stdout);
+    assert.match(r.stdout, /failed at f0e1d2c3 /);
+  }
 });
 test("a session start says nothing and does not fail when the runs cannot be read", () => {
-  for (const runs of ["", "not json"]) {
+  for (const runs of ["", "not json", "null", "{}"]) {
     const r = run("red-main.mjs", { cwd: process.cwd() }, { LLMR_RED_MAIN_RUNS: runs, PATH: "" });
     assert.equal(r.status, 0, runs);
     assert.equal(r.stdout, "", runs);

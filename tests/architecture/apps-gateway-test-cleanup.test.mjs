@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
@@ -8,6 +8,7 @@ const leaks = (source) => source.includes("addAppsGateway(") && source.includes(
 
 test("a test that lists a gateway at a port the system chose also removes it", () => {
   const files = readdirSync(path.join(process.cwd(), "packages"))
+    .filter((name) => existsSync(path.join(process.cwd(), "packages", name, "test")))
     .flatMap((name) => readdirSync(path.join(process.cwd(), "packages", name, "test"), { recursive: true }).map((file) => path.join("packages", name, "test", file)))
     .filter((file) => /\.test\.(mjs|ts|tsx)$/.test(file));
   assert.ok(files.length > 100);

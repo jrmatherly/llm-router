@@ -13,12 +13,14 @@ const text = process.env.LLMR_RED_MAIN_RUNS ?? spawnSync("gh", ["run", "list", "
 let runs;
 try {
   runs = JSON.parse(text);
-} catch {
+} catch {}
+if (!Array.isArray(runs)) {
   process.exit(0);
 }
 
 // The run's id, not its commit: a merge commit is named in the docs for the merge itself.
-const named = (id) => spawnSync("git", ["grep", "-q", "-F", "--untracked", String(id), "--", "docs/superpowers"], { cwd, stdio: "ignore" }).status === 0;
-for (const run of runs.filter((item) => item.conclusion === "failure" && !named(item.databaseId))) {
-  console.log(`The Tests run on main failed at ${run.headSha.slice(0, 8)} and no file under docs/superpowers names run ${run.databaseId}. Read it before other work (gh run view ${run.databaseId} --log-failed), then fix the fault or give it a row in the open findings register that names the run.`);
+const red = new Set(["failure", "startup_failure", "timed_out"]);
+const named = (id) => spawnSync("git", ["grep", "-q", "-F", "--untracked", String(id), "--", ":/docs/superpowers"], { cwd, stdio: "ignore" }).status === 0;
+for (const run of runs.filter((item) => red.has(item.conclusion) && !named(item.databaseId))) {
+  console.log(`The Tests run on main failed at ${run.headSha.slice(0, 8)} and no file under docs/superpowers names run ${run.databaseId}. Read it before other work (gh run view ${run.databaseId} --log-failed), then name the run under docs/superpowers: in the fault's row of the open findings register, or in its closing entry once it is fixed.`);
 }

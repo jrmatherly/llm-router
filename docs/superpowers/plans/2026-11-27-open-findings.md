@@ -142,6 +142,7 @@ The tables below are the proposal as first written. These answers came the same 
   - **At the merge:** F-GATEWAY-59, F-UI-11 and F-DOCS-6 leave the Decide table for "Closed since found". F-TEST-94 is added, a test that failed once on the Intel Mac job at one of the PR's heads and is not explained. `decide` falls by three, to 11, `test` rises by one, to 57, and the total is 251.
   - **Two Tests runs on `main` failed that day and were found afterwards, in a later session: PR 229.** `gh run list --branch main` showed them (run). At `d68006e8`, PR 227's merge, `no error carries the bearer or the key` failed on the Linux job, and that is F-TEST-95, which PR 229 fixes. At `fc52b533`, a commit that changed only docs, a live token rate test failed on the Intel Mac job, and that is F-TEST-96, not fixed. F-TEST-94's test passed in that job and in the two later runs on `main`, at `6559a257` and `a9e78d34`, both green on every job. F-TEST-95 stays a row until PR 229 merges, which needs his word. `test` rises by two, to 59, and the total to 253. PR 229's review then added F-TEST-97, a port race in one test of the admin key file that has not been seen to fail, and `test` is 60 and the total 254.
   - **PR 229 is merged, 2026-11-30, as `9f839014`, on his word: "You merge it once CI is green".** All seven checks passed on head `a29cd6e2` and the merge was pinned to it (run). F-TEST-95 leaves the TEST table for "Closed since found". `test` falls by one, to 59, and the total to 253.
+  - **The Tests run on `main` for that merge failed, run 46499786247, on a test PR 229 did not touch, and it is F-TEST-98.** PR 230's session-start notice named the run. `test` rises by one, to 60, and the total to 254.
 
 ## Counts
 
@@ -157,9 +158,9 @@ Counted by a script over the tables below.
 | GATEWAY | 0 | 3 | 14 | 0 | 41 | 58 |
 | UI | 0 | 0 | 0 | 0 | 13 | 13 |
 | WIN | 0 | 0 | 0 | 0 | 2 | 2 |
-| TEST | 0 | 2 | 0 | 59 | 0 | 61 |
+| TEST | 0 | 2 | 0 | 60 | 0 | 62 |
 | DOCS | 0 | 1 | 0 | 0 | 2 | 3 |
-| Total | 0 | 11 | 42 | 59 | 141 | 253 |
+| Total | 0 | 11 | 42 | 60 | 141 | 254 |
 
 ## Before release
 
@@ -472,6 +473,7 @@ Question 17 of the delivery index, whether merges can go without his review line
 | F-TEST-94 | `RequestLogStore bounded heap regression` failed once on the Intel Mac job of the Tests workflow, after 45 seconds, at PR 228's head `091ced72`, a commit that changed only this register. The same job passed on the next head, `4d4a5a92`, whose change was text on the Apps gateway page. The cause was not looked for. | PR 228's CI, 2026-11-30 | not known | run, the failed job's log read for the name of the failing test. Not reproduced | Find the cause before it is called a flake | none | test |
 | F-TEST-96 | `LLMR router core plugin publishes live token rate snapshots from the single runtime` (`router-plugin.test.mjs`) failed once on the Intel Mac job of the Tests workflow, at `main` `fc52b533`, a commit that changed only docs (run 46484640993). Its last assertion, that a snapshot with one active request and a rate above zero was sent, was false. The test sends a second chunk 275 ms after the first and closes the stream at 325 ms. The job passed on the two later runs on `main`. The cause was not looked for. | A later session's read of the Tests runs on `main`, 2026-11-30 | not known | run, the failed job's log read for the failing test and its assertion; read, the test. Not reproduced | Find the cause before it is called a flake | none | test |
 | F-TEST-97 | `a gateway that cannot be reached is named in the error, and the key is not` (`claude-apps-gateway-admin-key.test.mjs`) gets its unreachable address from `closedPortUrl`, which opens a server on port 0, closes it and returns the port. Test files run at the same time, each in its own process, so another file can be handed that port before the save is tried, and the test would then get an answer where it expects "Could not reach". It has not been seen to fail. | PR 229's test review, 2026-11-30 | new, with PR 227, unreleased | read, the reviewer's and the lead's, at `51be9296`. Not produced | Proposed by an agent and not reviewed by the owner: an address nothing can listen on, or accept the race and say so | none | test |
+| F-TEST-98 | `gateway restart waits for the previous core runtime to stop` (`gateway-status.test.mjs`) failed once on the Core (Node 26) job of the Tests workflow, at `main` `9f839014`, PR 229's merge, which changed two other test files and this register (run 46499786247). The restart returned after 156 ms where the test expects at least 200 ms, the old runtime being set to take 300 ms to stop. The run for the next commit passed. PR 89 fixed a different failure of this test, a port its helper had released. The cause was not looked for, so whether the product's restart wait or the test is at fault is not known. | The session-start notice of PR 230, read by its review, 2026-11-30 | not known | run, the failed job's log read for the failing test and its message; read, the test. Not reproduced | Find the cause before it is called a flake: the assertion is about the product's restart wait | none | test |
 
 ## DOCS
 
