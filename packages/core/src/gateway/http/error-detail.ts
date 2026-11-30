@@ -176,7 +176,7 @@ function parseContextLimitCounts(message: string): ContextLimitCounts | undefine
     return undefined;
   }
 
-  const messageParts = /([\d,_]+)(?:\s+tokens?)?\s+(?:from|in)\s+(?:(?:the|your)\s+)?(?:input\s+)?(?:messages?|prompt)\s*(?:,|;|and)\s*([\d,_]+)(?:\s+tokens?)?\s+(?:for|in)\s+(?:(?:the|your)\s+)?completion/i.exec(message);
+  const messageParts = /(?<![\d,_])([\d,_]+)(?:\s+tokens?)?\s+(?:from|in)\s+(?:(?:the|your)\s+)?(?:input\s+)?(?:messages?|prompt)\s*(?:,|;|and)\s*([\d,_]+)(?:\s+tokens?)?\s+(?:for|in)\s+(?:(?:the|your)\s+)?completion/i.exec(message);
   const explicitParts = /input(?:\s+(?:token count|length|tokens))?\s*(?:is|of|:|=)\s*([\d,_]+)(?:\s+tokens?)?[\s\S]{0,200}?[`'"]?max_tokens[`'"]?\s*(?:is|of|:|=)\s*([\d,_]+)/i.exec(message);
   const parts = messageParts ?? explicitParts;
   if (!parts) {
