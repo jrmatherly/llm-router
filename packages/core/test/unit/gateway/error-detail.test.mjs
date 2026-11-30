@@ -411,3 +411,36 @@ test("shouldBufferAggregateErrorBody requires bounded JSON bodies", () => {
     false
   );
 });
+
+function contextLimitBody(message) {
+  return JSON.stringify({
+    error: {
+      attempts: [{ message, provider: "p", stage: "upstream", status: 400 }],
+      message: "All target providers failed."
+    }
+  });
+}
+
+test("a context-limit message with a very long number still gives its counts", () => {
+  const body = contextLimitBody(`This model's maximum context length is 8192 tokens ${"1,_".repeat(16_667)} however you requested 9000 tokens (8000 in the messages, 1000 in the completion).`);
+  let enriched;
+  const fastestMs = Math.min(...[1, 2, 3].map(() => {
+    const startedAt = performance.now();
+    enriched = appendAggregateErrorAttemptSummary(body);
+    return performance.now() - startedAt;
+  }));
+  assert.equal(JSON.parse(enriched).error.message, "input length and `max_tokens` exceed context limit: 8000 + 1000 > 8192");
+  assert.ok(fastestMs < 500, `fastest of three calls took ${Math.round(fastestMs)} ms`);
+});
+
+test("a context-limit message gives the same counts however its numbers are written", () => {
+  const limit = "This model's maximum context length is 8192 tokens.";
+  for (const message of [
+    `${limit} However, you requested 9000 tokens (8,000 in the messages, 1_000 in the completion).`,
+    `${limit} However, you requested 9000 tokens (gpt-4o-8000 tokens in the messages, 1000 in the completion).`,
+    `${limit} However, you requested 9000 tokens (x8000 in the messages, 1000 in the completion).`,
+    `8000 in the messages, 1000 in the completion. ${limit}`
+  ]) {
+    assert.equal(JSON.parse(appendAggregateErrorAttemptSummary(contextLimitBody(message))).error.message, "input length and `max_tokens` exceed context limit: 8000 + 1000 > 8192", message);
+  }
+});

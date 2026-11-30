@@ -658,7 +658,7 @@ function insertBeforeSseEvent(
       return blocks.join("");
     }
   }
-  return `${rawText.replace(/\s*$/g, "")}\n\n${injected}\n\n`;
+  return `${rawText.trimEnd()}\n\n${injected}\n\n`;
 }
 
 function parseSseBlockData(block: string): unknown {
@@ -849,7 +849,7 @@ function cloneJsonObject(value: JsonObject): JsonObject {
 }
 
 function normalizeWhitespace(value: string): string {
-  return value.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").trim();
+  return value.replace(/\r\n/g, "\n").replace(/(?<![ \t])[ \t]+\n/g, "\n").trim();
 }
 
 function archiveProtocolError(code: string, message: string): Error {
