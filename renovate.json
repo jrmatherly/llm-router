@@ -124,10 +124,10 @@
       "automerge": false
     },
     {
-      "description": "No CI job starts the harness, and its data volume is written by Postgres 16. Raise the major by hand after a harness run.",
+      "description": "No CI job starts the harness, and its data volume is written by Postgres 18. Raise the major by hand after a harness run.",
       "matchManagers": ["docker-compose"],
       "matchPackageNames": ["postgres"],
-      "allowedVersions": "<17"
+      "allowedVersions": "<19"
     },
     {
       "description": "Dex is on GHCR, which gives no release date, so the 7-day wait would hold it for good",

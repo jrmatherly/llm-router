@@ -7,7 +7,7 @@ Runs Anthropic's Claude apps gateway on this machine with LLM Router as its sing
 | Piece | Where | Notes |
 | --- | --- | --- |
 | `claude gateway` | Native process on the host, `http://127.0.0.1:18080` | The `gateway` subcommand of the installed Claude Code binary. Started by the script with `CLAUDE_GATEWAY_ALLOW_LOOPBACK=1`. It runs with its own home and config directory under docker/claude-apps-gateway/.state, so it does not read or write your Claude files. |
-| PostgreSQL | Docker, `127.0.0.1:15432` | `postgres:16-alpine`, database `gateway`, user `gw`, password `pw`, named volume `pgdata`. |
+| PostgreSQL | Docker, `127.0.0.1:15432` | `postgres:18-alpine`, database `gateway`, user `gw`, password `pw`, named volume `pgdata` mounted at `/var/lib/postgresql`, where the image keeps its data from version 18 on. |
 | Dex | Docker, `http://127.0.0.1:15556` | Mock OIDC issuer. The `mockCallback` connector signs every login in as `kilgore@kilgore.trout` with groups `[authors]`. |
 | LLM Router | Wherever you run it, default `http://127.0.0.1:3456` | The gateway forwards `/v1/messages` here with `forward_user_identity: true`, so LLMR's request log attributes each call to the developer's e-mail when the client key is marked as a trusted forwarder. |
 
@@ -83,3 +83,11 @@ Since the release that carries the trusted forwarder mark, a request sent to LLM
 - The group cap deleted: HTTP 429 again.
 
 The run was at the commit before PR 227's last three, which changed the line the page shows for a refused key. That line was not seen on the harness.
+
+2026-11-30, a third run, Claude Code 2.1.332, Dex v2.46.1, postgres:18-alpine (PostgreSQL 18.7), load-test mode, a fresh volume mounted at `/var/lib/postgresql`.
+
+- The gateway applied its eight migrations and answered 200 on `/readyz`. Postgres reported its data directory as `/var/lib/postgresql/18/docker`, on the named volume, with data checksums on and `scram-sha-256` passwords.
+- With the write key, an organization cap was created, listed and deleted, and the audit trail showed both events under `admin-key:dev`.
+- Device-flow sign-in by curl as the mock user, then one `POST /v1/messages`: HTTP 200, the canned reply, and the `spend` table had rows after it.
+- With the volume left at `/var/lib/postgresql/data`, the 18 image refuses to start and names the mount as unused. A volume written by Postgres 16 is not read by 18: remove it with `down -v` first.
+- Not run: LLM Router as the upstream, and the Apps gateway page against this version.
