@@ -45,10 +45,10 @@ function renderAudit(section: AppsGatewaySection<AppsGatewayAudit>) {
   return renderToStaticMarkup(<AuditSection loadingOlder={false} onOlder={noop} section={section} who="kilgore@kilgore.trout" />);
 }
 
-function renderKey({ stored, web = false }: { stored?: ManagedAppsGateway["adminKey"]; web?: boolean }) {
+function renderKey({ access = "read", stored, web = false }: { access?: "read" | "write"; stored?: ManagedAppsGateway["adminKey"]; web?: boolean }) {
   return renderToStaticMarkup(
     <AdminKeySection
-      access="read"
+      access={access}
       busy={false}
       draft=""
       error=""
@@ -204,6 +204,16 @@ test("the key section says a key is stored and whether it is read-only, and hold
 test("the key section in the web interface says everyone uses the key", () => {
   assert.match(renderKey({ web: true }), /Everyone who can open this LLM Router uses this key\./);
   assert.doesNotMatch(renderKey({ web: false }), /Everyone who can open/);
+});
+
+test("the key section says a read and write key names no person, where the key is offered", () => {
+  const write = renderKey({ access: "write" });
+  assert.match(write, /A change made with this key names no person\. The gateway&#x27;s audit trail records it under the key&#x27;s id\./);
+  assert.doesNotMatch(renderKey({ access: "read" }), /names no person/);
+});
+
+test("the key section says which access fits which key", () => {
+  assert.match(renderKey({}), /Choose Read-only for a key the gateway lets only read\. LLM Router cannot tell the two kinds apart\./);
 });
 
 test("served to me lists the models and says when no managed settings are configured", () => {

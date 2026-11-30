@@ -1196,7 +1196,7 @@ function DataSettingsSection({
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-semibold text-foreground">Export data</div>
             <div className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
-              Export current configuration and SQLite data into a single JSON backup file. The export contains API keys and should be stored securely.
+              Export current configuration and SQLite data into a single JSON backup file. The export contains API keys and any stored Claude apps gateway admin key, and should be stored securely.
             </div>
           </div>
           <Button disabled={exporting} onClick={exportData} size="sm" type="button">
