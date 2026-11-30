@@ -197,7 +197,7 @@ const priceSourceLabels = new Map([
   ["litellm", "LiteLLM list price"],
   ["models.dev", "models.dev list price"],
   ["models.dev-median", "Median of reseller prices on models.dev"],
-  ["models.dev-sole-offer", "One reseller's price for this model name on models.dev, not the provider's list price"],
+  ["models.dev-sole-offer", "The only models.dev listing for this model name, which may not be this provider's price"],
   ["openrouter", "OpenRouter list price"],
   ["unpriced", "No price found"]
 ]);
