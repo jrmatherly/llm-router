@@ -2259,6 +2259,7 @@ test("RequestLogRuntime counts a batch the writer finishes during the close as w
   console.warn = (...args) => warned.push(args.join(" "));
   try {
     runtime.enqueueRecord(createRecord("written-during-close"));
+    await waitForCondition(() => runtime.metrics().inFlightItems === 1, 10_000);
     await runtime.close({ timeoutMs: 200 });
     assert.equal(runtime.metrics().committed, 1);
     assert.deepEqual(warned.filter((line) => line.startsWith("[request-log] Closed with")), []);

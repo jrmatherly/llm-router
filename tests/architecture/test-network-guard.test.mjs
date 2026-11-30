@@ -11,6 +11,8 @@ import { guardTestNetwork, refusedConnections } from "../../build/test-home-env.
 const projectRoot = process.cwd();
 const defaultGuard = path.join(projectRoot, "build", "test-network-guard.mjs");
 
+const runnerFiles = ["run-tests.mjs", "test-home-env.mjs", "test-network-guard.mjs", "test-progress-reporter.mjs"];
+
 function runGuarded(script, guardFile = defaultGuard) {
   const home = mkdtempSync(path.join(os.tmpdir(), "llmr-guard-test-"));
   try {
@@ -177,7 +179,7 @@ test("the runner prints each suite's refusals with the file that made them, and 
   const root = mkdtempSync(path.join(os.tmpdir(), "llmr-runner-copy-"));
   try {
     mkdirSync(path.join(root, "build"));
-    for (const name of ["run-tests.mjs", "test-home-env.mjs", "test-network-guard.mjs"]) {
+    for (const name of runnerFiles) {
       copyFileSync(path.join(projectRoot, "build", name), path.join(root, "build", name));
     }
     symlinkSync(path.join(projectRoot, "node_modules"), path.join(root, "node_modules"), "junction");
@@ -201,7 +203,7 @@ test("a suite that runs under Node starts on an install with no electron package
   const root = mkdtempSync(path.join(os.tmpdir(), "llmr-runner-no-electron-"));
   try {
     mkdirSync(path.join(root, "build"));
-    for (const name of ["run-tests.mjs", "test-home-env.mjs", "test-network-guard.mjs"]) {
+    for (const name of runnerFiles) {
       copyFileSync(path.join(projectRoot, "build", name), path.join(root, "build", name));
     }
     mkdirSync(path.join(root, ".test-dist", "cli", "test"), { recursive: true });
@@ -213,6 +215,31 @@ test("a suite that runs under Node starts on an install with no electron package
     const result = spawnSync(process.execPath, [path.join(root, "build", "run-tests.mjs"), "cli"], { cwd: root, encoding: "utf8", env });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Running cli tests with node/);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("a suite that runs past its limit is stopped, and the runner names what had not finished", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "llmr-runner-limit-"));
+  try {
+    mkdirSync(path.join(root, "build"));
+    for (const name of runnerFiles) {
+      copyFileSync(path.join(projectRoot, "build", name), path.join(root, "build", name));
+    }
+    mkdirSync(path.join(root, ".test-dist", "cli", "test"), { recursive: true });
+    // It ends by itself after a minute, so a runner with no limit fails this test and leaves nothing running.
+    writeFileSync(path.join(root, ".test-dist", "cli", "test", "stuck.test.js"), 'require("node:test")("waits a minute", () => new Promise((resolve) => setTimeout(resolve, 60_000)));\n');
+    writeFileSync(path.join(root, ".test-dist", "cli", "test", "passes.test.js"), 'require("node:test")("passes", () => {});\n');
+    const env = { ...process.env, LLMR_TEST_SUITE_LIMIT_MS: "5000" };
+    for (const name of ["LLMR_TEST_HOME", "LLMR_TEST_NETWORK_LOG", "LLMR_TEST_FILE", "NODE_OPTIONS", "NODE_TEST_CONTEXT"]) {
+      delete env[name];
+    }
+    const result = spawnSync(process.execPath, [path.join(root, "build", "run-tests.mjs"), "cli"], { cwd: root, encoding: "utf8", env, timeout: 120_000 });
+    assert.equal(result.status, 1, result.stderr);
+    const stuck = path.join(".test-dist", "cli", "test", "stuck.test.js");
+    assert.ok(result.stdout.includes(`cli tests ran past 5 seconds and are stopped. Not finished:\n${stuck}\n${stuck}: waits a minute\n`), result.stdout);
+    assert.ok(!result.stdout.includes("passes.test.js\n"), result.stdout);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

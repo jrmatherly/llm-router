@@ -74,32 +74,49 @@ test("retry backoff stops after client aborts a network error", async () => {
   });
 });
 
-test("retries stop at the API_TIMEOUT_MS budget even with a huge retryCount", async () => {
-  const originalFetch = globalThis.fetch;
-  let fetchCount = 0;
-  globalThis.fetch = async () => {
-    fetchCount += 1;
-    return new Response(null, { headers: { "retry-after": "0.02" }, status: 503 });
-  };
-  try {
-    const startedAt = Date.now();
-    const result = await fetchUpstreamWithFallback({
-      body: Buffer.from('{"model":"test-model"}'),
-      config: { ...retryConfig, API_TIMEOUT_MS: 100 },
-      coreAuthToken: "core-token",
-      fallback: { mode: "retry", models: [], retryCount: 9999 },
-      headers: {},
-      method: "POST",
-      path: "/v1/messages",
-      routedModel: "test-model",
-      upstreamUrl: "http://127.0.0.1:3456/v1/messages"
-    });
-    assert.equal(result.response.status, 503);
-    assert.ok(fetchCount > 1 && fetchCount < 20, `fetchCount ${fetchCount}`);
-    assert.ok(Date.now() - startedAt < 1_000);
-  } finally {
-    globalThis.fetch = originalFetch;
+// The clock is mocked, so these are exact: a wall-clock bound here failed on a slow runner with the product unchanged.
+async function runRetryBudget(t, fetchImpl) {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const fetchMock = t.mock.method(globalThis, "fetch", fetchImpl);
+  const startedAt = Date.now();
+  let outcome;
+  void fetchUpstreamWithFallback({
+    body: Buffer.from('{"model":"test-model"}'),
+    config: { ...retryConfig, API_TIMEOUT_MS: 100 },
+    coreAuthToken: "core-token",
+    fallback: { mode: "retry", models: [], retryCount: 9999 },
+    headers: {},
+    method: "POST",
+    path: "/v1/messages",
+    routedModel: "test-model",
+    upstreamUrl: "http://127.0.0.1:3456/v1/messages"
+  }).then(
+    (result) => {
+      outcome = { status: result.response.status };
+    },
+    (error) => {
+      outcome = { error: error.message };
+    }
+  );
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  for (await settle(); !outcome && fetchMock.mock.callCount() < 20; await settle()) {
+    t.mock.timers.tick(1);
   }
+  return { elapsedMs: Date.now() - startedAt, fetchCount: fetchMock.mock.callCount(), outcome };
+}
+
+test("retries stop at the API_TIMEOUT_MS budget even with a huge retryCount", async (t) => {
+  const run = await runRetryBudget(t, async () => new Response(null, { headers: { "retry-after": "0.03" }, status: 503 }));
+  // Fetches at 0, 30, 60 and 90 ms, then the 30 ms wait is cut to the 10 ms left and the fifth answer is final.
+  assert.deepEqual(run, { elapsedMs: 100, fetchCount: 5, outcome: { status: 503 } });
+});
+
+test("a retry wait after a network error is cut to the API_TIMEOUT_MS budget", async (t) => {
+  const run = await runRetryBudget(t, async () => {
+    throw new Error("upstream unavailable");
+  });
+  // The first backoff is 1 s; it is cut to the 100 ms budget and the second failure is final.
+  assert.deepEqual(run, { elapsedMs: 100, fetchCount: 2, outcome: { error: "upstream unavailable" } });
 });
 
 test("fallback cancels unfinished error bodies without waiting for cancellation", async () => {
