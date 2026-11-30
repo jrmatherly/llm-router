@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractArchiveAssistantText } from "@llmr/core/gateway/context-archive/protocol.ts";
+import { appendArchiveFooterToResponse, extractArchiveAssistantText } from "@llmr/core/gateway/context-archive/protocol.ts";
 
 const trimmed = (text) => extractArchiveAssistantText(text, "anthropic_messages");
 
@@ -33,4 +33,19 @@ test("line ends are trimmed the same way for spaces, tabs and CRLF", () => {
   ]) {
     assert.equal(trimmed(text), expected, JSON.stringify(text));
   }
+});
+
+test("a footer added after the last event keeps a long run of spaces and tabs inside the stream", () => {
+  const stream = `event: ping\ndata: {"type":"ping"}\n\n${" \t".repeat(25_000)}x \t\n`;
+  const { fastestMs, result } = fastestOfThree(() =>
+    appendArchiveFooterToResponse(Buffer.from(stream), "anthropic_messages", "text/event-stream", "footer").toString("utf8")
+  );
+  assert.equal(result, [
+    stream.slice(0, -3),
+    'event: content_block_start\ndata: {"content_block":{"text":"","type":"text"},"index":0,"type":"content_block_start"}',
+    'event: content_block_delta\ndata: {"delta":{"text":"\\n\\nfooter","type":"text_delta"},"index":0,"type":"content_block_delta"}',
+    'event: content_block_stop\ndata: {"index":0,"type":"content_block_stop"}',
+    ""
+  ].join("\n\n"));
+  assert.ok(fastestMs < 500, `fastest of three calls took ${Math.round(fastestMs)} ms`);
 });

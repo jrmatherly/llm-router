@@ -658,7 +658,7 @@ function insertBeforeSseEvent(
       return blocks.join("");
     }
   }
-  return `${rawText.replace(/\s*$/g, "")}\n\n${injected}\n\n`;
+  return `${rawText.trimEnd()}\n\n${injected}\n\n`;
 }
 
 function parseSseBlockData(block: string): unknown {
