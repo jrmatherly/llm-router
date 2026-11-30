@@ -26,7 +26,7 @@ export async function readAppsGatewayStatus(gatewayUrl: string): Promise<AppsGat
   const [readiness, discovery, landing] = await Promise.allSettled([
     get(`${url}/readyz`, "readiness check"),
     get(`${url}/.well-known/oauth-authorization-server`, "discovery"),
-    get(`${url}/`, "landing page")
+    readAppsGatewayVersion(url)
   ]);
   if (discovery.status === "rejected") {
     return { error: errorMessage(discovery.reason), state: "unreachable" };
@@ -45,15 +45,22 @@ export async function readAppsGatewayStatus(gatewayUrl: string): Promise<AppsGat
     return { reason: `readiness check answered ${readiness.value.response.status}`, state: "not-ready" };
   }
   const grants = discovery.value.payload?.grant_types_supported;
-  const version = landing.status === "fulfilled" && landing.value.response.status === 200
-    ? /Version\s+(\d[\w.-]*)/.exec(landing.value.text.replace(/<[^>]+>/g, ""))?.[1]
-    : undefined;
+  const version = landing.status === "fulfilled" ? landing.value : undefined;
   return {
     protocolVersion,
     signIn: Array.isArray(grants) && grants.includes(deviceCodeGrant),
     state: "ready",
     ...(version ? { version } : {})
   };
+}
+
+export async function readAppsGatewayVersion(gatewayUrl: string): Promise<string | undefined> {
+  try {
+    const landing = await get(`${normalizeClaudeAppsGatewayUrl(gatewayUrl)}/`, "landing page");
+    return landing.response.status === 200 ? /Version\s+(\d[\w.-]*)/.exec(landing.text.replace(/<[^>]+>/g, ""))?.[1] : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function readAppsGatewayIdentity(session: ClaudeAppsGatewayAdminSession | undefined): Promise<AppsGatewayIdentity> {

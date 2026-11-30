@@ -1910,6 +1910,61 @@ export type ManagedAppsGateway = {
 
 export type AppsGatewayAdminKeyRequest = { access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
 
+export type AppsGatewayCapPeriod = "daily" | "monthly" | "weekly";
+export type AppsGatewayCapScope =
+  | { type: "organization" }
+  | { groupId: string; type: "group" }
+  | { type: "user"; userId: string };
+export type AppsGatewayCap = {
+  amountCents: number | null;
+  id: string;
+  period: AppsGatewayCapPeriod;
+  pooledBudget?: { amountCents: number; paused: boolean; spentCents: number };
+  scope: AppsGatewayCapScope;
+  updatedAt: string;
+};
+export type AppsGatewayCapDraft = {
+  amountCents: number | null;
+  period: AppsGatewayCapPeriod;
+  pooledBudgetCents?: number;
+  scope: AppsGatewayCapScope;
+};
+export type AppsGatewaySpendRow = {
+  capCents: number | null;
+  email?: string;
+  groups: string[];
+  name?: string;
+  source?: AppsGatewayCapScope;
+  spentCents: number;
+  userId: string;
+};
+export type AppsGatewaySpend = {
+  costByDay?: Array<{ costUsd: number; day: string }>;
+  costUnavailable?: string;
+  more: boolean;
+  period: AppsGatewayCapPeriod;
+  rows: AppsGatewaySpendRow[];
+};
+export type AppsGatewayAuditEvent = {
+  action: string;
+  actor: string;
+  after?: Omit<AppsGatewayCap, "updatedAt">;
+  at: string;
+  before?: Omit<AppsGatewayCap, "updatedAt">;
+  id: string;
+  targetId: string;
+};
+export type AppsGatewayAudit = { events: AppsGatewayAuditEvent[]; more: boolean };
+export type AppsGatewayAdminUnavailable = "no-admin-api" | "not-admin" | "read-only-key" | "signed-out";
+export type AppsGatewayAdminResult<T> =
+  | { state: "ok"; value: T; via: "bearer" | "key" }
+  | { message?: string; reason: AppsGatewayAdminUnavailable; state: "unavailable" };
+export type AppsGatewayAdminRequest = { adminHandle?: string; gatewayId: string };
+export type AppsGatewaySpendRequest = AppsGatewayAdminRequest & { period: AppsGatewayCapPeriod };
+export type AppsGatewayCapCreateRequest = AppsGatewayAdminRequest & { draft: AppsGatewayCapDraft };
+export type AppsGatewayCapDeleteRequest = AppsGatewayAdminRequest & { capId: string };
+export type AppsGatewayAuditRequest = AppsGatewayAdminRequest & { afterId?: string };
+
 export type BotGatewayQrWindowOpenRequest = {
   scanTimeoutMs?: number;
   sessionId: string;
