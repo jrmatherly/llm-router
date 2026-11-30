@@ -56,13 +56,17 @@ export function AppsGatewayView({
   const [identityError, setIdentityError] = useState("");
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
   const login = useRef<ReturnType<typeof runClaudeAppsGatewayLogin> | undefined>(undefined);
+  const statusRequest = useRef(0);
   const viewRequest = useRef(0);
   const selected = gateways.find((gateway) => gateway.id === selectedId) ?? gateways[0];
+  const selectedGatewayId = useRef(selected?.id);
+  selectedGatewayId.current = selected?.id;
   const gatewayKey = gateways.map((gateway) => `${gateway.id}=${gateway.url}`).join(" ");
 
   async function readStatuses() {
     const api = window.llmr;
     if (!api) return;
+    const request = ++statusRequest.current;
     const entries = await Promise.all(gateways.map(async (gateway): Promise<[string, AppsGatewayStatus]> => {
       try {
         return [gateway.id, await api.getAppsGatewayStatus({ url: gateway.url })];
@@ -70,22 +74,25 @@ export function AppsGatewayView({
         return [gateway.id, { error: formatAppError(error), state: "unreachable" }];
       }
     }));
-    setStatuses(Object.fromEntries(entries));
+    if (request === statusRequest.current) setStatuses(Object.fromEntries(entries));
   }
 
   async function readView(gateway: ManagedAppsGateway | undefined) {
     const api = window.llmr;
+    // A call for a gateway no longer selected would blank the selected one's view and drop its answer.
+    if (gateway && gateway.id !== selectedGatewayId.current) return;
     const request = ++viewRequest.current;
     setView({ state: "loading" });
     setIdentityError("");
     if (!api || !gateway) return;
     try {
       const next = await loadAppsGatewayView(api, adminStorage(), gateway.url);
-      if (request !== viewRequest.current) return;
+      if (request !== viewRequest.current || gateway.id !== selectedGatewayId.current) return;
       setView(next);
+      if (next.state === "loaded" && next.identityError) setIdentityError(next.identityError);
       if (next.state === "loaded") setStatuses((current) => ({ ...current, [gateway.id]: next.status }));
     } catch (error) {
-      if (request === viewRequest.current) setIdentityError(formatAppError(error));
+      if (request === viewRequest.current && gateway.id === selectedGatewayId.current) setIdentityError(formatAppError(error));
     }
   }
 
@@ -95,6 +102,7 @@ export function AppsGatewayView({
 
   useEffect(() => {
     login.current?.cancel();
+    login.current = undefined;
     setLoginPrompt(undefined);
     void readView(selected);
   }, [selected?.id, selected?.url]);

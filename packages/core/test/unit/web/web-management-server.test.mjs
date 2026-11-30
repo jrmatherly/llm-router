@@ -492,6 +492,8 @@ test("a second browser is signed out while the first is signed in", async (t) =>
     assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ url: gateway.url }])).value, { state: "signed-out" });
     assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle: "made-up", url: gateway.url }])).value, { state: "signed-out" });
     assert.equal(gateway.requests.filter((path) => path === "/v1/models").length, 0);
+    assert.deepEqual((await rpc(runtime.url, authToken, "signOutAppsGateway", [{ adminHandle, url: gateway.url }])).value, { signedOut: true });
+    assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle, url: gateway.url }])).value, { state: "signed-out" });
   } finally {
     await runtime.close();
   }

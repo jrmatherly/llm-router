@@ -101,5 +101,7 @@ function get(url: string, label: string, bearer?: string): ReturnType<typeof gat
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) return String(error);
+  // undici says only "fetch failed"; the reason, such as ECONNREFUSED, is in the cause.
+  return error.cause instanceof Error && error.cause.message ? `${error.message}: ${error.cause.message}` : error.message;
 }

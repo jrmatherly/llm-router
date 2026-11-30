@@ -13,7 +13,7 @@ test("a gateway that answers all four calls is ready, with its version and proto
 test("an address nothing listens on is unreachable", async () => {
   const status = await readAppsGatewayStatus(await closedPortUrl());
   assert.equal(status.state, "unreachable");
-  assert.ok(status.error.length > 0);
+  assert.match(status.error, /ECONNREFUSED/);
 });
 
 test("a gateway whose store is down is not ready, in the gateway's own words", async (t) => {
@@ -24,6 +24,32 @@ test("a gateway whose store is down is not ready, in the gateway's own words", a
 test("a server that is up but is not a gateway is not ready and says so", async (t) => {
   const gateway = await fakeGateway(t, { "/healthz": (_request, response) => text(response, 200, "ok") });
   assert.deepEqual(await readAppsGatewayStatus(gateway.url), { reason: "This address does not answer as a Claude apps gateway.", state: "not-ready" });
+});
+
+test("an OAuth server that is not a Claude apps gateway is not ready and says so", async (t) => {
+  const gateway = await fakeGateway(t, {
+    ...gatewayRoutes(),
+    "/.well-known/oauth-authorization-server": (_request, response) => json(response, 200, { issuer: "x" })
+  });
+  assert.deepEqual(await readAppsGatewayStatus(gateway.url), { reason: "This address does not answer as a Claude apps gateway.", state: "not-ready" });
+});
+
+test("a landing page that never ends is read up to the cap, and the version is still found", async (t) => {
+  const sockets = new Set();
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+  });
+  const gateway = await fakeGateway(t, {
+    ...gatewayRoutes(),
+    "/": (request, response) => {
+      sockets.add(request.socket);
+      response.writeHead(200, { "content-type": "text/html" });
+      response.write("<p>Version 2.1.332</p>");
+      response.write(" ".repeat(1024 * 1024));
+    }
+  });
+  const status = await readAppsGatewayStatus(gateway.url);
+  assert.equal(status.version, "2.1.332");
 });
 
 test("a gateway without a version on its landing page is ready with no version", async (t) => {
@@ -71,7 +97,7 @@ test("a gateway that is down in its store but is a gateway shows the store's wor
 
 test("the three later calls run at once", async (t) => {
   const routes = gatewayRoutes();
-  const held = (handler) => (request, response) => setTimeout(() => handler(request, response), 150);
+  const held = (handler) => (request, response) => setTimeout(() => handler(request, response), 300);
   const gateway = await fakeGateway(t, {
     ...routes,
     "/": held(routes["/"]),
@@ -80,7 +106,7 @@ test("the three later calls run at once", async (t) => {
   });
   const started = performance.now();
   assert.equal((await readAppsGatewayStatus(gateway.url)).state, "ready");
-  assert.ok(performance.now() - started < 400, `took ${performance.now() - started} ms`);
+  assert.ok(performance.now() - started < 750, `took ${performance.now() - started} ms`);
 });
 
 test("no session is signed out", async () => {

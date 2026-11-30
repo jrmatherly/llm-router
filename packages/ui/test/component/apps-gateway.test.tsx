@@ -92,7 +92,23 @@ test("in the desktop app the view sends no handle, and in the web interface it s
 test("the view knows the mode before it asks for an identity", async () => {
   const calls: string[] = [];
   await loadAppsGatewayView(fakeApi({ calls, desktop: false }), memoryStorage(), gatewayUrl);
-  assert.equal(calls[0], "info");
+  const identityIndex = calls.findIndex((call) => call.startsWith("identity:"));
+  assert.ok(identityIndex >= 0);
+  assert.ok(calls.indexOf("info") < identityIndex);
+});
+
+test("an identity call that fails still gives a loaded view, with the error and the handle kept", async () => {
+  const key = appsGatewayAdminHandleKey(gatewayUrl);
+  const storage = memoryStorage({ [key]: "h-1" });
+  const api: AppsGatewayApi = {
+    ...fakeApi({ calls: [], desktop: false }),
+    getAppsGatewayIdentity: async () => {
+      throw new Error("identity read failed");
+    }
+  };
+  const view = await loadAppsGatewayView(api, storage, gatewayUrl);
+  assert.deepEqual(view, { identityError: "identity read failed", signInEnded: false, state: "loaded", status: ready, web: true });
+  assert.equal(storage.values.get(key), "h-1");
 });
 
 test("a kept handle is read back for its own gateway and not for another", () => {

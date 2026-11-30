@@ -7,7 +7,7 @@ export type AppsGatewayApi = Pick<
 
 export type AppsGatewayViewState =
   | { state: "loading" }
-  | { identity?: AppsGatewayIdentity; signInEnded: boolean; state: "loaded"; status: AppsGatewayStatus; web: boolean };
+  | { identity?: AppsGatewayIdentity; identityError?: string; signInEnded: boolean; state: "loaded"; status: AppsGatewayStatus; web: boolean };
 
 export function appsGatewayAdminHandleKey(url: string): string {
   return `llmr.appsGatewayAdminHandle:${url}`;
@@ -39,7 +39,12 @@ export async function loadAppsGatewayView(
   const status = await api.getAppsGatewayStatus({ url });
   if (status.state !== "ready") return { signInEnded: false, state: "loaded", status, web };
   const adminHandle = web ? readAppsGatewayAdminHandle(storage, url) : undefined;
-  const identity = await api.getAppsGatewayIdentity({ adminHandle, url });
+  let identity: AppsGatewayIdentity;
+  try {
+    identity = await api.getAppsGatewayIdentity({ adminHandle, url });
+  } catch (error) {
+    return { identityError: error instanceof Error ? error.message : String(error), signInEnded: false, state: "loaded", status, web };
+  }
   const handleForgotten = Boolean(adminHandle) && identity.state === "signed-out";
   if (handleForgotten) writeAppsGatewayAdminHandle(storage, url, undefined);
   const rejected = identity.state === "signed-out" && identity.rejected === true;

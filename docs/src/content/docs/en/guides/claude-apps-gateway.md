@@ -38,7 +38,7 @@ Open **Apps gateway** under **Setup**, after **Providers**. Click **Add gateway*
 Each gateway in the list shows one of three states:
 
 - **Ready**: the gateway answers its health check and its sign-in discovery. The detail shows its version and protocol version.
-- **Not ready**: the address answers, but not as a working gateway. Either it is not a Claude apps gateway, or the gateway says it cannot serve yet, for example because its database is down. The reason shown is the gateway's own words.
+- **Not ready**: the address answers, but not as a working gateway. Either it is not a Claude apps gateway, or the gateway says it cannot serve yet, for example because its database is down. When the gateway's readiness check gives the reason, it is shown in the gateway's own words. When the address does not answer as a Claude apps gateway, or its health check fails, the sentence is LLM Router's.
 - **Unreachable**: nothing answered at the address. The connection error is shown.
 
 **Check again** reads every listed gateway once more. The page does not poll.

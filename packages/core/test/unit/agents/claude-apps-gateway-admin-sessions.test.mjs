@@ -82,6 +82,24 @@ test("two resolves at once of a session that needs a refresh make one call to th
   assert.equal(gateway.requests.length, 1);
 });
 
+test("a refreshed session is kept on its handle, so the next load does not refresh again", async (t) => {
+  const now = nextClock();
+  const gateway = await fakeGateway(t, (_request, response) => json(response, 200, { access_token: "fresh", expires_in: 365 * day / 1000, refresh_token: "r2" }));
+  const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
+
+  // The fresh token's expiry counts from the real clock, which this file's clock runs days ahead of.
+  await resolveAppsGatewayAdminSession(handle, gateway.url, now);
+  const again = await resolveAppsGatewayAdminSession(handle, gateway.url, now);
+
+  assert.equal(again?.accessToken, "fresh");
+  assert.equal(gateway.requests.length, 1);
+});
+
+test("the limits are one hour idle and eight hours in all", () => {
+  assert.equal(appsGatewayAdminSessionIdleMs, 3_600_000);
+  assert.equal(appsGatewayAdminSessionMaxMs, 28_800_000);
+});
+
 test("a session nobody has used for an hour is gone", async () => {
   const now = nextClock();
   const handle = keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
