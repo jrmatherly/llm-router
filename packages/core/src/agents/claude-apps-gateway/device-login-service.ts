@@ -16,6 +16,7 @@ import {
   gatewayRequest,
   normalizeClaudeAppsGatewayUrl,
   persistClaudeAppsGatewaySession,
+  type ClaudeAppsGatewayAdminSession,
   type ClaudeAppsGatewaySession
 } from "@llmr/core/agents/claude-apps-gateway/session-store";
 
@@ -105,7 +106,7 @@ export async function waitClaudeAppsGatewayLogin(request: ClaudeAppsGatewayLogin
 // A confirmed poll deletes the pending login, so the session can only be handed back from the same call.
 export async function waitClaudeAppsGatewayLoginSession(
   request: ClaudeAppsGatewayLoginWaitRequest
-): Promise<{ result: ClaudeAppsGatewayLoginWaitResult; session?: ClaudeAppsGatewaySession }> {
+): Promise<{ result: ClaudeAppsGatewayLoginWaitResult; session?: ClaudeAppsGatewayAdminSession }> {
   const deadline = Date.now() + normalizeLoginWaitTimeoutMs(request.timeoutMs);
   for (;;) {
     const login = pendingLogins.get(request.sessionId);
@@ -159,7 +160,7 @@ export function cancelClaudeAppsGatewayLogin(request: ClaudeAppsGatewayLoginCanc
 }
 
 type PollOutcome =
-  | { session: ClaudeAppsGatewaySession; status: "confirmed" }
+  | { session: ClaudeAppsGatewayAdminSession; status: "confirmed" }
   | { status: "denied" | "expired" }
   | { slowDown: boolean; status: "pending" };
 
@@ -184,18 +185,18 @@ async function pollToken(login: PendingLogin): Promise<PollOutcome> {
     if (!tokens) {
       throw new Error("Claude apps gateway returned an incomplete token response.");
     }
-    const session: ClaudeAppsGatewaySession = {
+    const adminSession: ClaudeAppsGatewayAdminSession = {
       accessToken: tokens.accessToken,
       ...(tokens.email ? { email: tokens.email } : {}),
       expiresAt: tokens.expiresAt,
       gatewayUrl: login.gatewayUrl,
       models: [],
-      ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
-      sourceFile: claudeAppsGatewaySessionFile(login.gatewayUrl, login.configDir)
+      ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {})
     };
     if (login.inMemory) {
-      return { session, status: "confirmed" };
+      return { session: adminSession, status: "confirmed" };
     }
+    const session: ClaudeAppsGatewaySession = { ...adminSession, sourceFile: claudeAppsGatewaySessionFile(login.gatewayUrl, login.configDir) };
     // The device code is spent by now; losing the tokens over a model-list hiccup would force a new sign-in, and import refetches the list.
     const catalog = await fetchClaudeAppsGatewayModels(session).catch(() => ({ modelDisplayNames: {}, models: [] }));
     session.models = catalog.models;

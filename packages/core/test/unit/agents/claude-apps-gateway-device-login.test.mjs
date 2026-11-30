@@ -152,6 +152,7 @@ test("a sign-in kept in memory writes no session file and asks for no model list
   assert.equal(result.status, "confirmed");
   assert.equal(session?.accessToken, "tok");
   assert.equal(session?.refreshToken, "ref");
+  assert.equal(Object.hasOwn(session, "sourceFile"), false);
   assert.equal(gateway.requests.filter((request) => request.url === "/v1/models").length, 0);
   assert.equal(existsSync(claudeAppsGatewaySessionFile(gateway.url, configDir)), false);
 });

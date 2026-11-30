@@ -9,8 +9,8 @@ test("adding a gateway leaves the config's revision as it was, and it is there a
 
   assert.equal(after.configRevision, before.configRevision);
   assert.deepEqual(after.appsGateways, stored);
-  assert.equal(after.appsGateways.length, 1);
-  const [gateway] = after.appsGateways;
+  assert.equal(after.appsGateways.length, before.appsGateways.length + 1);
+  const gateway = after.appsGateways.at(-1);
   assert.equal(gateway.url, "https://gw.example.test");
   assert.equal(gateway.mode, "remote");
   assert.equal(gateway.name, "Team");

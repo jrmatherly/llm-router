@@ -456,12 +456,13 @@ export async function addAppsGateway(draft: unknown): Promise<ManagedAppsGateway
     await loadAppConfig();
     let next: ManagedAppsGateway[] = [];
     await updatePersistedAppConfig((current) => {
-      const stored = parseAppsGateways(isObject(current) ? current.appsGateways : undefined);
-      if (stored.some((gateway) => gateway.url === url)) {
+      const raw = storedAppsGateways(current);
+      if (parseAppsGateways(raw).some((gateway) => gateway.url === url)) {
         throw new Error("A gateway at this address is already listed.");
       }
-      next = [...stored, { id: randomUUID(), mode: "remote", name, url }];
-      return { ...(isObject(current) ? current : {}), appsGateways: next };
+      const written = [...raw, { id: randomUUID(), mode: "remote", name, url }];
+      next = parseAppsGateways(written);
+      return { ...(isObject(current) ? current : {}), appsGateways: written };
     });
     return next;
   });
@@ -472,12 +473,17 @@ export async function removeAppsGateway(id: unknown): Promise<ManagedAppsGateway
     await loadAppConfig();
     let next: ManagedAppsGateway[] = [];
     await updatePersistedAppConfig((current) => {
-      const stored = parseAppsGateways(isObject(current) ? current.appsGateways : undefined);
-      next = stored.filter((gateway) => gateway.id !== id);
-      return { ...(isObject(current) ? current : {}), appsGateways: next };
+      const written = storedAppsGateways(current).filter((gateway) => !isObject(gateway) || gateway.id !== id);
+      next = parseAppsGateways(written);
+      return { ...(isObject(current) ? current : {}), appsGateways: written };
     });
     return next;
   });
+}
+
+// An entry this version cannot read may come from a newer one, so an add or a remove writes it back as it was.
+function storedAppsGateways(current: unknown): unknown[] {
+  return isObject(current) && Array.isArray(current.appsGateways) ? current.appsGateways : [];
 }
 
 export function parseAppsGateways(value: unknown): ManagedAppsGateway[] {

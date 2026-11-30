@@ -16,6 +16,30 @@ test("an address nothing listens on is unreachable", async () => {
   assert.match(status.error, /ECONNREFUSED/);
 });
 
+test("a hostname nothing listens on names the connection error, not an empty cause", async () => {
+  const status = await readAppsGatewayStatus((await closedPortUrl()).replace("127.0.0.1", "localhost"));
+  assert.equal(status.state, "unreachable");
+  assert.match(status.error, /ECONNREFUSED/);
+});
+
+test("a gateway that never answers its health check is unreachable after five seconds", async (t) => {
+  const sockets = new Set();
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+  });
+  const gateway = await fakeGateway(t, { ...gatewayRoutes(), "/healthz": (request) => sockets.add(request.socket) });
+  const status = await readAppsGatewayStatus(gateway.url);
+  assert.equal(status.state, "unreachable");
+  assert.match(status.error, /timed out after 5000ms/);
+});
+
+test("a readiness check that answers anything but 200 or 503 is not ready, and none of its text is shown", async (t) => {
+  for (const code of [500, 404]) {
+    const gateway = await fakeGateway(t, { ...gatewayRoutes(), "/readyz": (_request, response) => text(response, code, "secret text") });
+    assert.deepEqual(await readAppsGatewayStatus(gateway.url), { reason: `readiness check answered ${code}`, state: "not-ready" });
+  }
+});
+
 test("a gateway whose store is down is not ready, in the gateway's own words", async (t) => {
   const gateway = await fakeGateway(t, { ...gatewayRoutes(), "/readyz": (_request, response) => text(response, 503, "store unavailable\n") });
   assert.deepEqual(await readAppsGatewayStatus(gateway.url), { reason: "store unavailable", state: "not-ready" });
@@ -97,16 +121,31 @@ test("a gateway that is down in its store but is a gateway shows the store's wor
 
 test("the three later calls run at once", async (t) => {
   const routes = gatewayRoutes();
-  const held = (handler) => (request, response) => setTimeout(() => handler(request, response), 300);
+  const events = [];
+  const waiting = [];
+  let fallback;
+  t.after(() => clearTimeout(fallback));
+  const answerAll = () => {
+    clearTimeout(fallback);
+    for (const answer of waiting.splice(0)) answer();
+  };
+  const held = (path) => (request, response) => {
+    events.push(`arrived ${path}`);
+    waiting.push(() => {
+      events.push(`answered ${path}`);
+      routes[path](request, response);
+    });
+    if (waiting.length === 3) answerAll();
+    else fallback ??= setTimeout(answerAll, 2000);
+  };
   const gateway = await fakeGateway(t, {
     ...routes,
-    "/": held(routes["/"]),
-    "/.well-known/oauth-authorization-server": held(routes["/.well-known/oauth-authorization-server"]),
-    "/readyz": held(routes["/readyz"])
+    "/": held("/"),
+    "/.well-known/oauth-authorization-server": held("/.well-known/oauth-authorization-server"),
+    "/readyz": held("/readyz")
   });
-  const started = performance.now();
   assert.equal((await readAppsGatewayStatus(gateway.url)).state, "ready");
-  assert.ok(performance.now() - started < 750, `took ${performance.now() - started} ms`);
+  assert.deepEqual(events.slice(0, 3).map((event) => event.split(" ")[0]), ["arrived", "arrived", "arrived"]);
 });
 
 test("no session is signed out", async () => {
@@ -137,6 +176,24 @@ test("a 401 from the admin route is a person who is not an admin when the settin
   assert.equal(identity.admin, "no");
 });
 
+test("after a 401 from the admin route, a settings route that answers 200 is not an admin, and one that answers 500 leaves admin unknown", async (t) => {
+  for (const [settingsStatus, admin] of [[200, "no"], [500, "unknown"]]) {
+    const gateway = await fakeGateway(t, identityRoutes(401, settingsStatus));
+    const identity = await readAppsGatewayIdentity(session(gateway.url));
+    assert.equal(identity.state, "signed-in");
+    assert.equal(identity.admin, admin, `settings route answered ${settingsStatus}`);
+    assert.equal(identity.adminError, undefined);
+  }
+});
+
+test("a settings check that fails leaves admin unknown and says why", async (t) => {
+  const gateway = await fakeGateway(t, { ...identityRoutes(401, 404), "/managed/settings": (request) => request.socket.destroy() });
+  const identity = await readAppsGatewayIdentity(session(gateway.url));
+  assert.equal(identity.admin, "unknown");
+  assert.equal(typeof identity.adminError, "string");
+  assert.ok(identity.adminError.length > 0);
+});
+
 test("a bearer the gateway rejects is signed out and says it was rejected", async (t) => {
   const gateway = await fakeGateway(t, identityRoutes(401, 401));
   assert.deepEqual(await readAppsGatewayIdentity(session(gateway.url)), { rejected: true, state: "signed-out" });
@@ -146,6 +203,7 @@ test("an unreachable gateway leaves admin unknown and keeps the person signed in
   const identity = await readAppsGatewayIdentity(session(await closedPortUrl()));
   assert.equal(identity.state, "signed-in");
   assert.equal(identity.admin, "unknown");
+  assert.match(identity.adminError, /ECONNREFUSED/);
 });
 
 test("the e-mail comes from the token when the session has none", async (t) => {
@@ -158,7 +216,7 @@ test("the e-mail comes from the token when the session has none", async (t) => {
 test("the id and groups come from the token", async (t) => {
   const gateway = await fakeGateway(t, identityRoutes(200, 404));
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
-  const accessToken = token({ groups: ["authors"], sub: "u-1" });
+  const accessToken = token({ email: "token@example.test", groups: ["authors"], sub: "u-1" });
   const identity = await readAppsGatewayIdentity(session(gateway.url, { accessToken, email: "dev@example.test", expiresAt, refreshToken: "r" }));
   assert.deepEqual(identity, {
     admin: "yes",

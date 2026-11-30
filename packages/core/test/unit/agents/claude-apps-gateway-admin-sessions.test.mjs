@@ -65,6 +65,17 @@ test("a refresh the gateway refuses drops the handle", async (t) => {
   assert.equal(dropAppsGatewayAdminSession(handle), false);
 });
 
+test("a refresh that keeps failing does not keep the session alive", async (t) => {
+  const now = nextClock();
+  const gateway = await fakeGateway(t, (_request, response) => json(response, 500, { error: "server_error" }));
+  const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
+
+  await assert.rejects(resolveAppsGatewayAdminSession(handle, gateway.url, now + 50 * 60 * 1000));
+  const requestsBefore = gateway.requests.length;
+  assert.equal(await resolveAppsGatewayAdminSession(handle, gateway.url, now + 61 * 60 * 1000), undefined);
+  assert.equal(gateway.requests.length, requestsBefore);
+});
+
 test("two resolves at once of a session that needs a refresh make one call to the gateway", async (t) => {
   const now = nextClock();
   const gateway = await fakeGateway(t, (_request, response) => {
@@ -84,10 +95,14 @@ test("two resolves at once of a session that needs a refresh make one call to th
 
 test("a refreshed session is kept on its handle, so the next load does not refresh again", async (t) => {
   const now = nextClock();
-  const gateway = await fakeGateway(t, (_request, response) => json(response, 200, { access_token: "fresh", expires_in: 365 * day / 1000, refresh_token: "r2" }));
+  const gateway = await fakeGateway(t, (_request, response) => json(response, 200, {
+    access_token: "fresh",
+    // The fresh token's expiry counts from the real clock, which this file's clock runs days ahead of.
+    expires_in: 365 * day / 1000,
+    refresh_token: "r2"
+  }));
   const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
 
-  // The fresh token's expiry counts from the real clock, which this file's clock runs days ahead of.
   await resolveAppsGatewayAdminSession(handle, gateway.url, now);
   const again = await resolveAppsGatewayAdminSession(handle, gateway.url, now);
 

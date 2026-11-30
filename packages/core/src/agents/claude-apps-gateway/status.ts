@@ -4,7 +4,7 @@ import {
   claudeAppsGatewayTokenClaims,
   gatewayRequest,
   normalizeClaudeAppsGatewayUrl,
-  type ClaudeAppsGatewaySession,
+  type ClaudeAppsGatewayAdminSession,
   type GatewayRequestOptions
 } from "@llmr/core/agents/claude-apps-gateway/session-store";
 
@@ -41,6 +41,9 @@ export async function readAppsGatewayStatus(gatewayUrl: string): Promise<AppsGat
   if (readiness.value.response.status === 503) {
     return { reason: readiness.value.text.trim().slice(0, 200) || "readiness check answered 503", state: "not-ready" };
   }
+  if (readiness.value.response.status !== 200) {
+    return { reason: `readiness check answered ${readiness.value.response.status}`, state: "not-ready" };
+  }
   const grants = discovery.value.payload?.grant_types_supported;
   const version = landing.status === "fulfilled" && landing.value.response.status === 200
     ? /Version\s+(\d[\w.-]*)/.exec(landing.value.text.replace(/<[^>]+>/g, ""))?.[1]
@@ -53,11 +56,11 @@ export async function readAppsGatewayStatus(gatewayUrl: string): Promise<AppsGat
   };
 }
 
-export async function readAppsGatewayIdentity(session: ClaudeAppsGatewaySession | undefined): Promise<AppsGatewayIdentity> {
+export async function readAppsGatewayIdentity(session: ClaudeAppsGatewayAdminSession | undefined): Promise<AppsGatewayIdentity> {
   if (!session || claudeAppsGatewaySessionExpired(session)) {
     return { state: "signed-out" };
   }
-  const admin = await readAdmin(session);
+  const { admin, error } = await readAdmin(session);
   if (admin === "rejected") {
     return { rejected: true, state: "signed-out" };
   }
@@ -66,6 +69,7 @@ export async function readAppsGatewayIdentity(session: ClaudeAppsGatewaySession 
   const email = session.email ?? claims.email;
   return {
     admin,
+    ...(error ? { adminError: error } : {}),
     canRefresh: Boolean(session.refreshToken),
     ...(email ? { email } : {}),
     expiresAt: session.expiresAt,
@@ -75,24 +79,27 @@ export async function readAppsGatewayIdentity(session: ClaudeAppsGatewaySession 
   };
 }
 
-async function readAdmin(session: ClaudeAppsGatewaySession): Promise<AppsGatewayAdmin | "rejected"> {
+async function readAdmin(session: ClaudeAppsGatewayAdminSession): Promise<{ admin: AppsGatewayAdmin | "rejected"; error?: string }> {
   let status: number;
   try {
     status = (await get(`${session.gatewayUrl}/v1/organizations/spend_limits?limit=1`, "admin check", session.accessToken)).response.status;
-  } catch {
-    return "unknown";
+  } catch (error) {
+    return { admin: "unknown", error: errorMessage(error) };
   }
-  if (status === 200) return "yes";
-  if (status === 403) return "no";
-  if (status === 404) return "no-admin-api";
-  if (status !== 401) return "unknown";
+  if (status === 200) return { admin: "yes" };
+  if (status === 403) return { admin: "no" };
+  if (status === 404) return { admin: "no-admin-api" };
+  if (status !== 401) return { admin: "unknown" };
   // The admin route answers a person who is not an admin and a bearer it rejects with the same 401; this route tells them apart.
+  let settingsStatus: number;
   try {
-    const settings = await get(`${session.gatewayUrl}/managed/settings`, "settings check", session.accessToken);
-    return settings.response.status === 401 ? "rejected" : "no";
-  } catch {
-    return "unknown";
+    settingsStatus = (await get(`${session.gatewayUrl}/managed/settings`, "settings check", session.accessToken)).response.status;
+  } catch (error) {
+    return { admin: "unknown", error: errorMessage(error) };
   }
+  if (settingsStatus === 401) return { admin: "rejected" };
+  if (settingsStatus === 200 || settingsStatus === 404) return { admin: "no" };
+  return { admin: "unknown" };
 }
 
 function get(url: string, label: string, bearer?: string): ReturnType<typeof gatewayRequest> {
@@ -105,5 +112,9 @@ function get(url: string, label: string, bearer?: string): ReturnType<typeof gat
 function errorMessage(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   // undici says only "fetch failed"; the reason, such as ECONNREFUSED, is in the cause.
-  return error.cause instanceof Error && error.cause.message ? `${error.message}: ${error.cause.message}` : error.message;
+  const cause = error.cause;
+  if (!(cause instanceof Error)) return error.message;
+  // A hostname with several addresses fails with an AggregateError whose own message is empty.
+  const detail: unknown = cause.message || (cause instanceof AggregateError ? cause.errors[0]?.message : undefined) || (cause as NodeJS.ErrnoException).code;
+  return typeof detail === "string" && detail ? `${error.message}: ${detail}` : error.message;
 }

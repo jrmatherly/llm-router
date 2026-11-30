@@ -1889,6 +1889,7 @@ export type AppsGatewayIdentity =
   | { rejected?: true; state: "signed-out" }
   | {
       admin: AppsGatewayAdmin;
+      adminError?: string;
       canRefresh: boolean;
       email?: string;
       expiresAt: number;

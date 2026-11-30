@@ -20,6 +20,8 @@ export type ClaudeAppsGatewaySession = {
   sourceFile: string;
 };
 
+export type ClaudeAppsGatewayAdminSession = Omit<ClaudeAppsGatewaySession, "sourceFile">;
+
 export type GatewayRequestOptions = {
   maxBytes?: number;
   redirect?: RequestRedirect;
@@ -105,14 +107,14 @@ export async function removeClaudeAppsGatewaySession(gatewayUrl: string, configD
 }
 
 export function claudeAppsGatewaySessionExpired(
-  session: ClaudeAppsGatewaySession,
+  session: ClaudeAppsGatewayAdminSession,
   nowSeconds = Math.floor(Date.now() / 1000),
   skewSeconds = 60
 ): boolean {
   return session.expiresAt <= nowSeconds + skewSeconds;
 }
 
-export async function refreshClaudeAppsGatewaySession(session: ClaudeAppsGatewaySession): Promise<ClaudeAppsGatewaySession> {
+export async function refreshClaudeAppsGatewaySession<T extends ClaudeAppsGatewayAdminSession>(session: T): Promise<T> {
   if (!session.refreshToken) {
     throw new Error("Claude apps gateway refresh token was not found.");
   }

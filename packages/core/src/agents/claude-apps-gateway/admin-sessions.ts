@@ -4,7 +4,7 @@ import {
   claudeAppsGatewaySessionExpired,
   normalizeClaudeAppsGatewayUrl,
   refreshClaudeAppsGatewaySession,
-  type ClaudeAppsGatewaySession
+  type ClaudeAppsGatewayAdminSession
 } from "@llmr/core/agents/claude-apps-gateway/session-store";
 
 export const appsGatewayAdminSessionIdleMs = 60 * 60 * 1000;
@@ -14,14 +14,14 @@ const maxAdminSessions = 64;
 type AdminSessionEntry = {
   keptAtMs: number;
   lastUsedAtMs: number;
-  session: ClaudeAppsGatewaySession;
+  session: ClaudeAppsGatewayAdminSession;
 };
 
 // Map order is use order: a resolve moves its entry to the end, so the first entry is the one used longest ago.
 const adminSessions = new Map<string, AdminSessionEntry>();
-const refreshesInFlight = new Map<string, Promise<ClaudeAppsGatewaySession | undefined>>();
+const refreshesInFlight = new Map<string, Promise<ClaudeAppsGatewayAdminSession | undefined>>();
 
-export function keepAppsGatewayAdminSession(session: ClaudeAppsGatewaySession, nowMs = Date.now()): string {
+export function keepAppsGatewayAdminSession(session: ClaudeAppsGatewayAdminSession, nowMs = Date.now()): string {
   dropStaleSessions(nowMs);
   while (adminSessions.size >= maxAdminSessions) {
     const oldest = adminSessions.keys().next().value;
@@ -37,16 +37,14 @@ export async function resolveAppsGatewayAdminSession(
   handle: string | undefined,
   gatewayUrl: string,
   nowMs = Date.now()
-): Promise<ClaudeAppsGatewaySession | undefined> {
+): Promise<ClaudeAppsGatewayAdminSession | undefined> {
   dropStaleSessions(nowMs);
   const entry = handle ? adminSessions.get(handle) : undefined;
   if (!handle || !entry || entry.session.gatewayUrl !== normalizeClaudeAppsGatewayUrl(gatewayUrl)) {
     return undefined;
   }
-  entry.lastUsedAtMs = nowMs;
-  adminSessions.delete(handle);
-  adminSessions.set(handle, entry);
   if (!entry.session.refreshToken || !claudeAppsGatewaySessionExpired(entry.session, Math.floor(nowMs / 1000))) {
+    markAdminSessionUsed(handle, entry, nowMs);
     return entry.session;
   }
   let refresh = refreshesInFlight.get(handle);
@@ -54,7 +52,11 @@ export async function resolveAppsGatewayAdminSession(
     // A gateway that rotates refresh tokens refuses the second of two refreshes, so one runs per handle.
     refresh = refreshClaudeAppsGatewaySession(entry.session)
       .then((refreshed) => {
-        if (adminSessions.get(handle) === entry) entry.session = refreshed;
+        if (adminSessions.get(handle) === entry) {
+          entry.session = refreshed;
+          // A refresh that keeps failing must not keep the session alive past its idle limit.
+          markAdminSessionUsed(handle, entry, nowMs);
+        }
         return refreshed;
       })
       .catch((error: unknown) => {
@@ -72,6 +74,12 @@ export async function resolveAppsGatewayAdminSession(
 
 export function dropAppsGatewayAdminSession(handle: string | undefined): boolean {
   return handle ? adminSessions.delete(handle) : false;
+}
+
+function markAdminSessionUsed(handle: string, entry: AdminSessionEntry, nowMs: number): void {
+  entry.lastUsedAtMs = nowMs;
+  adminSessions.delete(handle);
+  adminSessions.set(handle, entry);
 }
 
 function dropStaleSessions(nowMs: number): void {
