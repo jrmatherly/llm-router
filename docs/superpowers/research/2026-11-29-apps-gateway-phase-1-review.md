@@ -4,7 +4,7 @@ The plan is [`2026-11-25-apps-gateway-phase-1.md`](../plans/2026-11-25-apps-gate
 
 **How it was done.** Two reviewers on different models read the plan, one against the current code and one against the spec. Three research passes followed: Anthropic's current documentation and the security references, a run of the repo's own harness (`scripts/claude-apps-gateway-dev.mjs`) against a real gateway, and a read of the code with small prototypes. Each fact below is marked **run**, **read** or **docs**.
 
-**Verdict.** The plan can be built at current `main`. Every file, function and line it names still exists and behaves as it says, after about 60 merged PRs, and no merged work collides with it (read). It needed four corrections to its text and six changes to its design. All are now in the plan. Each design change is the plan author's and can be changed in review without reopening the plan. Five touch no decision of the owner's. The first, the limits on a web sign-in, adds to the ways O-11 says such a session ends, so it is a recommendation that needs his word.
+**Verdict.** The plan can be built at current `main`. Every file, function and line it names still exists and behaves as it says, after about 60 merged PRs, and no merged work collides with it (read). It needed four corrections to its text and six changes to its design. All are now in the plan. Each design change is the plan author's and can be changed in review without reopening the plan. Five touch no decision of the owner's. The first, the limits on a web sign-in, adds to the ways O-11 says such a session ends, so it was put to him as a recommendation. **His answer, 2026-11-30 UTC: "Accept 1 h and 8 h".**
 
 ## Measured on the gateway, Claude Code 2.1.332
 
