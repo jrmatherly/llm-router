@@ -127,7 +127,7 @@ function namedVia(via: unknown): AppsGatewayAdminVia | undefined {
   throw new Error("A change is made with the sign-in or the stored key.");
 }
 
-// A gateway with no `admin:` block answers a bare 404; a route that exists answers its 404 with the error envelope.
+// An admin route that exists answers its 404 with the error envelope, so a 404 without one is read as no admin API.
 function answered(reply: AdminReply, via: "bearer" | "key"): AppsGatewayAdminResult<AdminReply> {
   return reply.status === 404 && !isRecord(reply.payload?.error) ? unavailable("no-admin-api") : { state: "ok", value: reply, via };
 }
