@@ -7,7 +7,7 @@ import {
   parseDollars, removeAppsGatewayCap
 } from "../shared/apps-gateway-admin";
 import {
-  Button, Checkbox, CircleAlert, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useRef, useState
+  Button, Checkbox, CircleAlert, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useState
 } from "../shared/index";
 
 const appsGatewayPeriodOptions = [
@@ -351,7 +351,6 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
   const [keyAccess, setKeyAccess] = useState<AppsGatewayAdminKeyAccess>("read");
   const [keyBusy, setKeyBusy] = useState(false);
   const [keyError, setKeyError] = useState("");
-  const signInEndedSent = useRef(false);
   const request = { adminHandle, gatewayId: gateway.id };
   const who = identity?.state === "signed-in" ? identity.email ?? identity.sub : undefined;
   const loadKey = [gateway.id, gateway.url, gateway.adminKey?.access, gateway.adminKey?.keyRef, adminHandle].join(" ");
@@ -360,11 +359,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     return (load: AppsGatewayLoad<R>) => {
       if (!live()) return;
       set(load);
-      // The parent re-reads the view on this call, which unmounts these sections, so once per mount is enough.
-      if (load.state === "loaded" && !signInEndedSent.current && appsGatewaySignInEnded(adminHandle, load.result)) {
-        signInEndedSent.current = true;
-        onSignInEnded();
-      }
+      if (load.state === "loaded" && appsGatewaySignInEnded(adminHandle, load.result)) onSignInEnded();
     };
   }
 

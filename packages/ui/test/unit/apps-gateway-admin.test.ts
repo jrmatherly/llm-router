@@ -7,6 +7,7 @@ import {
   appsGatewayCapDraft,
   appsGatewayCapDraftError,
   appsGatewaySignInEnded,
+  appsGatewaySignInEndedRereads,
   formatCents,
   formatUsd,
   loadAppsGatewaySection,
@@ -181,6 +182,16 @@ test("a sign-in that ended is told apart from never having signed in", () => {
   assert.equal(appsGatewaySignInEnded(undefined, { reason: "signed-out", state: "unavailable" }), false);
   assert.equal(appsGatewaySignInEnded("handle-1", { reason: "not-admin", state: "unavailable" }), false);
   assert.equal(appsGatewaySignInEnded("handle-1", { state: "ok" }), false);
+});
+
+test("one handle re-reads the page at most once after its sign-in ended, and a new handle may re-read again", () => {
+  const reread = new Set<string>();
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), true);
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), false);
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), false);
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-2"), true);
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-2"), false);
+  assert.equal(appsGatewaySignInEndedRereads(reread, undefined), false);
 });
 
 test("a gateway candidate is matched to a listed gateway by its host", () => {

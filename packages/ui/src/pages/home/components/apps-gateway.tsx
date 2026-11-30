@@ -3,6 +3,7 @@ import {
   appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, type AppsGatewayViewState, loadAppsGatewayView,
   readAppsGatewayAdminHandle, writeAppsGatewayAdminHandle
 } from "../shared/apps-gateway";
+import { appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
 import { AppsGatewayAdminSections, ErrorBox, SectionTitle } from "./apps-gateway-admin";
 import {
@@ -50,6 +51,7 @@ export function AppsGatewayView({
   const login = useRef<ReturnType<typeof runClaudeAppsGatewayLogin> | undefined>(undefined);
   const statusRequest = useRef(0);
   const viewRequest = useRef(0);
+  const signInEndedRereads = useRef(new Set<string>());
   const selected = gateways.find((gateway) => gateway.id === selectedId) ?? gateways[0];
   const selectedGatewayId = useRef(selected?.id);
   selectedGatewayId.current = selected?.id;
@@ -177,6 +179,7 @@ export function AppsGatewayView({
   const formShown = addOpen || gateways.length === 0;
   const status = selected ? statuses[selected.id] : undefined;
   const viewReady = view.state === "loaded" && view.status.state === "ready";
+  const adminHandle = selected && view.state === "loaded" && view.web ? readAppsGatewayAdminHandle(adminStorage(), selected.url) : undefined;
 
   return (
     <motion.div
@@ -278,11 +281,13 @@ export function AppsGatewayView({
               ) : null}
               {view.state === "loaded" && view.status.state === "ready" ? (
                 <AppsGatewayAdminSections
-                  adminHandle={view.web ? readAppsGatewayAdminHandle(adminStorage(), selected.url) : undefined}
+                  adminHandle={adminHandle}
                   gateway={selected}
                   identity={view.identity}
                   onChangeKey={onChangeKey}
-                  onSignInEnded={() => void readView(selected)}
+                  onSignInEnded={() => {
+                    if (appsGatewaySignInEndedRereads(signInEndedRereads.current, adminHandle)) void readView(selected);
+                  }}
                   web={view.web}
                 />
               ) : null}

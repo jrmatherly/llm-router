@@ -76,6 +76,13 @@ export function appsGatewaySignInEnded(adminHandle: string | undefined, result: 
   return Boolean(adminHandle) && (result.state === "signed-out" || (result.state === "unavailable" && result.reason === "signed-out"));
 }
 
+// The identity read can still say signed-in when the served read says signed-out, so the handle survives the re-read.
+export function appsGatewaySignInEndedRereads(rereadHandles: Set<string>, adminHandle: string | undefined): boolean {
+  if (!adminHandle || rereadHandles.has(adminHandle)) return false;
+  rereadHandles.add(adminHandle);
+  return true;
+}
+
 export function appsGatewayCandidateListed(candidateId: string, gateways: ManagedAppsGateway[]): boolean {
   return gateways.some((gateway) => {
     try {
