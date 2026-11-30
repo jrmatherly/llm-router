@@ -7721,6 +7721,18 @@ test("a restore that fails after it saved a copy of the user's Codex profile lin
   assert.equal(copies.some(({ copy }) => result.status.message.includes(copy)), true, result.status.message);
 });
 
+test("a restore that cannot rewrite the user's own Codex profile file names the copy it saved first", { skip: process.platform === "win32" || !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const { copies, result } = await restoreCodexWithProfileFileInLockedFolder("approval_policy = \"never\"\n", ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "llm-router.config.toml"), "model_provider = \"openai\"\nsandbox_mode = \"read-only\"\n");
+  });
+  assert.equal(result.status.ok, false);
+  const named = copies.find(({ copy }) => result.status.message.includes(copy));
+  assert.notEqual(named, undefined, result.status.message);
+  assert.match(named.text, /^model_provider = "openai"$/m);
+  assert.equal(result.status.copy, named.copy);
+});
+
 test("a profile table from the user's original Codex config is not doubled by the copy in the profile file", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   for (const edit of [() => undefined, appendUserCodexTables]) {
     await withAppliedDefaultProfiles(["default-codex"], async (fixture) => {
