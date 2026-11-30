@@ -122,6 +122,7 @@ The tables below are the proposal as first written. These answers came the same 
   - **F-RESTORE-39 leaves the RESTORE table, and F-CODEX-11 and F-CODEX-14 the CODEX table,** for "Closed since found". F-CODEX-13's message is now quoted from a run, and F-CODEX-17 is extended.
   - **Rows added, none decided, each proposed by an agent and not reviewed by the owner:** F-CODEX-18 to F-CODEX-21, what the reviews and the research found that the PR does not fix. A fifth such finding, the user's own `show_all_sessions = true`, is F-CODEX-17.
   - **Counts:** in RESTORE `remediation` falls by one, to 32. In CODEX `limit` falls by one and rises by one, staying 5, and `remediation` falls by one and rises by three, to 10. In all, `remediation` rises by one, to 117, and the total by one, to 213 (recounted by a script over the tables).
+- **GATEs D-4 and D-5 done, 2026-11-30 at 02:25 UTC (the evening of 2026-11-29 EST), on his word that evening: "Proceed with D-4, D-5".** The fork's `llmr` was fast-forwarded to `refusal-reason` (`6a35311`), the release commit is `bcee27a`, and `v1.0.22-llmr.5` is tagged and released with `the-next-ai-ai-gateway-1.0.22-llmr.5.tgz` (run: the fork's CI and release workflow both passed, and the downloaded asset matches its checksum). No row moves or closes by this, and the counts are unchanged: F-GATEWAY-1, F-LOGS-1, F-LOGS-22 and F-GATEWAY-32 stay where they are until LLM Router moves to `llmr.5`, PR D3 of the program plan, which is not started.
 
 ## Counts
 
