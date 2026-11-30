@@ -19,7 +19,7 @@ Use this page to route Codex to a non-OpenAI provider, pin a model, or run separ
 ## Prerequisites
 
 1. LLMR Desktop is running with at least one provider + model configured.
-2. Codex CLI is installed (available as `codex` on `PATH`), or the ChatGPT desktop app is installed.
+2. Codex CLI 0.134.0 or later is installed (available as `codex` on `PATH`), or the ChatGPT desktop app is installed.
 3. You are on **Agent Profiles** and click **Add profile**.
 
 ## Create the profile
@@ -94,6 +94,7 @@ With a Bot bound and ChatGPT opened from LLMR, ChatGPT can relay conversations t
 ## Common issues
 
 - **Requests bypass LLMR:** confirm the profile is **Enabled** and you opened Codex from LLMR; a directly-opened Codex is unaffected unless the scope is **System default**.
+- **Codex stops because it cannot find the `llm-router` profile:** update Codex. LLMR starts Codex with `--profile llm-router` and writes that profile to its own file, which Codex reads from 0.134.0 on. `codex --version` prints the version you have.
 - **You want Codex off LLMR again:** use **Restore original settings** on the System default profile. See [Restore original settings](/en/configuration/profiles/#restore-original-settings).
 - **Codex refuses `config.toml` with a duplicate key after you enable a System default profile:** your own file defines providers without a `[model_providers.<id>]` header: either a provider with the same id as the profile's written as an inline table or as dotted keys, or all providers in one `model_providers = { ... }` line, whatever their ids. LLMR does not recognise those forms and writes a table Codex cannot combine with yours. Switch the profile off to get your original file back, then write your provider under a header or give it another id.
 - **ChatGPT keeps asking to sign in:** sign in to ChatGPT normally, then reopen it from LLMR.
