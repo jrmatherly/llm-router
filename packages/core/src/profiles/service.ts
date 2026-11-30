@@ -3567,7 +3567,7 @@ function restoreCodexSideFiles(profile: ProfileConfig, configFile: string, profi
 
 // What the user has in the profile file is theirs: an apply moved their `[profiles.<provider>]` table into it, or they wrote there.
 // It stays in that file, where Codex 0.134.0 and later reads a profile, and only LLMR's lines leave. It is never written into config.toml: Codex refuses `--profile` beside a `[profiles.<provider>]` table there.
-// Returns whether the user's lines stayed in the file. A copy is passed to `saved` as soon as it exists, so a write that throws after it still leaves it named.
+// Returns whether LLMR's lines were taken out of a file that stays. A copy is passed to `saved` as soon as it exists, so a write that throws after it still leaves it named.
 function keepUsersCodexProfileLines(configFile: string, profileFile: string, providerId: string, saved: (copy: string) => void): boolean {
   if (!existsSync(profileFile)) {
     return false;
