@@ -3574,7 +3574,8 @@ function keepUsersCodexProfileLines(configFile: string, profileFile: string, pro
   const usersContent = (content: string) => codexProfileFileUsersContent(content, providerId);
   const kept = usersContent(current);
   const holdsLlmrsLines = kept !== current.trim();
-  const settings = (text: string) => scanTomlStatements(text).filter(({ kind }) => kind === "assignment").map(({ lines }) => lines.join("").trim());
+  // Keyed by table too, so a root setting is not taken as kept because another table holds the same line.
+  const settings = (text: string) => scanTomlStatements(text).filter(({ kind }) => kind === "assignment").map(({ lines, table }) => `${table}\n${lines.join("").trim()}`);
   const originalFile = originalBackupFilePath(profileFile);
   if (existsSync(originalFile)) {
     const original = readFileSync(originalFile, "utf8");

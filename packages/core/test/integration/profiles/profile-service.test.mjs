@@ -7384,6 +7384,21 @@ test("a restore of a Codex profile file the user changed keeps a copy of a provi
   }
 });
 
+test("a root setting of the user's original Codex profile file that the file now holds only under another table is kept as a copy", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
+  const own = "model_provider = \"openai\"\nsandbox_mode = \"read-only\"\n";
+  await withAppliedDefaultProfiles(["default-codex"], async ({ codexDir }) => {
+    const profileFile = path.join(codexDir, "llm-router.config.toml");
+    writeFileSync(profileFile, `${readFileSync(profileFile, "utf8")}\n[profiles.other]\nmodel_provider = "openai"\n`);
+    const result = await recoverGlobalAgentProfile("default-codex");
+    const copies = safetyCopies(profileFile);
+    assert.deepEqual(copies.map((copy) => readFileSync(copy, "utf8")), [own]);
+    assert.equal(result.status.copy, copies[0]);
+  }, ({ codexDir }) => {
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(path.join(codexDir, "llm-router.config.toml"), own);
+  }, { parseAfter: false });
+});
+
 test("a Codex profile file nobody edited comes back byte for byte after the profile's model changed while it was on", { skip: !process.env.LLMR_INTERNAL_HOME_DIR }, async () => {
   const own = "model = \"gpt-mine\"\nsandbox_mode = \"read-only\"\n";
   const releases = {
