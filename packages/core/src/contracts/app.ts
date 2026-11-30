@@ -1964,6 +1964,17 @@ export type AppsGatewaySpendRequest = AppsGatewayAdminRequest & { period: AppsGa
 export type AppsGatewayCapCreateRequest = AppsGatewayAdminRequest & { draft: AppsGatewayCapDraft };
 export type AppsGatewayCapDeleteRequest = AppsGatewayAdminRequest & { capId: string };
 export type AppsGatewayAuditRequest = AppsGatewayAdminRequest & { afterId?: string };
+export type AppsGatewayServed =
+  | { state: "signed-out" }
+  | {
+      managedSettings: { state: "not-configured" } | { state: "configured"; text: string } | { error: string; state: "unknown" };
+      models: Array<{ displayName: string; id: string; maxInputTokens?: number }> | { error: string };
+      state: "signed-in";
+      usage:
+        | { caps: Array<{ percent: number; period: string; resetsAt: string }>; monthlyLimitCents: number | null; usedCents: number }
+        | { error: string };
+      version?: string;
+    };
 
 export type BotGatewayQrWindowOpenRequest = {
   scanTimeoutMs?: number;
