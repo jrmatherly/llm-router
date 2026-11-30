@@ -115,3 +115,30 @@ test("gate default checks are typecheck, lint and the architecture tests", () =>
   assert.match(blocked.stderr, /npm run lint failed/);
   assert.equal(readFileSync(path.join(failing, "order"), "utf8"), "typecheck lint ");
 });
+
+test("a session start names a red Tests run on main that no file under docs/superpowers names", () => {
+  const dir = tempRepo();
+  spawnSync("git", ["init", "-q"], { cwd: dir });
+  mkdirSync(path.join(dir, "docs", "superpowers"), { recursive: true });
+  writeFileSync(path.join(dir, "docs", "superpowers", "findings.md"), "| F-TEST-1 | Failed once, run 222. |\n");
+  const runs = JSON.stringify([
+    { conclusion: "failure", databaseId: 111, headSha: "f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3" },
+    { conclusion: "failure", databaseId: 222, headSha: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c" },
+    { conclusion: "success", databaseId: 333, headSha: "89abcdef0123456789abcdef0123456789abcdef" }
+  ]);
+  const r = run("red-main.mjs", { cwd: dir }, { LLMR_RED_MAIN_RUNS: runs });
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /failed at f0e1d2c3 .*gh run view 111 --log-failed/);
+  assert.equal(r.stdout.trim().split("\n").length, 1, r.stdout);
+});
+test("a session start says nothing and does not fail when the runs cannot be read", () => {
+  for (const runs of ["", "not json"]) {
+    const r = run("red-main.mjs", { cwd: process.cwd() }, { LLMR_RED_MAIN_RUNS: runs, PATH: "" });
+    assert.equal(r.status, 0, runs);
+    assert.equal(r.stdout, "", runs);
+  }
+});
+test("settings run the red main notice at session start", () => {
+  const { hooks } = JSON.parse(readFileSync(path.join(process.cwd(), ".claude", "settings.json"), "utf8"));
+  assert.ok(hooks.SessionStart.some(({ hooks: handlers }) => handlers.some(({ args }) => args?.some((arg) => arg.endsWith("red-main.mjs")))));
+});
