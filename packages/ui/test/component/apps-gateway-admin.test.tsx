@@ -195,6 +195,13 @@ test("served to me lists the models and says when no managed settings are config
   assert.doesNotMatch(html, /\$0\.00/);
 });
 
+test("a stored key the gateway refused says so in the gateway's words", () => {
+  assert.match(
+    renderCaps({ result: { message: "requires write:spend_limits", reason: "key-refused", state: "unavailable" }, state: "loaded" }),
+    /The gateway refused the stored admin key\. requires write:spend_limits/
+  );
+});
+
 test("served to me shows each part's own fault and the settings text", () => {
   const html = renderServed({
     managedSettings: { state: "configured", text: "{\"model\":\"claude-haiku-5-5\"}" },

@@ -637,6 +637,19 @@ test("spend, cap changes and the audit trail over the web carry the browser's si
   }
 });
 
+test("a cap change over the web is made only with the credential the page named", async (t) => {
+  const gateway = await startFakeAppsGateway(t, { adminStatus: 404 });
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const adminHandle = await webSignIn(runtime.url, authToken, gateway.url);
+  gateway.requests.length = 0;
+  const draft = { amountCents: 500, period: "daily", scope: { type: "organization" } };
+  for (const [method, request] of [["createAppsGatewayCap", { adminHandle, draft, gatewayId, via: "key" }], ["deleteAppsGatewayCap", { adminHandle, capId: "spl_1", gatewayId, via: "key" }]]) {
+    assert.deepEqual((await rpc(runtime.url, authToken, method, [request])).value, { reason: "signed-out", state: "unavailable" }, method);
+  }
+  assert.equal(gateway.requests.filter((item) => item.path.startsWith("/v1/organizations/spend_limits")).length, 0);
+});
+
 async function startAppsGatewayWebServer(t) {
   const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
   const authToken = "test-web-auth-token";

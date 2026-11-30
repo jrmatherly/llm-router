@@ -400,8 +400,14 @@ const rpcHandlers: Record<string, RpcHandler> = {
   clearAppsGatewayAdminKey: (gatewayId) => clearAppsGatewayAdminKey(gatewayId),
   clearProxyNetworkCaptures: () => proxyService.clearNetworkCaptures(),
   closeBotGatewayQrWindow: (_request) => ({ closed: false }),
-  createAppsGatewayCap: async (request) => createAppsGatewayCap(await webAppsGatewayAdminTarget(request), (request as AppsGatewayCapCreateRequest).draft),
-  deleteAppsGatewayCap: async (request) => deleteAppsGatewayCap(await webAppsGatewayAdminTarget(request), (request as AppsGatewayCapDeleteRequest).capId),
+  createAppsGatewayCap: async (request) => {
+    const { draft, via } = request as AppsGatewayCapCreateRequest;
+    return createAppsGatewayCap(await webAppsGatewayAdminTarget(request), draft, via);
+  },
+  deleteAppsGatewayCap: async (request) => {
+    const { capId, via } = request as AppsGatewayCapDeleteRequest;
+    return deleteAppsGatewayCap(await webAppsGatewayAdminTarget(request), capId, via);
+  },
   detectProviderIcon: (request) => detectProviderIcon(request as ProviderIconDetectionRequest),
   exportData: () => exportAppData(),
   fetchProviderManifest: (request) => fetchProviderManifest(request as ProviderManifestFetchRequest),

@@ -8,6 +8,7 @@ import {
   appsGatewayCapDraftError,
   appsGatewaySignInEnded,
   appsGatewaySignInEndedRereads,
+  appsGatewayUnavailableLine,
   formatCents,
   formatUsd,
   loadAppsGatewaySection,
@@ -105,19 +106,32 @@ test("a form with no-limit ticked makes a draft with a null amount", () => {
   });
 });
 
-test("adding a cap sends cents and reloads the list", async () => {
+test("a refused stored key is told apart from a person who is not an admin", () => {
+  assert.equal(appsGatewayUnavailableLine("key-refused", "requires write:spend_limits"), "The gateway refused the stored admin key. requires write:spend_limits");
+  assert.equal(appsGatewayUnavailableLine("key-refused"), "The gateway refused the stored admin key.");
+  assert.equal(appsGatewayUnavailableLine("not-admin", "no"), "The gateway does not treat you as an admin. no");
+});
+
+test("adding a cap sends cents with the credential the caps section showed, and reloads caps, audit and spend", async () => {
   const { api, calls } = fakeApi();
-  const result = await addAppsGatewayCap(api, request, { ...form, amount: "500", groupId: "authors", period: "monthly", scope: "group" });
+  const result = await addAppsGatewayCap(api, request, { ...form, amount: "500", groupId: "authors", period: "monthly", scope: "group" }, { period: "weekly", via: "key" });
   assert.equal(calls.createAppsGatewayCap[0].draft.amountCents, 50000);
   assert.equal(calls.createAppsGatewayCap[0].gatewayId, "g-1");
   assert.equal(calls.createAppsGatewayCap[0].adminHandle, "handle-1");
+  assert.equal(calls.createAppsGatewayCap[0].via, "key");
   assert.equal(calls.getAppsGatewayCaps.length, 1);
-  assert.equal("caps" in result, true);
+  assert.equal(calls.getAppsGatewayAudit.length, 1);
+  assert.equal(calls.getAppsGatewayAudit[0].afterId, undefined);
+  assert.deepEqual(calls.getAppsGatewaySpend, [{ ...request, period: "weekly" }]);
+  assert.equal(result.error, undefined);
+  assert.equal(result.sections?.caps.state, "loaded");
+  assert.equal(result.sections?.audit.state, "loaded");
+  assert.equal(result.sections?.spend.state, "loaded");
 });
 
 test("a form the check refuses sends nothing", async () => {
   const { api, calls } = fakeApi();
-  const result = await addAppsGatewayCap(api, request, form);
+  const result = await addAppsGatewayCap(api, request, form, { period: "monthly", via: "bearer" });
   assert.deepEqual(result, { error: appsGatewayCapDraftError(form) });
   assert.equal(calls.createAppsGatewayCap.length, 0);
   assert.equal(calls.getAppsGatewayCaps.length, 0);
@@ -129,34 +143,42 @@ test("the gateway's refusal of a cap is given back as it was said", async () => 
       throw new Error("a cap for this scope and period already exists");
     }
   });
-  const result = await addAppsGatewayCap(api, request, { ...form, amount: "5" });
+  const result = await addAppsGatewayCap(api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
   assert.deepEqual(result, { error: "a cap for this scope and period already exists" });
   assert.equal(calls.getAppsGatewayCaps.length, 0);
 });
 
-test("a create that is unavailable gives back its line", async () => {
-  const { api } = fakeApi({ createAppsGatewayCap: async () => ({ reason: "read-only-key", state: "unavailable" }) });
-  const result = await addAppsGatewayCap(api, request, { ...form, amount: "5" });
-  assert.deepEqual(result, { error: "The stored key is read-only. Sign in as an admin to change caps." });
+test("a create that is unavailable gives back its line and reloads the sections, so their credential line is current", async () => {
+  const { api, calls } = fakeApi({ createAppsGatewayCap: async () => ({ reason: "signed-out", state: "unavailable" }) });
+  const result = await addAppsGatewayCap(api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
+  assert.equal(result.error, "Sign in to this gateway, or store an admin key, to see this.");
+  assert.equal(calls.getAppsGatewayCaps.length, 1);
+  assert.equal(calls.getAppsGatewayAudit.length, 1);
+  assert.equal(calls.getAppsGatewaySpend.length, 1);
+  assert.equal(result.sections?.caps.state, "loaded");
 });
 
-test("removing a cap reloads the list and the audit", async () => {
+test("removing a cap sends the credential the caps section showed, and reloads caps, audit and spend", async () => {
   const { api, calls } = fakeApi();
-  const result = await removeAppsGatewayCap(api, request, "cap-9");
+  const result = await removeAppsGatewayCap(api, request, "cap-9", { period: "daily", via: "bearer" });
   assert.equal(calls.deleteAppsGatewayCap[0].capId, "cap-9");
+  assert.equal(calls.deleteAppsGatewayCap[0].via, "bearer");
   assert.equal(calls.getAppsGatewayCaps.length, 1);
   assert.equal(calls.getAppsGatewayAudit.length, 1);
   assert.equal(calls.getAppsGatewayAudit[0].afterId, undefined);
-  assert.equal(result.caps.state, "loaded");
-  assert.equal(result.audit.state, "loaded");
+  assert.deepEqual(calls.getAppsGatewaySpend, [{ ...request, period: "daily" }]);
+  assert.equal(result.sections.caps.state, "loaded");
+  assert.equal(result.sections.audit.state, "loaded");
+  assert.equal(result.sections.spend.state, "loaded");
   assert.equal(result.error, undefined);
 });
 
 test("a remove the gateway refuses says why and still reloads", async () => {
   const { api, calls } = fakeApi({ deleteAppsGatewayCap: async () => ({ reason: "read-only-key", state: "unavailable" }) });
-  const result = await removeAppsGatewayCap(api, request, "cap-9");
+  const result = await removeAppsGatewayCap(api, request, "cap-9", { period: "monthly", via: "key" });
   assert.equal(result.error, "The stored key is read-only. Sign in as an admin to change caps.");
   assert.equal(calls.getAppsGatewayCaps.length, 1);
+  assert.equal(calls.getAppsGatewaySpend.length, 1);
 });
 
 test("older audit events are asked for after the last one shown, and added below it", async () => {

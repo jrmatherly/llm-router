@@ -1955,14 +1955,15 @@ export type AppsGatewayAuditEvent = {
   targetId: string;
 };
 export type AppsGatewayAudit = { events: AppsGatewayAuditEvent[]; more: boolean };
-export type AppsGatewayAdminUnavailable = "no-admin-api" | "not-admin" | "read-only-key" | "signed-out";
+export type AppsGatewayAdminUnavailable = "key-refused" | "no-admin-api" | "not-admin" | "read-only-key" | "signed-out";
+export type AppsGatewayAdminVia = "bearer" | "key";
 export type AppsGatewayAdminResult<T> =
-  | { state: "ok"; value: T; via: "bearer" | "key" }
+  | { state: "ok"; value: T; via: AppsGatewayAdminVia }
   | { message?: string; reason: AppsGatewayAdminUnavailable; state: "unavailable" };
 export type AppsGatewayAdminRequest = { adminHandle?: string; gatewayId: string };
 export type AppsGatewaySpendRequest = AppsGatewayAdminRequest & { period: AppsGatewayCapPeriod };
-export type AppsGatewayCapCreateRequest = AppsGatewayAdminRequest & { draft: AppsGatewayCapDraft };
-export type AppsGatewayCapDeleteRequest = AppsGatewayAdminRequest & { capId: string };
+export type AppsGatewayCapCreateRequest = AppsGatewayAdminRequest & { draft: AppsGatewayCapDraft; via?: AppsGatewayAdminVia };
+export type AppsGatewayCapDeleteRequest = AppsGatewayAdminRequest & { capId: string; via?: AppsGatewayAdminVia };
 export type AppsGatewayAuditRequest = AppsGatewayAdminRequest & { afterId?: string };
 export type AppsGatewayServed =
   | { state: "signed-out" }

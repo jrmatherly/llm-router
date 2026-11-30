@@ -301,10 +301,10 @@ handle(IPC_CHANNELS.appGetAppsGatewayCaps, async (_event, request: AppsGatewayAd
   return readAppsGatewayCaps(await desktopAppsGatewayAdminTarget(request.gatewayId));
 });
 handle(IPC_CHANNELS.appCreateAppsGatewayCap, async (_event, request: AppsGatewayCapCreateRequest) => {
-  return createAppsGatewayCap(await desktopAppsGatewayAdminTarget(request.gatewayId), request.draft);
+  return createAppsGatewayCap(await desktopAppsGatewayAdminTarget(request.gatewayId), request.draft, request.via);
 });
 handle(IPC_CHANNELS.appDeleteAppsGatewayCap, async (_event, request: AppsGatewayCapDeleteRequest) => {
-  return deleteAppsGatewayCap(await desktopAppsGatewayAdminTarget(request.gatewayId), request.capId);
+  return deleteAppsGatewayCap(await desktopAppsGatewayAdminTarget(request.gatewayId), request.capId, request.via);
 });
 handle(IPC_CHANNELS.appGetAppsGatewaySpend, async (_event, request: AppsGatewaySpendRequest) => {
   return readAppsGatewaySpend(await desktopAppsGatewayAdminTarget(request.gatewayId), request.period);

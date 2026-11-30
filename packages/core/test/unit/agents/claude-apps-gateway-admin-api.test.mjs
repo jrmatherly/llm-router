@@ -137,9 +137,58 @@ test("a bearer the gateway answers with 401 and no stored key reads as not an ad
   assert.deepEqual(await readAppsGatewayCaps({ gateway, session }), { message: notAdmin, reason: "not-admin", state: "unavailable" });
 });
 
-test("a key the gateway refuses reads as not an admin, in the gateway's words", async (t) => {
+test("a key the gateway refuses reads as a refused key, in the gateway's words", async (t) => {
   const { gateway } = await setup(t, () => refusal(401, notAdmin), { key: storedKey });
-  assert.deepEqual(await readAppsGatewayCaps({ gateway, session: undefined }), { message: notAdmin, reason: "not-admin", state: "unavailable" });
+  assert.deepEqual(await readAppsGatewayCaps({ gateway, session: undefined }), { message: notAdmin, reason: "key-refused", state: "unavailable" });
+});
+
+test("a write the gateway refuses the stored key with 403 reads as a refused key, after a refused bearer too", async (t) => {
+  const message = "requires write:spend_limits";
+  const { gateway, requests, session } = await setup(t, () => refusal(403, message, "permission_error"), { key: storedKey });
+  assert.deepEqual(await createAppsGatewayCap({ gateway, session: undefined }, groupDraft), { message, reason: "key-refused", state: "unavailable" });
+  assert.deepEqual(await deleteAppsGatewayCap({ gateway, session }, "spl_a"), { message, reason: "key-refused", state: "unavailable" });
+  assert.deepEqual(requests.map((request) => request.apiKey ?? request.authorization), [storedKey, `Bearer ${bearer}`, storedKey]);
+});
+
+test("a bearer answered 500 or 429 is not retried with the stored key", async (t) => {
+  for (const status of [500, 429]) {
+    const { gateway, requests, session } = await setup(t, (request) => (request.apiKey ? ok(capList) : { status, text: "busy" }), { key: storedKey });
+    await assert.rejects(readAppsGatewayCaps({ gateway, session }), new RegExp(`The gateway answered ${status} to the caps list call\\.`));
+    assert.equal(requests.length, 1, String(status));
+    assert.equal(requests[0].apiKey, undefined);
+  }
+});
+
+test("a change named for the bearer, with no usable session, sends nothing with the stored write key", async (t) => {
+  const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap), [`DELETE ${capsPath}/spl_a`]: ok({ id: "spl_a", type: "spend_limit_deleted" }) }), {
+    key: storedKey
+  });
+  const ended = { ...session, expiresAt: Math.floor(Date.now() / 1000) - 10 };
+  assert.deepEqual(await createAppsGatewayCap({ gateway, session: undefined }, groupDraft, "bearer"), { reason: "signed-out", state: "unavailable" });
+  assert.deepEqual(await deleteAppsGatewayCap({ gateway, session: ended }, "spl_a", "bearer"), { reason: "signed-out", state: "unavailable" });
+  assert.equal(requests.length, 0);
+});
+
+test("a change named for the bearer that the gateway refuses is not sent with the stored key", async (t) => {
+  const { gateway, requests, session } = await setup(t, adminOnlyByKey(routes({ [`POST ${capsPath}`]: ok(groupCap) })), { key: storedKey });
+  assert.deepEqual(await createAppsGatewayCap({ gateway, session }, groupDraft, "bearer"), { message: notAdmin, reason: "not-admin", state: "unavailable" });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].apiKey, undefined);
+});
+
+test("a change named for the key is sent with the key while someone is signed in", async (t) => {
+  const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }), { key: storedKey });
+  assert.equal((await createAppsGatewayCap({ gateway, session }, groupDraft, "key")).via, "key");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].apiKey, storedKey);
+  assert.equal(requests[0].authorization, undefined);
+});
+
+test("a change that names a credential neither bearer nor key is refused before any call", async (t) => {
+  const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }), { key: storedKey });
+  await assert.rejects(createAppsGatewayCap({ gateway, session }, groupDraft, "cookie"));
+  await assert.rejects(deleteAppsGatewayCap({ gateway, session }, "spl_a", "cookie"));
+  assert.equal(requests.length, 0);
 });
 
 test("nobody signed in and no key reads as signed out, and nothing is sent", async (t) => {
@@ -420,6 +469,26 @@ test("an answer that is not the route's JSON is thrown, not read as an empty lis
     const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: answer }));
     await assert.rejects(readAppsGatewayCaps({ gateway, session }), /could not read/);
   }
+});
+
+test("a cap list larger than its read cap is thrown as a fault, not read as an empty list", async (t) => {
+  const data = Array.from({ length: 12000 }, (_, index) => ({ ...userCap, id: `spl_${index}` }));
+  const page = { ...capList, data };
+  assert.ok(JSON.stringify(page).length > 2 * 1024 * 1024);
+  const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok(page) }));
+  await assert.rejects(readAppsGatewayCaps({ gateway, session }), /could not read/);
+});
+
+test("a request that throws with the stored key or the bearer in its message does not pass either on", async (t) => {
+  const badKey = "stored\nkey-2";
+  const byKey = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }), { key: badKey });
+  const keyMessage = await rejectionMessage(readAppsGatewayCaps({ gateway: byKey.gateway, session: undefined }));
+  assert.equal(keyMessage.includes(badKey), false, keyMessage);
+  const byBearer = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
+  const badBearer = "access\n2";
+  const bearerMessage = await rejectionMessage(readAppsGatewayCaps({ gateway: byBearer.gateway, session: { ...byBearer.session, accessToken: badBearer } }));
+  assert.equal(bearerMessage.includes(badBearer), false, bearerMessage);
+  assert.equal(byKey.requests.length + byBearer.requests.length, 0);
 });
 
 test("a 500 is thrown with the route's name and the status", async (t) => {

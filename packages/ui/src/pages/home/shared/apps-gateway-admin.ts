@@ -1,6 +1,6 @@
 import type {
-  AppsGatewayAdminRequest, AppsGatewayAdminResult, AppsGatewayAdminUnavailable, AppsGatewayAudit, AppsGatewayCap, AppsGatewayCapDraft,
-  AppsGatewayCapPeriod, AppsGatewayCapScope, ManagedAppsGateway
+  AppsGatewayAdminRequest, AppsGatewayAdminResult, AppsGatewayAdminUnavailable, AppsGatewayAdminVia, AppsGatewayAudit, AppsGatewayCap,
+  AppsGatewayCapDraft, AppsGatewayCapPeriod, AppsGatewayCapScope, AppsGatewaySpend, ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import { formatAppError } from "./i18n";
 
@@ -10,6 +10,12 @@ export type AppsGatewayCapForm = { amount: string; groupId: string; noLimit: boo
 export type AppsGatewayLoad<R> = { state: "loading" } | { error: string; state: "failed" } | { result: R; state: "loaded" };
 export type AppsGatewaySection<T> = AppsGatewayLoad<AppsGatewayAdminResult<T>>;
 export type AppsGatewayCapList = { caps: AppsGatewayCap[]; more: boolean };
+export type AppsGatewayAdminReloaded = {
+  audit: AppsGatewaySection<AppsGatewayAudit>;
+  caps: AppsGatewaySection<AppsGatewayCapList>;
+  spend: AppsGatewaySection<AppsGatewaySpend>;
+};
+export type AppsGatewayAdminShown = { period: AppsGatewayCapPeriod; via?: AppsGatewayAdminVia };
 
 export function formatCents(cents: number | null): string {
   return cents === null ? "No limit" : `$${(cents / 100).toFixed(2)}`;
@@ -53,6 +59,7 @@ export function appsGatewayCapDraft(form: AppsGatewayCapForm): AppsGatewayCapDra
 }
 
 export function appsGatewayUnavailableLine(reason: AppsGatewayAdminUnavailable, message?: string): string {
+  if (reason === "key-refused") return message ? `The gateway refused the stored admin key. ${message}` : "The gateway refused the stored admin key.";
   if (reason === "not-admin") return message ? `The gateway does not treat you as an admin. ${message}` : "The gateway does not treat you as an admin.";
   return {
     "no-admin-api": "This gateway has no admin API.",
@@ -101,39 +108,51 @@ export async function loadAppsGatewaySection<R>(read: () => Promise<R>): Promise
   }
 }
 
+async function reloadAppsGatewayAdminSections(
+  api: AppsGatewayAdminApi,
+  request: AppsGatewayAdminRequest,
+  period: AppsGatewayCapPeriod
+): Promise<AppsGatewayAdminReloaded> {
+  const [caps, audit, spend] = await Promise.all([
+    loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)),
+    loadAppsGatewaySection(() => api.getAppsGatewayAudit(request)),
+    loadAppsGatewaySection(() => api.getAppsGatewaySpend({ ...request, period }))
+  ]);
+  return { audit, caps, spend };
+}
+
 export async function addAppsGatewayCap(
   api: AppsGatewayAdminApi,
   request: AppsGatewayAdminRequest,
-  form: AppsGatewayCapForm
-): Promise<{ error: string } | { caps: AppsGatewaySection<AppsGatewayCapList> }> {
+  form: AppsGatewayCapForm,
+  shown: AppsGatewayAdminShown
+): Promise<{ error?: string; sections?: AppsGatewayAdminReloaded }> {
   const draftError = appsGatewayCapDraftError(form);
   if (draftError) return { error: draftError };
+  let error: string | undefined;
   try {
-    const created = await api.createAppsGatewayCap({ ...request, draft: appsGatewayCapDraft(form) });
-    if (created.state === "unavailable") return { error: appsGatewayUnavailableLine(created.reason, created.message) };
-  } catch (error) {
-    return { error: formatAppError(error) };
+    const created = await api.createAppsGatewayCap({ ...request, draft: appsGatewayCapDraft(form), ...(shown.via ? { via: shown.via } : {}) });
+    if (created.state === "unavailable") error = appsGatewayUnavailableLine(created.reason, created.message);
+  } catch (createError) {
+    return { error: formatAppError(createError) };
   }
-  return { caps: await loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)) };
+  return { ...(error ? { error } : {}), sections: await reloadAppsGatewayAdminSections(api, request, shown.period) };
 }
 
 export async function removeAppsGatewayCap(
   api: AppsGatewayAdminApi,
   request: AppsGatewayAdminRequest,
-  capId: string
-): Promise<{ audit: AppsGatewaySection<AppsGatewayAudit>; caps: AppsGatewaySection<AppsGatewayCapList>; error?: string }> {
+  capId: string,
+  shown: AppsGatewayAdminShown
+): Promise<{ error?: string; sections: AppsGatewayAdminReloaded }> {
   let error: string | undefined;
   try {
-    const deleted = await api.deleteAppsGatewayCap({ ...request, capId });
+    const deleted = await api.deleteAppsGatewayCap({ ...request, capId, ...(shown.via ? { via: shown.via } : {}) });
     if (deleted.state === "unavailable") error = appsGatewayUnavailableLine(deleted.reason, deleted.message);
   } catch (deleteError) {
     error = formatAppError(deleteError);
   }
-  const [caps, audit] = await Promise.all([
-    loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)),
-    loadAppsGatewaySection(() => api.getAppsGatewayAudit(request))
-  ]);
-  return { audit, caps, ...(error ? { error } : {}) };
+  return { ...(error ? { error } : {}), sections: await reloadAppsGatewayAdminSections(api, request, shown.period) };
 }
 
 export async function loadOlderAppsGatewayAudit(api: AppsGatewayAdminApi, request: AppsGatewayAdminRequest, shown: AppsGatewayAudit): Promise<AppsGatewayAudit> {

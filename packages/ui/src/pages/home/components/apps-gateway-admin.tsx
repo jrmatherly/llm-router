@@ -2,9 +2,9 @@ import type {
   AppsGatewayAdminKeyAccess, AppsGatewayAudit, AppsGatewayCapPeriod, AppsGatewayIdentity, AppsGatewayServed, AppsGatewaySpend, ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import {
-  addAppsGatewayCap, appsGatewayScopeLabel, appsGatewaySignInEnded, appsGatewayUnavailableLine, appsGatewayViaLine, type AppsGatewayCapForm,
-  type AppsGatewayCapList, type AppsGatewayLoad, type AppsGatewaySection, formatCents, formatUsd, loadAppsGatewaySection, loadOlderAppsGatewayAudit,
-  parseDollars, removeAppsGatewayCap
+  addAppsGatewayCap, type AppsGatewayAdminReloaded, appsGatewayScopeLabel, appsGatewaySignInEnded, appsGatewayUnavailableLine,
+  appsGatewayViaLine, type AppsGatewayCapForm, type AppsGatewayCapList, type AppsGatewayLoad, type AppsGatewaySection, formatCents, formatUsd,
+  loadAppsGatewaySection, loadOlderAppsGatewayAudit, parseDollars, removeAppsGatewayCap
 } from "../shared/apps-gateway-admin";
 import {
   Button, Checkbox, CircleAlert, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useState
@@ -389,19 +389,24 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     };
   }, [loadKey, period]);
 
+  const shown = { period, ...(caps.state === "loaded" && caps.result.state === "ok" ? { via: caps.result.via } : {}) };
+
+  function showSections(sections: AppsGatewayAdminReloaded | undefined) {
+    if (!sections) return;
+    setCaps(sections.caps);
+    setAudit(sections.audit);
+    setSpend(sections.spend);
+  }
+
   async function addCap() {
     const api = window.llmr;
     if (!api) return;
     setCapBusy(true);
-    const result = await addAppsGatewayCap(api, request, capForm);
+    const result = await addAppsGatewayCap(api, request, capForm, shown);
     setCapBusy(false);
-    if ("error" in result) {
-      setCapError(result.error);
-      return;
-    }
-    setCaps(result.caps);
-    setCapForm(appsGatewayEmptyCapForm);
-    setCapError("");
+    showSections(result.sections);
+    setCapError(result.error ?? "");
+    if (!result.error) setCapForm(appsGatewayEmptyCapForm);
   }
 
   async function removeCap(capId: string) {
@@ -409,10 +414,9 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     if (!api) return;
     setConfirmingId(undefined);
     setCapBusy(true);
-    const result = await removeAppsGatewayCap(api, request, capId);
+    const result = await removeAppsGatewayCap(api, request, capId, shown);
     setCapBusy(false);
-    setCaps(result.caps);
-    setAudit(result.audit);
+    showSections(result.sections);
     setCapError(result.error ?? "");
   }
 

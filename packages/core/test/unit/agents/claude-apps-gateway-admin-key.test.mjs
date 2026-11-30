@@ -61,6 +61,30 @@ test("a gateway that cannot be reached is named in the error, and the key is not
   assert.equal(error.message.includes(acceptedKey), false);
 });
 
+test("a key that cannot be sent as a header is refused without the key in the error", async (t) => {
+  const gateway = await fakeGateway(t, spendLimitsByKey);
+  const gatewayId = await listGateway(gateway.url);
+  const key = "typed\nkey-value";
+  const error = await saveAppsGatewayAdminKey({ access: "read", gatewayId, key }).then(
+    () => assert.fail("the save should fail"),
+    (rejection) => rejection
+  );
+  assert.equal(error.message.includes(key), false, error.message);
+  assert.equal(error.message.includes("key-value"), false, error.message);
+  assert.equal(added((await loadAppConfig()).appsGateways, gatewayId).adminKey, undefined);
+});
+
+test("a gateway that repeats the key in its refusal does not get the key into the error", async (t) => {
+  const key = "refused-key-value";
+  const gateway = await fakeGateway(t, (_request, response) => json(response, 401, { error: { message: `unknown key ${key}`, type: "authentication_error" }, type: "error" }));
+  const gatewayId = await listGateway(gateway.url);
+  const error = await saveAppsGatewayAdminKey({ access: "read", gatewayId, key }).then(
+    () => assert.fail("the save should fail"),
+    (rejection) => rejection
+  );
+  assert.equal(error.message.includes(key), false, error.message);
+});
+
 function spendLimitsByKey(request, response) {
   if (request.headers["x-api-key"] === acceptedKey) {
     json(response, 200, { data: [] });

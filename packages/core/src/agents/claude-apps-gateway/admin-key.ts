@@ -1,4 +1,5 @@
 import type { ManagedAppsGateway } from "@llmr/core/contracts/app";
+import { credentialEchoed, credentialInError, hideCredentials } from "@llmr/core/agents/claude-apps-gateway/answer-shape";
 import { gatewayRequest } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { loadAppConfig, setAppsGatewayAdminKey } from "@llmr/core/config/config";
 
@@ -22,7 +23,8 @@ export async function saveAppsGatewayAdminKey(request: unknown): Promise<Managed
       method: "GET"
     }, "admin key check", { maxBytes: 65536, redirect: "manual", timeoutMs: 5000 });
   } catch (error) {
-    throw new Error(`Could not reach ${gateway.url} to check the key: ${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not reach ${gateway.url} to check the key: ${hideCredentials(message, [key], credentialInError)}`);
   }
   const status = reply.response.status;
   if (status === 200) {
@@ -31,7 +33,7 @@ export async function saveAppsGatewayAdminKey(request: unknown): Promise<Managed
   if (status === 401 || status === 403) {
     const error = reply.payload?.error;
     const message = error && typeof error === "object" ? (error as Record<string, unknown>).message : undefined;
-    throw new Error(typeof message === "string" && message ? message : "The gateway does not accept this key.");
+    throw new Error(typeof message === "string" && message ? hideCredentials(message, [key], credentialEchoed) : "The gateway does not accept this key.");
   }
   if (status === 404) {
     throw new Error("This gateway has no admin API.");

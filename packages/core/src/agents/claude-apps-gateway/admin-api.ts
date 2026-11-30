@@ -1,6 +1,7 @@
 import type {
   AppsGatewayAdminResult,
   AppsGatewayAdminUnavailable,
+  AppsGatewayAdminVia,
   AppsGatewayAudit,
   AppsGatewayAuditEvent,
   AppsGatewayCap,
@@ -10,7 +11,7 @@ import type {
   AppsGatewaySpendRow,
   ManagedAppsGateway
 } from "@llmr/core/contracts/app";
-import { credentialEchoed, list, malformed, parseAnswer, record, statusSentence, text } from "@llmr/core/agents/claude-apps-gateway/answer-shape";
+import { credentialEchoed, credentialInError, hideCredentials, list, malformed, parseAnswer, record, statusSentence, text } from "@llmr/core/agents/claude-apps-gateway/answer-shape";
 import { claudeAppsGatewaySessionExpired, gatewayRequest, type ClaudeAppsGatewayAdminSession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { readAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/status";
 import { isRecord, readString } from "@llmr/core/agents/local-providers/shared";
@@ -39,16 +40,16 @@ export async function readAppsGatewayCaps(target: AppsGatewayAdminTarget): Promi
   return readAnswer(target, call, (payload) => ({ caps: list(payload.data).map(readStampedCap), more: bool(payload.has_more) }));
 }
 
-export async function createAppsGatewayCap(target: AppsGatewayAdminTarget, draft: unknown): Promise<AppsGatewayAdminResult<AppsGatewayCap>> {
+export async function createAppsGatewayCap(target: AppsGatewayAdminTarget, draft: unknown, via?: unknown): Promise<AppsGatewayAdminResult<AppsGatewayCap>> {
   const body = capBody(draft);
-  return readAnswer(target, { body, label: "cap create", method: "POST", path: capsPath, write: true }, readStampedCap);
+  return readAnswer(target, { body, label: "cap create", method: "POST", only: namedVia(via), path: capsPath, write: true }, readStampedCap);
 }
 
-export async function deleteAppsGatewayCap(target: AppsGatewayAdminTarget, capId: unknown): Promise<AppsGatewayAdminResult<{ deleted: true }>> {
+export async function deleteAppsGatewayCap(target: AppsGatewayAdminTarget, capId: unknown, via?: unknown): Promise<AppsGatewayAdminResult<{ deleted: true }>> {
   if (typeof capId !== "string" || !/^spl_[A-Za-z0-9]+$/.test(capId)) {
     throw new Error("This is not a gateway cap id.");
   }
-  const call: AdminCall = { label: "cap delete", method: "DELETE", path: `${capsPath}/${capId}`, write: true };
+  const call: AdminCall = { label: "cap delete", method: "DELETE", only: namedVia(via), path: `${capsPath}/${capId}`, write: true };
   const result = await adminCall(target, call);
   if (result.state !== "ok") return result;
   const reply = result.value;
@@ -84,18 +85,25 @@ async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promi
   const { gateway, session } = target;
   let storedKey: Promise<string | undefined> | undefined;
   const readKey = () => (storedKey ??= readAppsGatewayAdminKey(gateway));
+  const secrets = async () => [session?.accessToken, await readKey()];
   const send = async (headers: Record<string, string>): Promise<AdminReply> => {
-    const { payload, response } = await gatewayRequest(`${gateway.url}${call.path}`, {
-      ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
-      headers: { accept: "application/json", ...(call.body === undefined ? {} : { "content-type": "application/json" }), ...headers },
-      method: call.method
-    }, call.label, { maxBytes: call.maxBytes ?? 65536, redirect: "manual", timeoutMs: 5000 });
+    let answer: Awaited<ReturnType<typeof gatewayRequest>>;
+    try {
+      answer = await gatewayRequest(`${gateway.url}${call.path}`, {
+        ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
+        headers: { accept: "application/json", ...(call.body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+        method: call.method
+      }, call.label, { maxBytes: call.maxBytes ?? 65536, redirect: "manual", timeoutMs: 5000 });
+    } catch (error) {
+      // fetch names a header value it refuses, such as a credential with a line break.
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(hideCredentials(message, await secrets(), credentialInError));
+    }
+    const { payload, response } = answer;
     const message = readString(isRecord(payload?.error) ? payload.error.message : undefined);
     if (!message) return { payload, status: response.status };
     // A gateway that echoes a credential must not get it into an error the page shows or a log keeps.
-    const secrets = [session?.accessToken, await readKey()].filter((secret): secret is string => Boolean(secret));
-    const echoed = secrets.some((secret) => message.includes(secret));
-    return { message: echoed ? credentialEchoed : message, payload, status: response.status };
+    return { message: hideCredentials(message, await secrets(), credentialEchoed), payload, status: response.status };
   };
   let refusal: AdminReply | undefined;
   if (session && !claudeAppsGatewaySessionExpired(session) && call.only !== "key") {
@@ -107,8 +115,13 @@ async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promi
   if (!key) return refusal ? unavailable("not-admin", refusal.message) : unavailable("signed-out");
   if (gateway.adminKey?.access === "read" && call.write) return unavailable("read-only-key");
   const reply = await send({ "x-api-key": key });
-  if (reply.status === 401 || reply.status === 403) return unavailable("not-admin", reply.message);
+  if (reply.status === 401 || reply.status === 403) return unavailable("key-refused", reply.message);
   return answered(reply, "key");
+}
+
+function namedVia(via: unknown): AppsGatewayAdminVia | undefined {
+  if (via === undefined || via === "bearer" || via === "key") return via;
+  throw new Error("A change is made with the sign-in or the stored key.");
 }
 
 function answered(reply: AdminReply, via: "bearer" | "key"): AppsGatewayAdminResult<AdminReply> {
