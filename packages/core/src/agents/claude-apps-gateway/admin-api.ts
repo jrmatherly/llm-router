@@ -70,7 +70,7 @@ export async function readAppsGatewayAudit(target: AppsGatewayAdminTarget, after
     throw new Error("Older audit events are asked for after an event id.");
   }
   const query = new URLSearchParams({ limit: "100", ...(afterId ? { after_id: afterId } : {}) });
-  const call: AdminCall = { label: "audit", method: "GET", path: `${capsPath}/audit?${query}`, write: false };
+  const call: AdminCall = { label: "audit", maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}/audit?${query}`, write: false };
   return readAnswer(target, call, (payload) => ({ events: list(payload.data).map(readAuditEvent), more: bool(payload.has_more) }));
 }
 

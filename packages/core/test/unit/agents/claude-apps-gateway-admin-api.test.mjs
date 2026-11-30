@@ -398,6 +398,16 @@ test("audit events are read newest first with their before and after", async (t)
   assert.equal(requests[0].query, "limit=100");
 });
 
+test("a page of 100 audit events larger than 64 KiB is read whole", async (t) => {
+  const events = Array.from({ length: 100 }, (_, index) => ({ ...auditEvents.data[1], before: auditedGroupCap, id: String(100 - index) }));
+  const page = { data: events, has_more: true };
+  assert.ok(JSON.stringify(page).length > 65536);
+  const { gateway, session } = await setup(t, routes({ [`GET ${auditPath}`]: ok(page) }));
+  const result = await readAppsGatewayAudit({ gateway, session });
+  assert.equal(result.state, "ok");
+  assert.equal(result.value.events.length, 100);
+});
+
 test("older audit events are asked for after an id", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${auditPath}`]: ok({ data: [], has_more: false }) }));
   const result = await readAppsGatewayAudit({ gateway, session }, "5");
