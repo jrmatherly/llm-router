@@ -1898,12 +1898,84 @@ export type AppsGatewayIdentity =
       sub?: string;
     };
 
+export type AppsGatewayAdminKeyAccess = "read" | "write";
+
 export type ManagedAppsGateway = {
+  adminKey?: { access: AppsGatewayAdminKeyAccess; keyRef: string };
   id: string;
   mode: "remote";
   name: string;
   url: string;
 };
+
+export type AppsGatewayAdminKeyRequest = { access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
+
+export type AppsGatewayCapPeriod = "daily" | "monthly" | "weekly";
+export type AppsGatewayCapScope =
+  | { type: "organization" }
+  | { groupId: string; type: "group" }
+  | { type: "user"; userId: string };
+export type AppsGatewayCap = {
+  amountCents: number | null;
+  id: string;
+  period: AppsGatewayCapPeriod;
+  pooledBudget?: { amountCents: number; paused: boolean; spentCents: number };
+  scope: AppsGatewayCapScope;
+  updatedAt: string;
+};
+export type AppsGatewayCapDraft = {
+  amountCents: number | null;
+  period: AppsGatewayCapPeriod;
+  pooledBudgetCents?: number;
+  scope: AppsGatewayCapScope;
+};
+export type AppsGatewaySpendRow = {
+  capCents: number | null;
+  email?: string;
+  groups: string[];
+  name?: string;
+  source?: AppsGatewayCapScope;
+  spentCents: number;
+  userId: string;
+};
+export type AppsGatewaySpend = {
+  costByDay?: Array<{ costUsd: number; day: string }>;
+  costUnavailable?: string;
+  more: boolean;
+  period: AppsGatewayCapPeriod;
+  rows: AppsGatewaySpendRow[];
+};
+export type AppsGatewayAuditEvent = {
+  action: string;
+  actor: string;
+  after?: Omit<AppsGatewayCap, "updatedAt">;
+  at: string;
+  before?: Omit<AppsGatewayCap, "updatedAt">;
+  id: string;
+  targetId: string;
+};
+export type AppsGatewayAudit = { events: AppsGatewayAuditEvent[]; more: boolean };
+export type AppsGatewayAdminUnavailable = "key-refused" | "no-admin-api" | "not-admin" | "read-only-key" | "signed-out";
+export type AppsGatewayAdminVia = "bearer" | "key";
+export type AppsGatewayAdminResult<T> =
+  | { state: "ok"; value: T; via: AppsGatewayAdminVia }
+  | { message?: string; reason: AppsGatewayAdminUnavailable; state: "unavailable" };
+export type AppsGatewayAdminRequest = { adminHandle?: string; gatewayId: string };
+export type AppsGatewaySpendRequest = AppsGatewayAdminRequest & { period: AppsGatewayCapPeriod };
+export type AppsGatewayCapCreateRequest = AppsGatewayAdminRequest & { draft: AppsGatewayCapDraft; via?: AppsGatewayAdminVia };
+export type AppsGatewayCapDeleteRequest = AppsGatewayAdminRequest & { capId: string; via?: AppsGatewayAdminVia };
+export type AppsGatewayAuditRequest = AppsGatewayAdminRequest & { afterId?: string };
+export type AppsGatewayServed =
+  | { state: "signed-out" }
+  | {
+      managedSettings: { state: "not-configured" } | { state: "configured"; text: string } | { error: string; state: "unknown" };
+      models: Array<{ displayName: string; id: string; maxInputTokens?: number }> | { error: string };
+      state: "signed-in";
+      usage:
+        | { caps: Array<{ percent: number; period: string; resetsAt: string }>; monthlyLimitCents: number | null; usedCents: number }
+        | { error: string };
+      version?: string;
+    };
 
 export type BotGatewayQrWindowOpenRequest = {
   scanTimeoutMs?: number;

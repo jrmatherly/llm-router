@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs as parseNodeArgs } from "node:util";
 
 /**
- * @typedef {{ adminWriteKey: string; dexPort: number; gatewayPort: number; jwtSecret: string; loadTest: boolean; upstreamApiKey?: string; upstreamBaseUrl: string }} GatewayConfigOptions
+ * @typedef {{ adminReadKey: string; adminWriteKey: string; dexPort: number; gatewayPort: number; jwtSecret: string; loadTest: boolean; upstreamApiKey?: string; upstreamBaseUrl: string }} GatewayConfigOptions
  */
 
 const postgresUrl = "postgres://gw:pw@127.0.0.1:15432/gateway";
@@ -16,6 +16,9 @@ const oidcClient = { id: "llmr-dev", secret: "llmr-dev-secret" };
 export function renderGatewayConfig(options) {
   if (options.adminWriteKey.length < 32 || Buffer.byteLength(options.jwtSecret) < 32) {
     throw new Error("admin write key must be at least 32 characters and the JWT secret at least 32 bytes");
+  }
+  if (options.adminReadKey.length < 32) {
+    throw new Error("admin read key must be at least 32 characters");
   }
   if (!options.loadTest && !options.upstreamApiKey) {
     throw new Error("an LLMR client key is required; pass --api-key <key> or use --load-test");
@@ -60,6 +63,9 @@ export function renderGatewayConfig(options) {
     "  write_keys:",
     "    - id: dev",
     `      key: ${options.adminWriteKey}`,
+    "  read_keys:",
+    "    - id: dev-read",
+    `      key: ${options.adminReadKey}`,
     "  admin_groups: [authors]",
     ""
   ].join("\n");
@@ -153,7 +159,7 @@ function main(argv) {
   const dexFile = path.join(harnessDir, "dex.rendered.yaml");
   const gatewayFile = path.join(harnessDir, "gateway.rendered.yaml");
   const teardownHint = `containers may still be running: docker compose -f ${composeFile} down -v`;
-  const secrets = { adminWriteKey: randomBytes(32).toString("base64url"), jwtSecret: randomBytes(32).toString("base64url") };
+  const secrets = { adminReadKey: randomBytes(32).toString("base64url"), adminWriteKey: randomBytes(32).toString("base64url"), jwtSecret: randomBytes(32).toString("base64url") };
   const gatewayYaml = renderGatewayConfig({ ...args, ...secrets });
   // Docker finds its plugins and socket through the caller's home, so compose keeps the caller's environment.
   const composeEnv = { ...process.env, DEX_PORT: String(args.dexPort) };
@@ -198,6 +204,7 @@ function main(argv) {
   }
   console.log(`gateway config: ${gatewayFile}`);
   console.log(`admin write key (shown once): ${secrets.adminWriteKey}`);
+  console.log(`admin read key (shown once): ${secrets.adminReadKey}`);
   console.log(`postgres: ${postgresUrl}`);
   console.log("A new JWT secret was generated; tokens from earlier runs are invalid.");
   console.log(args.loadTest ? "load-test mode: the gateway answers /v1/messages itself" : `upstream: ${args.upstreamBaseUrl}`);

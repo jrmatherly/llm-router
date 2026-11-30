@@ -122,6 +122,32 @@ export class ConfigRepository {
     secureDatabaseFilePermissions(this.dbFile);
   }
 
+  async readSecret(ref: string): Promise<string | undefined> {
+    const database = await this.getDatabase();
+    const row = queryRows(database, "SELECT value FROM secrets WHERE ref = ? LIMIT 1", [ref])[0];
+    return typeof row?.value === "string" ? row.value : undefined;
+  }
+
+  async replaceSecret(ref: string, value: string): Promise<void> {
+    if (!ref) throw new Error("A secret needs a reference.");
+    if (!value) throw new Error("A secret needs a value.");
+    const database = await this.getDatabase();
+    database.prepare(`
+      INSERT INTO secrets (ref, value, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(ref) DO UPDATE SET
+        value = excluded.value,
+        updated_at = excluded.updated_at
+    `).run(ref, value, new Date().toISOString());
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  async deleteSecret(ref: string): Promise<void> {
+    const database = await this.getDatabase();
+    database.prepare("DELETE FROM secrets WHERE ref = ?").run(ref);
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
   async listApiKeys(): Promise<ApiKeyConfig[]> {
     const database = await this.getDatabase();
     return listApiKeys(database);
@@ -242,6 +268,18 @@ export async function deletePersistedRuntimeState(key: string): Promise<void> {
   await configRepository.deleteRuntimeState(key);
 }
 
+export async function loadPersistedSecret(ref: string): Promise<string | undefined> {
+  return configRepository.readSecret(ref);
+}
+
+export async function replacePersistedSecret(ref: string, value: string): Promise<void> {
+  await configRepository.replaceSecret(ref, value);
+}
+
+export async function deletePersistedSecret(ref: string): Promise<void> {
+  await configRepository.deleteSecret(ref);
+}
+
 export async function loadPersistedApiKeys(): Promise<ApiKeyConfig[]> {
   return configRepository.listApiKeys();
 }
@@ -277,6 +315,12 @@ function createSchema(database: SqlDatabase): void {
       trusted_forwarder INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS api_keys_created_at_idx ON api_keys(created_at);
+
+    CREATE TABLE IF NOT EXISTS secrets (
+      ref TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS config_schema_migrations (
       id TEXT PRIMARY KEY,

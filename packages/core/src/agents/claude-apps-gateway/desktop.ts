@@ -6,8 +6,23 @@ import {
   resolveClaudeAppsGatewaySession
 } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { readAppsGatewayIdentity } from "@llmr/core/agents/claude-apps-gateway/status";
+import type { AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
+import { loadAppConfig } from "@llmr/core/config/config";
 
 type AppsGatewayDesktopOptions = { configDir?: string };
+
+export async function desktopAppsGatewayAdminTarget(gatewayId: unknown, options: AppsGatewayDesktopOptions = {}): Promise<AppsGatewayAdminTarget> {
+  const gateway = (await loadAppConfig()).appsGateways.find((item) => item.id === gatewayId);
+  if (!gateway) {
+    throw new Error("This gateway is not listed.");
+  }
+  try {
+    return { gateway, session: await resolveClaudeAppsGatewaySession(gateway.url, options.configDir) };
+  } catch (error) {
+    if (error instanceof ClaudeAppsGatewayAuthError) return { gateway, session: undefined };
+    throw error;
+  }
+}
 
 export async function readDesktopAppsGatewayIdentity(url: string, options: AppsGatewayDesktopOptions = {}): Promise<AppsGatewayIdentity> {
   let session: Awaited<ReturnType<typeof resolveClaudeAppsGatewaySession>>;

@@ -1,3 +1,4 @@
+import { appsGatewayCandidateListed } from "../shared/apps-gateway-admin";
 import { ClaudeAppsGatewaySignInForm } from "./claude-apps-gateway-sign-in";
 import { useDraftClose } from "./unsaved-changes";
 import {
@@ -24,11 +25,12 @@ import { PopoverPortal } from "@/components/ui/popover";
 import { Tooltip, TooltipPortal } from "@/components/ui/tooltip";
 import { chromeLoginImportFailureMessage } from "@/lib/chrome-login-import";
 import { providerUrlWithDefaultScheme } from "@llmr/core/providers/url";
-import type { ChromeLoginImportJob, LocalAgentProviderCandidate, OpenRouterProviderCatalogItem, OpenRouterProviderCatalogRequest, ProviderAccountHttpJsonConnectorConfig, ProviderAccountWebContentJsonConnectorConfig } from "@llmr/core/contracts/app";
+import type { ChromeLoginImportJob, LocalAgentProviderCandidate, ManagedAppsGateway, OpenRouterProviderCatalogItem, OpenRouterProviderCatalogRequest, ProviderAccountHttpJsonConnectorConfig, ProviderAccountWebContentJsonConnectorConfig } from "@llmr/core/contracts/app";
 import type { ReactNode } from "react";
 
 const useClientLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 const emptyProviderPlugins: unknown[] = [];
+const emptyAppsGateways: ManagedAppsGateway[] = [];
 
 export function ProvidersView({ accountSnapshots, addProvider, editProvider, notify, providers, removeProvider, setProviderEnabled }: {
   accountSnapshots: ProviderAccountSnapshot[];
@@ -1360,13 +1362,17 @@ function providerNameMatchesGeneratedPresetName(name: string, baseName: string):
 }
 
 function LocalAgentProviderImportPanel({
+  appsGateways,
   mode,
   onChange,
+  onOpenAppsGateway,
   providerPlugins,
   providers
 }: {
+  appsGateways: ManagedAppsGateway[];
   mode: "add" | "edit";
   onChange: (patch: Partial<AddProviderDraft>, resetProbe?: boolean) => void;
+  onOpenAppsGateway?: () => void;
   providerPlugins: unknown[];
   providers: GatewayProviderConfig[];
 }) {
@@ -1519,6 +1525,12 @@ function LocalAgentProviderImportPanel({
                     )}
                     {candidate.kind === "claude-apps-gateway" ? (
                       <div className="mt-1 text-[12px] leading-5 text-muted-foreground">Signing out stops every provider imported from this gateway until you sign in again.</div>
+                    ) : null}
+                    {onOpenAppsGateway && appsGatewayCandidateListed(candidate.id, appsGateways) ? (
+                      <div className="mt-1 flex items-center gap-2 text-[12px] leading-5 text-muted-foreground">
+                        This gateway is on the Apps gateway page.
+                        <Button className="h-6 px-2" onClick={onOpenAppsGateway} size="sm" type="button" variant="outline">Open</Button>
+                      </div>
                     ) : null}
                   </div>
                 </div>
@@ -2026,6 +2038,7 @@ function ProviderCredentialModeTabs({
 
 export function AddProviderForm({
   activeStep,
+  appsGateways = emptyAppsGateways,
   draft,
   error,
   connectivityLoading = false,
@@ -2039,6 +2052,7 @@ export function AddProviderForm({
   onDetect,
   onRefreshModels,
   onIconDetectingChange,
+  onOpenAppsGateway,
   onSelectStep,
   probe,
   probeLoading,
@@ -2046,6 +2060,7 @@ export function AddProviderForm({
   providers
 }: {
   activeStep?: ProviderSetupStepId;
+  appsGateways?: ManagedAppsGateway[];
   connectivityLoading?: boolean;
   connectivityProbe?: GatewayProviderProbeResult;
   draft: AddProviderDraft;
@@ -2059,6 +2074,7 @@ export function AddProviderForm({
   onDetect?: () => Promise<unknown>;
   onRefreshModels?: () => Promise<unknown>;
   onIconDetectingChange?: (detecting: boolean) => void;
+  onOpenAppsGateway?: () => void;
   onSelectStep?: (step: ProviderSetupStepId) => void;
   probe?: GatewayProviderProbeResult;
   probeLoading: boolean;
@@ -2347,8 +2363,10 @@ export function AddProviderForm({
             ) : (
               <>
                 <LocalAgentProviderImportPanel
+                  appsGateways={appsGateways}
                   mode={mode}
                   onChange={onChange}
+                  onOpenAppsGateway={onOpenAppsGateway}
                   providerPlugins={localAgentProviderPlugins}
                   providers={providers}
                 />
@@ -3589,6 +3607,7 @@ function ProviderUsagePathRow({
 }
 
 export function AddProviderDialog({
+  appsGateways,
   canSubmit,
   connectivityLoading = false,
   connectivityProbe,
@@ -3601,6 +3620,7 @@ export function AddProviderDialog({
   onChange,
   onClose,
   onDetect,
+  onOpenAppsGateway,
   onRefreshModels,
   onSubmit,
   probe,
@@ -3610,6 +3630,7 @@ export function AddProviderDialog({
   submitLabel,
   title
 }: {
+  appsGateways?: ManagedAppsGateway[];
   canSubmit: boolean;
   connectivityLoading?: boolean;
   connectivityProbe?: GatewayProviderProbeResult;
@@ -3622,6 +3643,7 @@ export function AddProviderDialog({
   onChange: (patch: Partial<AddProviderDraft>, resetProbe?: boolean) => void;
   onClose: () => void;
   onDetect?: () => Promise<unknown>;
+  onOpenAppsGateway?: () => void;
   onRefreshModels?: () => Promise<unknown>;
   onSubmit: () => Promise<boolean>;
   probe?: GatewayProviderProbeResult;
@@ -3753,6 +3775,7 @@ export function AddProviderDialog({
           <DialogBody className="bg-background px-5 py-4">
             <AddProviderForm
               activeStep={wizardMode ? activeStep : undefined}
+              appsGateways={appsGateways}
               connectivityLoading={connectivityLoading}
               connectivityProbe={connectivityProbe}
               draft={draft}
@@ -3765,6 +3788,7 @@ export function AddProviderDialog({
               onChange={onChange}
               onDetect={onDetect}
               onIconDetectingChange={setIconDetecting}
+              onOpenAppsGateway={onOpenAppsGateway}
               onRefreshModels={onRefreshModels}
               onSelectStep={wizardMode ? selectSetupStep : undefined}
               probe={probe}

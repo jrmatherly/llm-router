@@ -491,7 +491,7 @@ test("a second browser is signed out while the first is signed in", async (t) =>
     assert.equal(signedIn.value.admin, "yes");
     assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ url: gateway.url }])).value, { state: "signed-out" });
     assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle: "made-up", url: gateway.url }])).value, { state: "signed-out" });
-    assert.equal(gateway.requests.filter((path) => path === "/v1/models").length, 0);
+    assert.equal(gateway.requests.filter((request) => request.path === "/v1/models").length, 0);
     assert.deepEqual((await rpc(runtime.url, authToken, "signOutAppsGateway", [{ adminHandle, url: gateway.url }])).value, { signedOut: true });
     assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle, url: gateway.url }])).value, { state: "signed-out" });
   } finally {
@@ -516,6 +516,155 @@ test("a session the gateway rejects loses its handle", async (t) => {
     await runtime.close();
   }
 });
+
+test("an admin call over the web with no handle and no key answers signed out, though a session is stored on disk", async (t) => {
+  const gateway = await startFakeAppsGateway(t);
+  const { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession, removeClaudeAppsGatewaySession } = await import("@llmr/core/agents/claude-apps-gateway/session-store.ts");
+  persistClaudeAppsGatewaySession(storedAppsGatewaySession(gateway.url, claudeAppsGatewaySessionFile(gateway.url)));
+  t.after(() => removeClaudeAppsGatewaySession(gateway.url));
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const caps = await rpc(runtime.url, authToken, "getAppsGatewayCaps", [{ gatewayId }]);
+  assert.deepEqual(caps.value, { reason: "signed-out", state: "unavailable" });
+  assert.equal(gateway.requests.length, 0);
+});
+
+test("an admin call over the web carries the browser's own sign-in", async (t) => {
+  const gateway = await startFakeAppsGateway(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const adminHandle = await webSignIn(runtime.url, authToken, gateway.url);
+  const caps = await rpc(runtime.url, authToken, "getAppsGatewayCaps", [{ adminHandle, gatewayId }]);
+  assert.deepEqual(caps.value, { state: "ok", value: { caps: [], more: false }, via: "bearer" });
+  const adminRequests = gateway.requests.filter((request) => request.path === "/v1/organizations/spend_limits");
+  assert.deepEqual(adminRequests, [{ apiKey: undefined, authorization: "Bearer web-token", path: "/v1/organizations/spend_limits" }]);
+});
+
+test("a handle kept for one gateway carries no call to another", async (t) => {
+  const first = await startFakeAppsGateway(t);
+  const second = await startFakeAppsGateway(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const secondId = await listAppsGateway(t, runtime.url, authToken, second.url);
+  const adminHandle = await webSignIn(runtime.url, authToken, first.url);
+  const caps = await rpc(runtime.url, authToken, "getAppsGatewayCaps", [{ adminHandle, gatewayId: secondId }]);
+  assert.deepEqual(caps.value, { reason: "signed-out", state: "unavailable" });
+  assert.equal(second.requests.length, 0);
+});
+
+test("saving a key over the web returns the records and never the key", async (t) => {
+  const gateway = await startFakeAppsGateway(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const saved = await rpc(runtime.url, authToken, "setAppsGatewayAdminKey", [{ access: "read", gatewayId, key: "key-value-1" }]);
+  assert.equal(saved.value.find((item) => item.id === gatewayId).adminKey.access, "read");
+  assert.equal(JSON.stringify(saved).includes("key-value-1"), false);
+  assert.equal(JSON.stringify(await rpc(runtime.url, authToken, "getConfig")).includes("key-value-1"), false);
+  assert.deepEqual(gateway.requests.map((request) => request.apiKey), ["key-value-1"]);
+});
+
+test("the record's key reference comes back from the web RPC as it is stored", async (t) => {
+  const gateway = await startFakeAppsGateway(t);
+  const { loadAppConfig } = await import("@llmr/core/config/config.ts");
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const saved = await rpc(runtime.url, authToken, "setAppsGatewayAdminKey", [{ access: "write", gatewayId, key: "key-value-2" }]);
+  const stored = (await loadAppConfig()).appsGateways.find((item) => item.id === gatewayId).adminKey;
+  assert.match(stored.keyRef, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(saved.value.find((item) => item.id === gatewayId).adminKey, stored);
+  const cleared = await rpc(runtime.url, authToken, "clearAppsGatewayAdminKey", [gatewayId]);
+  assert.equal(cleared.value.find((item) => item.id === gatewayId).adminKey, undefined);
+});
+
+test("served to me over the web uses the handle and not the stored session", async (t) => {
+  const gateway = await startFakeAppsGateway(t);
+  const { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession, removeClaudeAppsGatewaySession } = await import("@llmr/core/agents/claude-apps-gateway/session-store.ts");
+  persistClaudeAppsGatewaySession(storedAppsGatewaySession(gateway.url, claudeAppsGatewaySessionFile(gateway.url)));
+  t.after(() => removeClaudeAppsGatewaySession(gateway.url));
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayServed", [{ gatewayId }])).value, { state: "signed-out" });
+  assert.equal(gateway.requests.length, 0);
+  const adminHandle = await webSignIn(runtime.url, authToken, gateway.url);
+  const served = await rpc(runtime.url, authToken, "getAppsGatewayServed", [{ adminHandle, gatewayId }]);
+  assert.equal(served.value.state, "signed-in");
+  const servedRequests = gateway.requests.filter((request) => ["/api/oauth/usage", "/managed/settings", "/v1/models"].includes(request.path));
+  assert.equal(servedRequests.length, 3);
+  assert.ok(servedRequests.every((request) => request.authorization === "Bearer web-token"));
+});
+
+test("an admin call for a gateway that is not listed is refused", async (t) => {
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const response = await rpcResponse(runtime.url, authToken, "getAppsGatewayCaps", [{ gatewayId: "not-listed" }]);
+  assert.equal(response.status, 500);
+  assert.equal(response.body.error.message, "This gateway is not listed.");
+});
+
+test("a key the gateway cannot be asked about is refused without the key in the error", async (t) => {
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, `http://127.0.0.1:${await reserveLoopbackPort()}`);
+  const response = await rpcResponse(runtime.url, authToken, "setAppsGatewayAdminKey", [{ access: "read", gatewayId, key: "key-value-3" }]);
+  assert.equal(response.status, 500);
+  assert.match(response.body.error.message, /Could not reach/);
+  assert.equal(JSON.stringify(response.body).includes("key-value-3"), false);
+});
+
+test("an admin call that answers not an admin leaves the browser's sign-in in place", async (t) => {
+  const gateway = await startFakeAppsGateway(t, { adminStatus: 401 });
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const adminHandle = await webSignIn(runtime.url, authToken, gateway.url);
+  assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayCaps", [{ adminHandle, gatewayId }])).value, { reason: "not-admin", state: "unavailable" });
+  const identity = await rpc(runtime.url, authToken, "getAppsGatewayIdentity", [{ adminHandle, url: gateway.url }]);
+  assert.equal(identity.value.state, "signed-in");
+});
+
+test("spend, cap changes and the audit trail over the web carry the browser's sign-in", async (t) => {
+  const gateway = await startFakeAppsGateway(t, { adminStatus: 404 });
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const adminHandle = await webSignIn(runtime.url, authToken, gateway.url);
+  const calls = [
+    ["getAppsGatewaySpend", { adminHandle, gatewayId, period: "monthly" }, "/v1/organizations/spend_limits/effective"],
+    ["createAppsGatewayCap", { adminHandle, draft: { amountCents: 500, period: "daily", scope: { type: "organization" } }, gatewayId }, "/v1/organizations/spend_limits"],
+    ["deleteAppsGatewayCap", { adminHandle, capId: "spl_1", gatewayId }, "/v1/organizations/spend_limits/spl_1"],
+    ["getAppsGatewayAudit", { adminHandle, afterId: "evt_1", gatewayId }, "/v1/organizations/spend_limits/audit"]
+  ];
+  for (const [method, request, path] of calls) {
+    gateway.requests.length = 0;
+    // A 404 with no error object reads as a gateway with no admin API, which is enough to show the call reached it.
+    assert.deepEqual((await rpc(runtime.url, authToken, method, [request])).value, { reason: "no-admin-api", state: "unavailable" }, method);
+    assert.deepEqual(gateway.requests.filter((item) => item.path === path).map((item) => item.authorization), ["Bearer web-token"], method);
+  }
+});
+
+test("a cap change over the web is made only with the credential the page named", async (t) => {
+  const gateway = await startFakeAppsGateway(t, { adminStatus: 404 });
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const adminHandle = await webSignIn(runtime.url, authToken, gateway.url);
+  gateway.requests.length = 0;
+  const draft = { amountCents: 500, period: "daily", scope: { type: "organization" } };
+  for (const [method, request] of [["createAppsGatewayCap", { adminHandle, draft, gatewayId, via: "key" }], ["deleteAppsGatewayCap", { adminHandle, capId: "spl_1", gatewayId, via: "key" }]]) {
+    assert.deepEqual((await rpc(runtime.url, authToken, method, [request])).value, { reason: "signed-out", state: "unavailable" }, method);
+  }
+  assert.equal(gateway.requests.filter((item) => item.path.startsWith("/v1/organizations/spend_limits")).length, 0);
+});
+
+async function startAppsGatewayWebServer(t) {
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  t.after(() => runtime.close());
+  return { authToken, runtime };
+}
+
+async function listAppsGateway(t, baseUrl, authToken, gatewayUrl) {
+  const { removeAppsGateway } = await import("@llmr/core/config/config.ts");
+  const added = await rpc(baseUrl, authToken, "addAppsGateway", [{ name: "Team", url: gatewayUrl }]);
+  const { id } = added.value.find((item) => item.url === gatewayUrl);
+  t.after(() => removeAppsGateway(id));
+  return id;
+}
 
 async function webSignIn(baseUrl, authToken, gatewayUrl) {
   const start = await rpc(baseUrl, authToken, "startClaudeAppsGatewayLogin", [{ gatewayUrl, inMemory: true }]);
@@ -545,7 +694,7 @@ async function startFakeAppsGateway(t, { adminStatus = 200, settingsStatus = 404
     request.on("end", () => {
       const url = `http://127.0.0.1:${server.address().port}`;
       const pathname = new URL(request.url || "/", url).pathname;
-      requests.push(pathname);
+      requests.push({ apiKey: request.headers["x-api-key"], authorization: request.headers.authorization, path: pathname });
       if (pathname === "/healthz" || pathname === "/readyz") {
         response.end("ok");
       } else if (pathname === "/") {
@@ -557,7 +706,7 @@ async function startFakeAppsGateway(t, { adminStatus = 200, settingsStatus = 404
       } else if (pathname === "/oauth/token") {
         sendJson(response, 200, { access_token: "web-token", expires_in: 3600, refresh_token: "web-refresh", token_type: "Bearer" });
       } else if (pathname === "/v1/organizations/spend_limits") {
-        sendJson(response, adminStatus, adminStatus === 200 ? { data: [] } : { error: "missing or invalid admin credentials" });
+        sendJson(response, adminStatus, adminStatus === 200 ? { data: [], has_more: false } : { error: "missing or invalid admin credentials" });
       } else if (pathname === "/managed/settings") {
         sendJson(response, settingsStatus, { error: settingsStatus === 401 ? "invalid token" : "not configured" });
       } else {
@@ -1092,6 +1241,18 @@ async function rpc(baseUrl, authToken, method, args = []) {
   });
   assert.equal(response.status, 200);
   return response.json();
+}
+
+async function rpcResponse(baseUrl, authToken, method, args = []) {
+  const response = await fetch(new URL("/api/llmr/rpc", baseUrl), {
+    body: JSON.stringify({ args, method }),
+    headers: {
+      "content-type": "application/json",
+      "x-llmr-web-auth": authToken
+    },
+    method: "POST"
+  });
+  return { body: await response.json(), status: response.status };
 }
 
 function createHealthyLlmrGateway(apiKey, state) {

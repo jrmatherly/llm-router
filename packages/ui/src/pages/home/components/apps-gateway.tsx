@@ -3,9 +3,11 @@ import {
   appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, type AppsGatewayViewState, loadAppsGatewayView,
   readAppsGatewayAdminHandle, writeAppsGatewayAdminHandle
 } from "../shared/apps-gateway";
+import { appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
+import { AppsGatewayAdminSections, ErrorBox, SectionTitle } from "./apps-gateway-admin";
 import {
-  Badge, Button, Card, CardContent, CardHeader, CardTitle, CircleAlert, cn, Field, formatAppError, Globe, Input,
+  Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, Field, formatAppError, Globe, Input,
   LoaderCircle, motion, Plus, RefreshCw, Trash2, useEffect, useRef, useState
 } from "../shared/index";
 
@@ -24,26 +26,15 @@ function badgeVariant(status: AppsGatewayStatus | undefined) {
   return status.state === "ready" ? "success" : status.state === "not-ready" ? "warning" : "danger";
 }
 
-function ErrorBox({ message }: { message: string }) {
-  return (
-    <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive" role="alert">
-      <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <span className="break-words">{message}</span>
-    </div>
-  );
-}
-
-function SectionTitle({ children }: { children: string }) {
-  return <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{children}</div>;
-}
-
 export function AppsGatewayView({
   config,
   onAddGateway,
+  onChangeKey,
   onRemoveGateway
 }: {
   config: AppConfig;
   onAddGateway: (draft: { name: string; url: string }) => Promise<string | undefined>;
+  onChangeKey: (write: () => Promise<ManagedAppsGateway[]>) => Promise<string | undefined>;
   onRemoveGateway: (id: string) => Promise<string | undefined>;
 }) {
   const gateways = config.appsGateways;
@@ -60,6 +51,7 @@ export function AppsGatewayView({
   const login = useRef<ReturnType<typeof runClaudeAppsGatewayLogin> | undefined>(undefined);
   const statusRequest = useRef(0);
   const viewRequest = useRef(0);
+  const signInEndedRereads = useRef(new Set<string>());
   const selected = gateways.find((gateway) => gateway.id === selectedId) ?? gateways[0];
   const selectedGatewayId = useRef(selected?.id);
   selectedGatewayId.current = selected?.id;
@@ -187,6 +179,7 @@ export function AppsGatewayView({
   const formShown = addOpen || gateways.length === 0;
   const status = selected ? statuses[selected.id] : undefined;
   const viewReady = view.state === "loaded" && view.status.state === "ready";
+  const adminHandle = selected && view.state === "loaded" && view.web ? readAppsGatewayAdminHandle(adminStorage(), selected.url) : undefined;
 
   return (
     <motion.div
@@ -285,6 +278,18 @@ export function AppsGatewayView({
                   {identityError ? <ErrorBox message={identityError} /> : null}
                   {view.state === "loaded" ? <SignedIn gateway={selected} loginPrompt={loginPrompt} onSignIn={signIn} onSignOut={signOut} view={view} /> : null}
                 </div>
+              ) : null}
+              {view.state === "loaded" && view.status.state === "ready" ? (
+                <AppsGatewayAdminSections
+                  adminHandle={adminHandle}
+                  gateway={selected}
+                  identity={view.identity}
+                  onChangeKey={onChangeKey}
+                  onSignInEnded={() => {
+                    if (appsGatewaySignInEndedRereads(signInEndedRereads.current, adminHandle)) void readView(selected);
+                  }}
+                  web={view.web}
+                />
               ) : null}
             </div>
           ) : null}

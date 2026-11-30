@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 2 Implementation Plan
 
-> **Status, 2026-11-30: written, audited once on another model with its two blockers and fourteen corrections applied, not built.** No task here is built. Building needs the owner's word, as does the merge. The audit's note is under "Audit" at the end.
+> **Status, 2026-11-30: built as PR 227, not merged.** The owner's go-ahead that day was to build it with subagents. The branch is `feat/apps-gateway-spend`, fourteen commits on `main` `71f8273e`, head `98c07558`. The merge needs the owner's word. What the build ruled, where it departs from this text and what the harness proof showed are under "Build" at the end. The text above that section is the plan as it was written and audited, with two exceptions added to "Global Constraints". The audit's note is under "Audit".
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -80,10 +80,10 @@
 - No test needs Docker, the `claude` binary or the network. A fake gateway listens on `127.0.0.1:0`. Each test file that needs one has its own, as `claude-apps-gateway-status.test.mjs` does.
 - No new test, script or doc names a real host or holds a real key or token.
 - English only. The page says "Claude apps gateway" in body text and "Apps gateway" as its name. No Anthropic logo.
-- Every new name contains `AppsGateway` or `appsGateway`, except the plain money helpers of Task 6. `gateway` and `GatewayStatus` are LLM Router's internal gateway, and `ClaudeAppGateway*` is the Claude Desktop feature.
+- Every new name contains `AppsGateway` or `appsGateway`, except the plain money helpers of Task 6. `gateway` and `GatewayStatus` are LLM Router's internal gateway, and `ClaudeAppGateway*` is the Claude Desktop feature. *Ruled in the build, 2026-11-30: the rule binds exported names. A helper or constant private to its module is exempt. Two sets of exported names are exceptions beside the money helpers. The secrets store's names (`secrets`, `readSecret`, `replaceSecret`, `deleteSecret` and the three `*PersistedSecret` wrappers) stand as Task 1 gives them, since phase 5 uses the table for other secrets. The helpers `answer-shape.ts` exports stand too: two files of one folder share them and nothing else imports them.*
 - No new module goes under `packages/core/src/gateway/`.
 - Every new RPC method lands in all of: `contracts/app.ts`, `contracts/ipc-channels.ts`, the handler in `electron/src/main/ipc.ts`, `electron/src/main/preload.ts`, `ui/src/types/electron.d.ts`, `ui/src/web-client-bridge.ts`, and `rpcHandlers` in `web/management-server.ts`. `tests/architecture/web-rpc-contract.test.mjs` fails if a bridge method has no handler there, or a preload channel has none in the main process. It finds the handlers under the exact line `const rpcHandlers: Record<string, RpcHandler> = {`, with keys indented two spaces. Run `npm run test:architecture`.
-- A gateway call made for this plan follows no redirect, reads at most 64 KiB and gives up after 5 seconds, except the caps list and the effective rows, which read at most 2 MiB.
+- A gateway call made for this plan follows no redirect, reads at most 64 KiB and gives up after 5 seconds, except the caps list and the effective rows, which read at most 2 MiB. *Ruled in the build, 2026-11-30: the audit read is a third route that reads at most 2 MiB.*
 - No RPC result, log line or error message carries a secret's value. The key a person types reaches core once, in the request that saves it.
 - UI component tests render with `renderToStaticMarkup`, as `.claude/rules/tests.md` says. The repository has no DOM test library, so no test clicks or waits for an effect. Whatever a click does is a function in `shared/` that takes the `api` and is tested as a function.
 - A new view does not go into `providers.tsx`. The renderer imports from core only `@llmr/core/contracts/*` and the other modules `.claude/rules/ui.md` lists.
@@ -833,3 +833,74 @@ git commit -m "docs(apps-gateway): the guide covers spend, caps and the admin ke
 **Design changes, applied.** An admin call never drops a web sign-in: the resolver and the identity read already do, and a second check cost two more requests for every answer of "not an admin". "Not listed" is checked before the secret is written, so no write is undone.
 
 **Not checked by the audit.** Tasks 3 to 7 were read and not built. The gateway answers in "Measured for this plan" are the plan author's runs. Whether `/analytics/cost` takes a `limit`, and what a write made with a read key answers, are still not run. The second is Task 7, Step 3, line 7.
+
+## Build
+
+2026-11-30, as PR 227 on `feat/apps-gateway-spend`, head `98c07558`, not merged. One builder and one reviewer per task, each a subagent on another model, then a review of the whole branch, a fix wave and a scoped review of that wave. The controller is the session that ran them.
+
+**Commits by task.**
+
+| Task | Commits |
+|---|---|
+| 1 | `00f8b4bd` |
+| 2 | `a7d0291b` |
+| 3 | `a3e53e2f`, then `9fe7d2ad` (the audit read's cap) and `1f110546` (its review's one Important finding: the cost report's error could carry the other credential) |
+| 4 | `aa66291d`, then `01a22157` (the shared `answer-shape.ts`) |
+| 5 | `b29e93fe` |
+| 6 | `d8124d56`, then `0b93e017` (its review's one Important finding: the re-read after a sign-in ended could loop) |
+| 7, Steps 1 and 2 | `814a284f` |
+| The fix wave after the whole-branch review | `6d330269`, `86cbaab5`, `98c07558` |
+| 7, Steps 3 and 4 | The proof below, and the docs commit that adds this section |
+
+**Suites at `98c07558`** (the controller's run, not run again for this section, apart from the architecture suite in the commit gate): core 2808 passed, 85 skipped, none failed. ui 418 of 418. electron 47 of 47. cli 21 of 21. architecture 228 of 228. Typecheck and lint clean.
+
+**Rulings, in the order made.** Each is the controller's, not the owner's.
+
+| # | Ruling | Why | If it is wrong |
+|---|---|---|---|
+| 1 | Task 3's test "the gateway's refusal of a create is thrown with its message" has the fake gateway answer 400 to a valid draft. | The plan's test quotes the pool-on-a-user message, and the draft check refuses that draft before any call. The test is about passing the gateway's message on. | One test is rewritten. |
+| 2 | Task 7's builder did Steps 1 and 2. The controller ran the proof and writes the record after the PR is open. | A subagent has no browser pane, and Step 4 needs the PR's number. | A second docs commit. |
+| 3 | The secrets store's names stand without `AppsGateway`. | The plan gives them, and phase 5 uses the table for the config document's secrets. The naming rule exists to tell three gateways apart. | A rename of seven names. |
+| 4 | The audit read takes the 2 MiB cap, and its page stays 100 events. | The builder's arithmetic put 100 events at about 90 KB, over 64 KiB. That figure was not measured. On the harness 8 events were 3188 bytes, which puts 100 of that kind near 40 KB. | A larger read cap than one route needs. |
+| 5 | The naming rule binds exported names. A helper private to its module is exempt. | Phase 1's `status.ts` has private `get` and `errorMessage`. | A rename inside one file. |
+| 6 | The parse helpers and two error sentences that Task 4 copied from `admin-api.ts` moved into one module both files import. | The copy would drift. The builder had been told not to touch `admin-api.ts` after its review. | A small edit to a reviewed file, covered by Task 4's second review. |
+| 7 | The names `answer-shape.ts` exports are exempt from the naming rule. | Two files of one folder share them and nothing else imports them. The ruling named seven. The fix wave added `credentialInError` and `hideCredentials`. | A rename in three files. |
+| 8 | The fix wave took findings 1 to 9 and 12 of the whole-branch review, two parked findings of Task 2, the fallback tests of Task 3, two guide lines of Task 7 and three of the proof's findings. | Each is a defect in what this branch built, or a wrong sentence it wrote. The rest are rows of the register. | A larger PR than seven commits. |
+| 9 | "A cap of $0.00 blocks every request." stays on the page and in the guide. | Anthropic's spend limits page says a zero cap blocks every request. The harness did not confirm it (the proof below, and register row F-GATEWAY-58). | One sentence in two places. |
+
+**Where the build departs from the text above.**
+
+- **Task 3, one test.** Ruling 1.
+- **The audit read's cap.** Ruling 4. "Global Constraints" carries it.
+- **A fourth new core module, `answer-shape.ts`.** Ruling 6. It is not in "File Structure".
+- **The sign-in-ended guard is held in the view.** Task 6 has the sections call `onSignInEnded` once. The identity read can still say signed in when the served read says signed out, so the handle survives the re-read and the sections would ask again. `apps-gateway.tsx` keeps the handles it has re-read for and re-reads once per handle (`appsGatewaySignInEndedRereads`).
+- **A change names its credential.** `AppsGatewayCapCreateRequest` and `AppsGatewayCapDeleteRequest` have an optional `via`, and `createAppsGatewayCap` and `deleteAppsGatewayCap` take it as a third argument. The page sends the credential its Caps section showed. When that one cannot answer, nothing is sent with the other. In the plan's text a write fell to the stored key whenever the bearer was gone, so a cap could be audited under the key below a page that named a person.
+- **A fifth reason, `key-refused`.** A 401 or 403 to a call sent with the stored key answers it, and the page says "The gateway refused the stored admin key." with the gateway's message. `not-admin` stays for a refused bearer with no key to fall to.
+- **After a change the page reads Caps, Audit and Spend again.** The text reloads Caps after an add, and Caps and Audit after a remove.
+- **A pool typed for a cap that cannot have one is ignored.** The form shows the field only for a group's monthly cap. The line "Only a group's monthly cap can have a pool." is gone from the form's check. Core still refuses such a draft.
+- **An amount the form cannot read never becomes no limit.** `appsGatewayCapDraft` throws for it.
+- **Served to me shows a model's id once** when its display name is the id.
+- **An error that holds a credential is replaced by a fixed sentence,** in the key check and in every admin call.
+- **The guide** says a cap is changed by adding it again, that a cap for everyone or a group is each member's own limit, and gives the not-admin and refused-key lines.
+
+**The proof, Task 7 Step 3.** Run by the controller on 2026-11-30 with Claude Code 2.1.332, Dex v2.46.1 and postgres:16-alpine, the harness in load-test mode, scratch homes, the page driven in a browser against `llmr serve --no-gateway`. The real home's Claude settings file and LLM Router's config database hashed equal before and after. The proof ran at `814a284f`, before the fix wave, and was not run again after it.
+
+| Check | Result |
+|---|---|
+| 1 | Passed, with the expectation wrong. Each section said `As kilgore@kilgore.trout.` and Caps was empty. Spend said "No spend in this period." and did not list the mock user. The gateway's effective route answers `{"data":[]}` for a person who has made no request, with or without a group cap (run with `curl`). After one `/v1/messages` the row is there. |
+| 2 | Passed. A monthly cap of $500.00 for the group `authors` was in Caps, and Spend showed `$0.00 of $500.00` once the mock user had made a request. |
+| 3 | Passed. Audit showed the upsert and the delete under `oidc:` and the mock user's id. This is the spec's proof for phase 2. |
+| 4 | Passed. Served to me listed the models and said "No managed settings are configured." |
+| 5 | Passed. Signed out, every admin section said "Sign in to this gateway, or store an admin key, to see this." |
+| 6 | Passed. With the read key stored as read-only, Spend, Caps and Audit loaded with the stored-key line, Add cap answered the read-only line, and the gateway's log had no POST in that time. |
+| 7 | Measured. A write made with a read key is HTTP 403 `{"type":"error","error":{"type":"permission_error","message":"requires write:spend_limits"}}`. The page showed the gateway's message under "The gateway does not treat you as an admin.", which names a person where none is involved. The fix wave's `key-refused` reason corrects that line. The corrected line has unit and component tests and was not seen on the harness. |
+| 8 | Passed. With the write key, a cap was added and removed, and Audit showed both under `admin-key:dev`. |
+| 9 | Passed. After the key was cleared the record had no `adminKey` and the scratch database's `secrets` table had no row. The key's value was in neither the page's HTML nor `getConfig`. |
+| 10 | Passed. After a sign-in from Providers, the candidate's row said "This gateway is on the Apps gateway page." and `Open` closed the dialog and showed the page. |
+| 11 | Looked at in light and in dark at 1366 wide, and in light at 390 wide. Dark at 390 was not looked at. |
+
+Also seen in the run. With a provider session stored on disk and no handle, the web interface's admin sections said signed out, which is O-11. `/managed/settings` answers 401 to a refused bearer, so a revoked sign-in does not read as signed in. **Not confirmed:** an organization cap of 0 did not block a load-test `/v1/messages` (HTTP 200, the canned reply). Load-test replies cost nothing, so this does not show what a real upstream does.
+
+The proof found five things. Three are fixed in the fix wave: Spend kept the old cap after the page's own change, check 7's line, and a model's id shown twice. Two are register rows: the audit row cut short at 390 wide (F-UI-18) and the zero cap (F-GATEWAY-58).
+
+**What is left** is in the register, [`2026-11-27-open-findings.md`](2026-11-27-open-findings.md): rows F-GATEWAY-58 to F-GATEWAY-67, F-UI-11 to F-UI-18, F-TEST-89 to F-TEST-93 and F-DOCS-6. Four of them are questions for the owner.

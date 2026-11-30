@@ -14,9 +14,12 @@ import { cancelBotGatewayQrLogin, startBotGatewayQrLogin, waitBotGatewayQrLogin 
 import { dropAppsGatewayAdminSession, keepAppsGatewayAdminSession, resolveAppsGatewayAdminSession } from "@llmr/core/agents/claude-apps-gateway/admin-sessions";
 import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLoginSession } from "@llmr/core/agents/claude-apps-gateway/device-login-service";
 import { readAppsGatewayIdentity, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
+import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readAppsGatewayCaps, readAppsGatewaySpend, type AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
+import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
+import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
-import { addAppsGateway, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
+import { addAppsGateway, clearAppsGatewayAdminKey, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
 import {
   APP_CONFIG_DB_FILE,
   APP_NAME,
@@ -62,8 +65,13 @@ import type {
   AppInfo,
   AppSaveConfigOptions,
   AppUpdateStatus,
+  AppsGatewayAdminRequest,
+  AppsGatewayAuditRequest,
+  AppsGatewayCapCreateRequest,
+  AppsGatewayCapDeleteRequest,
   AppsGatewayIdentityRequest,
   AppsGatewaySignOutRequest,
+  AppsGatewaySpendRequest,
   AppsGatewayStatusRequest,
   BotGatewayQrLoginCancelRequest,
   BotGatewayQrLoginStartRequest,
@@ -389,20 +397,33 @@ const rpcHandlers: Record<string, RpcHandler> = {
       }
     });
   },
+  clearAppsGatewayAdminKey: (gatewayId) => clearAppsGatewayAdminKey(gatewayId),
   clearProxyNetworkCaptures: () => proxyService.clearNetworkCaptures(),
   closeBotGatewayQrWindow: (_request) => ({ closed: false }),
+  createAppsGatewayCap: async (request) => {
+    const { draft, via } = request as AppsGatewayCapCreateRequest;
+    return createAppsGatewayCap(await webAppsGatewayAdminTarget(request), draft, via);
+  },
+  deleteAppsGatewayCap: async (request) => {
+    const { capId, via } = request as AppsGatewayCapDeleteRequest;
+    return deleteAppsGatewayCap(await webAppsGatewayAdminTarget(request), capId, via);
+  },
   detectProviderIcon: (request) => detectProviderIcon(request as ProviderIconDetectionRequest),
   exportData: () => exportAppData(),
   fetchProviderManifest: (request) => fetchProviderManifest(request as ProviderManifestFetchRequest),
   getAgentAnalysis: (filter) => getAgentAnalysis(filter as AgentAnalysisFilter | undefined),
   getAgentTracePayload: (request) => getAgentTracePayload(request as AgentAnalysisTracePayloadRequest),
   getAppInfo: () => getCliAppInfo(),
+  getAppsGatewayAudit: async (request) => readAppsGatewayAudit(await webAppsGatewayAdminTarget(request), (request as AppsGatewayAuditRequest).afterId),
+  getAppsGatewayCaps: async (request) => readAppsGatewayCaps(await webAppsGatewayAdminTarget(request)),
   getAppsGatewayIdentity: async (request) => {
     const { adminHandle, url } = request as AppsGatewayIdentityRequest;
     const identity = await readAppsGatewayIdentity(await resolveAppsGatewayAdminSession(adminHandle, url));
     if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle);
     return identity;
   },
+  getAppsGatewayServed: async (request) => readAppsGatewayServed((await webAppsGatewayAdminTarget(request)).session),
+  getAppsGatewaySpend: async (request) => readAppsGatewaySpend(await webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest).period),
   getAppsGatewayStatus: (request) => readAppsGatewayStatus((request as AppsGatewayStatusRequest).url),
   getConfig: () => loadAppConfig(),
   getGatewayStatus: () => gatewayService.getStatus(),
@@ -556,6 +577,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
   scanBotHandoffBluetoothTargets: () => scanBotHandoffBluetoothTargets(),
   scanBotHandoffWifiTargets: () => scanBotHandoffWifiTargets(),
   selectPluginDirectory: (directory) => inspectPluginDirectory(readRequiredString(directory, "Plugin directory path is required.")),
+  setAppsGatewayAdminKey: (request) => saveAppsGatewayAdminKey(request),
   setOnboardingFinished: async () => {
     await markOnboardingFinished();
     return true;
@@ -593,6 +615,16 @@ const rpcHandlers: Record<string, RpcHandler> = {
     return session ? { ...result, adminHandle: keepAppsGatewayAdminSession(session) } : result;
   }
 };
+
+// The web interface serves many browsers, so an admin call uses only the sign-in its own browser holds, never the sign-in stored on disk for provider traffic.
+async function webAppsGatewayAdminTarget(request: unknown): Promise<AppsGatewayAdminTarget> {
+  const { adminHandle, gatewayId } = (request ?? {}) as Partial<AppsGatewayAdminRequest>;
+  const gateway = (await loadAppConfig()).appsGateways.find((item) => item.id === gatewayId);
+  if (!gateway) {
+    throw new Error("This gateway is not listed.");
+  }
+  return { gateway, session: await resolveAppsGatewayAdminSession(adminHandle, gateway.url) };
+}
 
 async function startConfiguredServices(reason: string): Promise<void> {
   try {
