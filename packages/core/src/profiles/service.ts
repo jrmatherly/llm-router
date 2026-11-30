@@ -3570,6 +3570,7 @@ function keepUsersCodexProfileLines(configFile: string, profileFile: string, pro
   const current = readFileSync(profileFile, "utf8");
   const usersContent = (content: string) => codexProfileFileUsersContent(content, providerId);
   const kept = usersContent(current);
+  const holdsLlmrsLines = kept !== current.trim();
   const settings = (text: string) => scanTomlStatements(text).filter(({ kind }) => kind === "assignment").map(({ lines }) => lines.join("").trim());
   const originalFile = originalBackupFilePath(profileFile);
   if (existsSync(originalFile)) {
@@ -3581,10 +3582,12 @@ function keepUsersCodexProfileLines(configFile: string, profileFile: string, pro
     // The user changed the file while the profile was on, so their lines stay and nothing older is written over them. What only the original holds is saved as a copy.
     const has = new Set(settings(kept));
     const copy = settings(original).some((setting) => !has.has(setting)) ? saveConfigSafetyCopy(profileFile, original) : undefined;
-    writeFileAtomic(profileFile, kept ? `${kept}\n` : "");
+    if (holdsLlmrsLines) {
+      writeFileAtomic(profileFile, kept ? `${kept}\n` : "");
+    }
     forgetMissingOriginal(profileFile);
     rmSync(originalFile, { force: true });
-    return { copy, stayed: true };
+    return { copy, stayed: holdsLlmrsLines };
   }
   if (!kept || !existsSync(originalMissingFilePath(profileFile))) {
     return { stayed: false };
@@ -3592,9 +3595,11 @@ function keepUsersCodexProfileLines(configFile: string, profileFile: string, pro
   const config = existsSync(configFile) ? readFileSync(configFile, "utf8") : "";
   const profileHeader = `profiles.${tomlKey(providerId)}`;
   if (!scanTomlStatements(config).some(({ kind, table }) => kind === "header" && (table === profileHeader || table === `[[${profileHeader}]]`))) {
-    writeFileAtomic(profileFile, `${kept}\n`);
+    if (holdsLlmrsLines) {
+      writeFileAtomic(profileFile, `${kept}\n`);
+    }
     forgetMissingOriginal(profileFile);
-    return { stayed: true };
+    return { stayed: holdsLlmrsLines };
   }
   // The config.toml LLMR gave back holds the user's own profile table again, so the file goes, and what the table lacks is saved as a copy first.
   const tableStart = firstCodexTableIndex(kept);
