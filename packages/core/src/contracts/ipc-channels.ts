@@ -1,4 +1,5 @@
 export const IPC_CHANNELS = {
+  appAddAppsGateway: "llmr:app:add-apps-gateway",
   appBeforeQuit: "llmr:app:before-quit",
   appCaptureElementPng: "llmr:app:capture-element-png",
   appCloseTray: "llmr:app:close-tray",
@@ -60,6 +61,7 @@ export const IPC_CHANNELS = {
   appGetPluginMarketplace: "llmr:app:get-plugin-marketplace",
   appPrepareImageExportTarget: "llmr:app:prepare-image-export-target",
   appQuit: "llmr:app:quit",
+  appRemoveAppsGateway: "llmr:app:remove-apps-gateway",
   appRevealProxyCertificate: "llmr:app:reveal-proxy-certificate",
   appRenderHtmlPng: "llmr:app:render-html-png",
   appRestartProxy: "llmr:app:restart-proxy",

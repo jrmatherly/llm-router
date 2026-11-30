@@ -51,6 +51,7 @@ export function createDefaultAppConfig(options: DefaultAppConfigOptions = {}): A
     agent: {
       mcpServers: []
     },
+    appsGateways: [],
     autoStart: false,
     botConfigs: [],
     botGateway: {

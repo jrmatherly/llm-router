@@ -14,7 +14,7 @@ import { cancelBotGatewayQrLogin, startBotGatewayQrLogin, waitBotGatewayQrLogin 
 import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLogin } from "@llmr/core/agents/claude-apps-gateway/device-login-service";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
-import { loadAppConfig, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
+import { addAppsGateway, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
 import {
   APP_CONFIG_DB_FILE,
   APP_NAME,
@@ -336,6 +336,7 @@ const unsupportedUpdateStatus: AppUpdateStatus = {
 };
 
 const rpcHandlers: Record<string, RpcHandler> = {
+  addAppsGateway: (draft) => addAppsGateway(draft),
   applyClaudeAppGateway: async (config?: unknown) => {
     const previousConfig = await loadAppConfig();
     const baseConfig = config ? await saveAppConfig(config as AppConfig) : previousConfig;
@@ -486,6 +487,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     await applyProfileIfServiceRunning(config, status);
     return proxyService.getStatus();
   },
+  removeAppsGateway: (id) => removeAppsGateway(id),
   revealProxyCertificate: async () => {
     ensureProxyCertificateAuthority();
     await revealFile(PROXY_CA_CERT_FILE);

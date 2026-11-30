@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { addAppsGateway, loadAppConfig, parseAppsGateways, removeAppsGateway, saveAppConfig } from "@llmr/core/config/config.ts";
+
+test("adding a gateway leaves the config's revision as it was, and it is there after a reload with its address as an origin", async () => {
+  const before = await loadAppConfig();
+  const stored = await addAppsGateway({ name: "Team", url: "https://gw.example.test/some/path" });
+  const after = await loadAppConfig();
+
+  assert.equal(after.configRevision, before.configRevision);
+  assert.deepEqual(after.appsGateways, stored);
+  assert.equal(after.appsGateways.length, 1);
+  const [gateway] = after.appsGateways;
+  assert.equal(gateway.url, "https://gw.example.test");
+  assert.equal(gateway.mode, "remote");
+  assert.equal(gateway.name, "Team");
+  assert.equal(typeof gateway.id, "string");
+  assert.ok(gateway.id.length > 0);
+});
+
+test("an add is refused for a gateway without a name, and for a plain-http address off loopback, in words that say why", async () => {
+  const before = (await loadAppConfig()).appsGateways;
+  await assert.rejects(addAppsGateway({ name: "  ", url: "https://named.example.test" }), /A gateway needs a name\./);
+  await assert.rejects(addAppsGateway({ name: "Plain", url: "http://plain.example.test" }), /must use https:, or http: for a loopback host/);
+  assert.deepEqual((await loadAppConfig()).appsGateways, before);
+});
+
+test("two gateways cannot share one address, however it is written", async () => {
+  await addAppsGateway({ name: "Second", url: "https://gw2.example.test" });
+  await assert.rejects(addAppsGateway({ name: "Again", url: "https://gw2.example.test/" }), /A gateway at this address is already listed\./);
+  assert.equal((await loadAppConfig()).appsGateways.filter((gateway) => gateway.url === "https://gw2.example.test").length, 1);
+});
+
+test("two adds that started from the same list are both stored", async () => {
+  const first = addAppsGateway({ name: "Left", url: "https://left.example.test" });
+  const second = addAppsGateway({ name: "Right", url: "https://right.example.test" });
+  await Promise.all([first, second]);
+
+  const stored = (await loadAppConfig()).appsGateways;
+  const left = stored.find((gateway) => gateway.url === "https://left.example.test");
+  const right = stored.find((gateway) => gateway.url === "https://right.example.test");
+  assert.ok(left);
+  assert.ok(right);
+  assert.notEqual(left.id, right.id);
+});
+
+test("a whole-config save from before a gateway was added keeps the gateway", async () => {
+  const loaded = await loadAppConfig();
+  await addAppsGateway({ name: "Late", url: "https://late.example.test" });
+
+  const saved = await saveAppConfig(loaded);
+
+  assert.ok(saved.appsGateways.some((gateway) => gateway.url === "https://late.example.test"));
+  assert.ok((await loadAppConfig()).appsGateways.some((gateway) => gateway.url === "https://late.example.test"));
+});
+
+test("the loader drops an entry it cannot read and keeps the rest", () => {
+  assert.deepEqual(
+    parseAppsGateways([
+      { id: "good", mode: "remote", name: "Good", url: "https://good.example.test/" },
+      { id: "nameless", url: "https://nameless.example.test" },
+      { id: "ftp", name: "Ftp", url: "ftp://x" }
+    ]),
+    [{ id: "good", mode: "remote", name: "Good", url: "https://good.example.test" }]
+  );
+});
+
+test("removing a gateway takes it out, and removing one that is gone changes nothing", async () => {
+  const stored = await addAppsGateway({ name: "Gone", url: "https://gone.example.test" });
+  const target = stored.find((gateway) => gateway.url === "https://gone.example.test");
+  assert.ok(target);
+
+  const afterRemove = await removeAppsGateway(target.id);
+  assert.equal(afterRemove.some((gateway) => gateway.id === target.id), false);
+
+  assert.deepEqual(await removeAppsGateway(target.id), afterRemove);
+  assert.deepEqual((await loadAppConfig()).appsGateways, afterRemove);
+});

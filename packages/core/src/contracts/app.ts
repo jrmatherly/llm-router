@@ -1872,6 +1872,13 @@ export type ClaudeAppsGatewaySignOutResult = {
   signedOut: boolean;
 };
 
+export type ManagedAppsGateway = {
+  id: string;
+  mode: "remote";
+  name: string;
+  url: string;
+};
+
 export type BotGatewayQrWindowOpenRequest = {
   scanTimeoutMs?: number;
   sessionId: string;
@@ -1907,6 +1914,7 @@ export type AppConfig = {
   Providers: GatewayProviderConfig[];
   Router: RouterConfig;
   agent: GatewayAgentConfig;
+  appsGateways: ManagedAppsGateway[];
   autoStart: boolean;
   botConfigs: BotGatewaySavedConfig[];
   botGateway: BotGatewayRuntimeConfig;

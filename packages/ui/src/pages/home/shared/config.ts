@@ -33,6 +33,7 @@ export function normalizeConfig(config: AppConfig): AppConfig {
       ...(config.agent || {}),
       mcpServers: Array.isArray(config.agent?.mcpServers) ? normalizeMcpServers(config.agent.mcpServers) : fallbackConfig.agent.mcpServers
     },
+    appsGateways: Array.isArray(config.appsGateways) ? config.appsGateways : [],
     botConfigs: normalizeBotGatewaySavedConfigs(config.botConfigs),
     botGateway: normalizeBotGatewayRuntimeConfig(config.botGateway) ?? fallbackConfig.botGateway,
     contextArchive: normalizeContextArchiveConfig(config.contextArchive),

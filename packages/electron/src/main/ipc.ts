@@ -13,7 +13,7 @@ import { closeBotGatewayQrWindow, openBotGatewayQrWindow } from "./bot-gateway-q
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
 import { modelCatalogRefreshError } from "@llmr/core/models/catalog-file";
-import { loadAppConfig, saveApiKeysConfig, saveAppConfig, saveAppThemePreference } from "@llmr/core/config/config";
+import { addAppsGateway, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig, saveAppThemePreference } from "@llmr/core/config/config";
 import {
   APP_CONFIG_DB_FILE,
   APP_NAME,
@@ -270,6 +270,12 @@ handle(IPC_CHANNELS.appClaudeAppsGatewayLoginCancel, (_event, request: ClaudeApp
 });
 handle(IPC_CHANNELS.appClaudeAppsGatewaySignOut, (_event, request: ClaudeAppsGatewaySignOutRequest) => {
   return signOutClaudeAppsGateway(request);
+});
+handle(IPC_CHANNELS.appAddAppsGateway, (_event, draft: unknown) => {
+  return addAppsGateway(draft);
+});
+handle(IPC_CHANNELS.appRemoveAppsGateway, (_event, id: unknown) => {
+  return removeAppsGateway(id);
 });
 handle(IPC_CHANNELS.appBotGatewayQrWindowOpen, (_event, request: BotGatewayQrWindowOpenRequest) => {
   return openBotGatewayQrWindow(request);

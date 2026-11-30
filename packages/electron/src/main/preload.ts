@@ -50,6 +50,7 @@ import type {
   GatewayProviderProbeResult,
   GatewayStatus,
   GlobalProfileRecoveryResult,
+  ManagedAppsGateway,
   LocalAgentProviderCandidate,
   LocalAgentProviderImportRequest,
   LocalAgentProviderImportResult,
@@ -123,6 +124,7 @@ window.addEventListener("DOMContentLoaded", publishZoomFactor);
 window.addEventListener("resize", publishZoomFactor);
 
 contextBridge.exposeInMainWorld("llmr", {
+  addAppsGateway: (draft: { name: string; url: string }) => invoke(IPC_CHANNELS.appAddAppsGateway, draft) as Promise<ManagedAppsGateway[]>,
   applyClaudeAppGateway: (config?: AppConfig) => invoke(IPC_CHANNELS.appApplyClaudeAppGateway, config) as Promise<ClaudeAppGatewayApplyResult>,
   applyProfile: () => invoke(IPC_CHANNELS.appApplyProfile) as Promise<ProfileApplyResult>,
   cancelBotGatewayQrLogin: (request: BotGatewayQrLoginCancelRequest) => invoke(IPC_CHANNELS.appBotGatewayQrLoginCancel, request) as Promise<BotGatewayQrLoginCancelResult>,
@@ -175,6 +177,7 @@ contextBridge.exposeInMainWorld("llmr", {
   probeProvider: (request: GatewayProviderProbeRequest) => invoke(IPC_CHANNELS.appProbeProvider, request) as Promise<GatewayProviderProbeResult>,
   quitApp: () => invoke(IPC_CHANNELS.appQuit) as Promise<void>,
   recoverGlobalProfile: (profileId: string) => invoke(IPC_CHANNELS.appRecoverGlobalProfile, profileId) as Promise<GlobalProfileRecoveryResult>,
+  removeAppsGateway: (id: string) => invoke(IPC_CHANNELS.appRemoveAppsGateway, id) as Promise<ManagedAppsGateway[]>,
   revealProxyCertificate: () => invoke(IPC_CHANNELS.appRevealProxyCertificate) as Promise<void>,
   renderHtmlPng: (request: AppRenderHtmlPngRequest) => invoke(IPC_CHANNELS.appRenderHtmlPng, request) as Promise<AppRenderHtmlPngResult>,
   resetCodexRateLimitCredit: (request: ProviderAccountResetRequest) => invoke(IPC_CHANNELS.appResetCodexRateLimitCredit, request) as Promise<ProviderAccountResetResult>,

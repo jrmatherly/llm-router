@@ -47,6 +47,7 @@ import type {
   GatewayProviderProbeResult,
   GatewayStatus,
   GlobalProfileRecoveryResult,
+  ManagedAppsGateway,
   LocalAgentProviderCandidate,
   LocalAgentProviderImportRequest,
   LocalAgentProviderImportResult,
@@ -100,6 +101,7 @@ import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 declare global {
   interface Window {
     llmr?: {
+      addAppsGateway: (draft: { name: string; url: string }) => Promise<ManagedAppsGateway[]>;
       applyClaudeAppGateway: (config?: AppConfig) => Promise<ClaudeAppGatewayApplyResult>;
       applyProfile: () => Promise<ProfileApplyResult>;
       cancelBotGatewayQrLogin: (request: BotGatewayQrLoginCancelRequest) => Promise<BotGatewayQrLoginCancelResult>;
@@ -152,6 +154,7 @@ declare global {
       probeProvider: (request: GatewayProviderProbeRequest) => Promise<GatewayProviderProbeResult>;
       quitApp: () => Promise<void>;
       recoverGlobalProfile: (profileId: string) => Promise<GlobalProfileRecoveryResult>;
+      removeAppsGateway: (id: string) => Promise<ManagedAppsGateway[]>;
       revealProxyCertificate: () => Promise<void>;
       renderHtmlPng?: (request: AppRenderHtmlPngRequest) => Promise<AppRenderHtmlPngResult>;
       resetCodexRateLimitCredit: (request: ProviderAccountResetRequest) => Promise<ProviderAccountResetResult>;

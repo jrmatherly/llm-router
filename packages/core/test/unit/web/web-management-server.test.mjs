@@ -412,6 +412,24 @@ test("web RPC routes the Claude apps gateway login triplet", async () => {
   }
 });
 
+test("web RPC adds and removes a managed apps gateway", async () => {
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const added = await rpc(runtime.url, authToken, "addAppsGateway", [{ name: "Team", url: "http://127.0.0.1:18080" }]);
+    assert.equal(added.ok, true);
+    assert.equal(added.value.length, 1);
+    assert.equal(added.value[0].name, "Team");
+    assert.equal(added.value[0].url, "http://127.0.0.1:18080");
+    const removed = await rpc(runtime.url, authToken, "removeAppsGateway", [added.value[0].id]);
+    assert.equal(removed.ok, true);
+    assert.deepEqual(removed.value, []);
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("web RPC answers routeDiagnostics for the page's draft, whose credentials are redacted, without sending a credential back", async () => {
   const { loadAppConfig, saveAppConfig } = await import("@llmr/core/config/config.ts");
   const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
