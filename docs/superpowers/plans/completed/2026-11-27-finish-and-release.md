@@ -848,7 +848,7 @@ One sitting on the owner's UTM VM, on the released build. It is his to run. The 
 - [ ] **Step 2: Group and write.** A new plan under `docs/superpowers/plans/`, written with superpowers:writing-plans, grouped by the files the fixes share so that each group is one branch and one PR. Each task's text is checked against the code on another model before the plan is committed, as Tasks 2 to 8 here were.
 - [ ] **Step 3: The owner reads it** and says which groups are built and in what release.
 
-Gateway phase 1, [`2026-11-25-apps-gateway-phase-1.md`](../2026-11-25-apps-gateway-phase-1.md), comes after that release unless he says otherwise (F-GATEWAY-2). It is audited again first, since about thirty PRs have merged since its one audit.
+Gateway phase 1, [`2026-11-25-apps-gateway-phase-1.md`](2026-11-25-apps-gateway-phase-1.md), comes after that release unless he says otherwise (F-GATEWAY-2). It is audited again first, since about thirty PRs have merged since its one audit.
 
 ## Not in this plan
 

@@ -37,7 +37,7 @@
 - [`2026-11-27-open-findings.md`](2026-11-27-open-findings.md), the register. Every `F-...` id is a row of it, or becomes one in remediation Task 28.
 - [`2026-11-27-remediation.md`](completed/2026-11-27-remediation.md), Tasks 18 to 28, which are Phase A. Its "Global Constraints" bind this plan.
 - [`2026-11-25-delivery-order.md`](completed/2026-11-25-delivery-order.md), decisions 1 to 9, which bind this plan.
-- [`2026-11-25-apps-gateway-phase-1.md`](2026-11-25-apps-gateway-phase-1.md), which Phase B makes ready and does not rewrite.
+- [`2026-11-25-apps-gateway-phase-1.md`](completed/2026-11-25-apps-gateway-phase-1.md), which Phase B makes ready and does not rewrite.
 
 ## Global Constraints
 
@@ -390,7 +390,7 @@ No task is written here. The remediation plan's section "When the VM pass has ru
 
 ### PR B4: Gateway phase 1, made ready to build
 
-The plan is [`2026-11-25-apps-gateway-phase-1.md`](2026-11-25-apps-gateway-phase-1.md): six tasks, one PR of six commits, branch `feat/apps-gateway-page` (read). An audit against `main` on 2026-11-28 found it needs no text change (the lead's statement of that audit, whose report I did not find and did not re-run). Decision 8 puts the build after the release. Two things to settle first, both small. *Since 2026-11-30 UTC: 9.2.0 is released, and on the owner's word the plan was reviewed, researched and revised that evening. It now carries four corrections and six design changes, with the evidence in [`../research/2026-11-29-apps-gateway-phase-1-review.md`](../research/2026-11-29-apps-gateway-phase-1-review.md), and the revised text was audited by building. Task B4.2 Step 2's check is in the plan as Task 1 Step 3b. One of the six, the idle and absolute limits on a web sign-in, adds to O-11: he accepted it that evening, one hour and eight hours ("Accept 1 h and 8 h"). GATE B-2 is the go-ahead alone.*
+The plan is [`2026-11-25-apps-gateway-phase-1.md`](completed/2026-11-25-apps-gateway-phase-1.md): six tasks, one PR of six commits, branch `feat/apps-gateway-page` (read). An audit against `main` on 2026-11-28 found it needs no text change (the lead's statement of that audit, whose report I did not find and did not re-run). Decision 8 puts the build after the release. Two things to settle first, both small. *Since 2026-11-30 UTC: 9.2.0 is released, and on the owner's word the plan was reviewed, researched and revised that evening. It now carries four corrections and six design changes, with the evidence in [`../research/2026-11-29-apps-gateway-phase-1-review.md`](../research/2026-11-29-apps-gateway-phase-1-review.md), and the revised text was audited by building. Task B4.2 Step 2's check is in the plan as Task 1 Step 3b. One of the six, the idle and absolute limits on a web sign-in, adds to O-11: he accepted it that evening, one hour and eight hours ("Accept 1 h and 8 h"). GATE B-2 is the go-ahead alone.* *Since, the same night: built and merged as PR 221 (`f4556832`). GATE B-2 is done and PR B4 is off the list of what is left. Left now: the VM checklist's retarget (PR B2), the VM pass (PR B3), PR D3, the C-3 count, and his read of Task G2.1's entries.*
 
 - [ ] **Depends on:** B1 for the build. Tasks B4.1 and B4.2 depend on nothing.
 - [ ] **Files it edits:** none expected. At most `docs/superpowers/specs/2026-11-24-claude-apps-gateway-management.md`.
@@ -409,7 +409,7 @@ Phase 1 Task 1 has `config.ts` call `normalizeClaudeAppsGatewayUrl`, which lives
 
 - [ ] **Step 1: Settled by prototype, 2026-11-28 (run, mine).** The build of phase 1 comes after remediation Task 26, which changes `system-proxy-fetch.ts`'s import from `config/config`. The audit read `task-26-narrow.patch`: it adds one named import, a type and one module `let`, and no call at module level, so the cycle below loads the same way after it (read, not run again). In a scratch worktree at `7bdb261c`, `config.ts` imported that function and exported a caller of it. Three probe tests each imported a different module of the cycle first (`config/config.ts`, `proxy/system-proxy-fetch.ts`, `session-store.ts`), called the function, and ran `loadAppConfig()` under a temporary home. Result: 3 of 3 pass, `npm run typecheck` passes, and the architecture suite is 220 of 220 with the import in place. The cycle loads from every entry, because each side uses the other only inside a function body.
 - [ ] **Step 2: The builder's check**, in phase 1 Task 1, after its Step 3: `node build/test.mjs core && node --test .test-dist/core/test/unit/config/<the task's test>.test.js`. Expected: PASS, with no `Cannot access` or `before initialization` in the output. If the builder adds a top-level call across the cycle, that error appears: move the call into a function.
-- [ ] **Step 3: GATE B-2. The owner's go-ahead to build phase 1**, after B1. The build follows the phase 1 plan and the method of Task A1.1.
+- [x] **Step 3: GATE B-2. The owner's go-ahead to build phase 1**, after B1. The build follows the phase 1 plan and the method of Task A1.1.
 
 ### Not in this phase
 

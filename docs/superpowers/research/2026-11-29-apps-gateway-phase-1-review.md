@@ -1,6 +1,6 @@
 # Apps gateway phase 1: the plan's review and the research behind its changes
 
-The plan is [`2026-11-25-apps-gateway-phase-1.md`](../plans/2026-11-25-apps-gateway-phase-1.md). It was reviewed on 2026-11-30 UTC (the evening of 2026-11-29 EST) at `main` `ffe8c713`, after 9.2.0 was released. This note holds what the review found, what was measured to settle each open point, and the recommendation the plan now carries. Nothing here is built.
+The plan is [`2026-11-25-apps-gateway-phase-1.md`](../plans/completed/2026-11-25-apps-gateway-phase-1.md). It was reviewed on 2026-11-30 UTC (the evening of 2026-11-29 EST) at `main` `ffe8c713`, after 9.2.0 was released. This note holds what the review found, what was measured to settle each open point, and the recommendation the plan now carries. Nothing here is built.
 
 **How it was done.** Two reviewers on different models read the plan, one against the current code and one against the spec. Three research passes followed: Anthropic's current documentation and the security references, a run of the repo's own harness (`scripts/claude-apps-gateway-dev.mjs`) against a real gateway, and a read of the code with small prototypes. Each fact below is marked **run**, **read** or **docs**.
 

@@ -85,7 +85,7 @@ Not a PR:
 
 ## After the release
 
-**Gateway phase 1**, [`2026-11-25-apps-gateway-phase-1.md`](../2026-11-25-apps-gateway-phase-1.md), on `main` as `26616b96`, audited once on another model. On 2026-11-25 it was proposed as a batch here. It is a new page and not a fix, and the owner said the same day that it is built after the release (decision 8). It is not one of the batches above. He has not said where it sits beside the remediation plan that follows the VM pass. *Since: two recorded lines settle its place, and the register's F-GATEWAY-2 bullet quotes both: the second batch, then the release, then the VM pass and its fixes, with phase 1 after the release and neither the pass nor its fixes waiting for it. Its go-ahead is GATE B-2 of the program plan.*
+**Gateway phase 1**, [`2026-11-25-apps-gateway-phase-1.md`](2026-11-25-apps-gateway-phase-1.md), on `main` as `26616b96`, audited once on another model. On 2026-11-25 it was proposed as a batch here. It is a new page and not a fix, and the owner said the same day that it is built after the release (decision 8). It is not one of the batches above. He has not said where it sits beside the remediation plan that follows the VM pass. *Since: two recorded lines settle its place, and the register's F-GATEWAY-2 bullet quotes both: the second batch, then the release, then the VM pass and its fixes, with phase 1 after the release and neither the pass nor its fixes waiting for it. Its go-ahead is GATE B-2 of the program plan.*
 
 When it is built, this is the branch. By then the batches it meets are merged, so the constraints in the last column are a record of which files to re-read, not an order:
 
