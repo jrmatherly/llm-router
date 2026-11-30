@@ -8,7 +8,7 @@ import {
   readAppsGatewayCaps,
   readAppsGatewaySpend
 } from "@llmr/core/agents/claude-apps-gateway/admin-api.ts";
-import { addAppsGateway, setAppsGatewayAdminKey } from "@llmr/core/config/config.ts";
+import { addAppsGateway, removeAppsGateway, setAppsGatewayAdminKey } from "@llmr/core/config/config.ts";
 
 const bearer = "access-1";
 const storedKey = "stored-key-1";
@@ -624,6 +624,8 @@ function adminOnlyByKey(answer) {
 async function setup(t, answer, { access = "write", key } = {}) {
   const fake = await fakeGateway(t, answer);
   let gateway = (await addAppsGateway({ name: "Team", url: fake.url })).find((item) => item.url === fake.url);
+  // A later test can be handed this port again, and a listed address cannot be added twice.
+  t.after(() => removeAppsGateway(gateway.id));
   if (key) {
     gateway = (await setAppsGatewayAdminKey(gateway.id, key, access)).find((item) => item.id === gateway.id);
   }
