@@ -2,7 +2,7 @@ import type {
   AppsGatewayAdminKeyAccess, AppsGatewayAudit, AppsGatewayCapPeriod, AppsGatewayIdentity, AppsGatewayServed, AppsGatewaySpend, ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import {
-  addAppsGatewayCap, type AppsGatewayAdminReloaded, appsGatewayScopeLabel, appsGatewaySignInEnded, appsGatewayUnavailableLine,
+  addAppsGatewayCap, type AppsGatewayAdminReloaded, appsGatewayCapPoolAllowed, appsGatewayScopeLabel, appsGatewaySignInEnded, appsGatewayUnavailableLine,
   appsGatewayViaLine, type AppsGatewayCapForm, type AppsGatewayCapList, type AppsGatewayLoad, type AppsGatewaySection, formatCents, formatUsd,
   loadAppsGatewaySection, loadOlderAppsGatewayAudit, parseDollars, removeAppsGatewayCap
 } from "../shared/apps-gateway-admin";
@@ -118,7 +118,6 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
   section: AppsGatewaySection<AppsGatewayCapList>;
   who: string | undefined;
 }) {
-  const poolAllowed = form.scope === "group" && form.period === "monthly";
   return (
     <div className="space-y-2 text-[12px]">
       <SectionTitle>Caps</SectionTitle>
@@ -176,7 +175,7 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
                 <Field label="Amount in dollars">
                   <Input aria-label="Amount" disabled={form.noLimit} inputMode="decimal" onChange={(event) => onFormChange({ amount: event.target.value })} placeholder="25.00" value={form.amount} />
                 </Field>
-                {poolAllowed ? (
+                {appsGatewayCapPoolAllowed(form) ? (
                   <Field label="Pool in dollars" requirement="optional">
                     <Input aria-label="Pool" inputMode="decimal" onChange={(event) => onFormChange({ pool: event.target.value })} value={form.pool} />
                   </Field>
@@ -255,8 +254,14 @@ export function ServedSection({ served }: { served: AppsGatewayLoad<AppsGatewayS
               <div className={appsGatewayRowListClass}>
                 {result.models.map((model) => (
                   <div className={appsGatewayRowClass} key={model.id}>
-                    <div className="min-w-0 flex-1 truncate font-semibold">{model.displayName}</div>
-                    <div className="truncate font-mono text-muted-foreground">{model.id}</div>
+                    {model.displayName === model.id ? (
+                      <div className="min-w-0 flex-1 truncate font-mono font-semibold">{model.id}</div>
+                    ) : (
+                      <>
+                        <div className="min-w-0 flex-1 truncate font-semibold">{model.displayName}</div>
+                        <div className="truncate font-mono text-muted-foreground">{model.id}</div>
+                      </>
+                    )}
                   </div>
                 ))}
               </div>

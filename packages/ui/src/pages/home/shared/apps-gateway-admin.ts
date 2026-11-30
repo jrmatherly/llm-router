@@ -31,14 +31,17 @@ export function parseDollars(text: string): number | null | undefined {
   return match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : undefined;
 }
 
+export function appsGatewayCapPoolAllowed(form: AppsGatewayCapForm): boolean {
+  return form.scope === "group" && form.period === "monthly";
+}
+
 export function appsGatewayCapDraftError(form: AppsGatewayCapForm): string | undefined {
   const amount = parseDollars(form.amount.trim());
   if (!form.noLimit && amount === null) return "Enter an amount, or tick No limit.";
   if (!form.noLimit && amount === undefined) return "Enter the amount in dollars, like 25 or 25.50.";
   if (form.scope === "group" && !form.groupId.trim()) return "A group cap needs a group.";
   if (form.scope === "user" && !form.userId.trim()) return "A user cap needs a user.";
-  if (form.pool.trim() && !(form.scope === "group" && form.period === "monthly")) return "Only a group's monthly cap can have a pool.";
-  if (form.pool.trim() && typeof parseDollars(form.pool.trim()) !== "number") return "Enter the pool in dollars, like 250 or 250.50.";
+  if (appsGatewayCapPoolAllowed(form) && form.pool.trim() && typeof parseDollars(form.pool.trim()) !== "number") return "Enter the pool in dollars, like 250 or 250.50.";
   return undefined;
 }
 
@@ -49,9 +52,11 @@ function appsGatewayCapScope(form: AppsGatewayCapForm): AppsGatewayCapScope {
 }
 
 export function appsGatewayCapDraft(form: AppsGatewayCapForm): AppsGatewayCapDraft {
-  const pool = parseDollars(form.pool.trim());
+  const amount = form.noLimit ? null : parseDollars(form.amount.trim());
+  if (amount === undefined || (amount === null && !form.noLimit)) throw new Error("Enter the amount in dollars, like 25 or 25.50.");
+  const pool = appsGatewayCapPoolAllowed(form) ? parseDollars(form.pool.trim()) : undefined;
   return {
-    amountCents: form.noLimit ? null : parseDollars(form.amount.trim()) ?? null,
+    amountCents: amount,
     period: form.period,
     ...(typeof pool === "number" ? { pooledBudgetCents: pool } : {}),
     scope: appsGatewayCapScope(form)

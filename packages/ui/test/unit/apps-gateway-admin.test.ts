@@ -6,6 +6,7 @@ import {
   appsGatewayCandidateListed,
   appsGatewayCapDraft,
   appsGatewayCapDraftError,
+  appsGatewayCapPoolAllowed,
   appsGatewaySignInEnded,
   appsGatewaySignInEndedRereads,
   appsGatewayUnavailableLine,
@@ -84,16 +85,30 @@ test("dollars typed into the form become whole cents, and anything else is refus
   for (const bad of ["1.234", "-1", "abc", "1e3", " "]) assert.equal(parseDollars(bad), undefined);
 });
 
-test("a form with no amount and no-limit unticked, a group cap with no group, and a pool on anything but a group's monthly cap are each refused", () => {
+test("a form with no amount and no-limit unticked, a group cap with no group, and a bad pool on a group's monthly cap are each refused", () => {
   const noAmount = appsGatewayCapDraftError(form);
   const noGroup = appsGatewayCapDraftError({ ...form, amount: "5", scope: "group" });
-  const poolOnEveryone = appsGatewayCapDraftError({ ...form, amount: "5", pool: "100" });
-  const poolOnWeeklyGroup = appsGatewayCapDraftError({ ...form, amount: "5", groupId: "authors", period: "weekly", pool: "100", scope: "group" });
-  for (const message of [noAmount, noGroup, poolOnEveryone, poolOnWeeklyGroup]) assert.equal(typeof message, "string");
-  assert.equal(new Set([noAmount, noGroup, poolOnEveryone]).size, 3);
-  assert.equal(poolOnWeeklyGroup, poolOnEveryone);
+  const badPool = appsGatewayCapDraftError({ ...form, amount: "5", groupId: "authors", pool: "1.234", scope: "group" });
+  for (const message of [noAmount, noGroup, badPool]) assert.equal(typeof message, "string");
+  assert.equal(new Set([noAmount, noGroup, badPool]).size, 3);
   assert.equal(appsGatewayCapDraftError({ ...form, amount: "5", groupId: "authors", pool: "100", scope: "group" }), undefined);
   assert.equal(appsGatewayCapDraftError({ ...form, noLimit: true }), undefined);
+});
+
+test("an amount that is not whole cents is refused by the check and never becomes no limit", () => {
+  for (const amount of ["12.345", "-5", "abc", ""]) {
+    assert.equal(typeof appsGatewayCapDraftError({ ...form, amount }), "string", amount);
+    assert.throws(() => appsGatewayCapDraft({ ...form, amount }), Error, amount);
+  }
+});
+
+test("a pool typed for a cap that cannot have one is ignored by the check and left out of the draft", () => {
+  for (const hidden of [{ ...form, amount: "5", pool: "abc" }, { ...form, amount: "5", groupId: "authors", period: "weekly" as const, pool: "100", scope: "group" as const }]) {
+    assert.equal(appsGatewayCapPoolAllowed(hidden), false);
+    assert.equal(appsGatewayCapDraftError(hidden), undefined);
+    assert.equal("pooledBudgetCents" in appsGatewayCapDraft(hidden), false);
+  }
+  assert.equal(appsGatewayCapPoolAllowed({ ...form, scope: "group" }), true);
 });
 
 test("a form with no-limit ticked makes a draft with a null amount", () => {

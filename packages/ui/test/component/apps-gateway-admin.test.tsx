@@ -195,6 +195,18 @@ test("served to me lists the models and says when no managed settings are config
   assert.doesNotMatch(html, /\$0\.00/);
 });
 
+test("served to me shows a model's id once when its display name is the id", () => {
+  const html = renderServed({
+    managedSettings: { state: "not-configured" },
+    models: [{ displayName: "claude-haiku-5-5", id: "claude-haiku-5-5" }, { displayName: "Claude Sonnet", id: "claude-sonnet-5-5" }],
+    state: "signed-in",
+    usage: { caps: [], monthlyLimitCents: null, usedCents: 0 }
+  });
+  assert.equal(html.match(/claude-haiku-5-5/g)?.length, 1);
+  assert.match(html, /Claude Sonnet/);
+  assert.equal(html.match(/claude-sonnet-5-5/g)?.length, 1);
+});
+
 test("a stored key the gateway refused says so in the gateway's words", () => {
   assert.match(
     renderCaps({ result: { message: "requires write:spend_limits", reason: "key-refused", state: "unavailable" }, state: "loaded" }),
