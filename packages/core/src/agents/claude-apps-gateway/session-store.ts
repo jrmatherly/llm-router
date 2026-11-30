@@ -212,12 +212,13 @@ export function claudeAppsGatewayTokenResponse(
 }
 
 // The gateway verifies the token; these claims are read only to show who is signed in.
-export function claudeAppsGatewayTokenClaims(accessToken: string): { groups: string[]; sub?: string } {
+export function claudeAppsGatewayTokenClaims(accessToken: string): { email?: string; groups: string[]; sub?: string } {
   const segment = accessToken.split(".")[1];
   const payload = segment ? parseJsonRecord(Buffer.from(segment, "base64url").toString("utf8")) : undefined;
+  const email = readString(payload?.email);
   const sub = readString(payload?.sub);
   const groups = Array.isArray(payload?.groups) ? payload.groups.filter((group): group is string => typeof group === "string") : [];
-  return sub ? { groups, sub } : { groups };
+  return { ...(email ? { email } : {}), groups, ...(sub ? { sub } : {}) };
 }
 
 export async function gatewayRequest(

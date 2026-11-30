@@ -62,10 +62,12 @@ export async function readAppsGatewayIdentity(session: ClaudeAppsGatewaySession 
     return { rejected: true, state: "signed-out" };
   }
   const claims = claudeAppsGatewayTokenClaims(session.accessToken);
+  // The gateway's token response carries no e-mail (seen on 2.1.332); the token's claims do.
+  const email = session.email ?? claims.email;
   return {
     admin,
     canRefresh: Boolean(session.refreshToken),
-    ...(session.email ? { email: session.email } : {}),
+    ...(email ? { email } : {}),
     expiresAt: session.expiresAt,
     groups: claims.groups,
     state: "signed-in",

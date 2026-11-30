@@ -210,6 +210,8 @@ test("models come from /v1/models with display names", async (t) => {
 test("token claims read an id and groups, and read nothing from a token that is not a JWT", () => {
   const payload = Buffer.from(JSON.stringify({ groups: ["authors", 7, "admins"], sub: "u-1" })).toString("base64url");
   assert.deepEqual(claudeAppsGatewayTokenClaims(`h.${payload}.s`), { groups: ["authors", "admins"], sub: "u-1" });
+  const withEmail = Buffer.from(JSON.stringify({ email: "dev@example.test", sub: "u-1" })).toString("base64url");
+  assert.deepEqual(claudeAppsGatewayTokenClaims(`h.${withEmail}.s`), { email: "dev@example.test", groups: [], sub: "u-1" });
   const noClaims = Buffer.from(JSON.stringify({ groups: "authors", sub: "" })).toString("base64url");
   assert.deepEqual(claudeAppsGatewayTokenClaims(`h.${noClaims}.s`), { groups: [] });
   assert.deepEqual(claudeAppsGatewayTokenClaims("opaque-token"), { groups: [] });

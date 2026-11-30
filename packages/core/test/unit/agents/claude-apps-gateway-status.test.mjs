@@ -148,6 +148,13 @@ test("an unreachable gateway leaves admin unknown and keeps the person signed in
   assert.equal(identity.admin, "unknown");
 });
 
+test("the e-mail comes from the token when the session has none", async (t) => {
+  const gateway = await fakeGateway(t, identityRoutes(200, 404));
+  const accessToken = token({ email: "dev@example.test", groups: [], sub: "u-1" });
+  const identity = await readAppsGatewayIdentity(session(gateway.url, { accessToken, expiresAt: Math.floor(Date.now() / 1000) + 3600 }));
+  assert.equal(identity.email, "dev@example.test");
+});
+
 test("the id and groups come from the token", async (t) => {
   const gateway = await fakeGateway(t, identityRoutes(200, 404));
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
