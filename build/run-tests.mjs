@@ -15,7 +15,7 @@ const testProjects = {
   electron: { runtime: "electron" },
   ui: { runtime: "node" }
 };
-// The slowest whole suite in CI took 10.4 minutes and the jobs stop at 30, where a hung run leaves no log.
+// The slowest whole suite in CI took 10.4 minutes and the Windows and Intel Mac job stops at 30, where a hung run leaves no log.
 const suiteLimitMs = Number(process.env.LLMR_TEST_SUITE_LIMIT_MS) || 15 * 60_000;
 const requestedProjects = process.argv.slice(2);
 const projects = requestedProjects.length === 0 ? Object.keys(testProjects) : requestedProjects;
