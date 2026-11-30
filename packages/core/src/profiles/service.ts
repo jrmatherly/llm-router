@@ -3521,18 +3521,15 @@ function restoreDisabledCodexProfile(profile: ProfileConfig, configFile: string,
   ) {
     return status;
   }
-  const hadConfig = existsSync(configFile);
   const name = codexCompatibleClientName(profile.agent);
   const suffix = staysDisabled ? ` Profile is disabled. Switch it on to undo this. ${name} may ask you to log in.` : "";
   try {
-    const { copy, returned } = restoreCodexSideFiles(profile, configFile, providerId);
+    const { copy, stayed } = restoreCodexSideFiles(profile, configFile, providerId);
     const base = suffix && status.message.endsWith(suffix) ? status.message.slice(0, -suffix.length) : status.message;
-    const message = returned
-      ? hadConfig
-        ? `${base} Your own profile settings, which LLMR had moved to ${providerId}.config.toml, are in it again.${base === status.message ? "" : suffix}`
-        : `${name} config now holds only your own profile settings, which LLMR had moved to ${providerId}.config.toml.${suffix}`
+    const message = stayed
+      ? `${base} LLMR's settings were removed from ${providerId}.config.toml and your own settings in it were kept.${base === status.message ? "" : suffix}`
       : status.message;
-    const changed = status.changed || returned;
+    const changed = status.changed || stayed;
     return copy ? { ...status, changed, copy, message: `${message} LLMR kept a copy of what else you had in ${providerId}.config.toml at ${copy}.` } : { ...status, changed, message };
   } catch (error) {
     // config.toml is settled by now, so the message keeps what happened to it and names the file that failed.
@@ -3541,11 +3538,11 @@ function restoreDisabledCodexProfile(profile: ProfileConfig, configFile: string,
   }
 }
 
-// Runs after config.toml is settled, so a profile table the snapshot already gave back is not written a second time.
-function restoreCodexSideFiles(profile: ProfileConfig, configFile: string, providerId: string): { copy?: string; returned: boolean } {
+// Runs after config.toml is settled, so the profile file is compared with a profile table the snapshot gave back.
+function restoreCodexSideFiles(profile: ProfileConfig, configFile: string, providerId: string): { copy?: string; stayed: boolean } {
   const dir = path.dirname(configFile);
   const profileFile = path.join(dir, `${providerId}.config.toml`);
-  const result = returnCodexProfileTable(configFile, profileFile, providerId);
+  const result = keepUsersCodexProfileLines(configFile, profileFile, providerId);
   restoreSideFile(profileFile);
   restoreSideFile(codexModelCatalogFile(configFile));
   const appCatalog = codexAppModelCatalogPath(dir, profile);
@@ -3565,10 +3562,10 @@ function restoreCodexSideFiles(profile: ProfileConfig, configFile: string, provi
 }
 
 // What the user has in the profile file is theirs: an apply moved their `[profiles.<provider>]` table into it, or they wrote there since.
-// Whatever of it does not go back into config.toml is saved as a copy before the file goes.
-function returnCodexProfileTable(configFile: string, profileFile: string, providerId: string): { copy?: string; returned: boolean } {
+// It stays in that file, where Codex 0.134.0 and later reads a profile, and only LLMR's lines leave. It is never written into config.toml: Codex refuses `--profile` beside a `[profiles.<provider>]` table there.
+function keepUsersCodexProfileLines(configFile: string, profileFile: string, providerId: string): { copy?: string; stayed: boolean } {
   if (!existsSync(profileFile)) {
-    return { returned: false };
+    return { stayed: false };
   }
   const current = readFileSync(profileFile, "utf8");
   const usersContent = (content: string) => codexProfileFileUsersContent(content, providerId);
@@ -3576,26 +3573,24 @@ function returnCodexProfileTable(configFile: string, profileFile: string, provid
   const originalFile = originalBackupFilePath(profileFile);
   if (existsSync(originalFile)) {
     // The original is about to be written back over whatever was added to the file since.
-    return { copy: kept !== usersContent(readFileSync(originalFile, "utf8")) ? saveConfigSafetyCopy(profileFile, current) : undefined, returned: false };
+    return { copy: kept !== usersContent(readFileSync(originalFile, "utf8")) ? saveConfigSafetyCopy(profileFile, current) : undefined, stayed: false };
   }
   if (!kept || !existsSync(originalMissingFilePath(profileFile))) {
-    return { returned: false };
+    return { stayed: false };
   }
-  const tableStart = firstCodexTableIndex(kept);
-  const body = (tableStart === -1 ? kept : kept.slice(0, tableStart)).trim();
   const config = existsSync(configFile) ? readFileSync(configFile, "utf8") : "";
   const profileHeader = `profiles.${tomlKey(providerId)}`;
-  const headerInConfig = scanTomlStatements(config).some(({ kind, table }) => kind === "header" && (table === profileHeader || table === `[[${profileHeader}]]`));
-  // A table cannot be folded into the profile table. Keys cannot be added to a table config.toml already has without guessing which of two values the user means, unless they are the ones it holds.
+  if (!scanTomlStatements(config).some(({ kind, table }) => kind === "header" && (table === profileHeader || table === `[[${profileHeader}]]`))) {
+    writeFileAtomic(profileFile, `${kept}\n`);
+    forgetMissingOriginal(profileFile);
+    return { stayed: true };
+  }
+  // The config.toml LLMR gave back holds the user's own profile table again, so the file goes, and what the table lacks is saved as a copy first.
+  const tableStart = firstCodexTableIndex(kept);
+  const body = (tableStart === -1 ? kept : kept.slice(0, tableStart)).trim();
   const settings = (text: string) => scanTomlStatements(text).filter(({ kind }) => kind === "assignment").map(({ lines }) => lines.join("").trim());
   const inConfig = new Set(settings(codexProfileTableBody(config, providerId)));
-  const left = tableStart !== -1 || (headerInConfig && settings(body).some((setting) => !inConfig.has(setting)));
-  const copy = left ? saveConfigSafetyCopy(profileFile, current) : undefined;
-  if (!body || headerInConfig) {
-    return { copy, returned: false };
-  }
-  writeFileAtomic(configFile, `${config.trim() ? `${config.trimEnd()}\n\n` : ""}[profiles.${tomlKey(providerId)}]\n${body}\n`, { mode: privateFileMode });
-  return { copy, returned: true };
+  return { copy: tableStart !== -1 || settings(body).some((setting) => !inConfig.has(setting)) ? saveConfigSafetyCopy(profileFile, current) : undefined, stayed: false };
 }
 
 // LLMR's `show_all_sessions = true` carries no mark, so the first root key of that value counts as LLMR's.
