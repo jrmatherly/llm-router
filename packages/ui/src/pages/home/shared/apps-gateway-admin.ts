@@ -39,10 +39,12 @@ export function appsGatewayCapDraftError(form: AppsGatewayCapForm): string | und
   const amount = parseDollars(form.amount.trim());
   if (!form.noLimit && amount === null) return "Enter an amount, or tick No limit.";
   if (!form.noLimit && amount === undefined) return "Enter the amount in dollars, like 25 or 25.50.";
-  if (form.scope === "group" && !form.groupId.trim()) return "A group cap needs a group.";
-  if (form.scope === "user" && !form.userId.trim()) return "A user cap needs a user.";
-  if (appsGatewayCapPoolAllowed(form) && form.pool.trim() && typeof parseDollars(form.pool.trim()) !== "number") return "Enter the pool in dollars, like 250 or 250.50.";
-  return undefined;
+  if (form.scope === "group" && !form.groupId.trim()) return "A group cap needs a group id.";
+  if (form.scope === "user" && !form.userId.trim()) return "A user cap needs a user id.";
+  if (!appsGatewayCapPoolAllowed(form) || !form.pool.trim()) return undefined;
+  const pool = parseDollars(form.pool.trim());
+  if (typeof pool !== "number") return "Enter the pool in dollars, like 250 or 250.50.";
+  return pool === 0 ? "A pool is more than $0.00." : undefined;
 }
 
 function appsGatewayCapScope(form: AppsGatewayCapForm): AppsGatewayCapScope {
@@ -66,6 +68,7 @@ export function appsGatewayCapDraft(form: AppsGatewayCapForm): AppsGatewayCapDra
 export function appsGatewayUnavailableLine(reason: AppsGatewayAdminUnavailable, message?: string): string {
   if (reason === "key-refused") return message ? `The gateway refused the stored admin key. ${message}` : "The gateway refused the stored admin key.";
   if (reason === "not-admin") return message ? `The gateway does not treat you as an admin. ${message}` : "The gateway does not treat you as an admin.";
+  if (reason === "read-only-key" && message) return `The stored key is read-only. Sign in as an admin to change caps. ${message}`;
   return {
     "no-admin-api": "This gateway has no admin API.",
     "read-only-key": "The stored key is read-only. Sign in as an admin to change caps.",
@@ -88,7 +91,7 @@ export function appsGatewaySignInEnded(adminHandle: string | undefined, result: 
   return Boolean(adminHandle) && (result.state === "signed-out" || (result.state === "unavailable" && result.reason === "signed-out"));
 }
 
-// The identity read can still say signed-in when the served read says signed-out, so the handle survives the re-read.
+// The identity read can still say signed-in after the served read says signed-out, so each handle re-reads the view once, not in a loop.
 export function appsGatewaySignInEndedRereads(rereadHandles: Set<string>, adminHandle: string | undefined): boolean {
   if (!adminHandle || rereadHandles.has(adminHandle)) return false;
   rereadHandles.add(adminHandle);

@@ -53,6 +53,7 @@ export async function deleteAppsGatewayCap(target: AppsGatewayAdminTarget, capId
   const result = await adminCall(target, call);
   if (result.state !== "ok") return result;
   const reply = result.value;
+  // not_found_error means the cap was already gone.
   const gone = reply.status === 404 && isRecord(reply.payload?.error) && reply.payload.error.type === "not_found_error";
   return { state: "ok", value: gone ? { deleted: true } : readReply(call.label, reply, () => ({ deleted: true as const })), via: result.via };
 }
@@ -115,6 +116,8 @@ async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promi
   if (!key) return refusal ? unavailable("not-admin", refusal.message) : unavailable("signed-out");
   if (gateway.adminKey?.access === "read" && call.write) return unavailable("read-only-key");
   const reply = await send({ "x-api-key": key });
+  // The gateway answers a write with a read key 403 and keeps serving that key's reads.
+  if (reply.status === 403 && call.write) return unavailable("read-only-key", reply.message);
   if (reply.status === 401 || reply.status === 403) return unavailable("key-refused", reply.message);
   return answered(reply, "key");
 }
@@ -124,6 +127,7 @@ function namedVia(via: unknown): AppsGatewayAdminVia | undefined {
   throw new Error("A change is made with the sign-in or the stored key.");
 }
 
+// A gateway with no `admin:` block answers a bare 404; a route that exists answers its 404 with the error envelope.
 function answered(reply: AdminReply, via: "bearer" | "key"): AppsGatewayAdminResult<AdminReply> {
   return reply.status === 404 && !isRecord(reply.payload?.error) ? unavailable("no-admin-api") : { state: "ok", value: reply, via };
 }
@@ -161,12 +165,16 @@ async function readCostByDay(
   try {
     const call: AdminCall = { label: "cost report", method: "GET", only, path: `/v1/organizations/analytics/cost?${query}`, write: false };
     const result = await readAnswer(target, call, (payload) => list(payload.data).map(readCostDay));
-    return result.state === "ok" ? { costByDay: result.value } : { costUnavailable: "The gateway gave no cost report." };
+    if (result.state === "ok") return { costByDay: result.value };
+    if (result.reason === "no-admin-api") return { costUnavailable: "The gateway gave no cost report." };
+    if (result.reason === "signed-out") return { costUnavailable: "The sign-in ended before the cost report was read." };
+    return { costUnavailable: result.message ? `The gateway refused the cost report. ${result.message}` : "The gateway refused the cost report." };
   } catch (error) {
     return { costUnavailable: error instanceof Error ? error.message : String(error) };
   }
 }
 
+// An unreadable version is asked anyway, and a gateway without the route then answers a 404 that reads as no cost report.
 function costReportSupported(version: string | undefined): boolean {
   const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? "")?.slice(1).map(Number);
   if (!parts) return true;
@@ -221,7 +229,7 @@ function readCap(value: unknown): Omit<AppsGatewayCap, "updatedAt"> {
     amountCents: cap.amount === null ? null : cents(cap.amount),
     id: text(cap.id),
     period: isPeriod(cap.period) ? cap.period : malformed(),
-    ...(pool ? { pooledBudget: { amountCents: cents(pool.amount), paused: bool(pool.paused), spentCents: cents(pool.period_to_date_spend) } } : {}),
+    ...(pool ? { pooledBudget: { amountCents: cents(pool.amount), paused: bool(pool.paused), spentCents: spentCents(pool.period_to_date_spend) } } : {}),
     scope: readScope(cap.scope)
   };
 }
@@ -245,7 +253,7 @@ function readSpendRow(value: unknown): AppsGatewaySpendRow {
     groups: list(row.groups).map(text),
     ...(name ? { name } : {}),
     ...(row.source == null ? {} : { source: readScope(row.source) }),
-    spentCents: cents(row.period_to_date_spend),
+    spentCents: spentCents(row.period_to_date_spend),
     userId: text(record(row.scope).user_id)
   };
 }
@@ -272,6 +280,12 @@ function readCostDay(value: unknown): { costUsd: number; day: string } {
 function cents(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   return typeof value === "string" && /^\d+$/.test(value) ? Number(value) : malformed();
+}
+
+// Spend may carry fractions of a cent, up to three decimals; an amount may not.
+function spentCents(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value;
+  return typeof value === "string" && /^\d+(?:\.\d{1,3})?$/.test(value) ? Number(value) : malformed();
 }
 
 function isPeriod(value: unknown): value is AppsGatewayCapPeriod {

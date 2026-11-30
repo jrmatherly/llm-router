@@ -104,6 +104,9 @@ test("no error carries the bearer, even when the gateway echoes it", async (t) =
     assert.equal(typeof error, "string");
     assert.equal(error.includes(bearer), false, error);
   }
+  for (const error of errors.slice(3)) {
+    assert.equal(error, "The request could not be sent, and its error held a credential, so it is not shown.");
+  }
 });
 
 function ok(body) {

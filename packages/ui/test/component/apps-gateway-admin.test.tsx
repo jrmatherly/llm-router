@@ -99,6 +99,32 @@ test("spend shows each person's spend against their cap, and no cap as no limit"
   assert.doesNotMatch(html, /Showing the 200 highest spenders\./);
 });
 
+test("a spend row with a name or e-mail shows the person's user id on its second line", () => {
+  const html = renderSpend(ok<AppsGatewaySpend>({
+    more: false,
+    period: "monthly",
+    rows: [
+      { capCents: null, email: "kilgore@kilgore.trout", groups: [], name: "Kilgore Trout", spentCents: 0, userId: "sub-1" },
+      { capCents: null, groups: [], name: "Eliot Rosewater", spentCents: 0, userId: "sub-2" },
+      { capCents: null, email: "billy@pilgrim.test", groups: [], spentCents: 0, userId: "sub-3" },
+      { capCents: null, groups: [], spentCents: 0, userId: "sub-4" }
+    ]
+  }));
+  assert.match(html, />Kilgore Trout<\/div><div[^>]*>kilgore@kilgore\.trout · <span[^>]*>sub-1<\/span><\/div>/);
+  assert.match(html, />Eliot Rosewater<\/div><div[^>]*><span[^>]*>sub-2<\/span><\/div>/);
+  assert.match(html, />billy@pilgrim\.test<\/div><div[^>]*><span[^>]*>sub-3<\/span><\/div>/);
+  assert.equal(html.match(/sub-4/g)?.length, 1);
+});
+
+test("the cap form asks for a group id and a user id", () => {
+  const group = renderCaps(ok({ caps: [], more: false }), { form: { ...emptyForm, scope: "group" } });
+  assert.match(group, />Group id</);
+  assert.match(group, /aria-label="Group id"/);
+  const user = renderCaps(ok({ caps: [], more: false }), { form: { ...emptyForm, scope: "user" } });
+  assert.match(user, />User id</);
+  assert.match(user, /aria-label="User id"/);
+});
+
 test("spend says when the list was cut and when there is no cost report", () => {
   const html = renderSpend(ok<AppsGatewaySpend>({
     costUnavailable: "This gateway runs 2.1.300, and its cost report needs 2.1.317 or later.",

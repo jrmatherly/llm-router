@@ -142,12 +142,19 @@ test("a key the gateway refuses reads as a refused key, in the gateway's words",
   assert.deepEqual(await readAppsGatewayCaps({ gateway, session: undefined }), { message: notAdmin, reason: "key-refused", state: "unavailable" });
 });
 
-test("a write the gateway refuses the stored key with 403 reads as a refused key, after a refused bearer too", async (t) => {
+test("a write the gateway refuses the stored key with 403 reads as a read-only key in the gateway's words, after a refused bearer too", async (t) => {
   const message = "requires write:spend_limits";
   const { gateway, requests, session } = await setup(t, () => refusal(403, message, "permission_error"), { key: storedKey });
-  assert.deepEqual(await createAppsGatewayCap({ gateway, session: undefined }, groupDraft), { message, reason: "key-refused", state: "unavailable" });
-  assert.deepEqual(await deleteAppsGatewayCap({ gateway, session }, "spl_a"), { message, reason: "key-refused", state: "unavailable" });
+  assert.deepEqual(await createAppsGatewayCap({ gateway, session: undefined }, groupDraft), { message, reason: "read-only-key", state: "unavailable" });
+  assert.deepEqual(await deleteAppsGatewayCap({ gateway, session }, "spl_a"), { message, reason: "read-only-key", state: "unavailable" });
   assert.deepEqual(requests.map((request) => request.apiKey ?? request.authorization), [storedKey, `Bearer ${bearer}`, storedKey]);
+});
+
+test("a write the gateway answers the stored key with 401, and a read it refuses with 403, read as a refused key", async (t) => {
+  const write = await setup(t, () => refusal(401, notAdmin), { key: storedKey });
+  assert.deepEqual(await createAppsGatewayCap({ gateway: write.gateway, session: undefined }, groupDraft), { message: notAdmin, reason: "key-refused", state: "unavailable" });
+  const read = await setup(t, () => refusal(403, "forbidden", "permission_error"), { key: storedKey });
+  assert.deepEqual(await readAppsGatewayCaps({ gateway: read.gateway, session: undefined }), { message: "forbidden", reason: "key-refused", state: "unavailable" });
 });
 
 test("a bearer answered 500 or 429 is not retried with the stored key", async (t) => {
@@ -352,6 +359,28 @@ test("spend rows are read with the cap, its source and the spend, and a person w
   assert.equal(requests.find((r) => r.path.endsWith("/effective")).query, "period%5B%5D=monthly&sort=spend_desc&limit=200");
 });
 
+test("spend with fractions of a cent is read as it was sent, on a person's row and a pool", async (t) => {
+  const row = { ...effectiveRows.data[0], period_to_date_spend: "12050.5" };
+  const pooled = { ...groupCap, pooled_budget: { ...groupCap.pooled_budget, period_to_date_spend: "12050.5" } };
+  const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok({ ...capList, data: [pooled] }), [`GET ${effectivePath}`]: ok({ ...effectiveRows, data: [row] }), [`GET ${costPath}`]: ok(costReport) }));
+  assert.equal((await readAppsGatewaySpend({ gateway, session }, "monthly")).value.rows[0].spentCents, 12050.5);
+  assert.equal((await readAppsGatewayCaps({ gateway, session })).value.caps[0].pooledBudget.spentCents, 12050.5);
+});
+
+test("a spend that is not a decimal of at most three places, and a cap amount that is not whole cents, are faults", async (t) => {
+  for (const spent of ["12050.5555", "-1", "1e3", "", "12050."]) {
+    const row = { ...effectiveRows.data[0], period_to_date_spend: spent };
+    const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok({ ...effectiveRows, data: [row] }) }));
+    await assert.rejects(readAppsGatewaySpend({ gateway, session }, "monthly"), /could not read/, spent);
+  }
+  const fractionalAmount = { ...effectiveRows.data[0], amount: "12.5", period_to_date_spend: "12050.5" };
+  const byRow = await setup(t, routes({ [`GET ${effectivePath}`]: ok({ ...effectiveRows, data: [fractionalAmount] }) }));
+  await assert.rejects(readAppsGatewaySpend({ gateway: byRow.gateway, session: byRow.session }, "monthly"), /could not read/);
+  const fractionalPool = { ...groupCap, pooled_budget: { ...groupCap.pooled_budget, amount: "12.5" } };
+  const byPool = await setup(t, routes({ [`GET ${capsPath}`]: ok({ ...capList, data: [fractionalPool] }) }));
+  await assert.rejects(readAppsGatewayCaps({ gateway: byPool.gateway, session: byPool.session }), /could not read/);
+});
+
 test("a spend period that is not one of the three is refused before any call", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows) }));
   await assert.rejects(readAppsGatewaySpend({ gateway, session }, "yearly"));
@@ -412,6 +441,34 @@ test("a gateway whose version cannot be read is asked, and a 404 reads as no cos
     assert.equal(result.value.costByDay, undefined);
     assert.equal(result.value.rows.length, 2);
   }
+});
+
+test("a cost report the gateway refuses says so in its words, and the rows still show", async (t) => {
+  const byBearer = await setup(t, (request) => (request.path === costPath ? refusal(403, "no cost access", "permission_error") : routes({ [`GET ${effectivePath}`]: ok(effectiveRows) })(request)));
+  const refusedBearer = await readAppsGatewaySpend({ gateway: byBearer.gateway, session: byBearer.session }, "monthly");
+  assert.equal(refusedBearer.value.costUnavailable, "The gateway refused the cost report. no cost access");
+  assert.equal(refusedBearer.value.rows.length, 2);
+  const byKey = await setup(t, (request) => (request.path === costPath ? refusal(401, notAdmin) : routes({ [`GET ${effectivePath}`]: ok(effectiveRows) })(request)), { key: storedKey });
+  const refusedKey = await readAppsGatewaySpend({ gateway: byKey.gateway, session: undefined }, "monthly");
+  assert.equal(refusedKey.value.costUnavailable, `The gateway refused the cost report. ${notAdmin}`);
+  assert.equal(refusedKey.value.rows.length, 2);
+});
+
+test("a cost report with no admin API, or after the sign-in ended, says which, and the rows still show", async (t) => {
+  const noApi = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows) }));
+  const missing = await readAppsGatewaySpend({ gateway: noApi.gateway, session: noApi.session }, "monthly");
+  assert.equal(missing.value.costUnavailable, "The gateway gave no cost report.");
+  assert.equal(missing.value.rows.length, 2);
+  let ending;
+  const ended = await setup(t, (request) => {
+    if (request.path === effectivePath) ending.expiresAt = Math.floor(Date.now() / 1000) - 10;
+    return routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) })(request);
+  });
+  ending = { ...ended.session };
+  const signedOut = await readAppsGatewaySpend({ gateway: ended.gateway, session: ending }, "monthly");
+  assert.equal(signedOut.value.costUnavailable, "The sign-in ended before the cost report was read.");
+  assert.equal(signedOut.value.rows.length, 2);
+  assert.equal(ended.requests.some((request) => request.path === costPath), false);
 });
 
 test("a cost report that fails does not hide the rows", async (t) => {

@@ -76,7 +76,12 @@ export function SpendSection({ onPeriodChange, period, section, who }: {
                   <div className={appsGatewayRowClass} key={row.userId}>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold">{row.name ?? row.email ?? row.userId}</div>
-                      {row.name && row.email ? <div className="truncate text-muted-foreground">{row.email}</div> : null}
+                      {row.name || row.email ? (
+                        <div className="truncate text-muted-foreground">
+                          {row.name && row.email ? `${row.email} · ` : null}
+                          <span className="font-mono">{row.userId}</span>
+                        </div>
+                      ) : null}
                     </div>
                     {row.capCents === null ? (
                       <div className="text-right">{formatCents(row.spentCents)} <span className="text-muted-foreground">No limit</span></div>
@@ -160,13 +165,13 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
                   />
                 </Field>
                 {form.scope === "group" ? (
-                  <Field label="Group">
-                    <Input aria-label="Group" onChange={(event) => onFormChange({ groupId: event.target.value })} value={form.groupId} />
+                  <Field label="Group id">
+                    <Input aria-label="Group id" onChange={(event) => onFormChange({ groupId: event.target.value })} value={form.groupId} />
                   </Field>
                 ) : null}
                 {form.scope === "user" ? (
-                  <Field label="User">
-                    <Input aria-label="User" onChange={(event) => onFormChange({ userId: event.target.value })} value={form.userId} />
+                  <Field label="User id">
+                    <Input aria-label="User id" onChange={(event) => onFormChange({ userId: event.target.value })} value={form.userId} />
                   </Field>
                 ) : null}
                 <Field label="Period">

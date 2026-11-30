@@ -78,6 +78,27 @@ test("cents are shown as dollars and no cap as no limit", () => {
   assert.equal(formatUsd(1.25), "$1.25");
 });
 
+test("spend with a fraction of a cent is shown to the cent as toFixed gives it", () => {
+  assert.equal(formatCents(12050.5), "$120.50");
+});
+
+test("a group or user cap without its id, and a pool of $0.00, are each refused with their own message", () => {
+  assert.equal(appsGatewayCapDraftError({ ...form, amount: "5", scope: "group" }), "A group cap needs a group id.");
+  assert.equal(appsGatewayCapDraftError({ ...form, amount: "5", scope: "user" }), "A user cap needs a user id.");
+  for (const pool of ["0", "0.00", "0.0"]) {
+    assert.equal(appsGatewayCapDraftError({ ...form, amount: "5", groupId: "authors", pool, scope: "group" }), "A pool is more than $0.00.", pool);
+  }
+  assert.equal(appsGatewayCapDraftError({ ...form, amount: "5", groupId: "authors", pool: "0.01", scope: "group" }), undefined);
+});
+
+test("a key the gateway answers as read-only says so in the gateway's words", () => {
+  assert.equal(
+    appsGatewayUnavailableLine("read-only-key", "requires write:spend_limits"),
+    "The stored key is read-only. Sign in as an admin to change caps. requires write:spend_limits"
+  );
+  assert.equal(appsGatewayUnavailableLine("read-only-key"), "The stored key is read-only. Sign in as an admin to change caps.");
+});
+
 test("dollars typed into the form become whole cents, and anything else is refused", () => {
   assert.equal(parseDollars("123.45"), 12345);
   assert.equal(parseDollars("0.1"), 10);
@@ -194,6 +215,20 @@ test("a remove the gateway refuses says why and still reloads", async () => {
   assert.equal(result.error, "The stored key is read-only. Sign in as an admin to change caps.");
   assert.equal(calls.getAppsGatewayCaps.length, 1);
   assert.equal(calls.getAppsGatewaySpend.length, 1);
+});
+
+test("a remove whose delete throws gives back the error and still reloads", async () => {
+  const { api, calls } = fakeApi({
+    deleteAppsGatewayCap: async () => {
+      throw new Error("Error invoking remote method 'app:delete-apps-gateway-cap': Error: The gateway answered 500 to the cap delete call.");
+    }
+  });
+  const result = await removeAppsGatewayCap(api, request, "cap-9", { period: "monthly", via: "bearer" });
+  assert.equal(result.error, "The gateway answered 500 to the cap delete call.");
+  assert.equal(calls.getAppsGatewayCaps.length, 1);
+  assert.equal(calls.getAppsGatewayAudit.length, 1);
+  assert.equal(calls.getAppsGatewaySpend.length, 1);
+  assert.equal(result.sections.caps.state, "loaded");
 });
 
 test("older audit events are asked for after the last one shown, and added below it", async () => {

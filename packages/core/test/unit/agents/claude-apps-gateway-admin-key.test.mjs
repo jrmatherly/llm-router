@@ -85,6 +85,18 @@ test("a gateway that repeats the key in its refusal does not get the key into th
   assert.equal(error.message.includes(key), false, error.message);
 });
 
+test("the key check does not follow a redirect, and no key is stored", async (t) => {
+  const other = await fakeGateway(t, spendLimitsByKey);
+  const gateway = await fakeGateway(t, (request, response) => {
+    response.writeHead(302, { location: `${other.url}${request.url}` });
+    response.end();
+  });
+  const gatewayId = await listGateway(gateway.url);
+  await assert.rejects(saveAppsGatewayAdminKey({ access: "write", gatewayId, key: acceptedKey }), /The gateway answered 302 to the key check\./);
+  assert.equal(other.requests.length, 0);
+  assert.equal(added((await loadAppConfig()).appsGateways, gatewayId).adminKey, undefined);
+});
+
 function spendLimitsByKey(request, response) {
   if (request.headers["x-api-key"] === acceptedKey) {
     json(response, 200, { data: [] });

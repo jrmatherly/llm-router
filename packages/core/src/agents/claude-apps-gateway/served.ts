@@ -1,5 +1,5 @@
 import type { AppsGatewayServed } from "@llmr/core/contracts/app";
-import { credentialEchoed, list, malformed, parseAnswer, record, statusSentence, text } from "@llmr/core/agents/claude-apps-gateway/answer-shape";
+import { credentialInError, list, malformed, parseAnswer, record, statusSentence, text } from "@llmr/core/agents/claude-apps-gateway/answer-shape";
 import { claudeAppsGatewaySessionExpired, gatewayRequest, type ClaudeAppsGatewayAdminSession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 
 type SignedIn = Extract<AppsGatewayServed, { state: "signed-in" }>;
@@ -10,7 +10,7 @@ const maxBytes = 65536;
 export async function readAppsGatewayServed(session: ClaudeAppsGatewayAdminSession | undefined): Promise<AppsGatewayServed> {
   if (!session || claudeAppsGatewaySessionExpired(session)) return { state: "signed-out" };
   // A request that throws can name the bearer, as fetch does for a header value it refuses; that must not reach the page.
-  const safe = (message: string) => (message.includes(session.accessToken) ? credentialEchoed : message);
+  const safe = (message: string) => (message.includes(session.accessToken) ? credentialInError : message);
   const get = (path: string, label: string): Promise<Answer> =>
     gatewayRequest(`${session.gatewayUrl}${path}`, {
       headers: { accept: "application/json", authorization: `Bearer ${session.accessToken}` },

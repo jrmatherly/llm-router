@@ -616,7 +616,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
   }
 };
 
-// The web interface serves many browsers, so an admin call uses only the sign-in its own browser holds, never the stored one.
+// The web interface serves many browsers, so an admin call uses only the sign-in its own browser holds, never the sign-in stored on disk for provider traffic.
 async function webAppsGatewayAdminTarget(request: unknown): Promise<AppsGatewayAdminTarget> {
   const { adminHandle, gatewayId } = (request ?? {}) as Partial<AppsGatewayAdminRequest>;
   const gateway = (await loadAppConfig()).appsGateways.find((item) => item.id === gatewayId);
