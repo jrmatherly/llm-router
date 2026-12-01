@@ -102,9 +102,17 @@ test("gate runs in the checkout a cd or git -C in the command names, not the ses
     [`cd '${path.dirname(target)}' && git -C "${path.basename(target)}" commit -m x`, target],
     ["cd $NOT_SET_HERE && git commit -m x", session],
     [`cd ${session} && cd ${target} && git commit -m x`, target],
-    [`git commit -m x && cd ${target}`, session]
+    [`git commit -m x && cd ${target}`, session],
+    [`(cd ${target} && git pull) && git commit -m x`, session],
+    [`git add . && cd ${target} && git commit -m x`, target],
+    [`git -C ${session} add . && git -C ${target} commit -m x`, target],
+    [`bash -c "cd ${target} && git commit -m x"`, target],
+    [`cd -- ${target} && git commit -m x`, target],
+    [`cd -P ${target} && git commit -m x`, target],
+    [`pushd ${target} && git commit -m x`, target],
+    [`cd ~/${path.basename(target)} && git commit -m x`, target]
   ]) {
-    const r = run("gate-commit.mjs", { cwd: session, tool_name: "Bash", tool_input: { command } }, { LLMR_GATE_COMMANDS: record });
+    const r = run("gate-commit.mjs", { cwd: session, tool_name: "Bash", tool_input: { command } }, { HOME: path.dirname(target), LLMR_GATE_COMMANDS: record });
     assert.equal(r.status, 0, `${command}: ${r.stderr}`);
     assert.equal(readFileSync(path.join(ranIn, "ran-here"), "utf8"), ranIn, command);
     rmSync(path.join(ranIn, "ran-here"));

@@ -2144,7 +2144,7 @@ test("RequestLogStore bounded heap regression", {
   delete workerEnv.NODE_TEST_CONTEXT;
   const { stderr, stdout } = await execFileAsync(
     process.execPath,
-    ["--max-old-space-size=64", "--test", "--test-name-pattern=^RequestLogStore streams more body text than the bounded worker heap$", __filename],
+    ["--max-old-space-size=64", "--test", "--test-reporter=tap", "--test-name-pattern=^RequestLogStore streams more body text than the bounded worker heap$", __filename],
     {
       encoding: "utf8",
       env: workerEnv,
@@ -2152,7 +2152,8 @@ test("RequestLogStore bounded heap regression", {
       windowsHide: true
     }
   );
-  assert.match(`${stdout}\n${stderr}`, /streams more body text than the bounded worker heap/);
+  // A skipped test also prints its name, so only a plain "ok" line counts.
+  assert.match(`${stdout}\n${stderr}`, /^ok \d+ - RequestLogStore streams more body text than the bounded worker heap$/m);
 });
 
 test("RequestLogStore identifies Grok CLI requests in agent analysis", async () => {

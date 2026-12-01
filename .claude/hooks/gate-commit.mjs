@@ -50,18 +50,21 @@ function commitDir(cwd, command) {
   if (!cwd || !commit) {
     return cwd;
   }
-  const word = String.raw`(?:"([^"]*)"|'([^']*)'|([^\s;&|()]+))`;
+  const word = String.raw`(?:"([^"]*)"|'([^']*)'|([^\s;&|()"']+))`;
   const dirOf = (match) => (match[1] ?? match[2] ?? match[3]).replace(/^~(?=\/|$)/, process.env.HOME ?? "~");
+  // A cd inside a group that closed before the commit does not move the commit.
+  const before = command.slice(0, commit.index + commit[0].length).replace(/\([^()]*\)/g, " ");
   let dir = cwd;
-  const cd = [...command.slice(0, commit.index + 1).matchAll(new RegExp(String.raw`(?:^|[\s;&|(])cd\s+${word}`, "g"))].at(-1);
+  const cd = [...before.matchAll(new RegExp(String.raw`(?:^|[\s;&|("'])(?:cd|pushd)\s+(?:-[LPe@]+\s+)*(?:--\s+)?${word}`, "g"))].at(-1);
   if (cd) {
     dir = path.resolve(dir, dirOf(cd));
   }
-  const gitC = new RegExp(String.raw`\s-C\s*${word}`).exec(commit[0]);
+  // The match starts at the command's first git, so the commit's own words are what follows the last separator in it.
+  const gitC = new RegExp(String.raw`\s-C\s*${word}`).exec(commit[0].split(/[;&|]/).at(-1));
   if (gitC) {
     dir = path.resolve(dir, dirOf(gitC));
   }
-  return existsSync(dir) ? dir : cwd;
+  return dir;
 }
 
 function resolveRoot(cwd) {
