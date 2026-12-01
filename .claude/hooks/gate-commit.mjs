@@ -19,8 +19,13 @@ if (!isCommit) {
   process.exit(0);
 }
 
-const root = resolveRoot(commitDir(input.cwd, String(input.tool_input?.command ?? "")));
-if (packageName(root) !== packageName(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."))) {
+const project = packageName(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."));
+let root = resolveRoot(commitDir(input.cwd, String(input.tool_input?.command ?? "")));
+// The folder read from the command can belong to a command other than the commit, so it never skips the gate on its own.
+if (packageName(root) !== project) {
+  root = resolveRoot(input.cwd);
+}
+if (packageName(root) !== project) {
   process.exit(0);
 }
 if (!existsSync(path.join(root, "node_modules"))) {

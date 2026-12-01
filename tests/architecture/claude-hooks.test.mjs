@@ -100,13 +100,37 @@ test("gate runs in the checkout a cd or git -C in the command names, not the ses
     [`cd ${target} && git commit -m x`, target],
     [`git -C ${target} commit -m x`, target],
     [`cd '${path.dirname(target)}' && git -C "${path.basename(target)}" commit -m x`, target],
-    ["cd $NOT_SET_HERE && git commit -m x", session]
+    ["cd $NOT_SET_HERE && git commit -m x", session],
+    [`cd ${session} && cd ${target} && git commit -m x`, target],
+    [`git commit -m x && cd ${target}`, session]
   ]) {
     const r = run("gate-commit.mjs", { cwd: session, tool_name: "Bash", tool_input: { command } }, { LLMR_GATE_COMMANDS: record });
     assert.equal(r.status, 0, `${command}: ${r.stderr}`);
     assert.equal(readFileSync(path.join(ranIn, "ran-here"), "utf8"), ranIn, command);
     rmSync(path.join(ranIn, "ran-here"));
   }
+});
+test("gate still checks the session's checkout when the folder a command names is another project", () => {
+  const session = tempRepo();
+  const other = tempRepo("someone-elses-package");
+  for (const command of [
+    `git -C ${other} status && git commit -m x`,
+    `(cd ${other} && git pull) && git commit -m x`,
+    `echo cd ${other}; git commit -m x`
+  ]) {
+    const r = run("gate-commit.mjs", { cwd: session, tool_name: "Bash", tool_input: { command } }, { LLMR_GATE_COMMANDS: fail });
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, new RegExp(` in ${session}$`, "m"), command);
+  }
+});
+test("gate checks the repository when the command enters a workspace folder with its own package name", () => {
+  const repo = tempRepo();
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd: repo }).status, 0);
+  mkdirSync(path.join(repo, "packages", "core"), { recursive: true });
+  writeFileSync(path.join(repo, "packages", "core", "package.json"), JSON.stringify({ name: "@llm-router/core" }));
+  const r = run("gate-commit.mjs", { cwd: repo, tool_name: "Bash", tool_input: { command: "cd packages/core && git commit -m x" } }, { LLMR_GATE_COMMANDS: fail });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, new RegExp(` in ${repo}$`, "m"));
 });
 test("gate keeps a failing check's last stdout lines after its stderr, where a test runner names the failing test", () => {
   // The name is built at run time because the block message also quotes the check's command line.
