@@ -100,6 +100,9 @@
     "@the-next-ai/ai-gateway": {
       "glob": "14.0.6"
     },
+    "pm2": {
+      "ws": "^8.23.0"
+    },
     "@types/react": "$@types/react"
   },
   "allowScripts": {
