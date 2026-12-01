@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PRs 3 to 9 are not built.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PRs 4 to 9 are not built.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -253,12 +253,12 @@ Landed 2026-12-01 UTC: merged as PR 241 (`2035507a`) after two review rounds. Th
 
 **Interfaces:** none.
 
-- [ ] **Step 1: In both files make the same three replacements** and no other.
+- [x] **Step 1: In both files make the same three replacements** and no other.
   - `LLMR uses the catalog entry of the provider the base URL maps to (a model that provider lists at zero is recorded as free, with the source \`listed-free\`)` becomes `LLMR uses OpenRouter's own catalog for an OpenRouter provider, then the catalog entry of the provider the base URL maps to (a model the provider lists at zero in either is recorded as free, with the source \`listed-free\`)`.
   - `the only catalog provider that lists the model, recorded` becomes `the only catalog provider that lists the model when no listing names a maker, recorded`.
   - `When neither the provider's own entry nor the maker's price is known,` becomes `When none of these has a price,`.
-- [ ] **Step 2: Check.** `git diff --stat` names the two files, one line each. `git apply --check -R private/research/2026-12-01-round4/export/item10-pricing-docs.patch` exits 0.
-- [ ] **Step 3: Commit.** `docs: say when the median price is used and that OpenRouter's catalog is read first`
+- [x] **Step 2: Check.** `git diff --stat` names the two files, one line each. `git apply --check -R private/research/2026-12-01-round4/export/item10-pricing-docs.patch` exits 0.
+- [x] **Step 3: Commit.** `docs: say when the median price is used and that OpenRouter's catalog is read first`
 
 ### Task 3.2: The observability sentence about what an export keeps
 
@@ -267,9 +267,9 @@ Landed 2026-12-01 UTC: merged as PR 241 (`2035507a`) after two review rounds. Th
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Replace** `export them (**Settings → Export data** includes the request-log database) or archive them separately.` with `export them (**Settings → Export data** includes the request-log database, but not request and response bodies over 160 KB, which are stored in files beside it) or archive them separately.` The figure is `requestLogInlineBodyBytes` in `packages/core/src/observability/request-log-store.ts:387`.
-- [ ] **Step 2: Check.** `git diff --stat` names one file, one line. `grep -c "160 KB" docs/src/content/docs/en/guides/observability.md` prints `1`.
-- [ ] **Step 3: Commit.** `docs: say that an export leaves out request bodies over 160 KB`
+- [x] **Step 1: Replace** `export them (**Settings → Export data** includes the request-log database) or archive them separately.` with `export them (**Settings → Export data** includes the request-log database, but not request and response bodies over 160 KB, which are stored in files beside it) or archive them separately.` The figure is `requestLogInlineBodyBytes` in `packages/core/src/observability/request-log-store.ts:387`.
+- [x] **Step 2: Check.** `git diff --stat` names one file, one line. `grep -c "160 KB" docs/src/content/docs/en/guides/observability.md` prints `1`.
+- [x] **Step 3: Commit.** `docs: say that an export leaves out request bodies over 160 KB`
 
 ### Task 3.3: Register housekeeping
 
@@ -278,27 +278,29 @@ Landed 2026-12-01 UTC: merged as PR 241 (`2035507a`) after two review rounds. Th
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Close six rows**, each to "Closed since found" with its reason from section 10.6 of the research note: F-TEST-17, F-TEST-21, F-TEST-53, F-TEST-77, F-TEST-82, F-TEST-93.
-- [ ] **Step 2: Fold two rows.** F-TEST-23's sentence about the e2e server's outside fetches joins F-TEST-10, and its row is deleted. F-TEST-72's joins F-TEST-69 with a pointer to F-TEST-102. F-TEST-54 stays.
-- [ ] **Step 3: Rewrite F-TEST-102** with the cause from section 10.5: a bundle with no manifest at the child's 2,000 ms limit is moved to the dead letters after 60 seconds, and its Logs row and usage event are lost. Its disposition becomes `remediation` and its Plan cell names PR 4. It stays open.
-- [ ] **Step 4: Add six rows**, each with the next free id of its area, Evidence as section 10 labels it, and Plan `none` apart from row 5:
+- [x] **Step 1: Close six rows**, each to "Closed since found" with its reason from section 10.6 of the research note: F-TEST-17, F-TEST-21, F-TEST-53, F-TEST-77, F-TEST-82, F-TEST-93.
+- [x] **Step 2: Fold two rows.** F-TEST-23's sentence about the e2e server's outside fetches joins F-TEST-10, and its row is deleted. F-TEST-72's joins F-TEST-69 with a pointer to F-TEST-102. F-TEST-54 stays.
+- [x] **Step 3: Rewrite F-TEST-102** with the cause from section 10.5: a bundle with no manifest at the child's 2,000 ms limit is moved to the dead letters after 60 seconds, and its Logs row and usage event are lost. Its disposition becomes `remediation` and its Plan cell names PR 4. It stays open.
+- [x] **Step 4: Add six rows**, each with the next free id of its area, Evidence as section 10 labels it, and Plan `none` apart from row 5:
   1. The export leaves out `request-log-bodies/` (DOCS).
   2. The web export writes its file on the server host, and the Settings page's "only available in the Electron app" guard never fires (UI).
   3. A fork change that writes a bundle's manifest first, so a stop needs no clock (GATEWAY).
   4. Design C of the login binding: no stored copy of a login's key or token (GATEWAY).
   5. "A free-tier OpenCode provider with an unusual name can be read as another kind of OpenCode login, and its check is then refused. Found in the fourth research round and not fixed. PR 9 removes the parsing it rests on." Disposition `remediation`, Plan `PR 9` (GATEWAY).
   6. The `workflow_call` redesign of the Docker release, an option not taken, with the three reasons of DECISIONS point 1 (TEST).
-- [ ] **Step 5: Update the standing table** "Where each item that waits on the owner stands". Four of the five "Not decided" rows move to "Decided" with his words of 2026-12-01 from DECISIONS and this plan as what is left. The fifth, F-DOCS-9, leaves the table.
-- [ ] **Step 6: Recount** with this command. It is the `awk` of Task 28 in [`completed/2026-11-27-remediation.md`](completed/2026-11-27-remediation.md), line 1109, with one condition added that skips the standing table. Without that condition the command also counts three standing-table rows and prints `total 253` (run, auditor).
+- [x] **Step 5: Update the standing table** "Where each item that waits on the owner stands". Four of the five "Not decided" rows move to "Decided" with his words of 2026-12-01 from DECISIONS and this plan as what is left. The fifth, F-DOCS-9, leaves the table.
+- [x] **Step 6: Recount** with this command. It is the `awk` of Task 28 in [`completed/2026-11-27-remediation.md`](completed/2026-11-27-remediation.md), line 1109, with one condition added that skips the standing table. Without that condition the command also counts three standing-table rows and prints `total 253` (run, auditor).
 
   ```sh
   awk -F'|' '/^## /{sec=$0} sec!="## Where each item that waits on the owner stands" && /^\| F-[A-Z]+-[0-9]+ /{id=$2; gsub(/ /,"",id); split(id,a,"-"); if (sec=="## Decide") d="decide"; else {d=$(NF-1); gsub(/ /,"",d)} c[a[2]" "d]++; t[d]++; n++} END{for(k in c) print k, c[k]; for(k in t) print k, t[k]; print "total", n}' docs/superpowers/plans/2026-11-27-open-findings.md | sort
   ```
 
   On `main` at `f7df6372` it prints `total 250` (run, fix round). This task takes nine rows out (six closed, two folded, F-DOCS-9) and puts six in, so the total drops by three. Expected: `total 247` when PR 2's rows are still open, `total 242` when PR 2 has merged and closed its five. TEST loses eight and gains one, with F-TEST-102 counted as `remediation`. DOCS stays at 4. If the command prints another figure, the command is right. Find the row.
-- [ ] **Step 7: Commit.** `docs(superpowers): the register follows the decision sheet`
+- [x] **Step 7: Commit.** `docs(superpowers): the register follows the decision sheet`
 
 PR 3 has no branch and no review round. The lead reads the three commits before the push.
+
+Landed 2026-12-01 UTC on `main`: `06853838`, `3cac1c38` and the register commit after them. The recount prints `total 245`: the 242 above, plus F-TEST-104, which this plan's base of 250 missed, and plus F-TEST-105 and F-TEST-106 from PR 2's reviews. Step 5 found no "Not decided" rows, since the standing table was rewritten after this text.
 
 ---
 
