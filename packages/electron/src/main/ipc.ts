@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { deflateSync, inflateSync } from "node:zlib";
+import { writeAppDataExport } from "@llmr/core/config/data-export";
 import { loadOnboardingFinished, markOnboardingFinished } from "@llmr/core/config/onboarding-state";
 import { builtInBrowserService } from "./built-in-browser";
 import { scanBotHandoffBluetoothTargets, scanBotHandoffWifiTargets } from "@llmr/core/agents/bot-gateway/handoff-scan-service";
@@ -25,10 +26,6 @@ import {
   CONFIGDIR,
   DATADIR,
   IPC_CHANNELS,
-  LEGACY_ACTIVE_CONFIG_FILE,
-  LEGACY_APP_CONFIG_DB_FILES,
-  LEGACY_API_KEYS_DB_FILES,
-  LEGACY_CONFIG_FILE,
   PROXY_CA_CERT_FILE,
   REQUEST_LOGS_DB_FILE,
   USAGE_DB_FILE
@@ -526,26 +523,7 @@ async function exportAppData(window: BrowserWindow | null): Promise<AppDataExpor
     return { canceled: true };
   }
 
-  assertExportTargetIsNotInternalDataFile(result.filePath);
-  const config = await loadAppConfig();
-  const onboardingFinished = await loadOnboardingFinished();
-  const payload = {
-    app: {
-      name: APP_NAME,
-      platform: process.platform,
-      version: app.getVersion()
-    },
-    appState: {
-      onboardingFinished
-    },
-    config,
-    exportedAt,
-    files: readDataExportFiles(),
-    kind: "llm-router-data-export",
-    version: 1
-  };
-
-  writeFileSync(result.filePath, `${JSON.stringify(payload, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  await writeAppDataExport(result.filePath, exportedAt, { name: APP_NAME, platform: process.platform, version: app.getVersion() });
   return {
     canceled: false,
     exportedAt,
@@ -1029,71 +1007,8 @@ function createCrc32Table(): Uint32Array {
   return table;
 }
 
-function readDataExportFiles(): Array<{ base64: string; name: string; path: string; sizeBytes: number }> {
-  const files: Array<{ base64: string; name: string; path: string; sizeBytes: number }> = [];
-  for (const file of dataExportCandidateFiles()) {
-    try {
-      if (!existsSync(file)) {
-        continue;
-      }
-      const stat = statSync(file);
-      if (!stat.isFile()) {
-        continue;
-      }
-      files.push({
-        base64: readFileSync(file).toString("base64"),
-        name: path.basename(file),
-        path: file,
-        sizeBytes: stat.size
-      });
-    } catch (error) {
-      console.warn(`[export] Failed to include ${file}: ${formatError(error)}`);
-    }
-  }
-  return files;
-}
-
-function dataExportCandidateFiles(): string[] {
-  return uniqueStrings([
-    ...sqliteDataFiles(APP_CONFIG_DB_FILE),
-    ...LEGACY_APP_CONFIG_DB_FILES.flatMap(sqliteDataFiles),
-    ...LEGACY_API_KEYS_DB_FILES.flatMap(sqliteDataFiles),
-    ...sqliteDataFiles(REQUEST_LOGS_DB_FILE),
-    ...sqliteDataFiles(USAGE_DB_FILE)
-  ]);
-}
-
-function sqliteDataFiles(file: string): string[] {
-  return [file, `${file}-wal`, `${file}-shm`];
-}
-
-function assertExportTargetIsNotInternalDataFile(file: string): void {
-  const target = path.resolve(file);
-  const reserved = new Set([
-    LEGACY_ACTIVE_CONFIG_FILE,
-    LEGACY_CONFIG_FILE,
-    ...dataExportCandidateFiles()
-  ].map((item) => path.resolve(item)));
-  if (reserved.has(target)) {
-    throw new Error("Choose a different export path. Internal LLMR data files cannot be overwritten.");
-  }
-}
-
 function fileSafeTimestamp(value: string): string {
   return value.replace(/[:.]/g, "-");
-}
-
-function uniqueStrings(values: string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const value of values) {
-    if (!value || seen.has(value)) {
-      continue;
-    }
-    seen.add(value);
-    result.push(value);
-  }
-  return result;
 }
 
 function inspectPluginDirectory(directory: string): PluginDirectorySelection {
