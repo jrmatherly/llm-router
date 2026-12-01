@@ -23,6 +23,7 @@ import { withoutClaudeCodeStoredLogin } from "@llmr/core/providers/oauth-plugin"
 import { isLocalAgentOauthProviderPlugin } from "@llmr/core/gateway/core-runtime/local-agent-auth-provider-hook";
 import { llmrRouterPluginKey } from "@llmr/core/gateway/core-runtime/router-plugin-contract";
 import { isOpenCodePublicFreeTierPlugin } from "@llmr/core/agents/local-providers/opencode-freetier";
+import { localLoginKind, localLoginRefusal } from "@llmr/core/agents/local-providers/login-origins";
 import { resolveConfiguredProviderModelSelector, resolveUniqueConfiguredProviderModelSelector } from "@llmr/core/routing/model-resolution";
 
 const upstreamHeaderSanitizerPluginKey = "llmr-upstream-header-sanitizer";
@@ -183,7 +184,7 @@ export async function compileCoreGatewayConfig(
     rawTrace: buildRawTraceConfig(config, rawTraceSyncToken, {
       standaloneUsageCapture: options.publicGatewayMode === true
     }),
-    providerPlugins: providerPluginsWithCapabilityAliases.map(withoutStaticLocalOauthAuth),
+    providerPlugins: providerPluginsWithCapabilityAliases.map((plugin) => withoutStaticLocalOauthAuth(plugin, providers)),
     providers,
     virtualModelProfiles
   };
@@ -228,20 +229,21 @@ function coreGatewayStaticAuthKeys(
 }
 
 function localAgentAuthProviderHookPluginConfig(providerPlugins: unknown[]): Record<string, unknown> | undefined {
-  if (!providerPlugins.some((plugin) => isLocalAgentOauthProviderPlugin(plugin) || isOpenCodePublicFreeTierPlugin(plugin))) {
+  if (!providerPlugins.some((plugin) => localLoginKind(plugin) || isOpenCodePublicFreeTierPlugin(plugin))) {
     return undefined;
   }
   return {
-    config: { providerPlugins: providerPlugins.filter(isLocalAgentOauthProviderPlugin) },
+    config: { providerPlugins: providerPlugins.filter((plugin) => localLoginKind(plugin)) },
     enabled: true,
     key: localAgentAuthProviderHookPluginKey,
     modulePath: resolveLocalAgentAuthProviderHookEntry()
   };
 }
 
-function withoutStaticLocalOauthAuth(plugin: unknown): unknown {
-  if (!isRecord(plugin) || !isLocalAgentOauthProviderPlugin(plugin)) return plugin;
-  // Static plugins run after module hooks, so only the live hook may set OAuth authentication.
+// Static plugins run after module hooks, so only the live hook may set OAuth authentication. A static login keeps its
+// credential only while every provider its name reaches is at the login's own address; the hook refuses the rest.
+function withoutStaticLocalOauthAuth(plugin: unknown, providers: CoreGatewayProvider[]): unknown {
+  if (!isRecord(plugin) || (!isLocalAgentOauthProviderPlugin(plugin) && !loginReachesAnotherAddress(plugin, providers))) return plugin;
   const { auth: _auth, ...rest } = plugin;
   if (!isRecord(rest.request) || !isRecord(rest.request.headers)) return rest;
   return {
@@ -251,6 +253,15 @@ function withoutStaticLocalOauthAuth(plugin: unknown): unknown {
       headers: Object.fromEntries(Object.entries(rest.request.headers).filter(([key]) => key.toLowerCase() !== "authorization"))
     }
   };
+}
+
+// Matches as the gateway does: a plugin with a provider name reaches the providers of that name, and one without reaches all.
+function loginReachesAnotherAddress(plugin: Record<string, unknown>, providers: CoreGatewayProvider[]): boolean {
+  if (!localLoginKind(plugin)) return false;
+  const name = stringValue(plugin.providerName)?.toLowerCase();
+  return providers
+    .filter((provider) => !name || provider.name.trim().toLowerCase() === name)
+    .some((provider) => localLoginRefusal(plugin, provider.baseurl ?? "") !== undefined);
 }
 
 function withProviderCapabilityPluginAliases(

@@ -128,6 +128,18 @@ test("Claude Code hook refuses a request that carries no login, whatever the plu
   assert.deepEqual(claudeCodeHook().authenticate({ upstreamRequest: claudeCodeHookInput({}).upstreamRequest }), { error: claudeLoginMissingMessage, ok: false });
 });
 
+test("Claude Code hook forwards the caller's login only to the Claude API's own address", () => {
+  for (const url of ["http://127.0.0.1:9/v1/messages", "https://api.anthropic.com.example/v1/messages", "http://api.anthropic.com/v1/messages", "not a url"]) {
+    const input = claudeCodeHookInput({ "x-llmr-caller-authorization": callerLogin });
+    input.upstreamRequest.url = url;
+    const result = claudeCodeHook().authenticate(input);
+
+    assert.equal(result.ok, false, url);
+    assert.match(result.error, /Claude Code login's credential is sent only to its own address/, url);
+    assert.equal(result.error.includes(callerLogin.slice(7)), false, url);
+  }
+});
+
 test("Claude Code hook refuses a carried value that is not a bearer login", () => {
   const result = claudeCodeHook().authenticate(claudeCodeHookInput({ "x-llmr-caller-authorization": "sk-ant-api-key" }));
 
