@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -91,6 +91,29 @@ test("gate runs in the hook input cwd, not CLAUDE_PROJECT_DIR", () => {
   const r = run("gate-commit.mjs", { cwd: dir, tool_name: "Bash", tool_input: { command: "git commit -m x" } }, { LLMR_GATE_COMMANDS: record, CLAUDE_PROJECT_DIR: "/nonexistent" });
   assert.equal(r.status, 0);
   assert.equal(readFileSync(path.join(dir, "ran-here"), "utf8"), dir);
+});
+test("gate runs in the checkout a cd or git -C in the command names, not the session's folder", () => {
+  const session = tempRepo();
+  const target = tempRepo();
+  const record = JSON.stringify([[process.execPath, ["-e", "require('fs').writeFileSync('ran-here', process.cwd())"]]]);
+  for (const [command, ranIn] of [
+    [`cd ${target} && git commit -m x`, target],
+    [`git -C ${target} commit -m x`, target],
+    [`cd '${path.dirname(target)}' && git -C "${path.basename(target)}" commit -m x`, target],
+    ["cd $NOT_SET_HERE && git commit -m x", session]
+  ]) {
+    const r = run("gate-commit.mjs", { cwd: session, tool_name: "Bash", tool_input: { command } }, { LLMR_GATE_COMMANDS: record });
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    assert.equal(readFileSync(path.join(ranIn, "ran-here"), "utf8"), ranIn, command);
+    rmSync(path.join(ranIn, "ran-here"));
+  }
+});
+test("gate keeps a failing check's last stdout lines after its stderr, where a test runner names the failing test", () => {
+  // The name is built at run time because the block message also quotes the check's command line.
+  const check = "console.log('not ok 1 - ' + ['the', 'failing', 'test'].join(' ')); for (let i = 0; i < 40; i++) console.log('stdout ' + i); for (let i = 0; i < 25; i++) console.error('stderr ' + i); process.exit(1)";
+  const r = run("gate-commit.mjs", { cwd: tempRepo(), tool_name: "Bash", tool_input: { command: "git commit -m x" } }, { LLMR_GATE_COMMANDS: JSON.stringify([[process.execPath, ["-e", check]]]) });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /the failing test/);
 });
 
 test("gate default checks are typecheck, lint and the architecture tests", () => {
