@@ -288,7 +288,7 @@ async function analyzeVision(args: Record<string, unknown>): Promise<string> {
     let response: Response | undefined;
     let usageScheduled = false;
     try {
-      response = await fetch(resolveChatCompletionsUrl(baseUrl), {
+      response = await fetchSameOriginOnly(fetch, resolveChatCompletionsUrl(baseUrl), {
         body: JSON.stringify({ model, messages }),
         headers: {
           ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
@@ -328,6 +328,8 @@ async function analyzeVision(args: Record<string, unknown>): Promise<string> {
         model,
         ...(response ? { statusCode: response.status } : {})
       });
+      // Every model goes to the same address, so a refused redirect is not tried again.
+      if (error instanceof RedirectNotFollowedError) break;
       if (index < attempts.length - 1) {
         await wait(visionRetryDelayMs(response, failures.length - 1));
         continue;

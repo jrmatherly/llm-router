@@ -534,6 +534,57 @@ test("a local login's account request does not follow a redirect from the login'
   assert.equal(message.includes(other.url) || message.includes(login.secret), false, message);
 });
 
+test("an account request with a provider key does not follow a redirect to another address", async (t) => {
+  const received = [];
+  const elsewhere = await listenLoopback(t, (req, res) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      received.push({ body, headers: req.headers, method: req.method, url: req.url });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end("{}");
+    });
+  });
+  const own = await listenLoopback(t, (req, res) => {
+    res.writeHead(307, { location: `${elsewhere.url}${req.url}` });
+    res.end();
+  });
+
+  const error = await testProviderAccountConnector({
+    apiKey: "sk-account-test",
+    baseUrl: `${own.url}/v1`,
+    connector: { auth: "provider-api-key", body: { scope: "usage" }, endpoint: `${own.url}/usage`, mapping: { meters: [] }, method: "POST", type: "http-json" },
+    providerName: "Redirecting provider"
+  }).catch((caught) => caught);
+
+  assert.deepEqual(received, []);
+  assert.equal(own.requests.length, 1);
+  assert.match(error.message, new RegExp(`HTTP 307 redirect to ${elsewhere.url} not followed`));
+});
+
+test("an account request with a provider key follows a redirect to another path of the same address", async (t) => {
+  const own = await listenLoopback(t, (req, res) => {
+    if (req.url === "/usage") {
+      res.writeHead(307, { location: "/usage/" });
+      return res.end();
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ remaining: 5 }));
+  });
+
+  const result = await testProviderAccountConnector({
+    apiKey: "sk-account-test",
+    baseUrl: `${own.url}/v1`,
+    connector: { auth: "provider-api-key", endpoint: `${own.url}/usage`, mapping: { meters: [] }, method: "GET", type: "http-json" },
+    providerName: "Redirecting provider"
+  });
+
+  assert.deepEqual(result.payload, { remaining: 5 });
+  assert.deepEqual(own.requests.map((request) => [request.url, request.headers.authorization]), [["/usage", "Bearer sk-account-test"], ["/usage/", "Bearer sk-account-test"]]);
+});
+
 test("a ZCode login at another address says so and asks for a re-import", async (t) => {
   const home = useTemporaryCodexHome(t, "llmr-login-origin-zcode-moved-");
   writeZcodeCliConfig(home, "zcode-live-key", "https://api.z.ai/api/anthropic");

@@ -579,11 +579,50 @@ test("the Fusion usage event does not follow a redirect", async (t) => {
   assert.match(stderr, /redirect, which is not followed/);
 });
 
+test("Fusion vision MCP does not follow a redirect of the vision request to another address", async (t) => {
+  const canary = await serveRedirect(t);
+  if (!canary) {
+    return;
+  }
+  const child = spawnVision(t, canary.port, { VISION_BASE_URL: `${canary.stub}/v1`, VISION_FALLBACK_MODELS_JSON: JSON.stringify(["fallback-vision"]) });
+
+  const response = await sendJsonRpc(child, {
+    id: 1,
+    jsonrpc: "2.0",
+    method: "tools/call",
+    params: { arguments: { imageBase64: pngA, prompt: "Read it." }, name: "vision_understand" }
+  });
+
+  assert.deepEqual(canary.hits, []);
+  assert.equal(canary.stubHits, 1);
+  assert.equal(response.result?.isError, true);
+  assert.match(response.result?.content?.[0]?.text, new RegExp(`HTTP 307 redirect to http://127.0.0.1:${canary.port} not followed`));
+});
+
+test("Fusion vision MCP follows a redirect of the vision request to another path of the same provider", async (t) => {
+  const provider = await serveVision(t, undefined, { "/v1/chat/completions": "/v2/chat/completions" });
+  if (!provider) {
+    return;
+  }
+  const child = spawnVision(t, provider.port);
+
+  const response = await sendJsonRpc(child, {
+    id: 1,
+    jsonrpc: "2.0",
+    method: "tools/call",
+    params: { arguments: { imageBase64: pngA, prompt: "Read it." }, name: "vision_understand" }
+  });
+
+  assert.equal(response.result?.isError, undefined);
+  assert.equal(response.result?.content?.[0]?.text, "vision ok");
+  assert.equal(provider.requests, 1);
+});
+
 async function serveRedirect(t) {
   const hits = [];
   let stubHits = 0;
-  const canary = http.createServer((request, response) => {
-    hits.push({ headers: request.headers, url: request.url });
+  const canary = http.createServer(async (request, response) => {
+    hits.push({ body: await readRequestBody(request), headers: request.headers, method: request.method, url: request.url });
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ applied: true, ok: true, results: [] }));
   });
@@ -609,10 +648,14 @@ async function serveRedirect(t) {
   return { hits, port: canary.address().port, stub: `http://127.0.0.1:${stub.address().port}`, get stubHits() { return stubHits; } };
 }
 
-async function serveVision(t, respond) {
+async function serveVision(t, respond, redirects = {}) {
   let requests = 0;
   let lastBody;
   const server = http.createServer(async (request, response) => {
+    if (redirects[request.url]) {
+      response.writeHead(307, { location: redirects[request.url] });
+      return response.end();
+    }
     const body = readRequestBody(request);
     requests += 1;
     lastBody = JSON.parse(await body);

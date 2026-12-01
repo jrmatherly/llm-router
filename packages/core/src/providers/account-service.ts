@@ -21,6 +21,7 @@ import { localLoginKind, localLoginRedirectRefusal, localLoginRefusal, urlOrigin
 import { pluginService } from "@llmr/core/plugins/service";
 import { getUsageTotalsSince } from "@llmr/core/usage/store";
 import { findProviderPresetByBaseUrl, providerEndpointCanReceiveProviderApiKey } from "@llmr/core/providers/presets/index";
+import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import { normalizeProviderBaseUrl, providerUrlWithDefaultScheme } from "@llmr/core/providers/url";
 import { fetchProviderAccountWebContentJson } from "@llmr/core/providers/account-webcontent";
@@ -1883,12 +1884,10 @@ async function fetchJson(
     requestHeaders["content-type"] = requestHeaders["content-type"] ?? "application/json";
   }
 
-  const response = await fetchWithSystemProxy(endpoint, {
-    body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
-    headers: requestHeaders,
-    method,
-    ...(localLogin ? { redirect: "manual" as const } : {})
-  });
+  const init: RequestInit = { body: method === "POST" ? JSON.stringify(body ?? {}) : undefined, headers: requestHeaders, method };
+  const response = localLogin
+    ? await fetchWithSystemProxy(endpoint, { ...init, redirect: "manual" })
+    : await fetchSameOriginOnly(fetchWithSystemProxy, endpoint, init);
   if (localLogin && response.status >= 300 && response.status < 400) {
     await response.body?.cancel();
     throw new Error(localLoginRedirectRefusal(response.status));

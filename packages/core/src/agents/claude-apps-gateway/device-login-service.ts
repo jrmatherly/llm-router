@@ -19,6 +19,7 @@ import {
   type ClaudeAppsGatewayAdminSession,
   type ClaudeAppsGatewaySession
 } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { RedirectNotFollowedError } from "@llmr/core/proxy/redirect-guard";
 
 const deviceCodeGrant = "urn:ietf:params:oauth:grant-type:device_code";
 const defaultWaitTimeoutMs = 20_000;
@@ -170,6 +171,8 @@ async function pollToken(login: PendingLogin): Promise<PollOutcome> {
     headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
     method: "POST"
   }, "token request").catch((error: unknown) => {
+    // A redirect that is refused will be refused on every poll, so it ends the sign-in with its message.
+    if (error instanceof RedirectNotFollowedError) throw error;
     login.lastTransientError = error instanceof Error ? error.message : String(error);
     return undefined;
   });

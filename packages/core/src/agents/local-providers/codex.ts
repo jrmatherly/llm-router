@@ -17,7 +17,7 @@ import type {
 import { CONFIGDIR } from "@llmr/core/config/constants";
 import { writeFileAtomic } from "@llmr/core/profiles/backup-files";
 import { normalizeProviderBaseUrl } from "@llmr/core/providers/url";
-import { fetchWithoutRedirect } from "@llmr/core/proxy/redirect-guard";
+import { fetchSameOriginOnly, fetchWithoutRedirect } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import { resolveRuntimeAppPath } from "@llmr/core/runtime/app-paths";
 import {
@@ -977,7 +977,7 @@ async function fetchCodexModelCatalog(): Promise<LocalAgentModelCatalog> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), codexProbeTimeoutMs);
   try {
-    const response = await fetchWithSystemProxy(`${codexDefaultBaseUrl}/models`, {
+    const response = await fetchSameOriginOnly(fetchWithSystemProxy, `${codexDefaultBaseUrl}/models`, {
       headers: {
         accept: "application/json",
         authorization: `Bearer ${auth.accessToken}`,
