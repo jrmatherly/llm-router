@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } 
 import path from "node:path";
 import { isLoopbackUrl, isRecord, parseJsonRecord, readJsonRecord, readString } from "@llmr/core/agents/local-providers/shared";
 import { CONFIGDIR } from "@llmr/core/config/constants";
+import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 
 const gatewayRequestTimeoutMs = 30_000;
@@ -231,11 +232,10 @@ export async function gatewayRequest(
 ): Promise<{ payload: Record<string, unknown> | undefined; response: Response; text: string }> {
   const timeoutMs = options.timeoutMs ?? gatewayRequestTimeoutMs;
   try {
-    const response = await fetchWithSystemProxy(url, {
-      ...init,
-      ...(options.redirect ? { redirect: options.redirect } : {}),
-      signal: AbortSignal.timeout(timeoutMs)
-    });
+    const timedInit = { ...init, signal: AbortSignal.timeout(timeoutMs) };
+    const response = options.redirect
+      ? await fetchWithSystemProxy(url, { ...timedInit, redirect: options.redirect })
+      : await fetchSameOriginOnly(fetchWithSystemProxy, url, timedInit);
     const text = options.maxBytes === undefined ? await response.text() : await readCappedText(response, options.maxBytes);
     return { payload: parseJsonRecord(text), response, text };
   } catch (error) {

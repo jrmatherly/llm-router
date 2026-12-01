@@ -178,6 +178,47 @@ test("cancel drops a pending login", async (t) => {
   assert.equal((await waitClaudeAppsGatewayLogin({ sessionId: start.sessionId })).status, "canceled");
 });
 
+test("a sign-in does not follow a redirect to another address", async (t) => {
+  const elsewhere = await canary(t);
+  const configDir = tempConfigDir(t);
+  const discovery = await fakeGateway(t, { redirectTo: { "/.well-known/oauth-authorization-server": elsewhere.url } });
+  const device = await fakeGateway(t, { redirectTo: { "/oauth/device_authorization": elsewhere.url } });
+  const token = await fakeGateway(t, {
+    redirectTo: { "/oauth/token": elsewhere.url },
+    token: () => [200, { access_token: "tok", expires_in: 3600, refresh_token: "ref", token_type: "Bearer" }]
+  });
+
+  const discoveryError = await startClaudeAppsGatewayLogin({ gatewayUrl: discovery.url }, { configDir }).catch((error) => error);
+  const deviceError = await startClaudeAppsGatewayLogin({ gatewayUrl: device.url }, { configDir }).catch((error) => error);
+  const start = await startClaudeAppsGatewayLogin({ gatewayUrl: token.url }, { configDir });
+  t.after(() => cancelClaudeAppsGatewayLogin({ sessionId: start.sessionId }));
+  const wait = await waitClaudeAppsGatewayLogin({ sessionId: start.sessionId, timeoutMs: 300 }).catch((error) => error);
+
+  assert.deepEqual(elsewhere.received, []);
+  const refused = new RegExp(`HTTP 307 redirect to ${elsewhere.url} not followed`);
+  assert.match(discoveryError.message, refused);
+  assert.match(deviceError.message, refused);
+  assert.equal(wait.status, "pending");
+  assert.equal(existsSync(claudeAppsGatewaySessionFile(token.url, configDir)), false);
+});
+
+async function canary(t) {
+  const received = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      received.push({ body, headers: request.headers, method: request.method, url: request.url });
+      json(response, 200, {});
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { received, url: `http://127.0.0.1:${server.address().port}` };
+}
+
 function tempConfigDir(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-cag-login-"));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
@@ -195,6 +236,10 @@ async function fakeGateway(t, options = {}) {
     request.on("end", () => {
       requests.push({ body, url: request.url });
       const url = `http://127.0.0.1:${server.address().port}`;
+      if (options.redirectTo?.[request.url]) {
+        response.writeHead(307, { location: `${options.redirectTo[request.url]}${request.url}` });
+        return response.end();
+      }
       if (request.url === "/.well-known/oauth-authorization-server") {
         const endpoint = options.discoveryEndpoint ?? url;
         return json(response, 200, {

@@ -236,6 +236,54 @@ test("a gateway request stops reading at the cap it was given", async (t) => {
   assert.ok(text.length >= 1024 && text.length <= 4096, `read ${text.length} characters`);
 });
 
+test("a token refresh and a model list do not follow a redirect to another address", async (t) => {
+  const elsewhere = await canary(t);
+  const gateway = await fakeGateway(t, async (request, response) => {
+    response.writeHead(307, { location: `${elsewhere.url}${request.url}` });
+    response.end();
+  });
+  const stored = session(tempConfigDir(t), gateway.url, { accessToken: "tok", expiresAt: 1, refreshToken: "old" });
+
+  const refreshError = await refreshClaudeAppsGatewaySession(stored).catch((error) => error);
+  const modelsError = await fetchClaudeAppsGatewayModels(stored).catch((error) => error);
+
+  assert.deepEqual(elsewhere.received, []);
+  assert.match(refreshError.message, new RegExp(`HTTP 307 redirect to ${elsewhere.url} not followed`));
+  assert.match(modelsError.message, new RegExp(`HTTP 307 redirect to ${elsewhere.url} not followed`));
+});
+
+test("a model list follows a redirect to another path of the same gateway", async (t) => {
+  const gateway = await fakeGateway(t, async (request, response) => {
+    if (request.url === "/v1/models") {
+      response.writeHead(307, { location: "/v1/models/" });
+      return response.end();
+    }
+    assert.equal(request.headers.authorization, "Bearer tok");
+    json(response, 200, { data: [{ id: "claude-sonnet-4-6" }] });
+  });
+
+  const result = await fetchClaudeAppsGatewayModels(session(tempConfigDir(t), gateway.url));
+  assert.deepEqual(result.models, ["claude-sonnet-4-6"]);
+  assert.deepEqual(gateway.requests.map((request) => request.url), ["/v1/models", "/v1/models/"]);
+});
+
+async function canary(t) {
+  const received = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      received.push({ body, headers: request.headers, method: request.method, url: request.url });
+      json(response, 200, {});
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { received, url: `http://127.0.0.1:${server.address().port}` };
+}
+
 async function openSocketGateway(t, handler) {
   const sockets = new Set();
   const server = createServer(handler);
