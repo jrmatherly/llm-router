@@ -2144,7 +2144,7 @@ test("RequestLogStore bounded heap regression", {
   delete workerEnv.NODE_TEST_CONTEXT;
   const { stderr, stdout } = await execFileAsync(
     process.execPath,
-    ["--max-old-space-size=64", "--test", __filename],
+    ["--max-old-space-size=64", "--test", "--test-name-pattern=^RequestLogStore streams more body text than the bounded worker heap$", __filename],
     {
       encoding: "utf8",
       env: workerEnv,
