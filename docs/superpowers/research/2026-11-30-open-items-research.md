@@ -321,7 +321,7 @@ The code's six catalog steps are in `pricing-service.ts` lines 309 to 430 (read,
 Each is still true at `main` `12513312` (run or read, agent). The order of risk changed, two items are worse than recorded and one new path was found. The details are outside this repository, as F-GATEWAY-73 says. In neutral words:
 
 - **The release workflow's guard (alert 1):** one line and a pin in `workflow-permissions.test.mjs`. The last four Release runs are `push` events of this repository, so the guard passes them (run, lead). First in order.
-- **The redirect fix in the gateway fork:** two lines, a fork release, then LLM Router's listener is deleted. With `redirect: "manual"` nothing was sent on (run, agent and lead, three undici versions).
+- **The fork fix:** two lines, a fork release, then LLM Router's matching code is deleted (run, agent and lead, three undici versions).
 - **One hardening PR in LLM Router:** about 70 lines and six tests, alerts 2, 17 and 43 among them.
 - **The match between a login and its provider:** over 100 lines and a migration, so it needs its own plan, audited first.
 
@@ -333,4 +333,87 @@ Each is still true at `main` `12513312` (run or read, agent). The order of risk 
 - **Seven of the ten unbuilt groups cost no red run in ten days.** Section 6 ranked by theme and row count.
 - **Recommended, in order:** F-TEST-94 and F-TEST-96 with F-TEST-103's one line; an investigation of F-TEST-102; then group 4, the commit gate's root and output order. Leave groups 5 to 9 and 11, build 10 with the next native dependency, and group 12 waits on the owner's choice of a DOM library or e2e.
 - **Proposed to close with no fix:** F-TEST-17, 21, 23, 53, 54, 72, 77, 82 and 93. None failed in the window (run) and none guards something a user meets (inferred). Not approved.
+
+## 10. The fourth round, 2026-12-01 UTC
+
+The owner had a decision sheet of eleven items and wanted each recommendation tested by a prototype. Six agents on other models each took a group of items at `main` `b1804e82`, were told to prove section 9 wrong or improve it, and proved each fix with a prototype saved as a patch. Every product run used a temporary home and loopback only. Nothing was pushed and no setting changed during the research. The lead then confirmed that each patch applies to `main` and reran the claims marked "lead". The owner answered the sheet the same day, and the lead's decisions on what he deferred are recorded per item. The plan built from this section is [`../plans/2026-12-01-decision-sheet-program.md`](../plans/2026-12-01-decision-sheet-program.md). The agents' notes, patches and probes are outside this repository.
+
+The plan was then audited by three reviewers on other models, two of which built parts of it from its text. Where an auditor's run corrects or adds to a figure below, the line says "auditor".
+
+### 10.1 F-TEST-100: the 48 alerts are 42 dismissals and six code changes
+
+- **The owner asked whether environment variables or secrets would close them. No (run and read, agent).** None of the 48 is a secret written in the code: no hard-coded-credential rule is among the 15 rules. Secret scanning is on with push protection and has no alert in any state (run, agent and lead).
+- **The ten "password hash" alerts (read, agent, each line and its callers).** Each hashes a config, a path, a provider's name or a key with SHA-256 to make a fingerprint, a cache key or a revision string. None stores a password to check a login against. Only a password-hashing algorithm clears the query, and an HMAC would not.
+- **What changed from section 9.4.** Two alerts move from "dismiss" to "better code anyway": 34, where one of two string tests is dead, and 40. (run, agent) An id's characters were drawn with a modulo, which favours the first eight characters by 1.248 over 200,000 ids. `randomInt` gives 0.999. So six close by code (1, 2, 17, 34, 40, 43) and 42 are dismissed, where section 9.4 had four and 44. The lead read both code spots.
+- **The owner's word:** "if this is what is recommended, then proceed accordingly". **Done (lead):** 42 dismissals, each answered `dismissed`, ten as used in tests and 32 as false positives with a reason each. Six are open and close by code in the plan.
+- **The ruleset rule "Require code scanning results" (read, agent, docs.github.com, 2026-12-01).** It blocks a merge when a required tool finds an alert at or above a chosen severity. Whether a user-owned repository may have the rule, and whether it counts alerts already on `main`, is stated on no page read. It would have blocked none of the last twenty PRs (run, agent: PRs 232 to 238 each have 0 results on their own ref). Recommended and accepted as a gate for the owner: add it at "High or higher" once the count is zero, and prove it on one throwaway PR.
+- **Not verified:** CodeQL was not run. That 34 and 40 close is inferred from the query sources. Windows for alerts 14 to 16.
+
+### 10.2 The release workflow's guard (alert 1)
+
+- **Two ways close it (read, agent, CodeQL's query source).** One condition in the job's `if:`, or a redesign in which the Release workflow calls the Docker workflow. The agent built the redesign and recommended it: the architecture suite went from 234 to 235 passing with two existing rules given exceptions (run, agent).
+- **Decided (lead):** the one condition and a pin. The redesign turns a Docker failure into a red Release run after the release is published and cannot be changed, needs those two exceptions, and changes the documented release process. It is recorded as an option not taken.
+- **Not verified:** CodeQL on either. The condition against a real run. (run, auditor) The architecture suite passes 235 of 235 with the condition and its pin.
+
+### 10.3 The hardening items, the gateway fork and redirects
+
+The details are outside this repository, as F-GATEWAY-73 says. In neutral words:
+
+- **Each hardening item was run against the real function and each fix has a test that fails first (run, agent).** With all seven applied the core suite was 2,846 passed and none failed, the architecture suite 234 of 234, typecheck and lint clean. Two more places of the same kind were read and not fixed by the prototype, and the plan adds them. (run, auditor) With those two built from the plan and the gateway entry set, the core suite was 2,951 tests, 2,935 passed, none failed and 16 skipped, so 2,846 is not the count a builder should expect. The auditor found two more callers of the same kind, which the plan now holds and no one has built.
+- **Three things the third round left unconfirmed are confirmed by a run (agent).** Two are fixed in the hardening PR and one by the fork release.
+- **The fork (run, agent, a clone of `v1.0.22-llmr.5`).** The prototype handles the case itself and answers with an error that names the address. Nine new tests, eight of which fail without the change. The fork's suite with both changes: 1,058 passed, 7 skipped. The lead reran the two new test files: 32 of 32. (run, auditor) The same figures on a second clone.
+- **None of eight vendors' error pages describes behaviour the change would break (read, agent, 2026-12-01).** Not read: Azure OpenAI, Vertex, GitHub Copilot, LM Studio. Not run: a live call to any preset host.
+- **LLM Router's own requests need a matching change (run, agent).** That is a change in LLM Router and not in the fork. The plan adds it to the hardening PR. The research did not prototype it. (run, auditor) Built from the plan's text, its tests pass and each fails with its fix undone.
+- **Decided (owner and lead):** the hardening PR, then the fork release `llmr.6` behind four gates, one for each push and one for the merge, then one PR that moves LLM Router to it.
+
+### 10.4 F-LOGS-28: the reason for an Anthropic-shaped error
+
+- **The table (run, agent, the real `llmr.5` gateway with LLM Router's formatter).** Sixteen error bodies as each provider documents them: 13 right, 3 wrong. The three are Anthropic's JSON body, the same with `error.details`, and Anthropic's SSE error frame, each of which read `error`.
+- **The fix (run, agent).** A record with no message of its own reads its nested `error` object first, one level only, in the fork's formatter and in LLM Router's. Net six lines added and five removed in each. With both, 0 of 16 are wrong.
+- **The two must land together (run, agent, both orders).** New gateway with the old LLM Router formatter writes the reason twice, the second wrong. Old gateway with the new formatter does the same the other way round. So the fork release comes first and one LLM Router PR moves the pin and its formatter.
+- **A shared fixture file is not practical (run, agent):** the gateway package exports only two entries and its build is bundled, so LLM Router cannot import the fork's formatter. A six-body table through the real installed gateway, in both layouts, catches drift instead.
+- **The owner's word:** it "should also be properly researched and investigated and added into our plan". Done.
+- **Not verified:** the pin move itself, since `llmr.6` does not exist. (run, agent) The suite ran against the clone: 2,929 tests, 2,913 passed, 0 failed, 16 skipped. (run, auditor) The move holds against a build of the fork with its patch, and its wire table fails against `llmr.5` in both layouts, so the PR is not split.
+
+### 10.5 F-TEST-102 is a fault of the product, and F-GATEWAY-72 must share its clock
+
+- **The cause (run, agent).** A request answered just before a stop is written by the gateway child after the stop message arrives: 100 of 100 probe runs wrote trace files after it. The child gives its close 2,000 ms and exits. A bundle with no manifest is then moved to the dead letters after 60 seconds, silently, and in the single layout its Logs row and usage event are lost for good.
+- **The CI evidence (read, agent and lead).** The failed job of run 46335128675 printed "The stop ran out of its 2000 ms" inside the failing test.
+- **Reproduction (run, agent).** No loss in 100 runs unloaded or 100 under heavy load on this Mac, where the stop took 257 ms at worst. With each spool write delayed 250 ms, 5 of 5 runs listed 2 of 3 rows, as in CI. With the fix, 3 of 3 rows were listed.
+- **The fix.** The child's grace becomes 10,000 ms and the host's kill 10,500. A stop with nothing open still ends in milliseconds (run, median 7 ms). Two log lines name the bundles that were cut.
+- **F-GATEWAY-72 (run, agent, stand-in processes).** Section 9.2's result was reproduced. The 34-line patch waits until the pid is gone or the port refuses, then kills: a silent holder was killed at about 2.6 seconds and the port bound, a draining runtime was never killed in 5 of 5, and a runtime stuck before the start is named in an error. The fast path went from 22 ms to about 120 ms, one poll.
+- **The two prototypes conflict (read, lead).** The second waits 2,500 ms, which is now inside the first's grace. **Decided (lead, on the owner's deferral):** the patch and not the stated limit, with one shared constant, and both host paths use one budget derived from it. The research did not run that combination. (run, auditor) Built from the plan's text, it passes: the wire file 32 of 32, a runtime that drains for three seconds is killed by neither path, and a silent holder is killed after 10.5 seconds and the port then binds. The auditor's first build showed that the plan's drain test passed with any budget, and the test was corrected.
+- **Not verified:** the 10 second value on the Intel Mac runner. The real gateway child in the F-GATEWAY-72 runs. Windows. A fork change that writes the manifest first would remove the clock and is a new register row.
+
+### 10.6 The other test rows
+
+- **F-TEST-96 (run, agent).** The upstream stream's timers start when the stream is built and the publisher's only when the meter starts. With more than 75 ms between the two the close fires first: a planted wait of 0 or 60 ms passed 5 of 5, and 80, 100 or 150 ms failed 5 of 5. The fixed test closes the stream when it sees the snapshot: 100 of 100.
+- **F-TEST-94 (run, agent).** The child runs every test of its file, so its time is the file's. A planted 50 second sibling failed the test at 45.0 seconds, and the fixed one passed in 1.6.
+- **F-TEST-103 (run, agent).** The CI message was reproduced with a backend that takes 2.5 seconds to exit. With the slow-start limits it passes with a 5 second backend.
+- **The commit gate (run, agent).** `cd <worktree> && git commit` and `git -C <worktree> commit` both ran the checks in the session's folder, and a failing test's name was not in the 20 lines kept. The gate fired on the agent's own Bash call, which answers F-TEST-66's question: the hook does run for a subagent.
+- **Nine rows.** Close: F-TEST-17 (the fallback reads headers the sanitizer has already stripped, so the two cases cannot differ), F-TEST-21 (a price update that arrives first is parked and applied when its row lands), F-TEST-53 (a test needs a hook the code does not have), F-TEST-77 (`gh run view --log-failed` returned the full log), F-TEST-82 (in both orderings the result is the suite's own exit), F-TEST-93 (the keys come only from `randomBytes`). Fold F-TEST-23 into F-TEST-10 and F-TEST-72 into F-TEST-69. Keep F-TEST-54: 40 of 40 passed under load and its cause is a candidate only. All read, apart from F-TEST-54's run. **Decided (lead):** as listed.
+
+### 10.7 F-DOCS-8: one helper and a streamed file
+
+- **The helper (run, agent, better-sqlite3 13.2.0, SQLite 3.54.1).** `VACUUM INTO` from a read-only connection in a worker thread. A 1,000 MB database with a writer every 5 ms took 1.7 to 2.8 seconds with the main loop paused 79 ms at most, peak memory about 130 MB, and the snapshot opened alone with every row.
+- **The size limit, measured across five options (run, agent).** Kept in memory, the export still stops near 384 MiB, now with an error. Written as a stream, the 1,000 MB database exported in 6.1 seconds at about 200 MB of memory with a 34 ms pause, and a Python reader loaded the 1.33 GB file and found every row. The format does not change.
+- **Failures (run, agent).** A missing database is skipped. A corrupt one, one locked for more than five seconds and a full temp disk each fail the export with the database's message and leave no partial file.
+- **Found beside it (read, agent).** Request and response bodies over 160 KB live in files beside the request-log database and are not exported, so the docs sentence that tells a user to keep logs by export was partly wrong. The web export writes its file on the server host, and the Settings page's guard for the web shell never fires.
+- **Decided (lead, on the owner's deferral):** the helper with the stream, one PR. The docs sentence is corrected now, and the two other findings are new register rows.
+- **Not verified:** the worker in a packaged app. The usage store's fallback path under a forced failure.
+
+### 10.8 F-DOCS-9
+
+The corrected text was run against the real `resolveRequestPrice` with catalog payloads rebuilt from `packages/core/models.json` and a stubbed fetch: nine cases, each priced by the step the text names (run, agent). The rebuilt payloads lack one field, so the maker step by canonical id is read from the code and covered by the existing tests. The text is section 9.3's, unchanged. **Decided (owner):** the corrected text.
+
+### 10.9 The match between a login and its provider
+
+The details are outside this repository. In neutral words:
+
+- **Three designs were compared and one was built (run, agent).** A: an opaque id that import writes on the provider and on each of the login's plugins, with the login's kind stored beside it. B: the plugins live inside the provider's record. C: nothing stored, the plugins built at compile time from the login's files. A was prototyped: 20 source files, 127 lines added and 261 removed, one new module, 11 new tests of which 6 fail on today's code.
+- **What it showed (run, agent, a ZCode login with a fake key, compile level).** Each open case of section 9.5 is closed. An honest import, rename, remove and import again work. A config from 9.3.1 is bound at load, and 9.3.1 still reads a config the new version saved.
+- **Every input an outside party can set was traced to where it ends (run and read, agent).** The result is in the private companion.
+- **The owner's word:** "A". On the stricter migration and the "import again" line: "I defer to you". **Decided (lead):** both yes. Neither is in the prototype.
+- **Not verified:** any real login, and any request on the wire. The interface in a window. The migration on a real database. On the prototype 120 existing tests fail, in 23 files that build a login by hand (run, agent, without the gateway entry). (run, auditor) With the gateway entry set the count is 121 core and 28 UI failures in 24 files, and 123 core with the stricter migration built. Four of them change their assertion and are not fixtures. That each of the others is a fixture is inferred from spot checks, and the plan's last task shows it.
+- **After the audit (run, auditor; read, fix round).** The stricter migration and the "import again" line were built from the plan's text and pass. The auditor asked whether the stricter rule leaves an honest login unbound. Each importer was read: every one writes, for a new provider, an address its login owns, so an imported login is bound at the first load at which its files can be read. A login whose provider address was changed by hand stays unbound and shows the "import again" line.
 

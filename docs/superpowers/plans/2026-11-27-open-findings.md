@@ -18,9 +18,6 @@ Read on 2026-12-01 UTC against this register, the Apps gateway spec and every me
 |---|---|---|
 | F-GATEWAY-58 | 2026-11-30: yes, on his deferral to the recommendation, and the harness run settled the wording | The small page and docs PR, not built |
 | Apps gateway phase 3 | The spec is accepted and D-6 says no question in it is open, 2026-11-24. Phases 1 and 2 each ran on a go-ahead | A go-ahead to write phase 3's plan. There is no pick between options |
-| The match between a login and its provider | 2026-12-01 UTC, after the fourth research round's design: "A", an opaque id that import writes on the provider and on the login's plugin, so names take no part in the match. On the two points he deferred ("I defer to you"), the lead's choice: an old config's login binds only to a provider whose address the login owns, and an unbound login says "import again" in the interface | Its plan, written and audited, then the build. The design and its prototype are outside this repository |
-| F-DOCS-8, the data export | 2026-12-01 UTC, on his deferral ("I defer to your researched, identified, validated and confirmed findings and recommendations"), the lead's choice from the fourth round's measurements: one snapshot helper on `VACUUM INTO`, and the JSON written as a stream so no size limit is left but the disk. The format does not change. The docs sentence about keeping logs is corrected to say large request bodies are not in the export, and including them is a new row for later | Its task in the plan, then the build |
-| F-GATEWAY-72 | 2026-12-01 UTC, on the same deferral: the 34-line patch, not the stated limit. It waits until the pid is gone or the port refuses, kills a silent holder, never killed a draining runtime in 5 of 5 runs, and names the process in the error when a runtime does not answer | Its task in the plan, then the build |
 
 **Decided, and parked until there is something to run it on. Not a question.**
 
@@ -28,15 +25,19 @@ Read on 2026-12-01 UTC against this register, the Apps gateway spec and every me
 |---|---|---|
 | GATE C-3 (F-PRICE-12, F-PRICE-33) | 2026-11-28: a count first, on a machine with real traffic. 2026-11-30 UTC: "Run C-3 count", which he stopped before the query ran. 2026-12-01 UTC: "we do not have any usage at this time" | Nothing to ask. No machine has traffic to count: his databases were last written 2026-10-28. The rows stay a stated limit, and the count is run when real usage exists, with the corrected query in section 8.1 of [`../research/2026-11-30-open-items-research.md`](../research/2026-11-30-open-items-research.md) |
 
-**Not decided. Each has a recommendation from three research rounds, the last on 2026-12-01 UTC (section 9 of the research note). Put to him as one decision sheet that day.**
+**In the plan [`2026-12-01-decision-sheet-program.md`](2026-12-01-decision-sheet-program.md), written and audited on 2026-12-01 UTC, not built and not approved. What is left with him is one answer: whether the plan captures what he wants, and how it is run.** After that each PR needs his word to merge, and the plan's table "The owner's gates" lists the six other points that need his word: four for the gateway fork's release, one for a repository setting, one for the next release.
 
-| Item | Recommendation | Asked |
+| Item | Where in the plan | His word so far |
 |---|---|---|
-| The release workflow's guard (alert 1) | One line and a pin, its own small PR, first | 2026-12-01 UTC |
-| The redirect fix in the gateway fork, then LLM Router's listener removed | Two lines in the fork, released as `llmr.6`, then a pin move. The push and the tag need his word | 2026-12-01 UTC |
-| One hardening PR for the low findings | About 70 lines and six tests | 2026-12-01 UTC |
-| F-DOCS-9 | The corrected docs text | 2026-12-01 UTC |
-| The test rows | Build F-TEST-94 and F-TEST-96 with F-TEST-103, look into F-TEST-102, then the commit gate's root and output order. Close nine rows with no fix. Leave the rest | 2026-12-01 UTC |
+| The release workflow's condition (alert 1) | PR 1 | With the decision sheet. The lead chose the one-line condition over a redesign, recorded there |
+| F-TEST-94, F-TEST-96, F-TEST-103 and the commit gate | PR 2 | With the decision sheet |
+| F-DOCS-9, the export's docs sentence, six rows to close, two to fold, six to add | PR 3 | With the decision sheet |
+| F-TEST-102, which is a fault of the product, and F-GATEWAY-72 | PR 4, one shared stop budget | "I defer to your researched, identified, validated and confirmed findings and recommendations" |
+| F-DOCS-8, the data export | PR 5 | The same deferral |
+| The low findings of F-GATEWAY-73, and alerts 2, 17, 34, 40 and 43 | PR 6 | With the decision sheet |
+| The gateway fork's release `llmr.6`, with F-LOGS-28 | PR 7 | "this should also be properly researched and investigated and added into our plan". Every push and tag on the fork still needs his word |
+| LLM Router's move to `llmr.6` | PR 8, one PR, never split | With the decision sheet |
+| The match between a login and its provider | PR 9 | "A", and a deferral on two points |
 
 ## The owner's answers, 2026-11-27
 
@@ -201,6 +202,7 @@ The tables below are the proposal as first written. These answers came the same 
   - **A third research round, 2026-12-01 UTC, on the owner's word, after every message of his since 2026-11-28 was searched and none answered the open items.** Section 9 of [`../research/2026-11-30-open-items-research.md`](../research/2026-11-30-open-items-research.md). Four agents tried to prove each earlier recommendation wrong and the lead reran the top claim of each. Nothing was built and no alert dismissed. Changed: F-DOCS-8's fix (`db.backup()` never finishes beside another connection's writer), F-GATEWAY-72's (the six-line fix cuts a draining runtime's trace writes), F-DOCS-9's text, and F-TEST-100's count to dismiss, 44. F-GATEWAY-73's open items stand, with details outside this repository. F-TEST-102 and F-TEST-103 are new, two failing tests no row named. `test` rises by two, to 59, and the total to 253. In the same hours PR D3 was built as PR 237, on his answer to GATE G-3, and GATE C-3 was parked on his word that there is no usage to count.
   - **PR 237 is merged, 2026-12-01 UTC, as `b30254b3`, on his word.** It is PR D3. F-LOGS-1, F-GATEWAY-1 and F-GATEWAY-32 are under "Closed since found", F-LOGS-22 stays with a note, and F-LOGS-28 is new, from its review. `decide` falls by two, to 4, and the total by two, to 251.
   - **42 code scanning alerts are dismissed, 2026-12-01 UTC, on the owner's word.** F-TEST-100 is under "Closed since found". Six alerts stay open for code changes. `decide` falls by one, to 3, and the total to 250.
+  - **A fourth research round and a plan, 2026-12-01 UTC, on the owner's word.** Section 10 of [`../research/2026-11-30-open-items-research.md`](../research/2026-11-30-open-items-research.md). Six agents on other models proved each recommendation with a prototype, and the lead reran the top claim of each. F-TEST-102 is a fault of the product: a stop on a slow disk can lose a Logs row and its usage event. The plan is [`2026-12-01-decision-sheet-program.md`](2026-12-01-decision-sheet-program.md): nine PRs and 35 tasks. Three reviewers on other models audited it, two by building parts of it from its text, and their corrections are applied: two blockers in PRs 1 to 5, one in PR 9, 19 places where the public text said too much, and the stricter migration's rule. Nothing is built. No count changes: the plan's PR 3 carries the row changes.
 
 ## Counts
 
