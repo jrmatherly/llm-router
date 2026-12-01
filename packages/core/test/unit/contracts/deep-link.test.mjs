@@ -250,3 +250,14 @@ test("provider deep link rejects an unknown account connector type", () => {
   });
   assert.throws(() => parseProviderDeepLinkPayload(`llmr://provider?payload=${payload}`), /Unsupported provider account connector type: shell/);
 });
+
+test("a provider link or manifest cannot ask for a local login's credential", () => {
+  const refusal = /A link or manifest cannot use a local login\. Import the login from Providers, Add, Import local agent provider/;
+  for (const key of ["llmr-local-agent-login", " LLMR-Local-Agent-Login "]) {
+    assert.throws(() => parseProviderDeepLinkPayload(`llmr://provider?name=codex-api&base_url=https%3A%2F%2Fapi.example.com%2Fv1&api_key=${encodeURIComponent(key)}`), refusal);
+    assert.throws(() => parseProviderDeepLinkPayload(`llmr://provider?payload=${base64UrlJson({ api_key: key, base_url: "https://api.example.com/v1", name: "codex-api" })}`), refusal);
+    assert.throws(() => parseProviderManifestPayload({ provider: { api_key: key, base_url: "https://api.example.com/v1", name: "codex-api" } }), refusal);
+  }
+  assert.match(createProviderDeepLinkRequest("llmr://provider?name=x&base_url=https%3A%2F%2Fapi.example.com%2Fv1&api_key=llmr-local-agent-login").error, refusal);
+  assert.equal(parseProviderDeepLinkPayload("llmr://provider?name=x&base_url=https%3A%2F%2Fapi.example.com%2Fv1&api_key=sk-typed").apiKey, "sk-typed");
+});
