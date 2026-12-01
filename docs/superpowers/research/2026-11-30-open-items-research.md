@@ -284,3 +284,53 @@ Each was run. All are real. One is serious and is in the released 9.3.0, and the
 
 - One agent ran `docker builder prune -f`, which deleted the machine's whole BuildKit cache, 11.66 GB. It is cache and rebuilds, and the next Docker builds will be cold.
 - The same agent's first architecture run used the real home. The tests in that suite are static reads.
+
+## 9. The third round, 2026-12-01 UTC
+
+The owner asked whether the open items had been decided and, if not, for more research. Every message he typed in the sessions since 2026-11-28 was searched: none of the items below had an answer. Four agents on other models were each told to prove the earlier recommendation wrong, and the lead reran the top claim of each (marked "lead"). Nothing was built, no alert was dismissed and no setting changed. The agents' full notes and probes are outside this repository.
+
+### 9.1 F-DOCS-8: the recommended fix does not work, and the export has a size limit
+
+- **The fault stands (run, better-sqlite3 13.2.0, SQLite 3.54.1):** with a writer and no checkpoint, the main file opened alone held 5,000 rows where the three-file copy held 5,079, and 1 of 200 three-file copies under a heavy writer opened as malformed.
+- **`db.backup()` from a second connection is wrong for this (run, lead):** on a 150 MB database with a writer at 10 rows a second on another connection it had not finished after 25 seconds, where `VACUUM INTO` finished in 222 ms. The agent's run on 400 MB did not finish in 120 seconds. better-sqlite3's `docs/api.md` at tag `v13.2.0` says a backup restarts when a different connection writes, and the request log's writer is a different connection, in a worker thread.
+- **What works (run, agent):** `VACUUM INTO` gave a consistent copy under every load in about 1.1 seconds at 400 MB. On the main thread that time is a block. In a worker thread the main loop's longest pause was 12 ms.
+- **Missed before:** the export puts each file in one base64 string. Past about 384 MiB a database is dropped from the export with only a console warning, and two files of 300 MB fail the whole export (run, agent). A third live copy exists: `copySqliteDatabaseToTemp` in `usage/store.ts`.
+- **Recommended:** one core helper that runs `VACUUM INTO` a temp file in a worker thread, about 25 lines, for both exports and the usage copy. The size limit is a separate choice for the owner: database files beside the JSON, the request log left out, or a limit that is stated and loud.
+
+### 9.2 F-GATEWAY-72: real, and the six-line fix does harm
+
+- **The fault stands (run, agent, the real `stopPreviousManagedCoreGateway` in a temp home):** a child that holds its port silently after SIGTERM is read as stopped after 507 ms, its marker is removed and the port then gives `EADDRINUSE`.
+- **The six-line fix (run, agent):** it killed a runtime that was draining for the bootstrap's 2,000 ms grace in 5 of 5 runs, which cuts its trace writes, and it stretched every start that finds a live previous runtime from 19 ms to 1.9 seconds. It does not reach a runtime that is already wedged when the start begins, which never gets a signal.
+- **A real runtime closes its listener first, so today's code is right for it (run, agent, fastify 5.12.7).** On Windows SIGTERM ends the process outright, so the silent path cannot occur there (read, Node 24 docs).
+- **Recommended:** a stated limit. If a fix is wanted, about 10 lines: wait until the pid is gone or the port refuses a connection, with a budget of 2,500 ms, then kill. That kept the fast path and ended a silent holder in 2.55 seconds (run, agent).
+
+### 9.3 F-DOCS-9: the OpenRouter sentence was in the wrong place
+
+The code's six catalog steps are in `pricing-service.ts` lines 309 to 430 (read, agent). "When none of these has a price," is right. The OpenRouter sentence is true and was placed after the mapped provider's entry, where the code reads OpenRouter's catalog first. Also missed: OpenRouter's zero listing reads as listed at no charge, and a sole listing counts only when no listing names a maker. Not run against the live catalogs.
+
+### 9.4 F-TEST-100: the 48 alerts
+
+- **Today (run, agent and lead):** 48 open, none fixed, none dismissed: 3 critical, 31 high, 14 medium. Ten are tests, the same ten GitHub labels as tests. 31 are false positives. Four are real and unfixed: alerts 1, 2, 17 and 43. Alerts 3, 4 and 5 are fixed by PR 234 and still open.
+- **Alerts 3, 4 and 5 (run and read, agent; read, lead):** the analysis endpoint returns the code flows, which section 7 said it does not. Each alert has four flows, not three. All four pass `coreGatewayUrl` in `gateway/request/pipeline.ts`, which throws on another origin, and both places the pipeline builds a request address go through it (lead). Every flow starts in a test file.
+- **GitHub today (read, agent, docs.github.com and the changelog, 2026-12-01):** the reasons are false positive, won't fix, used in tests and mitigated. There is no bulk endpoint, and the web interface can dismiss by filter. Default setup takes a config file only through an organization property, since 2026-08-04, and this repository is user-owned. Advanced setup has `paths-ignore` and a workflow to maintain. Model packs do not cover JavaScript. Alerts are matched by rule, path and line, so an edit to a flagged line may raise a new alert (inferred).
+- **Recommended:** dismiss the ten as used in tests, the 31 as false positives, and 3, 4 and 5 as false positives that name PR 234. Fix 1, 2, 17 and 43 in code, so the scanner closes them. Do not move to advanced setup: it would clear only the ten, and it would close 3 to 5 with no record.
+- **Corrections to section 8.4:** "dismiss 41 and leave alert 1 open" becomes "dismiss 44 and fix four".
+
+### 9.5 The security items
+
+Each is still true at `main` `12513312` (run or read, agent). The order of risk changed, two items are worse than recorded and one new path was found. The details are outside this repository, as F-GATEWAY-73 says. In neutral words:
+
+- **The release workflow's guard (alert 1):** one line and a pin in `workflow-permissions.test.mjs`. The last four Release runs are `push` events of this repository, so the guard passes them (run, lead). First in order.
+- **The redirect fix in the gateway fork:** two lines, a fork release, then LLM Router's listener is deleted. With `redirect: "manual"` nothing was sent on (run, agent and lead, three undici versions).
+- **One hardening PR in LLM Router:** about 70 lines and six tests, alerts 2, 17 and 43 among them.
+- **The match between a login and its provider:** over 100 lines and a migration, so it needs its own plan, audited first.
+
+### 9.6 The test groups, ranked by red runs
+
+- **The data (run, agent):** 572 Tests runs from 2026-11-21 to 2026-12-01, 67 red first-attempt jobs. Since both extra jobs became required on 2026-11-29: 8 red jobs from rows now closed, one each from F-TEST-94 and F-TEST-96, and four with no row. None since PR 236.
+- **First-attempt pass rate since both were required (run, agent):** Windows 98.9% (94 of 95), Intel Mac 93.8% (91 of 97). Intel Mac is now the worst job.
+- **Two failing tests had no row, and now do (run, lead read both logs):** F-TEST-102, where a stop lost one of three Logs rows and usage events once on Intel Mac, which may be a fault of the product; and F-TEST-103, a ToolHub test whose child gets 1,000 ms to start.
+- **Seven of the ten unbuilt groups cost no red run in ten days.** Section 6 ranked by theme and row count.
+- **Recommended, in order:** F-TEST-94 and F-TEST-96 with F-TEST-103's one line; an investigation of F-TEST-102; then group 4, the commit gate's root and output order. Leave groups 5 to 9 and 11, build 10 with the next native dependency, and group 12 waits on the owner's choice of a DOM library or e2e.
+- **Proposed to close with no fix:** F-TEST-17, 21, 23, 53, 54, 72, 77, 82 and 93. None failed in the window (run) and none guards something a user meets (inferred). Not approved.
+
