@@ -31,7 +31,7 @@ Stale anchors in C3's text (read):
 - `request-log-store.ts`, after PR 202: `updateFromRawTrace` :830, `CREATE TABLE` :1435, the `addColumn` list :4625-4682, `toRequestLogEntry` :5326.
 - Still exact: `response-usage.ts:87-176`, `shared/usage.ts:203`, `network-logs.tsx:1053`, the docs row at `overview.md:127`.
 
-The stricter count for C-3. It was not run and not tested on a synthetic database:
+The stricter count for C-3. It was not run and not tested on a synthetic database: *Tested 2026-12-01 UTC on planted rows and wrong: it misses a request that used a fallback and counts a missing cost as $0. Use the query in section 8.1 of [`2026-11-30-open-items-research.md`](2026-11-30-open-items-research.md).*
 
 ```sh
 sqlite3 -readonly <data folder>/usage.sqlite "ATTACH '<data folder>/request-logs.sqlite' AS l; SELECT count(*) AS pairs, sum(u.input_tokens<>r.input_tokens OR u.output_tokens<>r.output_tokens OR u.cache_read_tokens<>r.cache_read_tokens OR u.cache_write_tokens<>r.cache_write_tokens) AS token_diff, sum(abs(coalesce(u.cost_usd,0)-coalesce(r.cost_usd,0))>1e-9) AS cost_diff, sum(abs(coalesce(u.cost_usd,0)-coalesce(r.cost_usd,0))) AS usd FROM usage_events u JOIN l.request_logs r ON r.request_id=u.request_id WHERE u.request_id<>'' AND r.gateway_final_attempt=1;"

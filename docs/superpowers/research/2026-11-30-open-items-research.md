@@ -132,7 +132,7 @@ Groups 3 and 4 overlap: F-TEST-51 and F-TEST-66 describe the same gate rule from
 | False positive: the text is rendered as text | 41, 47, 42, 48, 45 | The update notes, a build script, a version token |
 | False positive: parser input whose failure is caught | 44 | |
 | False positive: an identifier, not a secret | 40 | |
-| False positive: the release workflow runs only on a tag push by a writer | 1 | The lead read `release.yml`'s trigger and the checkout line |
+| Not a false positive, see section 8.4 | 1 | The first verdict, and the lead's read behind it, were wrong. Keep it open |
 | Code that is wrong and reachable only by the operator | 2, 17, 43 | Details in the private file |
 | Held in the private file | 3, 4, 5 | The three marked critical |
 
@@ -142,8 +142,145 @@ The private file also holds three things the scanner did not flag, found while r
 
 1. Settle alerts 3, 4 and 5 first. See the private file.
 2. Keep default setup and the default suite. Advanced setup's only gain today is hiding the test alerts by path, which a dismissal does with no workflow to maintain, and its wider suite would add alerts before these are settled.
-3. Dismiss the 42 alerts above that are tests or false positives, each with the reason in the table. It is reversible and it needs his word. The alternative that costs nothing is to leave them and read the list with "Only alerts in application code".
+3. Dismiss the 41 alerts above that are tests or false positives (alert 1 is out, section 8.4), each with the reason in the table. It is reversible and it needs his word. The alternative that costs nothing is to leave them and read the list with "Only alerts in application code".
 4. A code scanning rule in the ruleset at "High or higher", after the dismissals, so a new high alert stops a merge. His decision. Not known: whether such a rule counts alerts already on `main`. A test pull request with the rule on would show it.
 5. No change to secret scanning, Dependabot or private reporting.
 
 **Not verified:** how many alerts the wider suite would add, whether non-provider secret patterns are free here, and Windows behaviour for alerts 16 and 43. The API gives no step-by-step data-flow path, so each trace is the agent's own reading.
+
+## 8. The second round, 2026-12-01 UTC
+
+The owner asked for the four items still open to be researched further. Four agents on Opus replaced reading with runs, and the lead reran the top claim of each. Nothing was built. Corrections to the sections above are marked.
+
+### 8.1 GATE C-3: the count
+
+- **The two stores can disagree (run, with product code).** One request priced at $1 per million tokens with 1M input tokens, then a raw trace that reports 3M: the usage row stays at 1M and $1, and the Logs row becomes 3M and $3. `updateFromRawTrace` re-prices the Logs row and never touches the usage row. The price is resolved once and each store applies it to its own counts.
+- **Where it shows (read):** the Logs page and Agent Analysis read `request_logs`. The home totals, the tray and the provider account totals read `usage_events`. A data export ships both. The People join of spec phase 3 would show one store's number beside the other's.
+- **Which layout (read):** mainly compat, where both rows are written first and the trace changes only Logs. In single both come from the trace and should agree. Not run: a fallback in the single layout.
+- **Correction to section 5 and to the gate research note: the stricter query is wrong.** On eleven planted cases whose truth is 9 pairs, 4 token differences, 4 cost differences, 1 priced on one side and $2.75, it printed 3 token differences and $2.55: it misses a request that used a fallback, since `gateway_final_attempt` is the number of the final attempt and not a flag, and it counts a missing cost as $0. The plan's first query printed $2.95. The query below prints the truth in `sqlite3` 3.54.0 and in better-sqlite3 (run, agent and lead).
+
+```sql
+-- C-3 count. One row per request_id on each side: the newest row (max id).
+WITH u AS (
+  SELECT request_id, count(*) AS n, max(id) AS id FROM main.usage_events WHERE request_id <> '' GROUP BY request_id
+), r AS (
+  SELECT request_id, count(*) AS n, max(id) AS id FROM l.request_logs WHERE request_id <> '' GROUP BY request_id
+), p AS (
+  SELECT ue.created_at, ue.provider,
+    (ue.input_tokens <> rl.input_tokens OR ue.output_tokens <> rl.output_tokens
+      OR ue.cache_read_tokens <> rl.cache_read_tokens OR ue.cache_write_tokens <> rl.cache_write_tokens) AS tok,
+    (ue.cost_usd IS NOT NULL AND rl.cost_usd IS NOT NULL AND abs(ue.cost_usd - rl.cost_usd) > 1e-9) AS cost,
+    ((ue.cost_usd IS NULL) <> (rl.cost_usd IS NULL)) AS one_priced,
+    CASE WHEN ue.cost_usd IS NOT NULL AND rl.cost_usd IS NOT NULL THEN abs(ue.cost_usd - rl.cost_usd) ELSE 0 END AS usd
+  FROM u JOIN r USING (request_id)
+  JOIN main.usage_events ue ON ue.id = u.id
+  JOIN l.request_logs rl ON rl.id = r.id
+)
+SELECT
+  (SELECT count(*) FROM u) AS usage_requests,
+  (SELECT count(*) FROM r) AS logs_requests,
+  (SELECT count(*) FROM u WHERE n > 1) AS usage_dup_ids,
+  (SELECT count(*) FROM r WHERE n > 1) AS logs_dup_ids,
+  count(*) AS pairs,
+  sum(tok) AS token_diff,
+  sum(cost) AS cost_diff,
+  sum(one_priced) AS priced_one_side,
+  sum(tok OR cost) AS any_diff,
+  round(sum(usd), 6) AS usd_diff,
+  round(max(usd), 6) AS max_usd
+FROM p;
+```
+
+The breakdown, by month, provider and kind of difference. Neither query prints a prompt, a key or an e-mail.
+
+```sql
+-- C-3 breakdown: month (usage row's created_at), provider, kind of difference. Only rows that differ.
+WITH u AS (
+  SELECT request_id, max(id) AS id FROM main.usage_events WHERE request_id <> '' GROUP BY request_id
+), r AS (
+  SELECT request_id, max(id) AS id FROM l.request_logs WHERE request_id <> '' GROUP BY request_id
+), p AS (
+  SELECT substr(ue.created_at, 1, 7) AS month, ue.provider,
+    (ue.input_tokens <> rl.input_tokens OR ue.output_tokens <> rl.output_tokens
+      OR ue.cache_read_tokens <> rl.cache_read_tokens OR ue.cache_write_tokens <> rl.cache_write_tokens) AS tok,
+    (ue.cost_usd IS NOT NULL AND rl.cost_usd IS NOT NULL AND abs(ue.cost_usd - rl.cost_usd) > 1e-9) AS cost,
+    ((ue.cost_usd IS NULL) <> (rl.cost_usd IS NULL)) AS one_priced,
+    CASE WHEN ue.cost_usd IS NOT NULL AND rl.cost_usd IS NOT NULL THEN abs(ue.cost_usd - rl.cost_usd) ELSE 0 END AS usd
+  FROM u JOIN r USING (request_id)
+  JOIN main.usage_events ue ON ue.id = u.id
+  JOIN l.request_logs rl ON rl.id = r.id
+)
+SELECT month, provider,
+  CASE WHEN tok AND cost THEN 'both' WHEN tok THEN 'tokens' WHEN cost THEN 'cost'
+       ELSE 'priced_one_side' END AS kind,
+  count(*) AS requests, round(sum(usd), 6) AS usd_diff, round(max(usd), 6) AS max_usd
+FROM p WHERE tok OR cost OR one_priced
+GROUP BY month, provider, kind ORDER BY month, provider, kind;
+```
+
+- **The safest way to run it (run on a synthetic WAL database held open by a writer).** Quit LLM Router, copy the two databases with their `-wal` and `-shm` to a temp folder, query the copies, delete the copies. The originals are only ever read by `cp`. `sqlite3 -readonly` on a live file changes only `-shm`, and fails outright after a clean quit. `immutable=1` cannot see the open app's WAL and SQLite's own page warns against it. The Logs database holds request bodies, so the copies must be deleted.
+
+```sh
+DATA="$HOME/.llm-router/app-data"   # or LLMR_INTERNAL_USER_DATA_DIR
+T=$(mktemp -d) && chmod 700 "$T"
+for f in usage.sqlite request-logs.sqlite; do for s in "" -wal -shm; do [ -e "$DATA/$f$s" ] && cp -p "$DATA/$f$s" "$T/"; done; done
+(echo "ATTACH '$T/request-logs.sqlite' AS l;"; cat count.sql)     | sqlite3 -header -column "$T/usage.sqlite"
+(echo "ATTACH '$T/request-logs.sqlite' AS l;"; cat breakdown.sql) | sqlite3 -header -column "$T/usage.sqlite"
+rm -rf "$T"
+```
+
+The data folder's path is read from the code (`app-paths.ts:55-63`), and the folder was not opened.
+
+- **What the answer decides.** Zero or trivial: leave it and state the limit. Large: "Logs owns the tokens" is the smallest fix, where the trace also updates an existing usage row with the same guards and the stored price. The gate's text is not stale in substance: PRs 213 and 215 did not change the re-pricing.
+
+### 8.2 F-TEST-99: the cause is refined and the proposed fix is replaced
+
+A poll every 15 seconds for 26 minutes, 98 rounds of seven request variants (run, agent; the lead reran the analysis over the data).
+
+| Measure | Value |
+|---|---|
+| Life of the token in the redirect | 300 s, on all 587 answers |
+| How long GitHub serves one cached redirect | up to about 2 minutes, usually |
+| Answers whose token had already expired | 7 of 587, 3 of 98 for a plain request, never two in a row |
+| A request with a unique query string | 0 of 98 stale |
+| `Cache-Control: no-cache`, another `User-Agent`, HTTP/1.1 | no difference |
+| A stale redirect followed once | `Error 618 jwt:expired` |
+
+**Correction to section 6:** the redirect is not often 597 seconds old. About 1 to 3 in 100 asks land on an expired one.
+
+- **Why npm fails (read, npm 11.19.1's fetch library, and run against a local server):** it retries a 618 at the redirected address, with waits of 10 and 60 seconds, so every retry carries the same dead token. That is the 71 seconds of both CI failures. npm's own retry settings cannot fix it.
+- **The fix proposed in section 6, a retry of the whole `npm ci`, works and is slow:** each failed try costs 71 seconds.
+- **Recommended instead:** before `npm ci` in both `RUN` lines of the `Dockerfile`, add the tarball to npm's cache from the lockfile's address with a unique query string, up to three tries: `npm cache add --fetch-retries=0 "<resolved>?cb=<unique>"`. `npm ci` then finds the tarball by its integrity and makes no request, shown against a server that only ever answers stale. The sha512 of the bytes matches the lockfile's.
+- **Rejected:** the releases API endpoint redirects to the same host with the same token. The tag's source has no build output. Publishing to npm under a scope or vendoring the 1 MB tarball removes the cause for good, changes `gateway-dependency.test.mjs`, the Docker release guard and the bump recipe, and is the owner's call.
+- **Who is exposed:** any `npm ci` with a cold cache: the Docker builds, a fresh clone, a CI job after a lockfile change. Not a desktop user, since the app bundles the gateway.
+- **Elsewhere (read):** GitHub's status feed shows no incident, and others report it as standing behaviour since August 2025.
+
+### 8.3 The lint probe race is reproduced, and the diagnosis is half corrected
+
+| Loop | Runs | Failed |
+|---|---|---|
+| The architecture suite by itself | 40 | 0 |
+| With `npm run lint` and `npm run typecheck` looping beside it | 40 | 6, all in the package-boundaries test, `ENOENT` on `packages/core/src/zz-lint-probe-<pid>.ts` |
+| Lint and typecheck beside it | 470 and 201 | 0 and 0 |
+| The probe planted at `packages/core/zz-lint-probe-<pid>.ts`, same load | 40 | 0 |
+
+The boundary test lists `packages/core/src` and then reads each file, and the probe is gone by then. Lint and typecheck are the load, never the victims. **Correction to group 3:** its fix is to plant the probe outside `src`, which gives up one thing: an ignore of `packages/*/src` alone would no longer be caught. That F-TEST-65's and F-TEST-87's uncaptured gate failures were this test is likely and not proven.
+
+### 8.4 The 42 dismissals: a second opinion
+
+A second reviewer tried to prove each verdict wrong.
+
+- **It agrees on 41.** Ten are tests. For the rest it read each flagged line and its callers, and ran two checks: the update notes' HTML is parsed only into a `textarea` and rendered as text (0 scripts fired in Chromium), and the gateway's error redaction on the real function.
+- **It disagrees on alert 1, and the lead agrees with it.** The verdict in section 7 was wrong. The details are in the private file. It is not exploitable today, the fix is one line, and the alert stays open until then.
+- **Alerts 3, 4 and 5 are still open after PR 234** (run, lead: all 48 are open at `2b4a340e`). The scanner does not read the new guard as a barrier. Each lists three flows and one was traced.
+- **What a dismissal does (GitHub's docs, read):** it applies on all branches, records who, when, a reason and a comment of up to 280 characters, and can be reopened. A fourth reason, `mitigated`, exists since August 2026. The docs do not say whether a dismissed alert reopens when its code moves. A ruleset's code scanning rule requires an alert's lines to be in the pull request's diff, so alerts already on `main` should not block (inferred). Inline suppression comments are not available with default setup.
+- **The call, not run:** `gh api -X PATCH repos/<owner>/<repo>/code-scanning/alerts/<N> -f state=dismissed -f "dismissed_reason=false positive" -f "dismissed_comment=<reason>"`.
+
+### 8.5 The private findings
+
+Each was run. All are real. One is serious and is in the released 9.3.0, and the rest are low. See the private file, section 5.
+
+### 8.6 Side effects of this round, for the record
+
+- One agent ran `docker builder prune -f`, which deleted the machine's whole BuildKit cache, 11.66 GB. It is cache and rebuilds, and the next Docker builds will be cold.
+- The same agent's first architecture run used the real home. The tests in that suite are static reads.
