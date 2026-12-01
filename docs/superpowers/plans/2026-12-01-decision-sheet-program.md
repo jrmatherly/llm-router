@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Not built. Not approved.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PRs 2 to 9 are not built.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -114,20 +114,20 @@ Five conditions the specification implies, a user is most likely to meet, and no
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Write the failing test.** Its name and its assertion are in the private companion, Task 1.1. It reads `docker-release.yml` as text, as the test at line 87 does.
-- [ ] **Step 2: Run** `npm run test:architecture`. Expected: the new test fails on its last assertion, and the other 234 pass.
-- [ ] **Step 3: Add the condition** to the `if:` at line 35. The existing conditions stay as they are. The exact line is in the companion.
-- [ ] **Step 4: Run** `npm run test:architecture`. Expected: 235 of 235 (run, auditor).
-- [ ] **Step 5: Commit.** `ci(docker): tighten the release job's condition`
+- [x] **Step 1: Write the failing test.** Its name and its assertion are in the private companion, Task 1.1. It reads `docker-release.yml` as text, as the test at line 87 does.
+- [x] **Step 2: Run** `npm run test:architecture`. Expected: the new test fails on its last assertion, and the other 234 pass.
+- [x] **Step 3: Add the condition** to the `if:` at line 35. The existing conditions stay as they are. The exact line is in the companion.
+- [x] **Step 4: Run** `npm run test:architecture`. Expected: 235 of 235 (run, auditor).
+- [x] **Step 5: Commit.** `ci(docker): tighten the release job's condition`
 
 ### Landing PR 1
 
-- [ ] `/verify`. Expected: PASS for each suite.
-- [ ] Open the PR, ready for review, title as the commit. The body follows the house headings and names alert 1 by number only.
-- [ ] Review on another model: `pr-review-toolkit:code-reviewer` with `model: "opus"`. One fix round.
-- [ ] Read every CI job by hand. The CodeQL check must report alert 1 as fixed, or say why not in the PR.
-- [ ] The owner's word to merge. Then `gh pr merge <n> --squash --match-head-commit <full 40-character sha>`.
-- [ ] Register, in the merge's docs commit: the standing table's row "The release workflow's guard (alert 1)" moves to "Decided" with the PR number, and row F-GATEWAY-73 gains a neutral "Since" sentence.
+- [x] `/verify`. Expected: PASS for each suite.
+- [x] Open the PR, ready for review, title as the commit. The body follows the house headings and names alert 1 by number only.
+- [x] Review on another model: `pr-review-toolkit:code-reviewer` with `model: "opus"`. One fix round.
+- [x] Read every CI job by hand. The CodeQL check must report alert 1 as fixed, or say why not in the PR.
+- [x] The owner's word to merge. Then `gh pr merge <n> --squash --match-head-commit <full 40-character sha>`.
+- [x] Register, in the merge's docs commit: the standing table's row "The release workflow's guard (alert 1)" moves to "Decided" with the PR number, and row F-GATEWAY-73 gains a neutral "Since" sentence.
 
 ---
 
