@@ -205,7 +205,11 @@ for (const layout of ["single", "compat"]) {
       headers: { authorization: "Bearer sk-wire-key-0001", "content-type": "application/json" },
       method: "POST"
     });
-    assert.equal(response.status, 400, await response.text());
+    const text = await response.text();
+    assert.equal(response.status, 400, text);
+    const { message } = JSON.parse(text).error;
+    assert.match(message, new RegExp(`^All target providers failed\\. \\[provider\\|model_resolution\\|400\\] Model "${model}" is not configured for target provider anthropic\\. Allowed models: native\\.`));
+    assert.equal(message.split("[provider|model_resolution|400]").length, 2, message);
     assert.deepEqual(upstreamCalls, []);
     let row;
     // The host's own row names no provider; the provider comes only from the child's trace.
