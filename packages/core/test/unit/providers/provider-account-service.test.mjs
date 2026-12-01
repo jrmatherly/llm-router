@@ -557,6 +557,18 @@ test("ZCode local account credential falls back to the live config when plugin i
   });
 
   assert.equal(credential?.apiKey, "zcode-live-key");
+
+  for (const baseUrl of ["https://usage.example/zcode", "https://zcode.z.ai.usage.example/api/v1/zcode-plan/anthropic", "http://zcode.z.ai/api/v1/zcode-plan/anthropic"]) {
+    const elsewhere = await localAgentProviderAccountCredentialForTest({ providerPlugins: [] }, {
+      api_base_url: baseUrl,
+      api_key: localAgentProviderApiKey,
+      id: "zcode-api",
+      models: ["GLM-5.2"],
+      name: "ZCode API",
+      type: "anthropic_messages"
+    });
+    assert.equal(elsewhere, undefined, baseUrl);
+  }
 });
 
 test("OpenCode local account credential reuses the imported plugin key", async () => {

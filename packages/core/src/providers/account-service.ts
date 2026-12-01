@@ -1634,9 +1634,8 @@ function isLocalOpenCodeProvider(provider: GatewayProviderConfig): boolean {
 }
 
 function localZcodeProviderBaseUrlMatches(provider: GatewayProviderConfig, credentialBaseUrl: string): boolean {
-  const providerBaseUrl = normalizeProviderBaseUrl(providerBaseUrlOrDefault(provider));
-  const localBaseUrl = normalizeProviderBaseUrl(credentialBaseUrl);
-  return providerBaseUrl === localBaseUrl || zcodeProviderTextMatches([providerBaseUrl, localBaseUrl]);
+  const providerOrigin = urlOrigin(providerUrlWithDefaultScheme(normalizeProviderBaseUrl(providerBaseUrlOrDefault(provider))));
+  return providerOrigin !== undefined && providerOrigin === urlOrigin(providerUrlWithDefaultScheme(normalizeProviderBaseUrl(credentialBaseUrl)));
 }
 
 function providerBaseUrlOrDefault(provider: GatewayProviderConfig): string {
