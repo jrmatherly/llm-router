@@ -10,6 +10,7 @@ import { loadAppConfig, saveAppConfig } from "@llmr/core/config/config.ts";
 import { replacePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { parseProviderDeepLinkPayload } from "@llmr/core/contracts/deep-link.ts";
+import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config-compiler.ts";
 import { loginPluginsForProvider, migrateLoginBindings, withUniqueLoginIds } from "@llmr/core/providers/login-binding.ts";
 
 const sentinel = "llmr-local-agent-login";
@@ -205,4 +206,29 @@ test("a stored ZCode provider at another address than its config names stays unb
   const loaded = await loadAppConfig();
   assert.equal(loaded.Providers[0].loginId, undefined);
   assert.deepEqual(loaded.providerPlugins.map((plugin) => plugin.login), [undefined, undefined]);
+});
+
+async function compiledLoginTargets(Providers, providerPlugins) {
+  const compiled = await compileCoreGatewayConfig({ ...createDefaultAppConfig(), Providers, providerPlugins }, "a", "b", "c");
+  return compiled.providerPlugins.filter((plugin) => plugin.key.startsWith("llmr-local-agent-")).map((plugin) => plugin.providerName);
+}
+
+test("a provider saved first under the login's slug takes none of the login's plugins", async () => {
+  const targets = await compiledLoginTargets([
+    provider({ api_base_url: elsewhere, api_key: "typed", id: "zcode-api", name: "zcode-api" }),
+    provider({ id: "zcode-api-2", loginId: "login-1", name: "ZCode API" })
+  ], storedPlugins({ id: "login-1", kind: "zcode" }));
+  assert.deepEqual(targets, ["zcode-api-2", "zcode-api-2"]);
+});
+
+test("a provider that takes a renamed login's old name takes none of its plugins", async () => {
+  const targets = await compiledLoginTargets([
+    provider({ id: "zcode-api", loginId: "login-1", name: "My Z" }),
+    provider({ api_base_url: elsewhere, api_key: "typed", id: "zcode-api-2", name: "ZCode API" })
+  ], storedPlugins({ id: "login-1", kind: "zcode" }));
+  assert.deepEqual(targets, ["zcode-api", "zcode-api"]);
+});
+
+test("a login's plugins with no provider carrying their id are left out", async () => {
+  assert.deepEqual(await compiledLoginTargets([provider({ id: "zcode-api", name: "ZCode API" })], storedPlugins({ id: "login-1", kind: "zcode" })), []);
 });
