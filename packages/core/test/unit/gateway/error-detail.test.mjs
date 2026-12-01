@@ -467,7 +467,7 @@ test("an Anthropic error body gives its nested type and message as the reason, n
   assert.equal(JSON.parse(appendAggregateErrorAttemptSummary(input)).error.message, "All target providers failed. [P|upstream_response|529] overloaded_error: Overloaded");
 });
 
-test("each provider's error body gives the same reason as the gateway fork's attempt summary", async (t) => {
+test("an error body gives the reason the gateway fork's table gives for it", async (t) => {
   for (const [name, details, reason] of [
     ["Anthropic", { type: "error", error: { type: "overloaded_error", message: "Overloaded" }, request_id: "req_1" }, "overloaded_error: Overloaded"],
     ["Anthropic with details", { type: "error", error: { type: "rate_limit_error", message: "You have reached your API usage limits", details: { error_code: "enforced_spend_limit_reached" } }, request_id: "req_1" }, "rate_limit_error: You have reached your API usage limits"],
@@ -501,7 +501,13 @@ test("each provider's error body gives the same reason as the gateway fork's att
     ["Groq", { error: { message: "Model decommissioned", type: "invalid_request_error" } }, "invalid_request_error: Model decommissioned"],
     ["Ollama", { error: "model \"x\" not found" }, "model \"x\" not found"],
     ["an Anthropic SSE error frame", { raw: "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n" }, "overloaded_error: Overloaded"],
-    ["an OpenAI Responses SSE error frame", { raw: "event: error\ndata: {\"type\":\"error\",\"code\":\"ERR_X\",\"message\":\"Went wrong\",\"param\":null,\"sequence_number\":1}\n\n" }, "ERR_X: Went wrong"]
+    ["an OpenAI Responses SSE error frame", { raw: "event: error\ndata: {\"type\":\"error\",\"code\":\"ERR_X\",\"message\":\"Went wrong\",\"param\":null,\"sequence_number\":1}\n\n" }, "ERR_X: Went wrong"],
+    ["a reason longer than 200 characters, label included", { code: "too_long", message: "m".repeat(300) }, `too_long: ${"m".repeat(190)}`],
+    ["a bare type beside its own message", { type: "error", message: "Boom" }, "error: Boom"],
+    ["a message with surrounding spaces", { code: "c", message: "  spaced  " }, "c: spaced"],
+    ["a string error beside a detail", { error: "a", detail: "b" }, "a"],
+    ["a capitalised Error type beside a nested type", { type: "Error", error: { type: "x" } }, "Error: x"],
+    ["a bare type beside an array error and a detail", { type: "error", error: [], detail: "d" }, "error: d"]
   ]) {
     await t.test(name, () => {
       const input = JSON.stringify({ error: { message: "All target providers failed.", attempts: [{ provider_name: "P", stage: "upstream_response", status: 400, message: "Upstream request failed.", details }] } });
