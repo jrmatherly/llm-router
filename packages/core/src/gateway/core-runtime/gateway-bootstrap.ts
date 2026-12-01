@@ -95,7 +95,7 @@ function stopGatewayProcess(): void {
     return;
   }
   setTimeout(() => {
-    console.error(`[gateway-bootstrap] The stop ran out of its ${gatewayStopGraceMs} ms, so open trace bundles were cut. Bundles with no manifest: ${bundlesWithoutManifest().join(", ") || "none"}.`);
+    console.error(`[gateway-bootstrap] The stop ran out of its ${gatewayStopGraceMs} ms, so open trace bundles were cut. Bundles with no manifest: ${bundlesWithoutManifest()}.`);
     process.exit(0);
   }, gatewayStopGraceMs).unref();
   for (const socket of upgradedSockets) socket.destroy();
@@ -108,15 +108,16 @@ function stopGatewayProcess(): void {
   );
 }
 
-function bundlesWithoutManifest(): string[] {
+function bundlesWithoutManifest(): string {
   const spoolDir = rawTraceSpoolDir;
-  if (!spoolDir) return [];
+  if (!spoolDir) return "none";
   try {
     return readdirSync(spoolDir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && !existsSync(path.join(spoolDir, entry.name, "manifest.json")))
-      .map((entry) => entry.name);
-  } catch {
-    return [];
+      .map((entry) => entry.name)
+      .join(", ") || "none";
+  } catch (error) {
+    return `unknown (${(error as NodeJS.ErrnoException).code ?? formatError(error)})`;
   }
 }
 

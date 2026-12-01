@@ -848,8 +848,8 @@ export async function stopPreviousManagedCoreGateway(coreEndpoint: string): Prom
   }
 
   const health = await readCoreGatewayHealth(coreEndpoint);
-  if (!health && !(await coreGatewayPortRefuses(coreEndpoint))) {
-    throw new Error(`A previous LLMR gateway (process ${pid}) still holds ${coreEndpoint} and does not answer. End process ${pid}, then start LLMR again.`);
+  if (!health && await probeCoreGatewayPort(coreEndpoint) === "accepted") {
+    throw heldPortError(pid, coreEndpoint);
   }
   if (health?.runtimeId !== markerRuntimeId) {
     await removeManagedCoreGatewayMarker();
@@ -873,26 +873,32 @@ export async function stopPreviousManagedCoreGateway(coreEndpoint: string): Prom
   } catch {
     // Process may have exited between the health check and SIGKILL.
   }
-  await waitForProcessOrPortGone(pid, coreEndpoint, 1000);
+  if (!(await waitForProcessOrPortGone(pid, coreEndpoint, 1000))) {
+    throw heldPortError(pid, coreEndpoint);
+  }
   await removeManagedCoreGatewayMarker();
+}
+
+function heldPortError(pid: number, coreEndpoint: string): Error {
+  return new Error(`${coreEndpoint} is held and does not answer. LLM Router recorded process ${pid} as its previous gateway, so check that process ${pid} is LLM Router before you end it, then start LLM Router again.`);
 }
 
 async function waitForProcessOrPortGone(pid: number, coreEndpoint: string, budgetMs: number): Promise<boolean> {
   const deadline = Date.now() + budgetMs;
   do {
-    if (!isProcessAlive(pid) || await coreGatewayPortRefuses(coreEndpoint)) return true;
+    if (!isProcessAlive(pid) || await probeCoreGatewayPort(coreEndpoint) === "refused") return true;
     await delay(100);
   } while (Date.now() < deadline);
   return false;
 }
 
-function coreGatewayPortRefuses(coreEndpoint: string): Promise<boolean> {
-  const { hostname, port } = new URL(coreEndpoint);
+function probeCoreGatewayPort(coreEndpoint: string): Promise<"accepted" | "refused" | "unknown"> {
+  const { hostname, port, protocol } = new URL(coreEndpoint);
   return new Promise((resolve) => {
-    const socket = connect({ host: hostname.replace(/^\[|\]$/g, ""), port: Number(port) });
-    socket.setTimeout(500, () => { socket.destroy(); resolve(false); });
-    socket.once("connect", () => { socket.destroy(); resolve(false); });
-    socket.once("error", (error: NodeJS.ErrnoException) => resolve(error.code === "ECONNREFUSED"));
+    const socket = connect({ host: hostname.replace(/^\[|\]$/g, ""), port: Number(port || (protocol === "https:" ? 443 : 80)) });
+    socket.setTimeout(500, () => { socket.destroy(); resolve("unknown"); });
+    socket.once("connect", () => { socket.destroy(); resolve("accepted"); });
+    socket.once("error", (error: NodeJS.ErrnoException) => resolve(error.code === "ECONNREFUSED" ? "refused" : "unknown"));
   });
 }
 

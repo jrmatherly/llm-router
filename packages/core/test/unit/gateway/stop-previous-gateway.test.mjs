@@ -68,9 +68,28 @@ test("F-GATEWAY-72 a previous runtime that drains for three seconds, inside its 
   assert.deepEqual(await runtime.exited(), { code: 0, signal: null });
 });
 
+test("F-GATEWAY-72 a live marked process with nothing on the endpoint's port is not reported as holding it", async (t) => {
+  const port = await new Promise((resolve) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+  t.after(() => removeManagedCoreGatewayMarker());
+  await writeManagedCoreGatewayMarker({ pid: process.pid }, `previous-${process.pid}-${Date.now()}`);
+  await stopPreviousManagedCoreGateway(`http://127.0.0.1:${port}`);
+  assert.equal(await loadPersistedRuntimeState("gateway"), undefined);
+});
+
+test("F-GATEWAY-72 a previous runtime that closes its port on SIGTERM and exits after the kill budget is not killed", { timeout: 30000 }, async (t) => {
+  const runtime = await previousRuntime(t, `server.close(); setTimeout(() => process.exit(0), ${gatewayStopKillMs + 1000});`);
+  await stopPreviousManagedCoreGateway(runtime.endpoint);
+  assert.deepEqual(await runtime.exited(), { code: 0, signal: null });
+});
+
 test("F-GATEWAY-72 a previous runtime already stuck before the start is named, and its marker is kept", { skip: process.platform === "win32" && "Windows has no SIGSTOP" }, async (t) => {
   const runtime = await previousRuntime(t, "");
   process.kill(runtime.pid, "SIGSTOP");
-  await assert.rejects(stopPreviousManagedCoreGateway(runtime.endpoint), new RegExp(`process ${runtime.pid}\\b.*${runtime.endpoint.replace(/[.]/g, "\\.")}`));
+  await assert.rejects(stopPreviousManagedCoreGateway(runtime.endpoint), new RegExp(`${runtime.endpoint.replace(/[.]/g, "\\.")} is held and does not answer\\. LLM Router recorded process ${runtime.pid} as its previous gateway, so check that process ${runtime.pid} is LLM Router before you end it`));
   assert.equal((await loadPersistedRuntimeState("gateway"))?.pid, runtime.pid);
 });

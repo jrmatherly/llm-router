@@ -999,7 +999,7 @@ test("a bundle moved to the dead letters with no manifest is reported with its n
   });
   try {
     await synchronizer.start();
-    const pattern = /Moved the unfinished raw trace \S+ to the dead letters \(incomplete_source\), so its Logs row and usage event are not recorded/;
+    const pattern = /Moved the unfinished raw trace quiet-stream to the dead letters \(incomplete_source\), so its Logs row and usage event are not recorded/;
     const reported = () => warn.mock.calls.filter((call) => pattern.test(call.arguments.join(" "))).length;
     // The move syncs both directories after the rename, so the warning comes after the directory is gone.
     await waitFor(() => !existsSync(bundleDirectory) && reported() > 0);
