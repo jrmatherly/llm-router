@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PRs 2 to 9 are not built.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PRs 3 to 9 are not built.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -152,11 +152,11 @@ Five conditions the specification implies, a user is most likely to meet, and no
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Show the fault.** Add a sibling test `test("planted slow sibling", async () => { await new Promise((r) => setTimeout(r, 50000)); });` above line 2135. Run `ONE --test-name-pattern="bounded heap regression" .test-dist/core/test/integration/observability/request-log-store.test.js`. Expected: FAIL at 45 seconds. Remove the planted test.
-- [ ] **Step 2: Change the child's arguments** at line 2147 to `["--max-old-space-size=64", "--test", "--test-name-pattern=^RequestLogStore streams more body text than the bounded worker heap$", __filename]`.
-- [ ] **Step 3: Run** the same command. Expected: PASS in under 10 seconds (run, research: the worst of 20 was 5.0 s).
-- [ ] **Step 4: Prove it still guards.** In `packages/core/src/observability/request-log-store.ts:1344` change the loop to `for (const row of [...rows])`. Expected: FAIL, the child dies of heap exhaustion. Revert.
-- [ ] **Step 5: Commit.** `test(core): run only the heap test in the bounded-heap child`
+- [x] **Step 1: Show the fault.** Add a sibling test `test("planted slow sibling", async () => { await new Promise((r) => setTimeout(r, 50000)); });` above line 2135. Run `ONE --test-name-pattern="bounded heap regression" .test-dist/core/test/integration/observability/request-log-store.test.js`. Expected: FAIL at 45 seconds. Remove the planted test.
+- [x] **Step 2: Change the child's arguments** at line 2147 to `["--max-old-space-size=64", "--test", "--test-name-pattern=^RequestLogStore streams more body text than the bounded worker heap$", __filename]`.
+- [x] **Step 3: Run** the same command. Expected: PASS in under 10 seconds (run, research: the worst of 20 was 5.0 s).
+- [x] **Step 4: Prove it still guards.** In `packages/core/src/observability/request-log-store.ts:1344` change the loop to `for (const row of [...rows])`. Expected: FAIL, the child dies of heap exhaustion. Revert.
+- [x] **Step 5: Commit.** `test(core): run only the heap test in the bounded-heap child`
 
 ### Task 2.2: F-TEST-96, the rate snapshot test waits for the snapshot
 
@@ -165,11 +165,11 @@ Five conditions the specification implies, a user is most likely to meet, and no
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Show the fault.** Before the call to `transformResponse` in the test, add `const until = Date.now() + 100; while (Date.now() < until) {}`. Run `ONE --test-name-pattern="live token rate snapshots" .test-dist/core/test/unit/gateway/router-plugin.test.js`. Expected: FAIL on the last assertion. Keep the busy-wait for Step 3.
-- [ ] **Step 2: Rewrite the stream's end.** The test gets `{ timeout: 10000 }`. A predicate `isRateSnapshot(message)` is true for `type === llmrLiveTokenRateSnapshotMessageType`, `activeRequests === 1` and `tokensPerSecond > 0`. The `process.send` stub calls `closeUpstream?.()` when it sees one. The `ReadableStream`'s `start` enqueues the first chunk only and sets `closeUpstream` to a function that clears itself and calls `controller.close()`. The second chunk and both timers are deleted. The last assertion is `assert.ok(messages.some(isRateSnapshot))`.
-- [ ] **Step 3: Run.** Expected: PASS with the busy-wait in place. Remove the busy-wait and run again. Expected: PASS.
-- [ ] **Step 4: Prove it still guards.** In `publishNow` of `packages/core/src/gateway/core-runtime/router-plugin.ts`, which starts at line 605, add `tokensPerSecond: 0,` after the `...snapshot,` at line 616. Expected: FAIL at the 10 second limit. Revert.
-- [ ] **Step 5: Commit.** `test(core): end the rate snapshot test's stream when the snapshot arrives`
+- [x] **Step 1: Show the fault.** Before the call to `transformResponse` in the test, add `const until = Date.now() + 100; while (Date.now() < until) {}`. Run `ONE --test-name-pattern="live token rate snapshots" .test-dist/core/test/unit/gateway/router-plugin.test.js`. Expected: FAIL on the last assertion. Keep the busy-wait for Step 3.
+- [x] **Step 2: Rewrite the stream's end.** The test gets `{ timeout: 10000 }`. A predicate `isRateSnapshot(message)` is true for `type === llmrLiveTokenRateSnapshotMessageType`, `activeRequests === 1` and `tokensPerSecond > 0`. The `process.send` stub calls `closeUpstream?.()` when it sees one. The `ReadableStream`'s `start` enqueues the first chunk only and sets `closeUpstream` to a function that clears itself and calls `controller.close()`. The second chunk and both timers are deleted. The last assertion is `assert.ok(messages.some(isRateSnapshot))`.
+- [x] **Step 3: Run.** Expected: PASS with the busy-wait in place. Remove the busy-wait and run again. Expected: PASS.
+- [x] **Step 4: Prove it still guards.** In `publishNow` of `packages/core/src/gateway/core-runtime/router-plugin.ts`, which starts at line 605, add `tokensPerSecond: 0,` after the `...snapshot,` at line 616. Expected: FAIL at the 10 second limit. Revert.
+- [x] **Step 5: Commit.** `test(core): end the rate snapshot test's stream when the snapshot arrives`
 
 ### Task 2.3: F-TEST-103, the exit-before-handshake test gets the slow-start limits
 
@@ -178,10 +178,10 @@ Five conditions the specification implies, a user is most likely to meet, and no
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Show the fault.** Change the backend script at line 575 to `"setTimeout(() => process.exit(3), 2500);"`. Run `ONE --test-name-pattern="exits before its handshake" .test-dist/core/test/integration/mcp/toolhub-mcp-runtime.test.js`. Expected: FAIL with `MCP stdio request timed out (stdio-test): initialize`.
-- [ ] **Step 2: Replace** `...shortTimeouts` with `...slowStartTimeouts` on that line. Line 557 keeps `shortTimeouts`, since it is the timeout test.
-- [ ] **Step 3: Run.** Expected: PASS with the 2,500 ms script. Restore `"process.exit(3);"` and run again. Expected: PASS.
-- [ ] **Step 4: Commit.** `test(core): give the exit-before-handshake test the slow-start limits`
+- [x] **Step 1: Show the fault.** Change the backend script at line 575 to `"setTimeout(() => process.exit(3), 2500);"`. Run `ONE --test-name-pattern="exits before its handshake" .test-dist/core/test/integration/mcp/toolhub-mcp-runtime.test.js`. Expected: FAIL with `MCP stdio request timed out (stdio-test): initialize`.
+- [x] **Step 2: Replace** `...shortTimeouts` with `...slowStartTimeouts` on that line. Line 557 keeps `shortTimeouts`, since it is the timeout test.
+- [x] **Step 3: Run.** Expected: PASS with the 2,500 ms script. Restore `"process.exit(3);"` and run again. Expected: PASS.
+- [x] **Step 4: Commit.** `test(core): give the exit-before-handshake test the slow-start limits`
 
 ### Task 2.4: The commit gate runs where the commit is made and keeps the test's name
 
@@ -192,7 +192,7 @@ Five conditions the specification implies, a user is most likely to meet, and no
 **Interfaces:**
 - Produces: `commitDir(cwd: string, command: string): string` in the hook. It takes the last `cd <dir>` before the commit and the git's `-C <dir>`, quoted or bare, with a leading `~` expanded, resolved from `cwd`. When the result does not exist it returns `cwd`.
 
-- [ ] **Step 1: Write the failing tests.** Add `rmSync` to the file's `node:fs` import, which lacks it today.
+- [x] **Step 1: Write the failing tests.** Add `rmSync` to the file's `node:fs` import, which lacks it today.
 
   ```js
   test("gate runs in the checkout a cd or git -C in the command names, not the session's folder", () => {
@@ -214,18 +214,20 @@ Five conditions the specification implies, a user is most likely to meet, and no
   ```
 
   The second test is named `gate keeps a failing check's last stdout lines after its stderr, where a test runner names the failing test`. Its check prints `not ok 1 - the failing test` to stdout, built at run time with `['the', 'failing', 'test'].join(' ')` because the block message quotes the check's command line, then 40 stdout lines, then 25 stderr lines, and exits 1. It asserts `r.status === 2` and `assert.match(r.stderr, /the failing test/)`.
-- [ ] **Step 2: Run** `npm run test:architecture`. Expected: both new tests fail, the rest pass.
-- [ ] **Step 3: Implement.** Line 22 becomes `resolveRoot(commitDir(input.cwd, String(input.tool_input?.command ?? "")))`. The failure message is built as error, then stderr, then stdout, keeps the last 60 lines, and its first line ends ` in ${root}`.
-- [ ] **Step 4: Run** `npm run test:architecture`, then `rtk bypass npm run lint`. Expected: 236 of 236 (run, auditor, with the patch), and a clean lint.
-- [ ] **Step 5: Commit.** `fix(hooks): run the commit gate in the commit's checkout and keep the failing test's name`
+- [x] **Step 2: Run** `npm run test:architecture`. Expected: both new tests fail, the rest pass.
+- [x] **Step 3: Implement.** Line 22 becomes `resolveRoot(commitDir(input.cwd, String(input.tool_input?.command ?? "")))`. The failure message is built as error, then stderr, then stdout, keeps the last 60 lines, and its first line ends ` in ${root}`.
+- [x] **Step 4: Run** `npm run test:architecture`, then `rtk bypass npm run lint`. Expected: 236 of 236 (run, auditor, with the patch), and a clean lint.
+- [x] **Step 5: Commit.** `fix(hooks): run the commit gate in the commit's checkout and keep the failing test's name`
 
 ### Landing PR 2
 
-- [ ] `/verify`. Then open the PR: `test: fix three runner-speed flakes and the commit gate's root and output`.
-- [ ] Review on another model (`pr-review-toolkit:pr-test-analyzer` and `code-reviewer`, `model: "opus"`), one fix round.
-- [ ] Read every CI job by hand, the Intel Mac job first.
-- [ ] The owner's word to merge, then the squash merge.
-- [ ] Register at the merge: F-TEST-94, 96, 103, 51 and 66 move to "Closed since found" with the PR number. F-TEST-65 keeps its docs-output half and loses its gate half. Recount.
+- [x] `/verify`. Then open the PR: `test: fix three runner-speed flakes and the commit gate's root and output`.
+- [x] Review on another model (`pr-review-toolkit:pr-test-analyzer` and `code-reviewer`, `model: "opus"`), one fix round.
+- [x] Read every CI job by hand, the Intel Mac job first.
+- [x] The owner's word to merge, then the squash merge.
+- [x] Register at the merge: F-TEST-94, 96, 103, 51 and 66 move to "Closed since found" with the PR number. F-TEST-65 keeps its docs-output half and loses its gate half. Recount.
+
+Landed 2026-12-01 UTC: merged as PR 241 (`2035507a`) after two review rounds. The architecture suite is 239 of 239, not the 236 the steps above expect, because the fix rounds added tests. The register gained F-TEST-105 and F-TEST-106, so Task 3.3's recount expects 244 where it says 242.
 
 ---
 
