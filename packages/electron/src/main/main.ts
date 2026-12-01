@@ -60,6 +60,7 @@ function reportFatalStartupError(error: unknown): void {
 }
 
 function startInBackground(): void {
+  console.warn("[llmr] LLMR_INTERNAL_BACKGROUND_TEST is set, so the app started in background test mode and no window will show.");
   app.dock?.hide();
   for (const method of ["focus", "moveTop", "show", "showInactive"] as const) {
     BrowserWindow.prototype[method] = () => undefined;
