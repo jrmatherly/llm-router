@@ -17,14 +17,14 @@ Read on 2026-12-01 UTC against this register, the Apps gateway spec and every me
 | Item | Decided | What is left |
 |---|---|---|
 | F-GATEWAY-58 | 2026-11-30: yes, on his deferral to the recommendation, and the harness run settled the wording | The small page and docs PR, not built |
-| PR D3 (the pin moves to `llmr.5`) | GATEs D-4 and D-5 are done and `llmr.5` is released, 2026-11-30 UTC. The plan is written | The build. He asked what it involves on 2026-11-30 and gave no go-ahead. `packages/core/package.json` still pins `llmr.4` (read, 2026-12-01). The plan text is audited against the code first |
+| PR D3 (the pin moves to `llmr.5`) | 2026-11-28, by his answer to GATE G-3, which names D-4, D-5 and D3 and puts the move in the release after 9.2.0. He said "Proceed with D-4, D-5" on 2026-11-30 UTC, and on 2026-12-01 UTC, shown it as waiting: "i thought this was already decided and done?" It was decided and not done | Being built, 2026-12-01 UTC. `packages/core/package.json` pinned `llmr.4` until then (read). His word is still needed for the merge |
 | Apps gateway phase 3 | The spec is accepted and D-6 says no question in it is open, 2026-11-24. Phases 1 and 2 each ran on a go-ahead | A go-ahead to write phase 3's plan. There is no pick between options |
 
-**Decided. What is left is a permission.**
+**Decided, and parked until there is something to run it on. Not a question.**
 
 | Item | Decided | What is left |
 |---|---|---|
-| GATE C-3 (F-PRICE-12, F-PRICE-33) | 2026-11-28: a count first, on a machine with real traffic | His word to read his real `usage.sqlite` and `request-logs.sqlite`, on copies with LLM Router quit. The corrected query is in section 8.1 of [`../research/2026-11-30-open-items-research.md`](../research/2026-11-30-open-items-research.md) |
+| GATE C-3 (F-PRICE-12, F-PRICE-33) | 2026-11-28: a count first, on a machine with real traffic. 2026-11-30 UTC: "Run C-3 count", which he stopped before the query ran. 2026-12-01 UTC: "we do not have any usage at this time" | Nothing to ask. No machine has traffic to count: his databases were last written 2026-10-28. The rows stay a stated limit, and the count is run when real usage exists, with the corrected query in section 8.1 of [`../research/2026-11-30-open-items-research.md`](../research/2026-11-30-open-items-research.md) |
 
 **Not decided. Each has a researched recommendation he has not accepted.**
 
