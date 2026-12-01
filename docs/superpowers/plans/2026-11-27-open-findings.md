@@ -18,6 +18,7 @@ Read on 2026-12-01 UTC against this register, the Apps gateway spec and every me
 |---|---|---|
 | F-GATEWAY-58 | 2026-11-30: yes, on his deferral to the recommendation, and the harness run settled the wording | The small page and docs PR, not built |
 | Apps gateway phase 3 | The spec is accepted and D-6 says no question in it is open, 2026-11-24. Phases 1 and 2 each ran on a go-ahead | A go-ahead to write phase 3's plan. There is no pick between options |
+| The match between a login and its provider | 2026-12-01 UTC, after the fourth research round's design: "A", an opaque id that import writes on the provider and on the login's plugin, so names take no part in the match. On the two points he deferred ("I defer to you"), the lead's choice: an old config's login binds only to a provider whose address the login owns, and an unbound login says "import again" in the interface | Its plan, written and audited, then the build. The design and its prototype are outside this repository |
 
 **Decided, and parked until there is something to run it on. Not a question.**
 
@@ -33,7 +34,6 @@ Read on 2026-12-01 UTC against this register, the Apps gateway spec and every me
 | The release workflow's guard (alert 1) | One line and a pin, its own small PR, first | 2026-12-01 UTC |
 | The redirect fix in the gateway fork, then LLM Router's listener removed | Two lines in the fork, released as `llmr.6`, then a pin move. The push and the tag need his word | 2026-12-01 UTC |
 | One hardening PR for the low findings | About 70 lines and six tests | 2026-12-01 UTC |
-| The match between a login and its provider | Its own plan, audited before it is built | 2026-12-01 UTC |
 | F-GATEWAY-72 | A stated limit. The six-line fix does harm | 2026-12-01 UTC |
 | F-DOCS-8 | `VACUUM INTO` in a worker thread, one helper. The export's size limit is a second choice of his | 2026-12-01 UTC |
 | F-DOCS-9 | The corrected docs text | 2026-12-01 UTC |
