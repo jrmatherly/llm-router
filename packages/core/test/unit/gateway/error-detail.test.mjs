@@ -70,6 +70,13 @@ test("#1951 a client rendering only error.message sees the failed provider, root
   assert.equal(appendAggregateErrorAttemptSummary(result, [], context), undefined);
 });
 
+test("a summary the gateway already put in the message is not added twice", () => {
+  const attempts = [{ provider_name: "Provider", stage: "upstream", status: 429, message: "Too many requests" }];
+  const input = JSON.stringify({ error: { message: "All target providers failed. [Provider|upstream|429] Too many requests", attempts } });
+  const output = JSON.parse(appendAggregateErrorAttemptSummary(input, [], { requestedModel: "Provider/native" }));
+  assert.equal(output.error.message, "All target providers failed. [Provider|upstream|429] Too many requests Requested model: Provider/native.");
+});
+
 test("#1951 a failure behind a system-default profile names the profile and the recovery action", () => {
   const input = JSON.stringify({ error: { message: "All target providers failed.", attempts: [{ provider_name: "Devin", stage: "upstream_response", status: 500, message: "Upstream request failed." }] } });
   const context = { recoveryProfile: "Codex\r\nMain", requestedModel: "Devin/agent" };

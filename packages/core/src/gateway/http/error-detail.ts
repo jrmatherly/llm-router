@@ -77,7 +77,12 @@ export function appendAggregateErrorAttemptSummary(text: string, previousAttempt
   if (typeof parsedError.message !== "string" || !Array.isArray(parsedError.attempts) || parsedError.attempts.length === 0) {
     return undefined;
   }
-  let error = { ...parsedError, message: parsedError.message, attempts: parsedError.attempts as unknown[] };
+  // Gateway llmr.5 writes the same summary into its message; drop it so it is not written twice.
+  const received = formatAttemptSummaries(parsedError.attempts);
+  const message = received && parsedError.message.endsWith(` ${received}`)
+    ? parsedError.message.slice(0, -received.length - 1)
+    : parsedError.message;
+  let error = { ...parsedError, message, attempts: parsedError.attempts as unknown[] };
 
   // LLMR's model-chain wraps multiple core-gateway requests. The final core
   // error knows only its own attempts; retain earlier HTTP/network failures so
@@ -121,8 +126,9 @@ export function appendAggregateErrorAttemptSummary(text: string, previousAttempt
   const tail = summary
     + (context.requestedModel ? ` Requested model: ${label(context.requestedModel)}.` : "")
     + (context.recoveryProfile ? ` To stop LLMR routing for profile "${label(context.recoveryProfile)}", open Agent Profiles in LLMR and choose Restore original settings.` : "");
-  if (error.message.endsWith(tail)) return undefined;
-  const enriched: AggregateErrorPayload = { ...payload, error: { ...error, message: `${error.message} ${tail}` } };
+  const enrichedMessage = `${error.message} ${tail}`;
+  if (error.message.endsWith(tail) || enrichedMessage === parsedError.message) return undefined;
+  const enriched: AggregateErrorPayload = { ...payload, error: { ...error, message: enrichedMessage } };
   return `${JSON.stringify(enriched)}\n`;
 }
 
