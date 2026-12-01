@@ -17,6 +17,7 @@ import {
   zcodeDefaultBaseUrl
 } from "@llmr/core/agents/local-providers/service";
 import { grokAccessTokenExpired } from "@llmr/core/agents/local-providers/grok";
+import { localLoginKind, localLoginRefusal, urlOrigin, type LocalLoginKind } from "@llmr/core/agents/local-providers/login-origins";
 import { pluginService } from "@llmr/core/plugins/service";
 import { getUsageTotalsSince } from "@llmr/core/usage/store";
 import { findProviderPresetByBaseUrl, providerEndpointCanReceiveProviderApiKey } from "@llmr/core/providers/presets/index";
@@ -1511,14 +1512,18 @@ async function materializeProviderAccountRequest(
   if (providerApiKey(provider) !== localAgentProviderApiKey) {
     return { provider };
   }
-  // A provider's account settings can come from a link, and a local login's credential is not the provider's to redirect.
-  // The endpoint is parsed as fetch parses it: "https:host/x" names a host too.
-  const endpointOrigin = urlOrigin(endpoint);
-  if (!endpointOrigin || endpointOrigin !== urlOrigin(absoluteAccountEndpoint(provider, "/"))) {
-    throw new Error("A local login's credential is sent only to the provider's own address, and this account endpoint is at another one.");
-  }
 
-  const credential = await localAgentProviderAccountCredential(config, provider);
+  const login = localAgentProviderAccountLogin(config, provider);
+  if (!login) {
+    throw new Error(isLocalZcodeProvider(provider) && readZcodeLocalProviderCredential()
+      ? "The ZCode login on this machine is for another address. Re-import the ZCode login from Providers, Add, Import local agent provider."
+      : "Local agent account credential was not found. Sign in again, then re-import the local login provider.");
+  }
+  const refusal = localLoginRefusal(login.plugin, endpoint, login.kind);
+  if (refusal) {
+    throw new Error(refusal);
+  }
+  const credential = await localAgentAccountCredential(login);
   if (!credential?.apiKey) {
     throw new Error("Local agent account credential was not found. Sign in again, then re-import the local login provider.");
   }
@@ -1544,41 +1549,50 @@ async function localAgentProviderAccountCredential(
   config: AppConfig,
   provider: GatewayProviderConfig
 ): Promise<LocalAgentAccountCredential | undefined> {
-  for (const plugin of config.providerPlugins ?? []) {
-    if (!localAgentProviderPluginMatches(plugin, provider)) {
-      continue;
-    }
+  const login = localAgentProviderAccountLogin(config, provider);
+  return login ? await localAgentAccountCredential(login) : undefined;
+}
 
-    const key = readString((plugin as { key?: unknown }).key)?.toLowerCase() ?? "";
-    if (key.includes("codex-oauth")) {
-      return await localCodexAccountCredential(plugin);
-    }
-    if (key.includes("grok-cli-oauth")) {
-      return await localGrokAccountCredential(plugin);
-    }
-    if (key.includes("kimi-cli-oauth")) {
-      return await localKimiAccountCredential(plugin);
-    }
-    if (key.includes("kimi-cli-api-key")) {
-      return localKimiApiKeyAccountCredential(plugin);
-    }
-    if (key.includes("zcode-api-key")) {
-      return localApiKeyHeaderAccountCredential(plugin);
-    }
-    if (isLocalOpenCodeProvider(provider)) {
-      return localOpenCodeAccountCredential(plugin);
+type LocalAgentAccountLogin = { kind: LocalLoginKind; plugin: Record<string, unknown> };
+
+function localAgentProviderAccountLogin(config: AppConfig, provider: GatewayProviderConfig): LocalAgentAccountLogin | undefined {
+  for (const plugin of config.providerPlugins ?? []) {
+    const kind = localAgentProviderPluginMatches(plugin, provider) ? localLoginKind(plugin) : undefined;
+    if (kind && accountCredentialKinds.has(kind)) {
+      return { kind, plugin: plugin as Record<string, unknown> };
     }
   }
   if (isLocalCodexProvider(provider)) {
-    return await localCodexAccountCredential({});
+    return { kind: "codex", plugin: {} };
   }
   if (isLocalZcodeProvider(provider)) {
     const credential = readZcodeLocalProviderCredential();
     if (credential?.apiKey && localZcodeProviderBaseUrlMatches(provider, credential.baseUrl)) {
-      return { apiKey: credential.apiKey };
+      return { kind: "zcode", plugin: { auth: { headers: { "x-api-key": credential.apiKey } } } };
     }
   }
   return undefined;
+}
+
+const accountCredentialKinds = new Set<LocalLoginKind>(["codex", "grok", "kimi-api-key", "kimi-oauth", "opencode", "zcode"]);
+
+async function localAgentAccountCredential({ kind, plugin }: LocalAgentAccountLogin): Promise<LocalAgentAccountCredential | undefined> {
+  switch (kind) {
+    case "codex":
+      return await localCodexAccountCredential(plugin);
+    case "grok":
+      return await localGrokAccountCredential(plugin);
+    case "kimi-oauth":
+      return await localKimiAccountCredential(plugin);
+    case "kimi-api-key":
+      return localKimiApiKeyAccountCredential(plugin);
+    case "zcode":
+      return localApiKeyHeaderAccountCredential(plugin);
+    case "opencode":
+      return localOpenCodeAccountCredential(plugin);
+    default:
+      return undefined;
+  }
 }
 
 function localAgentProviderPluginMatches(plugin: unknown, provider: GatewayProviderConfig): plugin is Record<string, unknown> {
@@ -1622,15 +1636,6 @@ function isLocalZcodeProvider(provider: GatewayProviderConfig): boolean {
     provider.name,
     baseUrl
   ]);
-}
-
-function isLocalOpenCodeProvider(provider: GatewayProviderConfig): boolean {
-  try {
-    const url = new URL(providerUrlWithDefaultScheme(normalizeProviderBaseUrl(providerBaseUrl(provider))));
-    return url.hostname === "opencode.ai" && /^\/zen(?:\/|$)/.test(url.pathname);
-  } catch {
-    return false;
-  }
 }
 
 function localZcodeProviderBaseUrlMatches(provider: GatewayProviderConfig, credentialBaseUrl: string): boolean {
@@ -1951,14 +1956,6 @@ function standardConnectorEndpoints(provider: GatewayProviderConfig, connector: 
     return [];
   }
   return standardAccountPaths.map((path) => absoluteAccountEndpoint(provider, path));
-}
-
-function urlOrigin(url: string): string | undefined {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return undefined;
-  }
 }
 
 function absoluteAccountEndpoint(provider: GatewayProviderConfig, endpoint: string): string {
