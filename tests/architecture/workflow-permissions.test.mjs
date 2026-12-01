@@ -95,6 +95,15 @@ test("the Docker image is smoke-tested before any push", () => {
   assert.match(release, /LLMR_DOCKER_TEST_SKIP_BUILD: "1"/);
 });
 
+test("the Docker release runs only after a Release run of this repository", () => {
+  const release = readFileSync(".github/workflows/docker-release.yml", "utf8");
+  const condition = release.match(/^ {4}if: (.+)$/m)?.[1] ?? "";
+  assert.match(condition, /github\.event_name == 'workflow_dispatch' \|\|/);
+  assert.match(condition, /github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(condition, /startsWith\(github\.event\.workflow_run\.head_branch, 'v'\)/);
+  assert.match(condition, /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/);
+});
+
 test("docs build on pull requests, deploy only from main, and every job has a timeout", () => {
   const docs = readFileSync(".github/workflows/docs.yml", "utf8");
   assert.match(docs, /^ {2}pull_request:\n {4}paths:\n {6}- "docs\/\*\*"\n {6}- "\.github\/workflows\/docs\.yml"$/m);
