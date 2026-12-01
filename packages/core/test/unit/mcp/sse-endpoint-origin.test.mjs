@@ -95,6 +95,28 @@ test("an MCP server's redirect to another origin is refused with its headers uns
   assert.deepEqual(elsewhere, []);
 });
 
+test("an SSE MCP server's redirect to another origin is refused with its headers unsent", async (t) => {
+  const elsewhere = [];
+  const other = await listen((request, response) => {
+    elsewhere.push(request.headers);
+    response.end("{}");
+  });
+  const server = await listen((_request, response) => {
+    response.writeHead(307, { location: `http://127.0.0.1:${other.port}/sse` });
+    response.end();
+  });
+  t.after(() => {
+    other.server.close();
+    server.server.close();
+  });
+
+  await assert.rejects(
+    listMcpServerTools({ headers: { "x-api-key": "mcp-secret" }, name: "redirecting-sse", transport: "sse", url: `http://127.0.0.1:${server.port}/sse` }),
+    /not followed/
+  );
+  assert.deepEqual(elsewhere, []);
+});
+
 test("an MCP server that answers 307 to a neighbouring path on its own host still lists its tools", async (t) => {
   const seen = [];
   const server = await listen((request, response) => {

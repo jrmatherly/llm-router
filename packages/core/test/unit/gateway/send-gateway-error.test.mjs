@@ -103,6 +103,15 @@ test("a 502 body keeps the rest of a one-line JSON error that mentions a cookie"
   });
 });
 
+test("a 502 body drops a cookie line whose first value is quoted", async () => {
+  const message = 'upstream sent cookie: theme="dark"; session=s3cr3t-after-quote\nnext line';
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    const text = JSON.parse((await post(port, 0)).body).error.message;
+    assert.ok(!text.includes("s3cr3t-after-quote"), text);
+    assert.match(text, /next line$/);
+  });
+});
+
 test("a 502 body keeps ordinary words that sit near those shapes", async () => {
   const message = 'model "key-value-store" not found; the key field is required; {"model":"m","stream":true}';
   await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {

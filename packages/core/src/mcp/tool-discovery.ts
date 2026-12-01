@@ -211,6 +211,8 @@ async function listLegacySseMcpServerTools(
     endpointResolve = resolve;
     endpointReject = reject;
   });
+  // The finally block rejects it, and nothing awaits it when the GET fails first.
+  endpointPromise.catch(() => undefined);
   let streamBuffer = "";
   let nextId = 1;
 
