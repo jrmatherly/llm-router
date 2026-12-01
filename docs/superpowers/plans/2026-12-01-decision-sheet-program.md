@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PR 6 is merged as PR 244 (`7f847790`), with the redirect rule the owner chose on 2026-12-01 UTC in place of the rule in Task 6.9's first text, and with one addition he asked for, the background start for the Electron spec. PRs 7 to 9 are not built.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PR 6 is merged as PR 244 (`7f847790`), with the redirect rule the owner chose on 2026-12-01 UTC in place of the rule in Task 6.9's first text, and with one addition he asked for, the background start for the Electron spec. PR 7's two tasks are merged into the fork's `llmr` (`f6a40ea`, gates G-1 and G-2), and its release (Task 7.3 from Step 4, gates G-3 and G-4) is not done. PRs 8 and 9 are not built.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -768,11 +768,11 @@ Repository: `/Users/jason/dev/llmr-gateway`, branch `llmr`, at `bcee27a` (`v1.0.
 **Interfaces:**
 - Produces, private to `client.ts`: one function that builds the gateway's own 502 answer, with content type `application/json`. Its name and signature are in the companion.
 
-- [ ] **Step 1: Write the nine tests** named in the companion, Task 7.1.
-- [ ] **Step 2: Run** `npx vitest run src/upstream/<the new test file>`. Expected: `Tests 8 failed | 1 passed` (run, auditor).
-- [ ] **Step 3: Make the change** the companion gives, with its exact message.
-- [ ] **Step 4: Run** the same command. Expected: 9 passed.
-- [ ] **Step 5: Commit**, local only. `fix(gateway): report an upstream redirect as an error`
+- [x] **Step 1: Write the nine tests** named in the companion, Task 7.1.
+- [x] **Step 2: Run** `npx vitest run src/upstream/<the new test file>`. Expected: `Tests 8 failed | 1 passed` (run, auditor).
+- [x] **Step 3: Make the change** the companion gives, with its exact message.
+- [x] **Step 4: Run** the same command. Expected: 9 passed.
+- [x] **Step 5: Commit**, local only. `fix(gateway): report an upstream redirect as an error`
 
 ### Task 7.2: F-LOGS-28, the nested error is the reason
 
@@ -783,7 +783,7 @@ Repository: `/Users/jason/dev/llmr-gateway`, branch `llmr`, at `bcee27a` (`v1.0.
 **Interfaces:**
 - Produces: `describeDetailError(record: Record<string, unknown>, readNested = true): string | undefined`. A record with no message of its own reads its nested `error` object first, one level only. Task 8.2 makes the same change in LLM Router, and the two must write the same text.
 
-- [ ] **Step 1: Write the failing table** as `describe('summarizeProviderAttempts with upstream error bodies')` with one `it.each`. Each row is `[name, details, reason]`, and the assertion is
+- [x] **Step 1: Write the failing table** as `describe('summarizeProviderAttempts with upstream error bodies')` with one `it.each`. Each row is `[name, details, reason]`, and the assertion is
 
   ```ts
   expect(summarizeProviderAttempts([{ provider_name: 'P', stage: 'upstream_response', status: 400, message: 'Upstream request failed.', details }]))
@@ -811,10 +811,12 @@ Repository: `/Users/jason/dev/llmr-gateway`, branch `llmr`, at `bcee27a` (`v1.0.
   | an Anthropic SSE error frame | `{ raw: 'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n' }` | `overloaded_error: Overloaded` |
   | an OpenAI Responses SSE error frame | `{ raw: 'event: error\ndata: {"type":"error","code":"ERR_X","message":"Went wrong","param":null,"sequence_number":1}\n\n' }` | `ERR_X: Went wrong` |
 
-- [ ] **Step 2: Run** `npx vitest run src/gateway/attempt-summary.test.ts`. Expected: 3 fail, the three Anthropic rows, each reading `error`. (run, auditor) The thirteen-row table failed on its two Anthropic rows. (run, research) The body with `error.details` read `error` through the built gateway, so the third is inferred for this table.
-- [ ] **Step 3: Implement.** In `describeDetailError`, when the record has no message and `readNested` is true and `record.error` is a plain object, return the nested call's result (called with `readNested` false) when it has one. The recursion is one level on purpose, since upstream JSON could be nested deep enough to overflow the stack. The nested block in `extractAttemptDetailMessage` (lines 72 to 75) is now unreachable and is deleted.
-- [ ] **Step 4: Run** the file, then the gate. Expected: all pass, both typechecks clean, `Test Files 73 passed | 1 skipped`, and three more passed tests than the 1,058 the auditor ran with thirteen rows.
-- [ ] **Step 5: Commit**, local only. `fix(gateway): read Anthropic's nested error as an attempt's reason`
+- [x] **Step 2: Run** `npx vitest run src/gateway/attempt-summary.test.ts`. Expected: 3 fail, the three Anthropic rows, each reading `error`. (run, auditor) The thirteen-row table failed on its two Anthropic rows. (run, research) The body with `error.details` read `error` through the built gateway, so the third is inferred for this table.
+- [x] **Step 3: Implement.** In `describeDetailError`, when the record has no message and `readNested` is true and `record.error` is a plain object, return the nested call's result (called with `readNested` false) when it has one. The recursion is one level on purpose, since upstream JSON could be nested deep enough to overflow the stack. The nested block in `extractAttemptDetailMessage` (lines 72 to 75) is now unreachable and is deleted.
+- [x] **Step 4: Run** the file, then the gate. Expected: all pass, both typechecks clean, `Test Files 73 passed | 1 skipped`, and three more passed tests than the 1,058 the auditor ran with thirteen rows.
+- [x] **Step 5: Commit**, local only. `fix(gateway): read Anthropic's nested error as an attempt's reason`
+
+> **Landed, 2026-12-01 UTC.** Tasks 7.1 and 7.2 are merged into the fork's `llmr` as `jrmatherly/llmr-gateway` PR 1 (merge commit `f6a40ea`), four commits. Gates G-1 and G-2 are passed. Two commits came from the review and its fix round, beyond this text: the provider health check gives a redirect the same message and the same recorded state as a model request, a redirect that is not followed is logged as a warning, a target with no readable host reads "another address", and four assertions were added. The fork's gate on `llmr` at `f6a40ea` (run, lead): both typechecks clean, `Test Files 73 passed | 1 skipped`, `Tests 1066 passed | 7 skipped`. Step 4 below expects these totals, not Task 7.2's. Findings left for the owner's review are in `private/findings/2026-12-01-pr7-review-findings.md`. The release commit, G-3 and G-4 are not done.
 
 ### Task 7.3: The release, four gates
 
@@ -826,9 +828,9 @@ There is no changelog in the fork. A release commit touches only `package.json` 
 **Interfaces:**
 - Produces: the release asset `the-next-ai-ai-gateway-1.0.22-llmr.6.tgz`, which Task 8.1 installs.
 
-- [ ] **Step 1: GATE G-1. The owner's word to push** the branch and open its PR on `jrmatherly/llmr-gateway`. Before he answers he is told there are two commits, the gate's totals, and the refusal above.
-- [ ] **Step 2: Read the fork's CI run by hand.** Then a review on another model of the two commits, with the companion's path, and one fix round.
-- [ ] **Step 3: GATE G-2. His word to merge** into `llmr`.
+- [x] **Step 1: GATE G-1. The owner's word to push** the branch and open its PR on `jrmatherly/llmr-gateway`. Before he answers he is told there are two commits, the gate's totals, and the refusal above.
+- [x] **Step 2: Read the fork's CI run by hand.** Then a review on another model of the two commits, with the companion's path, and one fix round.
+- [x] **Step 3: GATE G-2. His word to merge** into `llmr`.
 - [ ] **Step 4: The release commit.** On `llmr` run `npm version 1.0.22-llmr.6 --no-git-tag-version`, then commit `chore: release 1.0.22-llmr.6` with those two files only. Run the gate again. Expected: the totals of Task 7.2 Step 4.
 - [ ] **Step 5: GATE G-3. His word to push** `llmr` with the release commit.
 - [ ] **Step 6: GATE G-4. His word to tag** `v1.0.22-llmr.6` and push the tag. The tag starts the fork's Release workflow, which checks that the tag equals `v` plus the package version.
