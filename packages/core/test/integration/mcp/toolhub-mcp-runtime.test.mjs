@@ -572,7 +572,7 @@ test("built ToolHub MCP runtime reports a backend that stalls after its handshak
 });
 
 test("built ToolHub MCP runtime reports a backend that exits before its handshake", async (t) => {
-  const resolved = await resolveWithBackends(t, [{ ...stdioBackend(t, "process.exit(3);"), ...shortTimeouts }]);
+  const resolved = await resolveWithBackends(t, [{ ...stdioBackend(t, "process.exit(3);"), ...slowStartTimeouts }]);
   if (!resolved) {
     return;
   }

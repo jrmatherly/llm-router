@@ -159,69 +159,21 @@ test("LLMR router core plugin exposes route endpoint and beforeRouting transform
   assert.equal(resolved.requestBody.model, "beta");
 });
 
-test("LLMR router core plugin publishes live token rate snapshots from the single runtime", async () => {
+test("LLMR router core plugin publishes live token rate snapshots from the single runtime", { timeout: 10000 }, async (t) => {
   const originalSend = process.send;
   const messages = [];
+  const isRateSnapshot = (message) =>
+    message?.type === llmrLiveTokenRateSnapshotMessageType &&
+    message.activeRequests === 1 &&
+    message.tokensPerSecond > 0;
+  let closeUpstream;
   process.send = (message) => {
     messages.push(message);
+    if (isRateSnapshot(message)) closeUpstream?.();
     return true;
   };
-  try {
-    const config = createDefaultAppConfig();
-    const plugin = await createGatewayPlugin({ plugin: { config: { appConfig: config } } });
-    const streamHook = plugin.streamHooks.find((item) => item.key === llmrLiveTokenRateStreamHookKey);
-    assert.ok(streamHook);
-    const disabledResult = await streamHook.transformResponse({
-      request: { id: "single-runtime-rate-disabled" },
-      targetProvider: "openai",
-      targetProviderConfig: { type: "openai_chat_completions" },
-      upstreamResponse: new Response("disabled", {
-        headers: { "content-type": "text/event-stream" },
-        status: 200
-      })
-    });
-    assert.equal(disabledResult, undefined);
-    process.emit("message", {
-      enabled: true,
-      protocolVersion: 1,
-      type: llmrLiveTokenRateConfigMessageType
-    });
-    const encoder = new TextEncoder();
-    const upstreamResponse = new Response(new ReadableStream({
-      start(controller) {
-        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"first token"}}]}\n\n'));
-        setTimeout(() => {
-          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":" second token"}}]}\n\n'));
-        }, 275);
-        setTimeout(() => controller.close(), 325);
-      }
-    }), {
-      headers: { "content-type": "text/event-stream" },
-      status: 200
-    });
-    const meteredResponse = await streamHook.transformResponse({
-      request: {
-        headers: {},
-        id: "single-runtime-rate-test",
-        method: "POST",
-        url: "/v1/chat/completions"
-      },
-      targetProvider: "openai",
-      targetProviderConfig: {
-        provider: "openai_chat_completions",
-        type: "openai_chat_completions"
-      },
-      upstreamResponse
-    });
-
-    assert.ok(meteredResponse instanceof Response);
-    await meteredResponse.text();
-    assert.ok(messages.some((message) =>
-      message?.type === llmrLiveTokenRateSnapshotMessageType &&
-      message.activeRequests === 1 &&
-      message.tokensPerSecond > 0
-    ));
-  } finally {
+  // An after hook runs when the test times out too, where a finally block would not.
+  t.after(() => {
     process.emit("message", {
       enabled: false,
       protocolVersion: 1,
@@ -232,7 +184,57 @@ test("LLMR router core plugin publishes live token rate snapshots from the singl
     } else {
       delete process.send;
     }
-  }
+  });
+  const config = createDefaultAppConfig();
+  const plugin = await createGatewayPlugin({ plugin: { config: { appConfig: config } } });
+  const streamHook = plugin.streamHooks.find((item) => item.key === llmrLiveTokenRateStreamHookKey);
+  assert.ok(streamHook);
+  const disabledResult = await streamHook.transformResponse({
+    request: { id: "single-runtime-rate-disabled" },
+    targetProvider: "openai",
+    targetProviderConfig: { type: "openai_chat_completions" },
+    upstreamResponse: new Response("disabled", {
+      headers: { "content-type": "text/event-stream" },
+      status: 200
+    })
+  });
+  assert.equal(disabledResult, undefined);
+  process.emit("message", {
+    enabled: true,
+    protocolVersion: 1,
+    type: llmrLiveTokenRateConfigMessageType
+  });
+  const encoder = new TextEncoder();
+  const upstreamResponse = new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"first token"}}]}\n\n'));
+      closeUpstream = () => {
+        closeUpstream = undefined;
+        controller.close();
+      };
+    }
+  }), {
+    headers: { "content-type": "text/event-stream" },
+    status: 200
+  });
+  const meteredResponse = await streamHook.transformResponse({
+    request: {
+      headers: {},
+      id: "single-runtime-rate-test",
+      method: "POST",
+      url: "/v1/chat/completions"
+    },
+    targetProvider: "openai",
+    targetProviderConfig: {
+      provider: "openai_chat_completions",
+      type: "openai_chat_completions"
+    },
+    upstreamResponse
+  });
+
+  assert.ok(meteredResponse instanceof Response);
+  await meteredResponse.text();
+  assert.ok(messages.some(isRateSnapshot));
 });
 
 test("LLMR router core plugin resolves bare Codex companion models through the authenticated profile provider", async () => {
