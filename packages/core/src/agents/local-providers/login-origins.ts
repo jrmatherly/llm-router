@@ -107,3 +107,8 @@ export function localLoginRefusal(plugin: unknown, url: string, kind = localLogi
   }
   return `A ${kindLabels[kind]} login's credential is sent only to its own address, and ${origin ?? "an address that does not parse"} is not one. If the login moved, import it again from Providers, Add, Import local agent provider.`;
 }
+
+// A login's credential follows no redirect, since a header such as x-api-key would go along to the next address.
+export function localLoginRedirectRefusal(status: number): string {
+  return `The login's address answered with a redirect (HTTP ${status}), and a local login's credential does not follow one.`;
+}

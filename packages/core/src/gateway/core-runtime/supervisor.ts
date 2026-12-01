@@ -624,6 +624,18 @@ function securePathPermissions(file: string, mode: number): void {
 function gatewayFetchPreloadScript(): string {
   return [
     "\"use strict\";",
+    // undici follows a redirect to another origin with these headers still on it, and the gateway sends model requests
+    // through its own undici with no redirect option. Every undici copy publishes each response here before its fetch
+    // reads it, so a 3xx to a request that carries one loses its Location and comes back to the gateway unfollowed.
+    "const keptCredentialHeaders = new Set(['x-api-key', 'x-goog-api-key', 'api-key']);",
+    "require('node:diagnostics_channel').subscribe('undici:request:headers', ({ request, response }) => {",
+    "  const headers = response && response.headers;",
+    "  if (!Array.isArray(headers) || !(response.statusCode >= 300 && response.statusCode < 400) || !Array.isArray(request && request.headers)) return;",
+    "  if (!request.headers.some((name, index) => index % 2 === 0 && keptCredentialHeaders.has(String(name).toLowerCase()))) return;",
+    "  for (let index = headers.length - 2; index >= 0; index -= 2) {",
+    "    if (String(headers[index]).toLowerCase() === 'location') headers.splice(index, 2);",
+    "  }",
+    "});",
     `const up = process.env.${gatewayUpstreamProxyUrlEnv};`,
     "const um = process.env.LLMR_UNDICI_MODULE;",
     "if (um) {",

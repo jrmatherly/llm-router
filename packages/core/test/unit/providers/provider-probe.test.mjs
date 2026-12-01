@@ -1339,3 +1339,31 @@ test("Check and Refresh models send a local login's credential only to the login
     }
   }
 });
+
+test("Check and Refresh models do not follow a redirect from a local login's own address", async (t) => {
+  const listen = async (handler) => {
+    const requests = [];
+    const server = http.createServer((req, res) => {
+      requests.push(req.url);
+      handler(req, res);
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    return { requests, url: `http://127.0.0.1:${server.address().port}` };
+  };
+  const other = await listen((_req, res) => res.end("{}"));
+  const own = await listen((req, res) => {
+    res.writeHead(307, { location: `${other.url}${req.url}` });
+    res.end();
+  });
+
+  for (const login of plantLocalLogins(t, own.url).filter((item) => ["Kimi", "Claude apps gateway"].includes(item.label))) {
+    const candidates = [{ baseUrl: login.ownBaseUrl, name: login.name, protocols: [login.protocol], source: "custom" }];
+    const check = await checkGatewayProviderConnectivity({ apiKey: "llmr-local-agent-login", candidates, forceRefresh: true, models: ["m1"], protocols: [login.protocol], providerPlugins: login.plugins });
+    await probeGatewayProviderCandidates({ apiKey: "llmr-local-agent-login", candidates, forceRefresh: true, mode: "models", models: [], providerPlugins: login.plugins });
+
+    assert.ok(own.requests.length > 0, login.name);
+    assert.deepEqual(other.requests, [], login.name);
+    assert.match(JSON.stringify(check), /The login's address answered with a redirect \(HTTP 307\)/, login.name);
+  }
+});

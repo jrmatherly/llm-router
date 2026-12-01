@@ -8,6 +8,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config-compiler.ts";
+import { resolveUndiciProxyAgentModule, writeGatewayFetchPreloadFile } from "@llmr/core/gateway/core-runtime/supervisor.ts";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { plantLocalLogins } from "../../support/local-logins.mjs";
 
@@ -64,6 +65,39 @@ for (const label of ["ZCode", "Grok", "Kimi", "Claude apps gateway"]) {
   });
 }
 
+test("a local login's model request does not follow a redirect from the login's own address", { skip, timeout: 60000 }, async (t) => {
+  const calls = [];
+  const listen = async (handler) => {
+    const server = createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        calls.push({ headers: JSON.stringify(req.headers), port: req.socket.localPort });
+        handler(req, res);
+      });
+    });
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    return server.address().port;
+  };
+  const otherPort = await listen((req, res) => reply(req.url, res));
+  const ownPort = await listen((req, res) => {
+    res.writeHead(307, { location: `http://127.0.0.1:${otherPort}${req.url}` });
+    res.end();
+  });
+  const login = plantLocalLogins(t, `http://127.0.0.1:${ownPort}`).find((item) => item.label === "ZCode");
+  const config = createDefaultAppConfig();
+  config.mediaTools.enabled = false;
+  config.Providers = [{ api_base_url: login.ownBaseUrl, api_key: "llmr-local-agent-login", id: "zcode-api", models: ["m1"], name: login.name, type: login.protocol }];
+  config.providerPlugins = login.plugins;
+  const gateway = await startGateway(t, await compileCoreGatewayConfig(config, "trace", "billing", "auth"), ownPort);
+
+  const answer = await send(gateway, login.protocol, "zcode-api/m1");
+
+  assert.ok(calls.some((call) => call.port === ownPort && call.headers.includes(login.secret)), JSON.stringify(calls));
+  assert.deepEqual(calls.filter((call) => call.port === otherPort), []);
+  assert.notEqual(answer.status, 200, answer.text);
+});
+
 function reply(url, res) {
   res.writeHead(200, { "content-type": "application/json" });
   if (url.includes("/messages")) {
@@ -101,8 +135,10 @@ setGlobalDispatcher(new LoopbackOnly());
   const port = await reserveLoopbackPort();
   const file = path.join(root, "gateway.json");
   const plugins = compiled.plugins.filter((plugin) => plugin.key !== "llm-router").map((plugin) => ({ ...plugin, modulePath: path.resolve(__dirname, "../../../runtime", path.basename(plugin.modulePath)) }));
-  writeFileSync(file, JSON.stringify({ auth: { enabled: false }, billing: { enabled: false }, host: "127.0.0.1", logging: { accessLog: false, level: "error" }, plugins, port, providerPlugins: compiled.providerPlugins, providers: compiled.providers, rawTrace: { enabled: false } }));
-  const child = spawn(process.execPath, [entry], { env: { ...process.env, GATEWAY_CONFIG_PATH: file, NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(preload).href}`].filter(Boolean).join(" ") }, stdio: ["ignore", "pipe", "pipe"] });
+  writeFileSync(file, JSON.stringify({ auth: { enabled: false }, billing: { enabled: false }, host: "127.0.0.1", logging: { accessLog: false, level: "error" }, plugins, port, providerPlugins: compiled.providerPlugins, providers: compiled.providers, rawTrace: { enabled: false }, upstreamTimeoutMs: compiled.upstreamTimeoutMs }));
+  // The child runs with LLMR's own fetch preload, as the supervisor starts it.
+  const env = { ...process.env, GATEWAY_CONFIG_PATH: file, LLMR_UNDICI_MODULE: resolveUndiciProxyAgentModule(), NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(preload).href}`].filter(Boolean).join(" ") };
+  const child = spawn(process.execPath, ["--require", writeGatewayFetchPreloadFile(root), entry], { env, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk; });
   child.stderr.on("data", (chunk) => { output += chunk; });

@@ -21,6 +21,7 @@ import {
   grokProviderAccountConfig
 } from "@llmr/core/agents/local-providers/grok.ts";
 import { findProviderPreset } from "@llmr/core/providers/presets/index.ts";
+import { plantLocalLogins } from "../../support/local-logins.mjs";
 
 const localAgentProviderApiKey = "llmr-local-agent-login";
 const codexDefaultBaseUrl = "https://chatgpt.com/backend-api/codex";
@@ -507,6 +508,32 @@ test("a local login's credential goes only to the login's own address, whatever 
   ]);
 });
 
+test("a local login's account request does not follow a redirect from the login's own address", async (t) => {
+  const other = await listenLoopback(t, (_req, res) => res.end("{}"));
+  const own = await listenLoopback(t, (_req, res) => {
+    res.writeHead(307, { location: `${other.url}/usage` });
+    res.end();
+  });
+  const login = plantLocalLogins(t, own.url).find((item) => item.label === "Kimi");
+  await saveProvidersAndPlugins(t, [{
+    account: { connectors: [{ auth: "provider-api-key", endpoint: `${own.url}/kimi/usage`, mapping: { meters: [] }, method: "GET", type: "http-json" }], enabled: true },
+    api_base_url: login.ownBaseUrl,
+    api_key: localAgentProviderApiKey,
+    id: "kimi-cli-api",
+    models: ["m1"],
+    name: login.name,
+    type: login.protocol
+  }], login.plugins);
+
+  const [snapshot] = await getProviderAccountSnapshots(login.name, { forceRefresh: true });
+
+  assert.equal(own.requests.length, 1);
+  assert.deepEqual(other.requests, []);
+  const message = snapshot.errors.map((error) => error.message).join(" ");
+  assert.match(message, /The login's address answered with a redirect \(HTTP 307\), and a local login's credential does not follow one\./);
+  assert.equal(message.includes(other.url) || message.includes(login.secret), false, message);
+});
+
 test("a ZCode login at another address says so and asks for a re-import", async (t) => {
   const home = useTemporaryCodexHome(t, "llmr-login-origin-zcode-moved-");
   writeZcodeCliConfig(home, "zcode-live-key", "https://api.z.ai/api/anthropic");
@@ -816,6 +843,17 @@ function stubAccountFetch(t) {
     globalThis.fetch = previousFetch;
   });
   return calls;
+}
+
+async function listenLoopback(t, handler) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push({ headers: req.headers, url: req.url });
+    handler(req, res);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { requests, url: `http://127.0.0.1:${server.address().port}` };
 }
 
 async function saveProvidersAndPlugins(t, Providers, providerPlugins) {

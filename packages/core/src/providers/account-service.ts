@@ -17,7 +17,7 @@ import {
   zcodeDefaultBaseUrl
 } from "@llmr/core/agents/local-providers/service";
 import { grokAccessTokenExpired } from "@llmr/core/agents/local-providers/grok";
-import { localLoginKind, localLoginRefusal, urlOrigin, type LocalLoginKind } from "@llmr/core/agents/local-providers/login-origins";
+import { localLoginKind, localLoginRedirectRefusal, localLoginRefusal, urlOrigin, type LocalLoginKind } from "@llmr/core/agents/local-providers/login-origins";
 import { pluginService } from "@llmr/core/plugins/service";
 import { getUsageTotalsSince } from "@llmr/core/usage/store";
 import { findProviderPresetByBaseUrl, providerEndpointCanReceiveProviderApiKey } from "@llmr/core/providers/presets/index";
@@ -87,6 +87,7 @@ type ProviderAccountTarget = {
 
 type MaterializedProviderAccountRequest = {
   headers?: Record<string, string>;
+  localLogin?: LocalLoginKind;
   provider: GatewayProviderConfig;
 };
 
@@ -305,7 +306,8 @@ export async function resetCodexRateLimitCredit(request: ProviderAccountResetReq
     {
       credit_id: creditId,
       redeem_request_id: randomUUID()
-    }
+    },
+    materialized.localLogin
   );
 
   invalidateProviderAccountSnapshotCache(providerName);
@@ -674,7 +676,7 @@ async function resolveStandardConnector(
       const payload = await fetchJson(endpoint, request.provider, connector.auth, {
         ...(connector.headers ?? {}),
         ...(request.headers ?? {})
-      });
+      }, "GET", undefined, request.localLogin);
       const snapshot = normalizeRemoteSnapshot(provider.name, payload, "standard");
       if (snapshot.meters.length > 0 || snapshot.status !== "unsupported") {
         return {
@@ -705,7 +707,7 @@ async function resolveHttpJsonConnector(
     ...(connector.headers ?? {}),
     ...(request.headers ?? {})
   };
-  const payload = await fetchJson(connector.endpoint, request.provider, connector.auth, headers, connector.method, connector.body);
+  const payload = await fetchJson(connector.endpoint, request.provider, connector.auth, headers, connector.method, connector.body, request.localLogin);
   if (connector.parser === "grok-subscription") {
     return {
       errors: [],
@@ -1530,6 +1532,7 @@ async function materializeProviderAccountRequest(
 
   return {
     headers: credential.headers,
+    localLogin: login.kind,
     provider: {
       ...provider,
       api_key: credential.apiKey,
@@ -1856,7 +1859,8 @@ async function fetchJson(
   auth: ProviderAccountAuthMode = "provider-api-key",
   headers: Record<string, string> | undefined = undefined,
   method: "GET" | "POST" = "GET",
-  body?: unknown
+  body?: unknown,
+  localLogin?: LocalLoginKind
 ): Promise<unknown> {
   const apiKey = providerApiKey(provider);
   const requestHeaders: Record<string, string> = {
@@ -1882,8 +1886,13 @@ async function fetchJson(
   const response = await fetchWithSystemProxy(endpoint, {
     body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
     headers: requestHeaders,
-    method
+    method,
+    ...(localLogin ? { redirect: "manual" as const } : {})
   });
+  if (localLogin && response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
+    throw new Error(localLoginRedirectRefusal(response.status));
+  }
   return await readJsonResponse(response);
 }
 

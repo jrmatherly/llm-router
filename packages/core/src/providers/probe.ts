@@ -15,7 +15,7 @@ import type {
 import { codexDefaultBaseUrl, codexOauthRequiredScopes, resolveCodexAuth } from "@llmr/core/agents/local-providers/codex";
 import { opencodeCatalogProtocolModelMap } from "@llmr/core/agents/local-providers/opencode";
 import { localAgentProviderApiKey } from "@llmr/core/agents/local-providers/shared";
-import { LocalLoginRefusalError, localLoginKind, localLoginRefusal } from "@llmr/core/agents/local-providers/login-origins";
+import { LocalLoginRefusalError, localLoginKind, localLoginRedirectRefusal, localLoginRefusal } from "@llmr/core/agents/local-providers/login-origins";
 import { ClaudeAppsGatewayAuthError, claudeAppsGatewaySessionExpired, readClaudeAppsGatewaySession, resolveClaudeAppsGatewaySession } from "@llmr/core/agents/local-providers/service";
 import { isLocalClaudeCodeOauthProviderPlugin } from "@llmr/core/providers/oauth-plugin";
 import { findProviderPresetByBaseUrl, providerApiKeySafetyIssue } from "@llmr/core/providers/presets/index";
@@ -991,7 +991,7 @@ async function providerProbeAuthRequest(
   if (refusal) {
     throw new LocalLoginRefusalError(refusal);
   }
-  return request;
+  return providerPlugins.some((plugin) => localLoginKind(plugin)) ? { ...request, init: { ...request.init, redirect: "manual" } } : request;
 }
 
 // The provider forwards the login each Claude Code request carries and holds none, so there is nothing to probe with.
@@ -1343,6 +1343,10 @@ async function requestJson(url: string, init: RequestInit): Promise<FetchJsonRes
       ...init,
       signal: controller.signal
     });
+    if (init.redirect === "manual" && response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      return { text: localLoginRedirectRefusal(response.status) };
+    }
     const text = await response.text();
     const headers = responseHeadersRecord(response.headers);
     return {
