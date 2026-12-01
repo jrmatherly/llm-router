@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -31,8 +31,32 @@ test("an export stops with the database's error and leaves no file when a databa
   mkdirSync(path.dirname(USAGE_DB_FILE), { recursive: true });
   writeFileSync(USAGE_DB_FILE, Buffer.alloc(64 * 1024, 0x07));
   t.after(() => rmSync(USAGE_DB_FILE, { force: true }));
-  await assert.rejects(writeAppDataExport(file, exportedAt, app), /file is not a database/);
+  await assert.rejects(writeAppDataExport(file, exportedAt, app), (error) => {
+    assert.match(error.message, /file is not a database/);
+    assert.ok(error.message.includes(USAGE_DB_FILE), error.message);
+    return true;
+  });
   assert.equal(existsSync(file), false);
+  assert.deepEqual(readdirSync(path.dirname(file)), []);
+});
+
+test("an export that fails leaves an older export at the same path as it was", async (t) => {
+  const file = exportFile(t);
+  writeFileSync(file, "last week's export");
+  mkdirSync(path.dirname(USAGE_DB_FILE), { recursive: true });
+  writeFileSync(USAGE_DB_FILE, Buffer.alloc(64 * 1024, 0x07));
+  t.after(() => rmSync(USAGE_DB_FILE, { force: true }));
+  await assert.rejects(writeAppDataExport(file, exportedAt, app), /file is not a database/);
+  assert.equal(readFileSync(file, "utf8"), "last week's export");
+  assert.deepEqual(readdirSync(path.dirname(file)), ["export.json"]);
+});
+
+test("an export replaces an older export at the same path", async (t) => {
+  const file = exportFile(t);
+  writeFileSync(file, "last week's export");
+  await writeAppDataExport(file, exportedAt, app);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).kind, "llm-router-data-export");
+  assert.deepEqual(readdirSync(path.dirname(file)), ["export.json"]);
 });
 
 test("an export refuses to overwrite one of its own databases", async () => {

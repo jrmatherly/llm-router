@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { type FileHandle, open } from "node:fs/promises";
+import { type FileHandle, open, rename } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { loadAppConfig } from "@llmr/core/config/config";
@@ -36,17 +36,23 @@ export async function writeAppDataExport(file: string, exportedAt: string, app: 
   };
   const headText = `${JSON.stringify(head, null, 2).slice(0, -2)},\n  "files": [`;
   const snapshotDir = mkdtempSync(path.join(os.tmpdir(), "llmr-export-"));
+  // Written beside the target and renamed when whole, so a failed export leaves an older file at that path as it was.
+  const partial = `${file}.${process.pid}.partial`;
   try {
-    const output = await open(file, "w", 0o600);
+    const output = await open(partial, "w", 0o600);
     try {
       await output.write(headText);
       let separator = "\n";
-      for (const database of dataExportDatabases()) {
+      for (const [index, database] of dataExportDatabases().entries()) {
         if (!existsSync(database)) {
           continue;
         }
-        const snapshot = path.join(snapshotDir, path.basename(database));
-        await snapshotSqliteDatabase(database, snapshot);
+        const snapshot = path.join(snapshotDir, `${index}-${path.basename(database)}`);
+        try {
+          await snapshotSqliteDatabase(database, snapshot);
+        } catch (error) {
+          throw new Error(`Could not read ${database}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        }
         const entry = { name: path.basename(database), path: database, sizeBytes: statSync(snapshot).size };
         await output.write(`${separator}    ${JSON.stringify(entry).slice(0, -1)},"base64":"`);
         await appendBase64(output, snapshot);
@@ -56,10 +62,15 @@ export async function writeAppDataExport(file: string, exportedAt: string, app: 
       }
       await output.write("\n  ]\n}\n");
       await output.close();
+      await rename(partial, file);
     } catch (error) {
       // The original error is the one to report; a second close of a closed handle is a no-op.
       await output.close().catch(() => undefined);
-      rmSync(file, { force: true });
+      try {
+        rmSync(partial, { force: true });
+      } catch (cleanupError) {
+        console.warn(`[export] Could not remove ${partial}: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+      }
       throw error;
     }
   } finally {
