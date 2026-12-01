@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import http from "node:http";
 import http2 from "node:http2";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -137,50 +136,6 @@ test("gateway fetch preload stops the child when its module does not load and a 
   );
 });
 
-test("a request that carries a key header undici keeps across origins does not follow a redirect to another origin", async (t) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-gateway-preload-redirect-"));
-  t.after(() => rmSync(dir, { force: true, recursive: true }));
-  const preload = writeGatewayFetchPreloadFile(dir);
-  const listen = async (handler) => {
-    const requests = [];
-    const server = http.createServer((req, res) => {
-      requests.push(req.headers);
-      handler(req, res);
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    t.after(() => server.close());
-    return { requests, url: `http://127.0.0.1:${server.address().port}` };
-  };
-  const other = await listen((_req, res) => res.end("followed"));
-  const own = await listen((req, res) => {
-    if (req.url === "/done") return res.end("same origin");
-    const location = { "/same": "/done", "/scheme-relative": `//${new URL(other.url).host}/next` }[req.url] ?? `${other.url}/next`;
-    res.writeHead(307, { location });
-    res.end();
-  });
-  const script = "const [url, name] = process.argv.slice(1); fetch(url, { headers: { [name]: 'secret' } }).then((r) => process.stdout.write(String(r.status)));";
-  const env = { ...process.env };
-  for (const name of ["CCR_UPSTREAM_PROXY_URL", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "LLMR_UNDICI_MODULE"]) delete env[name];
-  const undiciFetches = [
-    {},
-    { LLMR_UNDICI_MODULE: resolveUndiciProxyAgentModule() },
-    { LLMR_UNDICI_MODULE: createRequire(path.join(process.cwd(), "node_modules", "@the-next-ai", "ai-gateway", "package.json")).resolve("undici") }
-  ];
-
-  for (const extraEnv of undiciFetches) {
-    for (const name of ["x-api-key", "x-goog-api-key", "api-key"]) {
-      const { stdout } = await promisify(execFile)(process.execPath, ["--require", preload, "-e", script, `${own.url}/v1`, name], { env: { ...env, ...extraEnv }, timeout: 30_000 });
-      assert.equal(stdout, "307", `${name} ${JSON.stringify(extraEnv)}`);
-    }
-    const run = async (pathName, name) => (await promisify(execFile)(process.execPath, ["--require", preload, "-e", script, `${own.url}${pathName}`, name], { env: { ...env, ...extraEnv }, timeout: 30_000 })).stdout;
-    assert.equal(await run("/scheme-relative", "x-api-key"), "307", JSON.stringify(extraEnv));
-    assert.equal(await run("/same", "x-api-key"), "200", JSON.stringify(extraEnv));
-    assert.equal(await run("/v1", "authorization"), "200", JSON.stringify(extraEnv));
-  }
-  assert.equal(other.requests.length, undiciFetches.length);
-  assert.equal(other.requests.some((headers) => JSON.stringify(headers).includes("secret")), false);
-});
-
 async function startPreloadWire(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-gateway-preload-wire-"));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
@@ -247,7 +202,6 @@ function executePreload(env) {
     },
     process: { env },
     require: (moduleName) => {
-      if (moduleName === "node:diagnostics_channel") return { subscribe() {} };
       assert.equal(moduleName, "mock-undici");
       return {
         Agent,

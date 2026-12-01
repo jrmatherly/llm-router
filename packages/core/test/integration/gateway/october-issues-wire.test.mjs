@@ -343,26 +343,57 @@ test("Logs rows sent before the gateway stops are listed after it", { skip, time
 });
 
 for (const layout of ["single", "compat"]) {
-  test(`an upstream refusal reaches the client with its reason once per attempt (${layout})`, { skip, timeout: 60000 }, async (t) => {
+  test(`an upstream refusal reaches the client with its reason once per attempt, for each provider's error body (${layout})`, { skip, timeout: 120000 }, async (t) => {
+    // A row without a reason checks parity alone: in compat both formatters run, and any difference repeats the summary.
+    const rows = [
+      ["Anthropic JSON", "application/json", { type: "error", error: { type: "overloaded_error", message: "Overloaded" }, request_id: "req_1" }, "overloaded_error: Overloaded"],
+      ["Anthropic SSE frame", "text/event-stream", "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n", "overloaded_error: Overloaded"],
+      ["OpenAI", "application/json", { error: { message: "upstream refused this request", type: "invalid_request_error" } }, "invalid_request_error: upstream refused this request"],
+      ["Gemini", "application/json", { error: { code: 400, message: "API key not valid.", status: "INVALID_ARGUMENT" } }, "400: API key not valid."],
+      ["Bedrock", "application/json", { message: "Model access denied." }, "Model access denied."],
+      ["Ollama", "application/json", { error: "model \"x\" not found" }, "model \"x\" not found"],
+      ["a code beside a nested type", "application/json", { code: "insufficient_quota", error: { type: "server_error" } }, "insufficient_quota: server_error"],
+      ["xAI", "application/json", { code: "Client specified an invalid argument", error: "Incorrect API key provided" }, "Client specified an invalid argument: Incorrect API key provided"],
+      ["a bare type beside its own message", "application/json", { type: "error", message: "Plain" }],
+      ["a 300-character message", "application/json", { message: "m".repeat(300) }],
+      ["a code beside a detail", "application/json", { code: "validation_error", detail: "Validation failed" }],
+      ["an 80-character code", "application/json", { code: "c".repeat(80) }],
+      ["a type, a code and a message", "application/json", { type: "t", code: "c", message: "m" }],
+      ["the same code at both levels", "application/json", { code: "overloaded", error: { code: "overloaded", message: "Busy" } }],
+      ["a type equal to its error string", "application/json", { type: "overloaded", error: "overloaded" }],
+      ["a bare type beside an empty nested error", "application/json", { type: "error", error: {} }],
+      ["a message with surrounding spaces", "application/json", { message: "  spaced  " }],
+      ["a string error beside a detail", "application/json", { error: "a", detail: "b" }],
+      ["a capitalised Error type beside a nested type", "application/json", { type: "Error", error: { type: "x" } }],
+      ["a type and a message beside a nested type", "application/json", { type: "t", message: "Top", error: { type: "n" } }]
+    ];
+    let row = rows[0];
     const failing = createServer((req, res) => {
       req.resume();
-      res.writeHead(400, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: { message: "upstream refused this request", type: "invalid_request_error" } }));
+      res.writeHead(400, { "content-type": row[1] });
+      res.end(typeof row[2] === "string" ? row[2] : JSON.stringify(row[2]));
     });
     t.after(() => close(failing));
     const failingUrl = await listen(failing);
     const { port } = await startWireService(t, layout, (config) => {
       config.Providers.push({ name: "Failing", id: "failing", models: ["broken"], type: "anthropic_messages", api_base_url: failingUrl, api_key: "test" });
     });
-    const response = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
-      body: JSON.stringify({ max_tokens: 8, messages: [{ content: "hi", role: "user" }], model: "Failing/broken" }),
-      headers: { "anthropic-version": "2023-06-01", authorization: "Bearer sk-wire-key-0001", "content-type": "application/json" },
-      method: "POST"
-    });
-    const text = await response.text();
-    const { attempts, message } = JSON.parse(text).error;
-    assert.ok(Array.isArray(attempts) && attempts.length > 0, text);
-    assert.equal(message.split("upstream refused this request").length - 1, Math.min(attempts.length, 8), text);
+    for (row of rows) {
+      const reason = row[3];
+      await t.test(row[0], async () => {
+        const response = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+          body: JSON.stringify({ max_tokens: 8, messages: [{ content: "hi", role: "user" }], model: "Failing/broken" }),
+          headers: { "anthropic-version": "2023-06-01", authorization: "Bearer sk-wire-key-0001", "content-type": "application/json" },
+          method: "POST"
+        });
+        const text = await response.text();
+        const { attempts, message } = JSON.parse(text).error;
+        assert.ok(Array.isArray(attempts) && attempts.length > 0, text);
+        const n = Math.min(attempts.length, 8);
+        if (reason) assert.equal(message.split(`] ${reason}`).length - 1, n, text);
+        assert.equal(message.split("|400] ").length - 1, n, text);
+      });
+    }
   });
 }
 
