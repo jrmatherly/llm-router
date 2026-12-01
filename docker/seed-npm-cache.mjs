@@ -7,12 +7,13 @@ import { readFileSync } from "node:fs";
 const packages = JSON.parse(readFileSync("package-lock.json", "utf8")).packages;
 const assets = new Set(Object.values(packages).map((entry) => entry.resolved).filter((url) => /^https:\/\/github\.com\/.+\/releases\/download\//.test(url ?? "")));
 for (const asset of assets) {
-  let added = false;
-  for (let attempt = 1; attempt <= 3 && !added; attempt += 1) {
-    added = spawnSync("npm", ["cache", "add", "--fetch-retries=0", `${asset}?cb=${Date.now()}-${attempt}`], { stdio: "inherit" }).status === 0;
+  let result;
+  for (let attempt = 1; attempt <= 3 && result?.status !== 0; attempt += 1) {
+    result = spawnSync("npm", ["cache", "add", "--fetch-retries=0", `${asset}?cb=${Date.now()}-${attempt}`], { stdio: "inherit" });
   }
-  if (!added) {
-    console.error(`npm's cache has no copy of ${asset} after three tries.`);
+  if (result.status !== 0) {
+    console.error(`npm's cache has no copy of ${asset} after three tries. The last npm ${result.error ? `did not start: ${result.error.message}` : result.signal ? `was ended by ${result.signal}` : `exited with ${result.status}`}.`);
     process.exit(1);
   }
 }
+console.log(`Added ${assets.size} release asset(s) of package-lock.json to npm's cache.`);

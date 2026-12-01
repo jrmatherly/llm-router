@@ -46,7 +46,7 @@ test("lint is Biome with the formatter and assists off, pinned, and run by CI", 
 
 test("lint reports a planted defect in workspace source", () => {
   // Pinning biome.json key by key would miss the next way to hollow it out; this fails when lint stops seeing packages/ or stops applying the rules.
-  // Beside src and not in it: several tests list src and then read each file, and the probe was gone by then. package-boundaries.test.mjs, which walks the whole package, skips it by name.
+  // Beside src and not in it: several tests list src and then read each file, and would meet the probe as ENOENT once it is removed. package-boundaries.test.mjs, which walks the whole package, skips it by name.
   const probe = `packages/core/zz-lint-probe-${process.pid}.ts`;
   writeFileSync(probe, "debugger;\nlet x = 1;\nif (x == 2) {}\n");
   try {
@@ -59,6 +59,9 @@ test("lint reports a planted defect in workspace source", () => {
   } finally {
     rmSync(probe, { force: true });
   }
+  // The probe is not in src, so an ignore of src alone would pass it: a file of src must still be one lint checks.
+  const inSrc = spawnSync(path.resolve("node_modules/.bin/biome"), ["lint", "--error-on-warnings", "packages/core/src/gateway/service.ts"], { encoding: "utf8", shell: process.platform === "win32" });
+  assert.match(`${inSrc.stdout}${inSrc.stderr}`, /Checked 1 file/);
 });
 
 test("typecheck covers the Codex runtime script without strict mode", () => {
