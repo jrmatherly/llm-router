@@ -96,12 +96,11 @@ test("the Docker image is smoke-tested before any push", () => {
 });
 
 test("the Docker release runs only after a Release run of this repository", () => {
-  const release = readFileSync(".github/workflows/docker-release.yml", "utf8");
-  const condition = release.match(/^ {4}if: (.+)$/m)?.[1] ?? "";
-  assert.match(condition, /github\.event_name == 'workflow_dispatch' \|\|/);
-  assert.match(condition, /github\.event\.workflow_run\.conclusion == 'success'/);
-  assert.match(condition, /startsWith\(github\.event\.workflow_run\.head_branch, 'v'\)/);
-  assert.match(condition, /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/);
+  const condition = jobBlocks(".github/workflows/docker-release.yml").get("docker").match(/^ {4}if: (.+)$/m)?.[1];
+  assert.equal(
+    condition,
+    "github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.head_repository.full_name == github.repository)",
+  );
 });
 
 test("docs build on pull requests, deploy only from main, and every job has a timeout", () => {
