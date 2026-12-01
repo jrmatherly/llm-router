@@ -203,6 +203,7 @@ The tables below are the proposal as first written. These answers came the same 
   - **PR 237 is merged, 2026-12-01 UTC, as `b30254b3`, on his word.** It is PR D3. F-LOGS-1, F-GATEWAY-1 and F-GATEWAY-32 are under "Closed since found", F-LOGS-22 stays with a note, and F-LOGS-28 is new, from its review. `decide` falls by two, to 4, and the total by two, to 251.
   - **42 code scanning alerts are dismissed, 2026-12-01 UTC, on the owner's word.** F-TEST-100 is under "Closed since found". Six alerts stay open for code changes. `decide` falls by one, to 3, and the total to 250.
   - **A fourth research round and a plan, 2026-12-01 UTC, on the owner's word.** Section 10 of [`../research/2026-11-30-open-items-research.md`](../research/2026-11-30-open-items-research.md). Six agents on other models proved each recommendation with a prototype, and the lead reran the top claim of each. F-TEST-102 is a fault of the product: a stop on a slow disk can lose a Logs row and its usage event. The plan is [`2026-12-01-decision-sheet-program.md`](2026-12-01-decision-sheet-program.md): nine PRs and 35 tasks. Three reviewers on other models audited it, two by building parts of it from its text, and their corrections are applied: two blockers in PRs 1 to 5, one in PR 9, 19 places where the public text said too much, and the stricter migration's rule. Nothing is built. No count changes: the plan's PR 3 carries the row changes.
+  - **The Tests run on `main` at `eee049a3` failed, run 46584008417, on one test's cleanup on the Windows job, and it is F-TEST-104.** The commit changed only this register, and the runs for the two commits after it passed (run, `gh run list --branch main`). `test` rises by one, to 60, and the total to 251. The plan's Task 3.3 counts from 250 and is one behind.
 
 ## Counts
 
@@ -218,9 +219,9 @@ Counted by a script over the tables below.
 | GATEWAY | 0 | 1 | 14 | 0 | 43 | 58 |
 | UI | 0 | 0 | 0 | 0 | 13 | 13 |
 | WIN | 0 | 0 | 0 | 0 | 2 | 2 |
-| TEST | 0 | 0 | 0 | 59 | 0 | 59 |
+| TEST | 0 | 0 | 0 | 60 | 0 | 60 |
 | DOCS | 0 | 0 | 0 | 0 | 4 | 4 |
-| Total | 0 | 3 | 42 | 59 | 146 | 250 |
+| Total | 0 | 3 | 42 | 60 | 146 | 251 |
 
 ## Before release
 
@@ -528,6 +529,7 @@ Question 17 of the delivery index, whether merges can go without his review line
 | F-TEST-97 | `a gateway that cannot be reached is named in the error, and the key is not` (`claude-apps-gateway-admin-key.test.mjs`) gets its unreachable address from `closedPortUrl`, which opens a server on port 0, closes it and returns the port. Test files run at the same time, each in its own process, so another file can be handed that port before the save is tried, and the test would then get an answer where it expects "Could not reach". It has not been seen to fail. | PR 229's test review, 2026-11-30 | new, with PR 227, unreleased | read, the reviewer's and the lead's, at `51be9296`. Not produced | Proposed by an agent and not reviewed by the owner: an address nothing can listen on, or accept the race and say so | none | test |
 | F-TEST-102 | `requests answered just before a stop keep their Logs rows and usage events (single)` (`october-issues-wire.test.mjs`) failed once on the Intel Mac job, on a PR branch at `caf2afe3`, a commit that changed only docs and that has PR 199 in it (run 46335128675). After the stop and the next start, 2 of 3 Logs rows and 2 of 3 usage events were listed when the 15 seconds ran out. This is the loss PR 199 fixed, so a fault of the product is possible. The cause was not looked for. | The third research round's read of 572 Tests runs, 2026-12-01 UTC | not known | run, the failed job's log read by the lead. Not reproduced | Find which stage lost the row before it is called a flake: the child's drain, the spool's import at the next start, or the test's wait | none | test |
 | F-TEST-103 | `ToolHub runtime reports a backend that exits before its handshake` (`toolhub-mcp-runtime.test.mjs`) failed once on the Intel Mac job, on a PR branch at `6f35d357` (run 46506147135): `initialize` timed out. The test gives the child `shortTimeouts`, 1,000 ms to start, where its sibling uses `slowStartTimeouts`, 8,000 ms, for this reason. | The third research round's read of 572 Tests runs, 2026-12-01 UTC | not known | run, the failed job's log and the two constants read by the lead. Not reproduced | Use `slowStartTimeouts` in that test, one line. Proposed by an agent and not reviewed by the owner | none | test |
+| F-TEST-104 | `virtual model with an internal tool rejects safeguards before any upstream call` (`credential-and-model-routing.test.mjs`) failed once on the Windows job of the Tests workflow, at `main` `eee049a3`, a commit that changed only this register (run 46584008417). The test's own assertions passed. Its cleanup failed: `rmSync` of the test's temp folder (`credential-and-model-routing.test.mjs:190`) threw `EPERM`, which on Windows means a file in the folder was still open, most likely a database of the gateway the test had just stopped (inferred). The run for the next commit passed. | The lead's read of the Tests runs on `main`, 2026-12-01 UTC | not known | run, the failed job's log read for the test and the error. Not reproduced | Leave the folder to the test home's own removal, as the usage tests do when a file is still open, or retry the removal: `rmSync` takes `maxRetries` and `retryDelay`. Proposed by the lead and not reviewed by the owner | none | test |
 
 ## DOCS
 
