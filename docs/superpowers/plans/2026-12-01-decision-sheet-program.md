@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PR 6 is merged as PR 244 (`7f847790`), with the redirect rule the owner chose on 2026-12-01 UTC in place of the rule in Task 6.9's first text, and with one addition he asked for, the background start for the Electron spec. PR 7 is complete: two fork PRs merged into `llmr` (`9cc4fd7`) and released as `v1.0.22-llmr.6` (`f130cde`, gates G-1 to G-4). PRs 8 and 9 are not built.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PR 6 is merged as PR 244 (`7f847790`), with the redirect rule the owner chose on 2026-12-01 UTC in place of the rule in Task 6.9's first text, and with one addition he asked for, the background start for the Electron spec. PR 7 is complete: two fork PRs merged into `llmr` (`9cc4fd7`) and released as `v1.0.22-llmr.6` (`f130cde`, gates G-1 to G-4). PR 8 is merged as PR 246 (`1dd6a13d`). PR 9 is not built.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -856,6 +856,8 @@ There is no changelog in the fork. A release commit touches only `package.json` 
 
 **Not verified.** The pin bump itself, since `llmr.6` does not exist yet.
 
+> **Landed, 2026-12-01 UTC.** PR 8 is merged as PR 246 (`1dd6a13d`), by squash at head `7f97a7fa`, on the owner's word, with every CI job green on that head and read by hand (the Docker smoke job, which installs the new tarball, included). Changes from this text: Task 8.2 ports the rule the fork has at `9cc4fd7`, not Task 7.2's, and deletes lines 278 to 283 of `extractAttemptDetailMessage`; its unit table carries the fork's rows; its wire table has twenty rows, twelve of which assert only that the reason appears once per attempt, which compares LLM Router with the built gateway. In the single layout the wire rows passed before the formatter changed, since that layout shows the gateway's own text and never runs LLM Router's formatter (traced, reviewer); only the compatibility layout failed first. Task 8.3's deletion was run on another model down every path LLM Router's config reaches before the push: no key reached another host with the hook or without it. One mock line the deletion left dead in the preload test's helper went with it. Core suite at the merged head: 3,068 tests, 0 failed (run, builder locally and CI on Node 26). What the reviews left is F-GATEWAY-83, F-LOGS-30 and F-TEST-111.
+
 ### Task 8.1: The pin
 
 **Files:**
@@ -865,11 +867,11 @@ There is no changelog in the fork. A release commit touches only `package.json` 
 **Interfaces:**
 - Consumes: the release asset of Task 7.3.
 
-- [ ] **Step 1: Set** `@the-next-ai/ai-gateway` in both manifests to `https://github.com/jrmatherly/llmr-gateway/releases/download/v1.0.22-llmr.6/the-next-ai-ai-gateway-1.0.22-llmr.6.tgz`.
-- [ ] **Step 2: Run** `npm run test:architecture`. Expected: FAIL in `tests/architecture/gateway-dependency.test.mjs`, "every manifest that depends on the gateway names one release tarball, and the lockfile pins its bytes".
-- [ ] **Step 3: Run** `npm install`. Expected: the lockfile's gateway entry gets the new `resolved`, `version` and `integrity`, and nothing else in it moves. `git diff --stat` names three files.
-- [ ] **Step 4: Check the bytes.** `npm` compares the lockfile's `integrity` with the tarball on install. Run `npm ci` once. Expected: a clean install with no integrity error.
-- [ ] **Step 5: Run** `npm run test:architecture`. Expected: all pass. Do not commit yet. Task 8.2 lands in the same commit, since the suite is red between them.
+- [x] **Step 1: Set** `@the-next-ai/ai-gateway` in both manifests to `https://github.com/jrmatherly/llmr-gateway/releases/download/v1.0.22-llmr.6/the-next-ai-ai-gateway-1.0.22-llmr.6.tgz`.
+- [x] **Step 2: Run** `npm run test:architecture`. Expected: FAIL in `tests/architecture/gateway-dependency.test.mjs`, "every manifest that depends on the gateway names one release tarball, and the lockfile pins its bytes".
+- [x] **Step 3: Run** `npm install`. Expected: the lockfile's gateway entry gets the new `resolved`, `version` and `integrity`, and nothing else in it moves. `git diff --stat` names three files.
+- [x] **Step 4: Check the bytes.** `npm` compares the lockfile's `integrity` with the tarball on install. Run `npm ci` once. Expected: a clean install with no integrity error.
+- [x] **Step 5: Run** `npm run test:architecture`. Expected: all pass. Do not commit yet. Task 8.2 lands in the same commit, since the suite is red between them.
 
 ### Task 8.2: The formatter, the unit test and the wire table
 
@@ -883,7 +885,7 @@ There is no changelog in the fork. A release commit touches only `package.json` 
 
 > **Changed after this task was written, 2026-12-01 UTC, not yet audited against `error-detail.ts`.** Steps 1 to 5 below still hold for their rows, since each of the six wire rows and the unit test reads the same under the new rule (run in the fork, where the same bodies are rows of `src/gateway/attempt-summary.test.ts`). Before building, read that table at `9cc4fd7` (thirty-odd rows) and add to Step 1 the rows the new rule changed: a code beside a nested type, a code beside a nested code, a status beside a nested type, xAI's code beside an error string, a code beside a detail, a bare `error` type beside a nested message, two long labels before a message, and a type equal to its error string. LLM Router strips the fork's summary only on an exact match, so a row that differs shows the reason twice (run, reviewer, against `llmr` at the time).
 
-- [ ] **Step 1: Write the failing unit test.**
+- [x] **Step 1: Write the failing unit test.**
 
   ```js
   test("an Anthropic error body gives its nested type and message as the reason, not its top-level type", () => {
@@ -893,7 +895,7 @@ There is no changelog in the fork. A release commit touches only `package.json` 
   });
   ```
 
-- [ ] **Step 2: Replace the wire test** at line 345 with a table, in both layouts. Its name becomes `an upstream refusal reaches the client with its reason once per attempt, for each provider's error body (${layout})`. The stub answers 400 with the current row's content type and body. Rows, as `[content type, body, reason]`:
+- [x] **Step 2: Replace the wire test** at line 345 with a table, in both layouts. Its name becomes `an upstream refusal reaches the client with its reason once per attempt, for each provider's error body (${layout})`. The stub answers 400 with the current row's content type and body. Rows, as `[content type, body, reason]`:
   1. `application/json`, `{ type: "error", error: { type: "overloaded_error", message: "Overloaded" }, request_id: "req_1" }`, `overloaded_error: Overloaded`
   2. `text/event-stream`, `'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n'`, `overloaded_error: Overloaded`
   3. `application/json`, `{ error: { message: "upstream refused this request", type: "invalid_request_error" } }`, `invalid_request_error: upstream refused this request`
@@ -902,10 +904,10 @@ There is no changelog in the fork. A release commit touches only `package.json` 
   6. `application/json`, `{ error: "model \"x\" not found" }`, `model "x" not found`
 
   For each row, with `n = Math.min(attempts.length, 8)`: `assert.equal(message.split(\`] ${reason}\`).length - 1, n, text)` and `assert.equal(message.split("|400] ").length - 1, n, text)`.
-- [ ] **Step 3: Run** `ONE .test-dist/core/test/unit/gateway/error-detail.test.js`, then `ONE --test-name-pattern="an upstream refusal reaches the client" .test-dist/core/test/integration/gateway/october-issues-wire.test.js`. Expected: the unit test fails with `... [P|upstream_response|529] error`, and the wire table fails in both layouts on rows 1 and 2.
-- [ ] **Step 4: Implement** the formatter change.
-- [ ] **Step 5: Run** both commands. Expected: PASS in both layouts.
-- [ ] **Step 6: Commit** Tasks 8.1 and 8.2 together. `fix(gateway): move to gateway 1.0.22-llmr.6 and give an Anthropic error's real reason`
+- [x] **Step 3: Run** `ONE .test-dist/core/test/unit/gateway/error-detail.test.js`, then `ONE --test-name-pattern="an upstream refusal reaches the client" .test-dist/core/test/integration/gateway/october-issues-wire.test.js`. Expected: the unit test fails with `... [P|upstream_response|529] error`, and the wire table fails in both layouts on rows 1 and 2.
+- [x] **Step 4: Implement** the formatter change.
+- [x] **Step 5: Run** both commands. Expected: PASS in both layouts.
+- [x] **Step 6: Commit** Tasks 8.1 and 8.2 together. `fix(gateway): move to gateway 1.0.22-llmr.6 and give an Anthropic error's real reason`
 
 ### Task 8.3: A preload hook the fork now covers is deleted
 
@@ -918,20 +920,20 @@ There is no changelog in the fork. A release commit touches only `package.json` 
 
 This task deletes code, so its test-first step is the kept wire test, which must pass before and after.
 
-- [ ] **Step 1: Run the guard**, which is the kept wire test: `ONE .test-dist/core/test/integration/gateway/local-login-origin-wire.test.js`. Expected: PASS against the installed `llmr.6`.
-- [ ] **Step 2: Delete** the comment and the hook from `gatewayFetchPreloadScript`, and the test named in the companion with its import.
-- [ ] **Step 3: Run the guard again.** Expected: PASS. What a failure would mean is in the companion.
-- [ ] **Step 4: Run** `ONE .test-dist/core/test/unit/gateway/gateway-fetch-preload.test.js`. Expected: 8 of 8.
-- [ ] **Step 5: Commit.** `refactor(gateway): drop a preload hook the gateway now covers`
+- [x] **Step 1: Run the guard**, which is the kept wire test: `ONE .test-dist/core/test/integration/gateway/local-login-origin-wire.test.js`. Expected: PASS against the installed `llmr.6`.
+- [x] **Step 2: Delete** the comment and the hook from `gatewayFetchPreloadScript`, and the test named in the companion with its import.
+- [x] **Step 3: Run the guard again.** Expected: PASS. What a failure would mean is in the companion.
+- [x] **Step 4: Run** `ONE .test-dist/core/test/unit/gateway/gateway-fetch-preload.test.js`. Expected: 8 of 8.
+- [x] **Step 5: Commit.** `refactor(gateway): drop a preload hook the gateway now covers`
 
 ### Landing PR 8
 
-- [ ] `/verify`, then the core suite with the gateway entry set to the installed package. Expected: 0 failed, 16 skipped. The pass count equals the count before this PR, since one test is deleted and one is added.
-- [ ] Nothing else moves (read, research): `docker/seed-npm-cache.mjs` takes every GitHub release asset from the lockfile, the Docker release's guard accepts any `llmr-gateway/releases/download/*`, and no workflow names a version.
-- [ ] Open the PR: `fix(gateway): move to gateway 1.0.22-llmr.6`. Review on another model (`code-reviewer`, `pr-test-analyzer`, `model: "opus"`), one fix round.
-- [ ] Read every CI job by hand, the Docker smoke job included. It installs the new tarball.
-- [ ] The owner's word to merge.
-- [ ] Register at the merge: F-LOGS-28 moves to "Closed since found", F-GATEWAY-73 gains a neutral "Since" sentence, the standing table's fork row leaves, recount.
+- [x] `/verify`, then the core suite with the gateway entry set to the installed package. Expected: 0 failed, 16 skipped. The pass count equals the count before this PR, since one test is deleted and one is added.
+- [x] Nothing else moves (read, research): `docker/seed-npm-cache.mjs` takes every GitHub release asset from the lockfile, the Docker release's guard accepts any `llmr-gateway/releases/download/*`, and no workflow names a version.
+- [x] Open the PR: `fix(gateway): move to gateway 1.0.22-llmr.6`. Review on another model (`code-reviewer`, `pr-test-analyzer`, `model: "opus"`), one fix round.
+- [x] Read every CI job by hand, the Docker smoke job included. It installs the new tarball.
+- [x] The owner's word to merge.
+- [x] Register at the merge: F-LOGS-28 moves to "Closed since found", F-GATEWAY-73 gains a neutral "Since" sentence, the standing table's fork row leaves, recount.
 
 ---
 
