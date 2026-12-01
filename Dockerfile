@@ -9,7 +9,8 @@ COPY packages/cli/package.json packages/cli/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY packages/electron/package.json packages/electron/package.json
 COPY packages/ui/package.json packages/ui/package.json
-RUN npm ci
+COPY docker/seed-npm-cache.mjs docker/seed-npm-cache.mjs
+RUN node docker/seed-npm-cache.mjs && npm ci
 
 COPY . .
 RUN if ls docker/local-ai-gateway/*.tgz >/dev/null 2>&1; then \
@@ -23,7 +24,8 @@ ENV NODE_ENV=production
 
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/package.json
-RUN npm ci --omit=dev --workspace=@llm-router/core --include-workspace-root=false \
+COPY docker/seed-npm-cache.mjs docker/seed-npm-cache.mjs
+RUN node docker/seed-npm-cache.mjs && npm ci --omit=dev --workspace=@llm-router/core --include-workspace-root=false \
   && npm cache clean --force
 
 FROM ${RUNTIME_NODE_IMAGE} AS runtime

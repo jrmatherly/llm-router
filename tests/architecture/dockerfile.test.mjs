@@ -24,3 +24,9 @@ test("a manual Docker release moves latest only when asked", () => {
   assert.doesNotMatch(workflow, /^\s+\$\{\{ env\.IMAGE_NAME \}\}:latest$/m);
   assert.match(workflow, /github\.event_name == 'workflow_run' \|\| inputs\.latest/);
 });
+
+test("every npm ci of the image build seeds npm's cache with the release assets first", () => {
+  const installs = readFileSync("Dockerfile", "utf8").split(/^(?=RUN )/m).filter((block) => /\bnpm ci\b/.test(block));
+  assert.equal(installs.length, 2);
+  for (const install of installs) assert.match(install, /^RUN node docker\/seed-npm-cache\.mjs && npm ci\b/);
+});

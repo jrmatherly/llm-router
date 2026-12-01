@@ -131,6 +131,7 @@ function sourceFiles(directory) {
     if (entry.isDirectory()) {
       return entry.name === "dist" || entry.name === "node_modules" ? [] : sourceFiles(file);
     }
-    return entry.isFile() && /\.(?:cjs|js|jsx|mjs|ts|tsx)$/.test(entry.name) ? [file] : [];
+    // package-scripts.test.mjs plants zz-lint-probe-<pid>.ts in packages/core for a moment and removes it, which a read here would meet as ENOENT.
+    return entry.isFile() && /\.(?:cjs|js|jsx|mjs|ts|tsx)$/.test(entry.name) && !entry.name.startsWith("zz-lint-probe-") ? [file] : [];
   });
 }
