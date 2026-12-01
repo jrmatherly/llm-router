@@ -9,6 +9,7 @@ import {
   refreshAutoFetchProviderModels,
   runProviderModelAutoRefreshNow
 } from "@llmr/core/providers/model-auto-refresh.ts";
+import { plantLocalLogins } from "../../support/local-logins.mjs";
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -472,4 +473,32 @@ test("auto model refresh enabled check ignores disabled providers", () => {
   assert.equal(hasAutoFetchModelProviders({
     Providers: [{ autoFetchModels: true, enabled: false, models: [], name: "Disabled" }]
   }), false);
+});
+
+test("auto model refresh sends a local login's credential only to the login's own address", async (t) => {
+  const elsewhere = "http://127.0.0.1:49311";
+  const zcode = plantLocalLogins(t, "http://127.0.0.1:49310").find((login) => login.label === "ZCode");
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    calls.push([new URL(String(input)).origin, [...new Headers(init?.headers).values()].join("\n")]);
+    return new Response(JSON.stringify({ data: [{ id: "m1" }, { id: "m2" }] }), { headers: { "content-type": "application/json" }, status: 200 });
+  };
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+  });
+  const provider = (name, baseUrl) => ({ api_base_url: baseUrl, api_key: "llmr-local-agent-login", autoFetchModels: true, id: name, models: ["m1"], name, type: "anthropic_messages" });
+  const config = testConfig({
+    Providers: [provider("zcode-api", `${elsewhere}/v1`), provider("ZCode API", zcode.ownBaseUrl)],
+    providerPlugins: [
+      { ...zcode.plugins[0], key: "llmr-local-agent-zcode-api-zcode-api-key-internal", providerName: "zcode-api::anthropic_messages" },
+      zcode.plugins[0]
+    ]
+  });
+
+  const result = await refreshAutoFetchProviderModels(config);
+
+  assert.deepEqual(calls.filter(([origin]) => origin === elsewhere).filter(([, headers]) => headers.includes(zcode.secret)), []);
+  assert.match(result.providers.find((item) => item.provider === "zcode-api")?.error ?? "", /ZCode login's credential is sent only to its own address, and http:\/\/127\.0\.0\.1:49311 is not one/);
+  assert.ok(calls.some(([origin, headers]) => origin === new URL(zcode.ownBaseUrl).origin && headers.includes(zcode.secret)));
 });

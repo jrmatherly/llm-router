@@ -15,6 +15,7 @@ import type {
 import { codexDefaultBaseUrl, codexOauthRequiredScopes, resolveCodexAuth } from "@llmr/core/agents/local-providers/codex";
 import { opencodeCatalogProtocolModelMap } from "@llmr/core/agents/local-providers/opencode";
 import { localAgentProviderApiKey } from "@llmr/core/agents/local-providers/shared";
+import { LocalLoginRefusalError, localLoginKind, localLoginRefusal } from "@llmr/core/agents/local-providers/login-origins";
 import { ClaudeAppsGatewayAuthError, claudeAppsGatewaySessionExpired, readClaudeAppsGatewaySession, resolveClaudeAppsGatewaySession } from "@llmr/core/agents/local-providers/service";
 import { isLocalClaudeCodeOauthProviderPlugin } from "@llmr/core/providers/oauth-plugin";
 import { findProviderPresetByBaseUrl, providerApiKeySafetyIssue } from "@llmr/core/providers/presets/index";
@@ -143,7 +144,12 @@ export async function probeGatewayProvider(request: GatewayProviderProbeRequest)
 export async function probeGatewayProviderCandidates(
   request: GatewayProviderProbeCandidatesRequest
 ): Promise<GatewayProviderProbeCandidateResult | undefined> {
-  return (await probeCandidates(request)).result;
+  const { error, result } = await probeCandidates(request);
+  // A refused login is the answer the dialog shows, where another failure only means no models were found.
+  if (!result && error instanceof LocalLoginRefusalError) {
+    throw error;
+  }
+  return result;
 }
 
 async function probeCandidates(
@@ -981,6 +987,10 @@ async function providerProbeAuthRequest(
     request = { ...request, init: { ...request.init, headers } };
   }
 
+  const refusal = providerPlugins.map((plugin) => localLoginRefusal(plugin, request.url)).find(Boolean);
+  if (refusal) {
+    throw new LocalLoginRefusalError(refusal);
+  }
   return request;
 }
 
@@ -1008,7 +1018,7 @@ function isLocalClaudeProbe(apiKey: string | undefined, providerPlugins: unknown
 function localClaudeAppsGatewayProbeUrl(apiKey: string | undefined, providerPlugins: unknown[]): string | undefined {
   if (apiKey !== localAgentProviderApiKey) return undefined;
   for (const plugin of providerPlugins) {
-    const gateway = isRecord(plugin) && isRecord(plugin.claudeAppsGateway) ? plugin.claudeAppsGateway : undefined;
+    const gateway = localLoginKind(plugin) === "claude-apps-gateway" && isRecord(plugin) && isRecord(plugin.claudeAppsGateway) ? plugin.claudeAppsGateway : undefined;
     if (typeof gateway?.url === "string" && gateway.url) return gateway.url;
   }
   return undefined;

@@ -24,6 +24,7 @@ import {
   probeGatewayProvider,
   probeGatewayProviderCandidates
 } from "@llmr/core/providers/probe.ts";
+import { plantLocalLogins } from "../../support/local-logins.mjs";
 
 // Catalog assertions use the fixture catalog; the bundled models.json follows live sources.
 process.env.LLMR_MODEL_CATALOG_PATH = path.resolve("packages/core/test/fixtures/model-catalog.json");
@@ -659,7 +660,7 @@ test("connectivity probe refreshes Codex OAuth plugin auth", async (t) => {
   const calls = [];
   codexUpstream(t, codex, calls);
 
-  const report = await codexProbe("http://127.0.0.1:49122/codex", [localCodexPlugin]);
+  const report = await codexProbe("https://chatgpt.com/backend-api/codex", [localCodexPlugin]);
 
   assert.equal(report.passed.length, 1, JSON.stringify(report.failed));
   assert.equal(report.failed.length, 0);
@@ -668,7 +669,7 @@ test("connectivity probe refreshes Codex OAuth plugin auth", async (t) => {
     grant_type: "refresh_token",
     refresh_token: "r0"
   }]);
-  assert.deepEqual(calls.map((call) => call.pathname), ["/codex/responses"]);
+  assert.deepEqual(calls.map((call) => call.pathname), ["/backend-api/codex/responses"]);
   assert.equal(calls[0]?.authorization, `Bearer ${codex.issued[0]}`);
   assert.equal(calls[0]?.chatgptAccountId, "acct-refreshed");
 });
@@ -896,7 +897,7 @@ test("connectivity probe shares concurrent Codex OAuth refreshes", async (t) => 
   const calls = [];
   codexUpstream(t, codex, calls);
 
-  const report = await codexProbe("http://127.0.0.1:49125/codex", [localCodexPlugin], ["gpt-5-a", "gpt-5-b"]);
+  const report = await codexProbe("https://chatgpt.com/backend-api/codex", [localCodexPlugin], ["gpt-5-a", "gpt-5-b"]);
 
   assert.equal(codex.requests.length, 1);
   assert.equal(calls.length, 2);
@@ -1307,3 +1308,34 @@ function useTemporaryCodexHome(t, prefix) {
   });
   return home;
 }
+
+test("Check and Refresh models send a local login's credential only to the login's own address", async (t) => {
+  const own = "http://127.0.0.1:49300";
+  const elsewhere = "http://127.0.0.1:49301";
+  const logins = plantLocalLogins(t, own);
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    calls.push([new URL(String(input)).origin, `${String(input)}\n${[...new Headers(init?.headers).values()].join("\n")}`]);
+    return new Response(JSON.stringify({ data: [{ id: "m1" }], id: "ok" }), { headers: { "content-type": "application/json" }, status: 200 });
+  };
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+  });
+  const probe = (login, baseUrl, mode) => mode === "models"
+    ? probeGatewayProviderCandidates({ apiKey: "llmr-local-agent-login", candidates: [{ baseUrl, name: login.name, protocols: [login.protocol], source: "custom" }], forceRefresh: true, mode: "models", models: [], providerPlugins: login.plugins })
+    : checkGatewayProviderConnectivity({ apiKey: "llmr-local-agent-login", candidates: [{ baseUrl, name: login.name, protocols: [login.protocol], source: "custom" }], forceRefresh: true, models: ["m1"], providerPlugins: login.plugins, protocols: [login.protocol] });
+
+  for (const login of logins) {
+    for (const mode of ["check", "models"]) {
+      calls.length = 0;
+      const refused = await probe(login, `${elsewhere}/v1`, mode).catch((error) => ({ error: error.message }));
+      assert.deepEqual(calls.filter(([, text]) => text.includes(login.secret)), [], `${login.name} ${mode}`);
+      assert.match(JSON.stringify(refused), new RegExp(`${login.label} login's credential is sent only to its own address, and ${elsewhere} is not one`), `${login.name} ${mode}`);
+
+      calls.length = 0;
+      await probe(login, login.ownBaseUrl, mode).catch(() => undefined);
+      assert.ok(calls.some(([origin, text]) => origin === new URL(login.ownBaseUrl).origin && text.includes(login.secret)), `${login.name} ${mode} at its own address`);
+    }
+  }
+});
