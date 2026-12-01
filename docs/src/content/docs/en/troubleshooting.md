@@ -25,6 +25,10 @@ A: Use **Restore original settings** on the agent's **System default** profile c
 
 A: The observability switches are off. Open **Settings → Logs & Observability**, enable **Request logs** and **Agent observability**, then start a new agent task. The Observability page only records tasks that run after the switches are on: steps, tool calls, tool results, and duration.
 
+#### Q: The gateway does not start, and the error says the address is in use (`EADDRINUSE`) or that a previous LLMR gateway still holds it.
+
+A: A gateway from an earlier LLMR run is still running and holds the core gateway's port, but it no longer answers. LLMR stops a previous gateway only while it answers, because a process that does not answer cannot be told apart from another program. End that process yourself, then start LLMR again. The error names its process ID when LLMR knows it. Otherwise find it by the port in the error: `lsof -nP -iTCP:<port> -sTCP:LISTEN` on macOS and Linux, or `netstat -ano | findstr :<port>` on Windows.
+
 ### Connection and authentication errors
 
 #### Q: A provider returns 401 or 403.

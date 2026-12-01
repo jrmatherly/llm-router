@@ -4,6 +4,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter as pathDelimiter, dirname as pathDirname, join as pathJoin, resolve as pathResolve } from "node:path";
@@ -847,6 +848,9 @@ export async function stopPreviousManagedCoreGateway(coreEndpoint: string): Prom
   }
 
   const health = await readCoreGatewayHealth(coreEndpoint);
+  if (!health && !(await coreGatewayPortRefuses(coreEndpoint))) {
+    throw new Error(`A previous LLMR gateway (process ${pid}) still holds ${coreEndpoint} and does not answer. End process ${pid}, then start LLMR again.`);
+  }
   if (health?.runtimeId !== markerRuntimeId) {
     await removeManagedCoreGatewayMarker();
     return;
@@ -859,7 +863,7 @@ export async function stopPreviousManagedCoreGateway(coreEndpoint: string): Prom
     return;
   }
 
-  if (await waitForCoreGatewayStop(coreEndpoint)) {
+  if (await waitForProcessOrPortGone(pid, coreEndpoint, gatewayStopKillMs)) {
     await removeManagedCoreGatewayMarker();
     return;
   }
@@ -869,8 +873,27 @@ export async function stopPreviousManagedCoreGateway(coreEndpoint: string): Prom
   } catch {
     // Process may have exited between the health check and SIGKILL.
   }
-  await waitForCoreGatewayStop(coreEndpoint);
+  await waitForProcessOrPortGone(pid, coreEndpoint, 1000);
   await removeManagedCoreGatewayMarker();
+}
+
+async function waitForProcessOrPortGone(pid: number, coreEndpoint: string, budgetMs: number): Promise<boolean> {
+  const deadline = Date.now() + budgetMs;
+  do {
+    if (!isProcessAlive(pid) || await coreGatewayPortRefuses(coreEndpoint)) return true;
+    await delay(100);
+  } while (Date.now() < deadline);
+  return false;
+}
+
+function coreGatewayPortRefuses(coreEndpoint: string): Promise<boolean> {
+  const { hostname, port } = new URL(coreEndpoint);
+  return new Promise((resolve) => {
+    const socket = connect({ host: hostname.replace(/^\[|\]$/g, ""), port: Number(port) });
+    socket.setTimeout(500, () => { socket.destroy(); resolve(false); });
+    socket.once("connect", () => { socket.destroy(); resolve(false); });
+    socket.once("error", (error: NodeJS.ErrnoException) => resolve(error.code === "ECONNREFUSED"));
+  });
 }
 
 async function readManagedCoreGatewayMarker(): Promise<ManagedGatewayRuntimeMarker | undefined> {
