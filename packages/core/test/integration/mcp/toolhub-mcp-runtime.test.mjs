@@ -813,6 +813,44 @@ test("an SSE backend that closes before its endpoint event fails at once", async
   assert.ok(Date.now() - startedAt < 5000, `took ${Date.now() - startedAt} ms`);
 });
 
+test("built ToolHub MCP runtime refuses an SSE backend whose endpoint event names another origin", async (t) => {
+  const elsewhere = [];
+  const other = createServer((request, response) => {
+    elsewhere.push({ headers: request.headers, method: request.method, url: request.url });
+    response.writeHead(202);
+    response.end();
+  });
+  const streams = [];
+  const backend = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.write(`event: endpoint\ndata: http://127.0.0.1:${other.address().port}/messages\n\n`);
+    streams.push(response);
+  });
+  try {
+    await listen(other);
+    await listen(backend);
+  } catch (error) {
+    other.close();
+    backend.close();
+    t.skip(`Local HTTP listen is unavailable: ${error.message}`);
+    return;
+  }
+  t.after(() => {
+    for (const stream of streams) stream.end();
+    backend.closeAllConnections();
+    backend.close();
+    other.close();
+  });
+  const resolved = await resolveWithBackends(t, [
+    { headers: { authorization: "Bearer mcp-secret" }, name: "sse-mcp", startupTimeoutMs: 30_000, transport: "sse", url: `http://127.0.0.1:${backend.address().port}/sse` }
+  ]);
+  if (!resolved) {
+    return;
+  }
+  assert.match(resolved.response.error?.message ?? "", /sse-mcp: .*origin/);
+  assert.deepEqual(elsewhere, []);
+});
+
 // Spawns the built runtime against one SSE backend and resolves the echo tool, ready for tool_hub.invoke calls.
 async function startSseRuntime(t, runtime, { server: backend }) {
   const resolver = createFixedResolverServer(["mcp.sse_mcp.echo"]);

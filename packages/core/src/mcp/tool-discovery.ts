@@ -239,6 +239,9 @@ async function listLegacySseMcpServerTools(
 
     const endpoint = await endpointPromise;
     const messageUrl = new URL(endpoint, server.url).toString();
+    if (new URL(messageUrl).origin !== new URL(server.url).origin) {
+      throw new Error(`SSE MCP endpoint origin ${new URL(messageUrl).origin} does not match the server's origin.`);
+    }
 
     await request(messageUrl, "initialize", {
       capabilities: {},

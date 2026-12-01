@@ -1042,7 +1042,14 @@ class SseMcpClient implements McpClient {
           this.streamBuffer += decoder.decode(value, { stream: true });
           this.streamBuffer = consumeSseEvents(this.streamBuffer, (event) => {
             if (event.event === "endpoint") {
-              this.endpointUrl = new URL(event.data.trim(), this.server.url).toString();
+              const endpointUrl = new URL(event.data.trim(), this.server.url);
+              if (endpointUrl.origin !== new URL(this.server.url).origin) {
+                rejectEndpoint(new Error(`MCP SSE endpoint origin does not match the server's origin (${this.server.name}).`));
+                clearTimeout(timeout);
+                controller.abort();
+                return;
+              }
+              this.endpointUrl = endpointUrl.toString();
               clearTimeout(timeout);
               resolveEndpoint();
               return;
