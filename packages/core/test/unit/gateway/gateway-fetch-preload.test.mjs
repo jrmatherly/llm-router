@@ -137,7 +137,7 @@ test("gateway fetch preload stops the child when its module does not load and a 
   );
 });
 
-test("a request that carries a key header undici keeps across origins does not follow a redirect", async (t) => {
+test("a request that carries a key header undici keeps across origins does not follow a redirect to another origin", async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-gateway-preload-redirect-"));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   const preload = writeGatewayFetchPreloadFile(dir);
@@ -152,8 +152,10 @@ test("a request that carries a key header undici keeps across origins does not f
     return { requests, url: `http://127.0.0.1:${server.address().port}` };
   };
   const other = await listen((_req, res) => res.end("followed"));
-  const own = await listen((_req, res) => {
-    res.writeHead(307, { location: `${other.url}/next` });
+  const own = await listen((req, res) => {
+    if (req.url === "/done") return res.end("same origin");
+    const location = { "/same": "/done", "/scheme-relative": `//${new URL(other.url).host}/next` }[req.url] ?? `${other.url}/next`;
+    res.writeHead(307, { location });
     res.end();
   });
   const script = "const [url, name] = process.argv.slice(1); fetch(url, { headers: { [name]: 'secret' } }).then((r) => process.stdout.write(String(r.status)));";
@@ -170,8 +172,10 @@ test("a request that carries a key header undici keeps across origins does not f
       const { stdout } = await promisify(execFile)(process.execPath, ["--require", preload, "-e", script, `${own.url}/v1`, name], { env: { ...env, ...extraEnv }, timeout: 30_000 });
       assert.equal(stdout, "307", `${name} ${JSON.stringify(extraEnv)}`);
     }
-    const { stdout } = await promisify(execFile)(process.execPath, ["--require", preload, "-e", script, `${own.url}/v1`, "authorization"], { env: { ...env, ...extraEnv }, timeout: 30_000 });
-    assert.equal(stdout, "200", JSON.stringify(extraEnv));
+    const run = async (pathName, name) => (await promisify(execFile)(process.execPath, ["--require", preload, "-e", script, `${own.url}${pathName}`, name], { env: { ...env, ...extraEnv }, timeout: 30_000 })).stdout;
+    assert.equal(await run("/scheme-relative", "x-api-key"), "307", JSON.stringify(extraEnv));
+    assert.equal(await run("/same", "x-api-key"), "200", JSON.stringify(extraEnv));
+    assert.equal(await run("/v1", "authorization"), "200", JSON.stringify(extraEnv));
   }
   assert.equal(other.requests.length, undiciFetches.length);
   assert.equal(other.requests.some((headers) => JSON.stringify(headers).includes("secret")), false);

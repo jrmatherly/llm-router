@@ -626,14 +626,18 @@ function gatewayFetchPreloadScript(): string {
     "\"use strict\";",
     // undici follows a redirect to another origin with these headers still on it, and the gateway sends model requests
     // through its own undici with no redirect option. Every undici copy publishes each response here before its fetch
-    // reads it, so a 3xx to a request that carries one loses its Location and comes back to the gateway unfollowed.
+    // reads it, so a 3xx to another origin for a request that carries one loses its Location and comes back to the
+    // gateway unfollowed. A Location that does not parse counts as another origin.
     "const keptCredentialHeaders = new Set(['x-api-key', 'x-goog-api-key', 'api-key']);",
+    "const sameOrigin = (location, origin) => {",
+    "  try { return new URL(String(location), String(origin)).origin === new URL(String(origin)).origin; } catch { return false; }",
+    "};",
     "require('node:diagnostics_channel').subscribe('undici:request:headers', ({ request, response }) => {",
     "  const headers = response && response.headers;",
     "  if (!Array.isArray(headers) || !(response.statusCode >= 300 && response.statusCode < 400) || !Array.isArray(request && request.headers)) return;",
     "  if (!request.headers.some((name, index) => index % 2 === 0 && keptCredentialHeaders.has(String(name).toLowerCase()))) return;",
     "  for (let index = headers.length - 2; index >= 0; index -= 2) {",
-    "    if (String(headers[index]).toLowerCase() === 'location') headers.splice(index, 2);",
+    "    if (String(headers[index]).toLowerCase() === 'location' && !sameOrigin(headers[index + 1], request.origin)) headers.splice(index, 2);",
     "  }",
     "});",
     `const up = process.env.${gatewayUpstreamProxyUrlEnv};`,
