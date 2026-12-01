@@ -23,6 +23,7 @@ import { formatError, readHeader } from "@llmr/core/gateway/http/io";
 import { coreGatewayAuthHeader, coreGatewayAuthTokenEnv, gatewayEntryOverrideEnv, gatewayPackageCandidates, gatewayRuntimeIdEnv, gatewayRuntimeMarkerFile, gatewayUpstreamProxyUrlEnv, requireFromHere } from "@llmr/core/gateway/internal/shared";
 import type { CoreGatewayHealth, ManagedGatewayRuntimeMarker } from "@llmr/core/gateway/internal/shared";
 import { delay } from "@llmr/core/gateway/internal/clock";
+import { gatewayStopKillMs } from "@llmr/core/gateway/core-runtime/stop-grace";
 
 const gatewayRuntimeStateKey = "gateway";
 // The config-acceptance budget spans child spawn, the gateway module
@@ -925,7 +926,7 @@ export async function waitForCoreGatewayStop(coreEndpoint: string): Promise<bool
   return false;
 }
 
-export async function stopGatewayChild(child: ChildProcess, graceMs = 2500): Promise<void> {
+export async function stopGatewayChild(child: ChildProcess, graceMs = gatewayStopKillMs): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   try {

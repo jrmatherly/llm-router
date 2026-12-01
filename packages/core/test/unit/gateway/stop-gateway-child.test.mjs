@@ -57,6 +57,17 @@ test("stopGatewayChild resolves at once for a child that has already exited", as
   assert.equal(child.exitCode, 3);
 });
 
+test("stopGatewayChild leaves a child that drains for three seconds to exit on its own", { timeout: 20000 }, async (t) => {
+  const child = await childRunning(t, `
+    process.on("message", (message) => { if (message.type === "gateway:stop" && message.protocolVersion === 1) setTimeout(() => process.exit(0), 3000); });
+    process.send("ready");
+  `);
+  const warn = t.mock.method(console, "warn", () => undefined);
+  await stopGatewayChild(child);
+  assert.equal(child.exitCode, 0);
+  assert.equal(warn.mock.calls.length, 0);
+});
+
 test("a gateway stop asks its child over IPC and returns after the child has exited", async (t) => {
   const child = await childRunning(t, `
     process.on("SIGTERM", () => undefined);

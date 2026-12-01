@@ -793,12 +793,10 @@ export class RawTraceSynchronizer {
           manifest: { parts: [] },
           sizeBytes: observation.sizeBytes
         };
+        const reason = overCapacity ? "source_capacity" : "incomplete_source";
         try {
-          await moveRawTraceBundleToDeadLetter(
-            stored,
-            this.spoolDirectory(),
-            overCapacity ? "source_capacity" : "incomplete_source"
-          );
+          await moveRawTraceBundleToDeadLetter(stored, this.spoolDirectory(), reason);
+          console.warn(`[gateway] Moved the unfinished raw trace ${basename(observation.directory)} to the dead letters (${reason}), so its Logs row and usage event are not recorded: ${observation.lastError}`);
           this.sourceObservations.delete(observation.directory);
           sourceBundles -= 1;
           sourceBytes = Math.max(0, sourceBytes - observation.sizeBytes);
