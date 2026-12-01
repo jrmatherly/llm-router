@@ -20,7 +20,8 @@ import {
   readString,
   uniqueProviderName,
   uniqueStrings,
-  type ApiTokenSet
+  type ApiTokenSet,
+  type LoginSources
 } from "@llmr/core/agents/local-providers/shared";
 
 type ZcodeConfiguredProvider = {
@@ -111,6 +112,10 @@ export function importZcodeProvider(candidate: LocalAgentProviderCandidate, prov
       apiKeyAuthPlugin("zcode-api-key-internal", configuredProvider.apiKey, providerInternalNamePlaceholder)
     ]
   };
+}
+
+export function zcodeLoginSources(): LoginSources {
+  return { env: [], files: zcodeConfigFiles() };
 }
 
 export function readZcodeLocalProviderCredential(): ZcodeLocalProviderCredential | undefined {

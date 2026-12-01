@@ -16,6 +16,7 @@ import { codexAccessTokenExpired } from "@llmr/core/agents/local-providers/codex
 import { applyOpenCodePublicFreeTierHeaders, isOpenCodePublicFreeTierPlugin, withOpenCodePublicFreeTierTools } from "@llmr/core/agents/local-providers/opencode-freetier";
 import { grokAccessTokenExpired, grokClientVersion } from "@llmr/core/agents/local-providers/grok";
 import { kimiAccessTokenExpired, kimiIdentityHeaders } from "@llmr/core/agents/local-providers/kimi";
+import { localLoginKind, localLoginRefusal, type LocalLoginKind } from "@llmr/core/agents/local-providers/login-origins";
 import { llmrCallerAuthorizationHeader } from "@llmr/core/gateway/core-runtime/router-plugin-contract";
 import { claudeLoginMissingMessage } from "@llmr/core/gateway/features/claude-login-pass-through";
 import { transformCodexApplyPatchBridgeRequestBody } from "@llmr/core/gateway/features/codex-patch-bridge";
@@ -23,7 +24,6 @@ import { isRecord, stringValue } from "@llmr/core/gateway/internal/value";
 
 const liveProviderPluginKeyPrefix = "module:llmr-live-auth:";
 const configProviderPluginKeyPrefix = "config:";
-const localAgentProviderPluginKeyPrefix = "llmr-local-agent-";
 const bearerPrefix = "Bearer ";
 
 type HeaderRecord = Record<string, string>;
@@ -60,7 +60,7 @@ type ProviderHook = {
   transformRequest?: (input: ProviderPluginInput) => Promise<ProviderHookResult> | ProviderHookResult;
 };
 
-type LocalAgentOauthKind = "claude-apps-gateway" | "claude-code" | "codex" | "grok" | "kimi";
+const liveLoginKinds = new Set<LocalLoginKind>(["claude-apps-gateway", "claude-code", "codex", "grok", "kimi-oauth"]);
 
 export function createGatewayPlugin(input: { config?: Record<string, unknown>; plugin?: { config?: Record<string, unknown> } } = {}) {
   return {
@@ -76,10 +76,8 @@ export function localAgentOauthProviderHooks(config: Record<string, unknown> | u
 }
 
 export function isLocalAgentOauthProviderPlugin(value: unknown): boolean {
-  if (!isRecord(value)) {
-    return false;
-  }
-  return localAgentOauthKind(value) !== undefined;
+  const kind = localLoginKind(value);
+  return kind !== undefined && liveLoginKinds.has(kind);
 }
 
 function localAgentOauthProviderHook(plugin: unknown): ProviderHook | undefined {
@@ -100,7 +98,7 @@ function localAgentOauthProviderHook(plugin: unknown): ProviderHook | undefined 
     };
   }
 
-  const kind = localAgentOauthKind(plugin);
+  const kind = localLoginKind(plugin);
   if (!kind) {
     return undefined;
   }
@@ -110,52 +108,36 @@ function localAgentOauthProviderHook(plugin: unknown): ProviderHook | undefined 
     provider: stringValue(plugin.provider),
     providerName: stringValue(plugin.providerName)
   };
-
   if (kind === "grok") {
-    hook.authenticate = (input) => authenticateWithBearer(input, () => resolveLiveGrokAccessToken(plugin), plugin, "Grok CLI access token was not found.");
     hook.transformRequest = (input) => transformGrokRequest(input, plugin);
-    return hook;
   }
-
-  if (kind === "kimi") {
-    hook.authenticate = (input) => authenticateWithBearer(input, () => resolveLiveKimiAccessToken(plugin), plugin, "Kimi CLI access token was not found.");
+  if (kind === "kimi-oauth") {
     hook.transformRequest = (input) => transformWithHeaders(input, kimiIdentityHeaders());
-    return hook;
   }
-
-  if (kind === "claude-apps-gateway") {
-    hook.authenticate = (input) => authenticateClaudeAppsGateway(input, plugin);
-    return hook;
-  }
-
-  if (kind === "codex") {
-    hook.authenticate = (input) => authenticateCodex(input, plugin);
-    return hook;
-  }
-
-  hook.authenticate = (input) => authenticateClaudeCode(input, plugin);
+  const authenticate = liveAuthenticate(kind, plugin);
+  // The gateway applies a static login's own auth after this hook, so the hook only refuses the address.
+  hook.authenticate = (input) => {
+    const refusal = localLoginRefusal(plugin, input.upstreamRequest.url, kind);
+    return refusal ? { error: refusal, ok: false } : authenticate?.(input) ?? { ok: true, value: input.upstreamRequest };
+  };
   return hook;
 }
 
-function localAgentOauthKind(plugin: Record<string, unknown>): LocalAgentOauthKind | undefined {
-  const key = stringValue(plugin.key)?.toLowerCase();
-  if (!key?.startsWith(localAgentProviderPluginKeyPrefix)) {
-    return undefined;
+function liveAuthenticate(kind: LocalLoginKind, plugin: Record<string, unknown>): ProviderHook["authenticate"] {
+  if (kind === "grok") {
+    return (input) => authenticateWithBearer(input, () => resolveLiveGrokAccessToken(plugin), plugin, "Grok CLI access token was not found.");
   }
-  if (key.includes("claude-apps-gateway-oauth")) {
-    return "claude-apps-gateway";
+  if (kind === "kimi-oauth") {
+    return (input) => authenticateWithBearer(input, () => resolveLiveKimiAccessToken(plugin), plugin, "Kimi CLI access token was not found.");
   }
-  if (key.includes("grok-cli-oauth")) {
-    return "grok";
+  if (kind === "claude-apps-gateway") {
+    return (input) => authenticateClaudeAppsGateway(input, plugin);
   }
-  if (key.includes("kimi-cli-oauth")) {
-    return "kimi";
+  if (kind === "codex") {
+    return (input) => authenticateCodex(input, plugin);
   }
-  if (key.includes("claude-code-oauth")) {
-    return "claude-code";
-  }
-  if (key.includes("codex-oauth")) {
-    return "codex";
+  if (kind === "claude-code") {
+    return (input) => authenticateClaudeCode(input, plugin);
   }
   return undefined;
 }

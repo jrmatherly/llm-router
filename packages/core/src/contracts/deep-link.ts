@@ -144,12 +144,7 @@ export function parseProviderDeepLinkPayload(rawUrl: string): ProviderDeepLinkPa
   }
   validateProviderBaseUrl(baseUrl);
 
-  const apiKey = boundedString(
-    firstStringParam(params, ["api_key"]) ??
-      firstPayloadString(payload, ["api_key"]),
-    maxApiKeyLength,
-    "API key"
-  );
+  const apiKey = importedApiKey(params, payload);
   const icon = boundedString(
     firstStringParam(params, ["icon"]) ??
       firstPayloadString(payload, ["icon"]),
@@ -219,12 +214,7 @@ function parseProviderPayloadFields(
   }
   validateProviderBaseUrl(baseUrl);
 
-  const apiKey = boundedString(
-    firstStringParam(params, ["api_key"]) ??
-      firstPayloadString(payload, ["api_key"]),
-    maxApiKeyLength,
-    "API key"
-  );
+  const apiKey = importedApiKey(params, payload);
   const icon = boundedString(
     firstStringParam(params, ["icon"]) ??
       firstPayloadString(payload, ["icon"]),
@@ -488,6 +478,17 @@ function firstPayloadString(payload: Record<string, unknown> | undefined, names:
     }
   }
   return undefined;
+}
+
+// The key the import dialog gives a local login. Contracts reach the UI bundle, so the agents module that owns it is not imported.
+const localAgentLoginKey = "llmr-local-agent-login";
+
+function importedApiKey(params: URLSearchParams, payload: Record<string, unknown> | undefined): string | undefined {
+  const apiKey = boundedString(firstStringParam(params, ["api_key"]) ?? firstPayloadString(payload, ["api_key"]), maxApiKeyLength, "API key");
+  if (apiKey?.trim().toLowerCase() === localAgentLoginKey) {
+    throw new Error("A link or manifest cannot use a local login. Import the login from Providers, Add, Import local agent provider.");
+  }
+  return apiKey;
 }
 
 function boundedString(value: string | undefined, maxLength: number, label: string): string | undefined {

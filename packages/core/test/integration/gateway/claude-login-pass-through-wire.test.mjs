@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import test, { after, mock } from "node:test";
 import { RAW_TRACE_SPOOL_DIR } from "@llmr/core/config/constants.ts";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
@@ -134,14 +135,26 @@ async function startGateway(t, layout, edit) {
     rmSync(keychain.dir, { force: true, recursive: true });
   });
   await new Promise((resolve, reject) => { upstream.once("error", reject); upstream.listen(0, "127.0.0.1", resolve); });
+  const stubUrl = `http://127.0.0.1:${upstream.address().port}`;
+  // A Claude login goes only to the Claude API's own address, so the gateway child's dispatcher sends that address to the stub.
+  const preload = path.join(keychain.dir, "redirect-anthropic.mjs");
+  writeFileSync(preload, `import { createRequire } from "node:module";
+const { Agent, setGlobalDispatcher } = createRequire(${JSON.stringify(path.join(process.cwd(), "packages", "core", "package.json"))})("undici");
+class ToStub extends Agent {
+  dispatch(options, handler) {
+    return super.dispatch(new URL(options.origin).origin === "https://api.anthropic.com" ? { ...options, origin: ${JSON.stringify(stubUrl)} } : options, handler);
+  }
+}
+setGlobalDispatcher(new ToStub());
+`);
+  withEnv(t, { NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(preload).href}`].filter(Boolean).join(" ") });
   const publicPort = await reserveLoopbackPort();
   const corePort = layout === "single" ? publicPort : await reserveLoopbackPort();
   const config = createDefaultAppConfig();
-  const stubUrl = `http://127.0.0.1:${upstream.address().port}`;
   const createdAt = new Date(0).toISOString();
   config.Providers = [
     { api_base_url: stubUrl, api_key: "test-provider-secret", id: "provider", models: ["native"], name: "Provider", type: "anthropic_messages" },
-    { api_base_url: stubUrl, api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }
+    { api_base_url: "https://api.anthropic.com", api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }
   ];
   config.providerPlugins = [{ auth: { headers: { authorization: `Bearer ${storedToken}` }, removeHeaders: ["x-api-key"], strict: true }, key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }];
   config.APIKEY = key;

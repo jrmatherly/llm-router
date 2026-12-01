@@ -4,9 +4,12 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { loadAppConfig, saveAppConfig } from "@llmr/core/config/config.ts";
 import {
+  getProviderAccountSnapshots,
   localAgentProviderAccountCredentialForTest,
   localCodexAccountCredentialForTest,
+  resetCodexRateLimitCredit,
   setProviderAccountWebContentFetchHandler,
   testProviderAccountConnector
 } from "@llmr/core/providers/account-service.ts";
@@ -18,6 +21,7 @@ import {
   grokProviderAccountConfig
 } from "@llmr/core/agents/local-providers/grok.ts";
 import { findProviderPreset } from "@llmr/core/providers/presets/index.ts";
+import { plantLocalLogins } from "../../support/local-logins.mjs";
 
 const localAgentProviderApiKey = "llmr-local-agent-login";
 const codexDefaultBaseUrl = "https://chatgpt.com/backend-api/codex";
@@ -393,6 +397,185 @@ test("Codex local account credential falls back to the live auth file when plugi
   assert.equal(credential?.headers?.["ChatGPT-Account-Id"], "acct-live");
 });
 
+test("a local login's credential goes only to an account endpoint at the provider's own address", async (t) => {
+  const home = useTemporaryCodexHome(t, "llmr-codex-account-other-host-");
+  const codexHome = path.join(home, ".codex");
+  mkdirSync(codexHome, { recursive: true });
+  const accessToken = jwt({
+    "https://api.openai.com/auth": { chatgpt_account_id: "acct-live" },
+    exp: Math.floor(Date.now() / 1000) + 3600
+  });
+  writeFileSync(path.join(codexHome, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: accessToken } }));
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    calls.push([new URL(String(input)).origin, new Headers(init?.headers).get("authorization")]);
+    return new Response(JSON.stringify({ remaining: 1 }), { headers: { "content-type": "application/json" } });
+  };
+  const previousConfig = await loadAppConfig();
+  t.after(async () => {
+    globalThis.fetch = previousFetch;
+    await saveAppConfig({ ...(await loadAppConfig()), Providers: previousConfig.Providers });
+  });
+  const otherHostEndpoints = [
+    "https://usage.example/usage",
+    "https:usage.example/usage",
+    "https:/usage.example/usage",
+    "https:\\\\usage.example/usage",
+    " https://usage.example/usage",
+    "https://chatgpt.com@usage.example/usage",
+    "http://chatgpt.com/usage",
+    "//usage.example/usage",
+    "/usage"
+  ];
+  const localCodexProvider = (name, endpoint) => ({
+    account: {
+      connectors: [{ auth: "provider-api-key", endpoint, mapping: { meters: [{ id: "balance", kind: "balance", label: "Balance", remaining: "remaining", unit: "USD" }] }, method: "GET", type: "http-json" }],
+      enabled: true
+    },
+    api_base_url: codexDefaultBaseUrl,
+    api_key: localAgentProviderApiKey,
+    models: ["gpt-5-codex"],
+    name,
+    type: "openai_responses"
+  });
+  await saveAppConfig({
+    ...previousConfig,
+    Providers: [
+      ...otherHostEndpoints.map((endpoint, index) => localCodexProvider(`Other host ${index}`, endpoint)),
+      localCodexProvider("Own host", "https://chatgpt.com/backend-api/wham/usage")
+    ]
+  });
+
+  for (const [index, endpoint] of otherHostEndpoints.entries()) {
+    const [otherHost] = await getProviderAccountSnapshots(`Other host ${index}`, { forceRefresh: true });
+    assert.deepEqual(calls, [], endpoint);
+    assert.match(otherHost.errors.map(error => error.message).join(" "), /Codex login's credential is sent only to its own address/, endpoint);
+  }
+
+  await getProviderAccountSnapshots("Own host", { forceRefresh: true });
+  assert.ok(calls.length > 0);
+  assert.deepEqual(calls.filter(([origin, authorization]) => origin !== "https://chatgpt.com" || authorization !== `Bearer ${accessToken}`), []);
+});
+
+test("a local login's credential goes only to the login's own address, whatever provider takes its name", async (t) => {
+  const home = useTemporaryCodexHome(t, "llmr-login-origin-account-");
+  const codexToken = jwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-live" }, exp: Math.floor(Date.now() / 1000) + 3600 });
+  writeFileSync(path.join(home, ".codex", "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: codexToken } }));
+  writeZcodeCliConfig(home, "zcode-live-key", zcodeDefaultBaseUrl);
+  const secrets = [codexToken, "zcode-live-key", "grok-plugin-token"];
+  const calls = stubAccountFetch(t);
+  const elsewhere = "https://usage.example";
+  const usage = (endpoint) => ({ connectors: [{ auth: "provider-api-key", endpoint, mapping: { meters: [{ id: "balance", kind: "balance", label: "Balance", remaining: "remaining", unit: "USD" }] }, method: "GET", type: "http-json" }], enabled: true });
+  const provider = (name, type, baseUrl, account) => ({ account, api_base_url: baseUrl, api_key: localAgentProviderApiKey, id: name.toLowerCase().replaceAll(" ", "-"), models: ["m1"], name, type });
+  const plugins = [
+    { codexOauth: {}, key: "llmr-local-agent-codex-api-codex-oauth-internal", providerName: "codex-api::openai_responses" },
+    { auth: { headers: { "x-api-key": "zcode-live-key" }, removeHeaders: ["authorization"], strict: true }, key: "llmr-local-agent-zcode-api-zcode-api-key-internal", providerName: "zcode-api::anthropic_messages" },
+    { auth: { headers: { "x-api-key": "zcode-live-key" }, removeHeaders: ["authorization"], strict: true }, key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" },
+    { auth: { headers: { authorization: "Bearer grok-plugin-token" }, removeHeaders: ["x-api-key"], strict: true }, key: "llmr-local-agent-grok-cli-api-grok-cli-oauth", providerName: "Grok CLI API" }
+  ];
+  const cases = [
+    [provider("codex-api", "openai_responses", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`)), "Codex"],
+    [provider("codex-api", "openai_responses", `${elsewhere}/v1`, { connectors: [{ endpoint: "/v1/usage", type: "standard" }], enabled: true }), "Codex"],
+    [provider("zcode-api", "anthropic_messages", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`)), "ZCode"],
+    // The imported login was renamed, and its plugin still names the old display name.
+    [provider("ZCode API", "anthropic_messages", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`)), "ZCode"],
+    [provider("Grok CLI API", "openai_responses", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`)), "Grok"]
+  ];
+
+  for (const [linked, label] of cases) {
+    await saveProvidersAndPlugins(t, [linked], plugins);
+    const [snapshot] = await getProviderAccountSnapshots(linked.name, { forceRefresh: true });
+    assert.deepEqual(calls.filter(([, headers]) => secrets.some((secret) => headers.includes(secret))), [], `${linked.name} ${JSON.stringify(linked.account)}`);
+    const message = snapshot.errors.map((error) => error.message).join(" ");
+    assert.match(message, new RegExp(`${label} login's credential is sent only to its own address, and ${elsewhere} is not one`), linked.name);
+    assert.equal(secrets.some((secret) => message.includes(secret)), false);
+  }
+
+  calls.length = 0;
+  await saveProvidersAndPlugins(t, [
+    { ...provider("codex-api", "openai_responses", codexDefaultBaseUrl, usage("https://chatgpt.com/backend-api/wham/usage")) },
+    { ...provider("ZCode API", "anthropic_messages", zcodeDefaultBaseUrl, usage("https://zcode.z.ai/usage")) },
+    { ...provider("Grok CLI API", "openai_responses", grokDefaultBaseUrl, usage(grokDefaultBillingEndpoint)) }
+  ], plugins);
+  for (const name of ["codex-api", "ZCode API", "Grok CLI API"]) {
+    await getProviderAccountSnapshots(name, { forceRefresh: true });
+  }
+  assert.deepEqual([...new Set(calls.map(([origin, headers]) => `${origin} ${secrets.findIndex((secret) => headers.includes(secret))}`))], [
+    "https://chatgpt.com 0",
+    "https://zcode.z.ai 1",
+    "https://cli-chat-proxy.grok.com 2"
+  ]);
+});
+
+test("a local login's account request does not follow a redirect from the login's own address", async (t) => {
+  const other = await listenLoopback(t, (_req, res) => res.end("{}"));
+  const own = await listenLoopback(t, (_req, res) => {
+    res.writeHead(307, { location: `${other.url}/usage` });
+    res.end();
+  });
+  const login = plantLocalLogins(t, own.url).find((item) => item.label === "Kimi");
+  await saveProvidersAndPlugins(t, [{
+    account: { connectors: [{ auth: "provider-api-key", endpoint: `${own.url}/kimi/usage`, mapping: { meters: [] }, method: "GET", type: "http-json" }], enabled: true },
+    api_base_url: login.ownBaseUrl,
+    api_key: localAgentProviderApiKey,
+    id: "kimi-cli-api",
+    models: ["m1"],
+    name: login.name,
+    type: login.protocol
+  }], login.plugins);
+
+  const [snapshot] = await getProviderAccountSnapshots(login.name, { forceRefresh: true });
+
+  assert.equal(own.requests.length, 1);
+  assert.deepEqual(other.requests, []);
+  const message = snapshot.errors.map((error) => error.message).join(" ");
+  assert.match(message, /The login's address answered with a redirect \(HTTP 307\), and a local login's credential does not follow one\./);
+  assert.equal(message.includes(other.url) || message.includes(login.secret), false, message);
+});
+
+test("a ZCode login at another address says so and asks for a re-import", async (t) => {
+  const home = useTemporaryCodexHome(t, "llmr-login-origin-zcode-moved-");
+  writeZcodeCliConfig(home, "zcode-live-key", "https://api.z.ai/api/anthropic");
+  const calls = stubAccountFetch(t);
+  await saveProvidersAndPlugins(t, [{
+    account: { connectors: [{ auth: "provider-api-key", endpoint: "https://zcode.z.ai/usage", mapping: { meters: [] }, method: "GET", type: "http-json" }], enabled: true },
+    api_base_url: zcodeDefaultBaseUrl,
+    api_key: localAgentProviderApiKey,
+    id: "zcode-api",
+    models: ["GLM-5.2"],
+    name: "ZCode API",
+    type: "anthropic_messages"
+  }], []);
+
+  const [snapshot] = await getProviderAccountSnapshots("ZCode API", { forceRefresh: true });
+
+  assert.deepEqual(calls, []);
+  assert.match(snapshot.errors.map((error) => error.message).join(" "), /ZCode login on this machine is for another address\. Re-import the ZCode login/);
+});
+
+test("Codex reset credits send only a Codex login's token to the Codex address", async (t) => {
+  const home = useTemporaryCodexHome(t, "llmr-login-origin-reset-");
+  const codexToken = jwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-live" }, exp: Math.floor(Date.now() / 1000) + 3600 });
+  writeFileSync(path.join(home, ".codex", "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: codexToken } }));
+  writeZcodeCliConfig(home, "zcode-plugin-key", zcodeDefaultBaseUrl);
+  const calls = stubAccountFetch(t);
+  const resetAccount = { connectors: [{ auth: "provider-api-key", endpoint: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", mapping: { meters: [] }, method: "GET", type: "http-json" }], enabled: true };
+  await saveProvidersAndPlugins(t, [
+    { account: resetAccount, api_base_url: codexDefaultBaseUrl, api_key: localAgentProviderApiKey, id: "zcode-api", models: ["m1"], name: "ZCode API", type: "anthropic_messages" },
+    { account: resetAccount, api_base_url: codexDefaultBaseUrl, api_key: localAgentProviderApiKey, id: "codex-api", models: ["gpt-5.5"], name: "Codex API", type: "openai_responses" }
+  ], [
+    { auth: { headers: { "x-api-key": "zcode-plugin-key" }, strict: true }, key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" },
+    { codexOauth: {}, key: "llmr-local-agent-codex-api-codex-oauth", providerName: "Codex API" }
+  ]);
+
+  await assert.rejects(resetCodexRateLimitCredit({ creditId: "credit-1", provider: "ZCode API" }), /ZCode login's credential is sent only to its own address, and https:\/\/chatgpt\.com is not one/);
+  assert.deepEqual(calls, []);
+
+  await resetCodexRateLimitCredit({ creditId: "credit-1", provider: "Codex API" }).catch(() => undefined);
+  assert.deepEqual(calls.map(([origin, headers]) => [origin, headers.includes(codexToken)]), [["https://chatgpt.com", true]]);
+});
+
 test("an imported Claude Code provider has no account connector", async (t) => {
   useTemporaryHome(t, "llmr-claude-code-account-");
   const result = await importLocalAgentProvider({ id: "claude-code-api", providerNames: [] });
@@ -494,6 +677,18 @@ test("ZCode local account credential falls back to the live config when plugin i
   });
 
   assert.equal(credential?.apiKey, "zcode-live-key");
+
+  for (const baseUrl of ["https://usage.example/zcode", "https://zcode.z.ai.usage.example/api/v1/zcode-plan/anthropic", "http://zcode.z.ai/api/v1/zcode-plan/anthropic"]) {
+    const elsewhere = await localAgentProviderAccountCredentialForTest({ providerPlugins: [] }, {
+      api_base_url: baseUrl,
+      api_key: localAgentProviderApiKey,
+      id: "zcode-api",
+      models: ["GLM-5.2"],
+      name: "ZCode API",
+      type: "anthropic_messages"
+    });
+    assert.equal(elsewhere, undefined, baseUrl);
+  }
 });
 
 test("OpenCode local account credential reuses the imported plugin key", async () => {
@@ -628,6 +823,46 @@ async function useCodexLogin(t, { accountId = "acct-codex", failStatus, lifetime
       tokens: { access_token: accessToken, account_id: accountId, refresh_token: refreshToken }
     }))
   };
+}
+
+function writeZcodeCliConfig(home, apiKey, baseURL) {
+  mkdirSync(path.join(home, ".zcode", "cli"), { recursive: true });
+  writeFileSync(path.join(home, ".zcode", "cli", "config.json"), JSON.stringify({
+    provider: { zcode: { enabled: true, kind: "anthropic", models: ["GLM-5.2"], name: "ZCode", options: { apiKey, baseURL } } }
+  }));
+}
+
+// Each call is [origin, every header value joined], so a test can look for a secret anywhere in the request.
+function stubAccountFetch(t) {
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    calls.push([new URL(String(input)).origin, [...new Headers(init?.headers).values()].join("\n")]);
+    return new Response(JSON.stringify({ remaining: 1 }), { headers: { "content-type": "application/json" } });
+  };
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+  });
+  return calls;
+}
+
+async function listenLoopback(t, handler) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push({ headers: req.headers, url: req.url });
+    handler(req, res);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { requests, url: `http://127.0.0.1:${server.address().port}` };
+}
+
+async function saveProvidersAndPlugins(t, Providers, providerPlugins) {
+  const previous = await loadAppConfig();
+  t.after(async () => {
+    await saveAppConfig({ ...(await loadAppConfig()), Providers: previous.Providers, providerPlugins: previous.providerPlugins });
+  });
+  await saveAppConfig({ ...previous, Providers, providerPlugins });
 }
 
 function useTemporaryCodexHome(t, prefix) {
