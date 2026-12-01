@@ -278,8 +278,8 @@ class SqliteCompatStatement implements SqliteStatement {
   }
 }
 
-function sqlCanReturnRows(sql: string): boolean {
-  return /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:select|pragma|with|explain)\b/i.test(sql);
+export function sqlCanReturnRows(sql: string): boolean {
+  return /^(?:\s|--[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?:select|pragma|with|explain)\b/i.test(sql);
 }
 
 function normalizeSqliteParams(params: SqliteValue[]): SqliteValue[] {
