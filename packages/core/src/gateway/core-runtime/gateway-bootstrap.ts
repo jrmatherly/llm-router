@@ -1,7 +1,9 @@
 import type { Server } from "node:http";
+import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Duplex } from "node:stream";
+import { gatewayStopGraceMs } from "@llmr/core/gateway/core-runtime/stop-grace";
 
 type GatewayStartMessage = {
   config: Record<string, unknown>;
@@ -21,8 +23,8 @@ type ClosableGateway = { close: () => Promise<unknown>; server?: Server };
 
 const requireFromHere = createRequire(__filename);
 const virtualConfigPath = path.resolve(process.cwd(), `.llmr-gateway-config-${process.pid}`);
-const gatewayStopGraceMs = 2000;
 let gatewayServer: ClosableGateway | undefined;
+let rawTraceSpoolDir: string | undefined;
 const upgradedSockets = new Set<Duplex>();
 let started = false;
 let stopping = false;
@@ -44,6 +46,8 @@ process.on("message", (message: unknown) => {
   try {
     const start = parseStartMessage(message);
     started = true;
+    const rawTrace = start.config.rawTrace;
+    rawTraceSpoolDir = isObject(rawTrace) && typeof rawTrace.spoolDir === "string" ? rawTrace.spoolDir : undefined;
     installVirtualConfigFile(start.config);
     process.env.GATEWAY_CONFIG_PATH = virtualConfigPath;
     try {
@@ -91,7 +95,7 @@ function stopGatewayProcess(): void {
     return;
   }
   setTimeout(() => {
-    console.error(`[gateway-bootstrap] The stop ran out of its ${gatewayStopGraceMs} ms, so open trace bundles were cut.`);
+    console.error(`[gateway-bootstrap] The stop ran out of its ${gatewayStopGraceMs} ms, so open trace bundles were cut. Bundles with no manifest: ${bundlesWithoutManifest()}.`);
     process.exit(0);
   }, gatewayStopGraceMs).unref();
   for (const socket of upgradedSockets) socket.destroy();
@@ -102,6 +106,19 @@ function stopGatewayProcess(): void {
       process.exit(0);
     }
   );
+}
+
+function bundlesWithoutManifest(): string {
+  const spoolDir = rawTraceSpoolDir;
+  if (!spoolDir) return "none";
+  try {
+    return readdirSync(spoolDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && !existsSync(path.join(spoolDir, entry.name, "manifest.json")))
+      .map((entry) => entry.name)
+      .join(", ") || "none";
+  } catch (error) {
+    return `unknown (${(error as NodeJS.ErrnoException).code ?? formatError(error)})`;
+  }
 }
 
 function installVirtualConfigFile(config: Record<string, unknown>): void {

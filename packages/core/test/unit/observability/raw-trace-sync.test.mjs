@@ -981,6 +981,36 @@ test("a source already quiet for a full grace when first seen is moved on the fi
   }
 });
 
+test("a bundle moved to the dead letters with no manifest is reported with its name", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-dead-letter-warning-test-"));
+  const spoolDirectory = path.join(dir, "spool");
+  const bundleDirectory = path.join(spoolDirectory, "quiet-stream");
+  mkdirSync(bundleDirectory, { recursive: true });
+  writeFileSync(path.join(bundleDirectory, "upstream_response.sse"), "data: start\n\n");
+  const graceMs = 60_000;
+  const warn = t.mock.method(console, "warn", () => undefined);
+  const synchronizer = new RawTraceSynchronizer({
+    getConfig: createConfig,
+    now: () => Date.now() + 2 * graceMs,
+    replayIntervalMs: 5,
+    sourceBundleGraceMs: graceMs,
+    sourceScanIntervalMs: 5,
+    spoolDirectory
+  });
+  try {
+    await synchronizer.start();
+    const pattern = /Moved the unfinished raw trace quiet-stream to the dead letters \(incomplete_source\), so its Logs row and usage event are not recorded/;
+    const reported = () => warn.mock.calls.filter((call) => pattern.test(call.arguments.join(" "))).length;
+    // The move syncs both directories after the rename, so the warning comes after the directory is gone.
+    await waitFor(() => !existsSync(bundleDirectory) && reported() > 0);
+    assert.equal(readdirSync(path.join(spoolDirectory, ".llmr-dead-letter")).length, 1);
+    assert.equal(reported(), 1);
+  } finally {
+    await synchronizer.stop();
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
 test("raw trace ACK measures only the newly admitted bundle after startup indexing", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "llmr-raw-trace-incremental-capacity-test-"));
   const spoolDirectory = path.join(dir, "spool");

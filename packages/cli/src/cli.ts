@@ -12,6 +12,7 @@ import { APP_NAME, CONFIGDIR } from "@llmr/core/config/constants";
 import { spawnCommandLaunch } from "@llmr/core/platform/command-path";
 import { installSocketTypeOfServiceCompat } from "@llmr/core/platform/socket-compat";
 import { mergeChildEnv, withoutLlmrSecretEnv } from "@llmr/core/mcp/child-env";
+import { gatewayStopKillMs } from "@llmr/core/gateway/core-runtime/stop-grace";
 import { applyProfileConfig, applyProfileRuntimeConfig, warnProfileApplyFailures } from "@llmr/core/profiles/service";
 import { ensureProfileGateway, ProfileGatewayUnavailableError } from "@llmr/core/profiles/launch-service";
 import { buildProfileLaunchPlan, defaultProfileOpenSurface, findProfileForOpen, profileLaunchSpawnCommand, resolveProfileOpenSurface, shouldAutoStartProfileGateway } from "@llmr/core/profiles/launch-core";
@@ -61,7 +62,8 @@ const profileGatewayLeaseDirName = "profile-gateway-leases";
 const serviceInstanceTokenEnv = "LLMR_SERVICE_INSTANCE_TOKEN";
 const serviceRpcTimeoutMs = 2_000;
 const serviceStartTimeoutMs = 30_000;
-const serviceStopTimeoutMs = 10_000;
+// The service stop waits up to gatewayStopKillMs for the gateway child, then up to 2 s for its port.
+const serviceStopTimeoutMs = gatewayStopKillMs + 5_000;
 const profileGatewayIdleGraceMs = 2_000;
 const profileGatewayLeasePollMs = 500;
 const webAuthHeader = "x-llmr-web-auth";

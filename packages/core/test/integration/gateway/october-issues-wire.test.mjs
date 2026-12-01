@@ -10,6 +10,7 @@ import test, { after, mock } from "node:test";
 import { pathToFileURL } from "node:url";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config-compiler.ts";
+import { gatewayStopGraceMs } from "@llmr/core/gateway/core-runtime/stop-grace.ts";
 import { LLMRouterPlugin } from "@llmr/core/gateway/llm-router-plugin.ts";
 import { GatewayRequestPipeline } from "@llmr/core/gateway/request/pipeline.ts";
 import { RAW_TRACE_SPOOL_DIR } from "@llmr/core/config/constants.ts";
@@ -377,6 +378,34 @@ for (const layout of ["single", "compat"]) {
   });
 }
 
+test("a stop waits for trace writes that take more than two seconds, so no row is lost (single)", { skip, timeout: 90000 }, async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "llmr-slow-trace-"));
+  const preload = path.join(dir, "slow-trace-writes.cjs");
+  writeFileSync(preload, `
+    if (/gateway-bootstrap\\.js$/.test(process.argv[1] ?? "")) {
+      const fsPromises = require("node:fs/promises");
+      const writeFile = fsPromises.writeFile;
+      fsPromises.writeFile = async (file, ...rest) => {
+        if (String(file).includes("raw-trace-spool")) await new Promise((resolve) => setTimeout(resolve, 300));
+        return writeFile(file, ...rest);
+      };
+    }
+  `);
+  const originalNodeOptions = process.env.NODE_OPTIONS;
+  const restoreNodeOptions = () => {
+    if (originalNodeOptions === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = originalNodeOptions;
+  };
+  t.after(() => { restoreNodeOptions(); rmSync(dir, { force: true, recursive: true }); });
+  process.env.NODE_OPTIONS = `${originalNodeOptions ?? ""} --require ${JSON.stringify(preload)}`.trim();
+  const { port, service } = await startWireService(t, "single");
+  const sentAfter = await answerThreeMessages(port);
+  await service.stop();
+  restoreNodeOptions();
+  await startWireService(t, "single");
+  await untilThreeRowsAndEvents(sentAfter);
+});
+
 test("a stop with a WebSocket open to the gateway still drains its trace writes", { skip, timeout: 60000 }, async (t) => {
   const { port, service } = await startWireService(t, "single");
   const socket = await openResponsesWebSocket(port);
@@ -386,8 +415,7 @@ test("a stop with a WebSocket open to the gateway still drains its trace writes"
   await service.stop();
   const stopMs = Date.now() - stopStarted;
   // A close that waits on the WebSocket ends only when the child's grace runs out.
-  const graceMs = Number(readFileSync(path.resolve(__dirname, "../../../../../packages/core/src/gateway/core-runtime/gateway-bootstrap.ts"), "utf8").match(/gatewayStopGraceMs = (\d+)/)[1]);
-  assert.ok(stopMs < graceMs, `The stop took ${stopMs} ms, so the gateway's close waited on the WebSocket until the child's grace ran out.`);
+  assert.ok(stopMs < gatewayStopGraceMs, `The stop took ${stopMs} ms, so the gateway's close waited on the WebSocket until the child's grace ran out.`);
   await startWireService(t, "single");
   await untilThreeRowsAndEvents(sentAfter);
 });

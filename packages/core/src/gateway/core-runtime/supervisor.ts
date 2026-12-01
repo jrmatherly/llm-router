@@ -4,6 +4,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter as pathDelimiter, dirname as pathDirname, join as pathJoin, resolve as pathResolve } from "node:path";
@@ -23,6 +24,7 @@ import { formatError, readHeader } from "@llmr/core/gateway/http/io";
 import { coreGatewayAuthHeader, coreGatewayAuthTokenEnv, gatewayEntryOverrideEnv, gatewayPackageCandidates, gatewayRuntimeIdEnv, gatewayRuntimeMarkerFile, gatewayUpstreamProxyUrlEnv, requireFromHere } from "@llmr/core/gateway/internal/shared";
 import type { CoreGatewayHealth, ManagedGatewayRuntimeMarker } from "@llmr/core/gateway/internal/shared";
 import { delay } from "@llmr/core/gateway/internal/clock";
+import { gatewayStopKillMs } from "@llmr/core/gateway/core-runtime/stop-grace";
 
 const gatewayRuntimeStateKey = "gateway";
 // The config-acceptance budget spans child spawn, the gateway module
@@ -846,6 +848,9 @@ export async function stopPreviousManagedCoreGateway(coreEndpoint: string): Prom
   }
 
   const health = await readCoreGatewayHealth(coreEndpoint);
+  if (!health && await probeCoreGatewayPort(coreEndpoint) === "accepted") {
+    throw heldPortError(pid, coreEndpoint);
+  }
   if (health?.runtimeId !== markerRuntimeId) {
     await removeManagedCoreGatewayMarker();
     return;
@@ -858,7 +863,7 @@ export async function stopPreviousManagedCoreGateway(coreEndpoint: string): Prom
     return;
   }
 
-  if (await waitForCoreGatewayStop(coreEndpoint)) {
+  if (await waitForProcessOrPortGone(pid, coreEndpoint, gatewayStopKillMs)) {
     await removeManagedCoreGatewayMarker();
     return;
   }
@@ -868,8 +873,33 @@ export async function stopPreviousManagedCoreGateway(coreEndpoint: string): Prom
   } catch {
     // Process may have exited between the health check and SIGKILL.
   }
-  await waitForCoreGatewayStop(coreEndpoint);
+  if (!(await waitForProcessOrPortGone(pid, coreEndpoint, 1000))) {
+    throw heldPortError(pid, coreEndpoint);
+  }
   await removeManagedCoreGatewayMarker();
+}
+
+function heldPortError(pid: number, coreEndpoint: string): Error {
+  return new Error(`${coreEndpoint} is held and does not answer. LLM Router recorded process ${pid} as its previous gateway, so check that process ${pid} is LLM Router before you end it, then start LLM Router again.`);
+}
+
+async function waitForProcessOrPortGone(pid: number, coreEndpoint: string, budgetMs: number): Promise<boolean> {
+  const deadline = Date.now() + budgetMs;
+  do {
+    if (!isProcessAlive(pid) || await probeCoreGatewayPort(coreEndpoint) === "refused") return true;
+    await delay(100);
+  } while (Date.now() < deadline);
+  return false;
+}
+
+function probeCoreGatewayPort(coreEndpoint: string): Promise<"accepted" | "refused" | "unknown"> {
+  const { hostname, port, protocol } = new URL(coreEndpoint);
+  return new Promise((resolve) => {
+    const socket = connect({ host: hostname.replace(/^\[|\]$/g, ""), port: Number(port || (protocol === "https:" ? 443 : 80)) });
+    socket.setTimeout(500, () => { socket.destroy(); resolve("unknown"); });
+    socket.once("connect", () => { socket.destroy(); resolve("accepted"); });
+    socket.once("error", (error: NodeJS.ErrnoException) => resolve(error.code === "ECONNREFUSED" ? "refused" : "unknown"));
+  });
 }
 
 async function readManagedCoreGatewayMarker(): Promise<ManagedGatewayRuntimeMarker | undefined> {
@@ -925,7 +955,7 @@ export async function waitForCoreGatewayStop(coreEndpoint: string): Promise<bool
   return false;
 }
 
-export async function stopGatewayChild(child: ChildProcess, graceMs = 2500): Promise<void> {
+export async function stopGatewayChild(child: ChildProcess, graceMs = gatewayStopKillMs): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   try {
