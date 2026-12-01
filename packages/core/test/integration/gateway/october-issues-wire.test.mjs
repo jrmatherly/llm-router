@@ -343,26 +343,43 @@ test("Logs rows sent before the gateway stops are listed after it", { skip, time
 });
 
 for (const layout of ["single", "compat"]) {
-  test(`an upstream refusal reaches the client with its reason once per attempt (${layout})`, { skip, timeout: 60000 }, async (t) => {
+  test(`an upstream refusal reaches the client with its reason once per attempt, for each provider's error body (${layout})`, { skip, timeout: 120000 }, async (t) => {
+    let row;
     const failing = createServer((req, res) => {
       req.resume();
-      res.writeHead(400, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: { message: "upstream refused this request", type: "invalid_request_error" } }));
+      res.writeHead(400, { "content-type": row[0] });
+      res.end(typeof row[1] === "string" ? row[1] : JSON.stringify(row[1]));
     });
     t.after(() => close(failing));
     const failingUrl = await listen(failing);
     const { port } = await startWireService(t, layout, (config) => {
       config.Providers.push({ name: "Failing", id: "failing", models: ["broken"], type: "anthropic_messages", api_base_url: failingUrl, api_key: "test" });
     });
-    const response = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
-      body: JSON.stringify({ max_tokens: 8, messages: [{ content: "hi", role: "user" }], model: "Failing/broken" }),
-      headers: { "anthropic-version": "2023-06-01", authorization: "Bearer sk-wire-key-0001", "content-type": "application/json" },
-      method: "POST"
-    });
-    const text = await response.text();
-    const { attempts, message } = JSON.parse(text).error;
-    assert.ok(Array.isArray(attempts) && attempts.length > 0, text);
-    assert.equal(message.split("upstream refused this request").length - 1, Math.min(attempts.length, 8), text);
+    for (row of [
+      ["application/json", { type: "error", error: { type: "overloaded_error", message: "Overloaded" }, request_id: "req_1" }, "overloaded_error: Overloaded"],
+      ["text/event-stream", "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n", "overloaded_error: Overloaded"],
+      ["application/json", { error: { message: "upstream refused this request", type: "invalid_request_error" } }, "invalid_request_error: upstream refused this request"],
+      ["application/json", { error: { code: 400, message: "API key not valid.", status: "INVALID_ARGUMENT" } }, "400: API key not valid."],
+      ["application/json", { message: "Model access denied." }, "Model access denied."],
+      ["application/json", { error: "model \"x\" not found" }, "model \"x\" not found"],
+      ["application/json", { code: "insufficient_quota", error: { type: "server_error" } }, "insufficient_quota: server_error"],
+      ["application/json", { code: "Client specified an invalid argument", error: "Incorrect API key provided" }, "Client specified an invalid argument: Incorrect API key provided"]
+    ]) {
+      const reason = row[2];
+      await t.test(reason, async () => {
+        const response = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+          body: JSON.stringify({ max_tokens: 8, messages: [{ content: "hi", role: "user" }], model: "Failing/broken" }),
+          headers: { "anthropic-version": "2023-06-01", authorization: "Bearer sk-wire-key-0001", "content-type": "application/json" },
+          method: "POST"
+        });
+        const text = await response.text();
+        const { attempts, message } = JSON.parse(text).error;
+        assert.ok(Array.isArray(attempts) && attempts.length > 0, text);
+        const n = Math.min(attempts.length, 8);
+        assert.equal(message.split(`] ${reason}`).length - 1, n, text);
+        assert.equal(message.split("|400] ").length - 1, n, text);
+      });
+    }
   });
 }
 

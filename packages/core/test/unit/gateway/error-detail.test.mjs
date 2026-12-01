@@ -460,3 +460,53 @@ test("a context-limit message gives the same counts however its numbers are writ
     assert.equal(JSON.parse(appendAggregateErrorAttemptSummary(contextLimitBody(message))).error.message, "input length and `max_tokens` exceed context limit: 8000 + 1000 > 8192", message);
   }
 });
+
+test("an Anthropic error body gives its nested type and message as the reason, not its top-level type", () => {
+  const details = { type: "error", error: { type: "overloaded_error", message: "Overloaded" }, request_id: "req_1" };
+  const input = JSON.stringify({ error: { message: "All target providers failed.", attempts: [{ provider_name: "P", stage: "upstream_response", status: 529, message: "Upstream request failed.", details }] } });
+  assert.equal(JSON.parse(appendAggregateErrorAttemptSummary(input)).error.message, "All target providers failed. [P|upstream_response|529] overloaded_error: Overloaded");
+});
+
+test("each provider's error body gives the same reason as the gateway fork's attempt summary", async (t) => {
+  for (const [name, details, reason] of [
+    ["Anthropic", { type: "error", error: { type: "overloaded_error", message: "Overloaded" }, request_id: "req_1" }, "overloaded_error: Overloaded"],
+    ["Anthropic with details", { type: "error", error: { type: "rate_limit_error", message: "You have reached your API usage limits", details: { error_code: "enforced_spend_limit_reached" } }, request_id: "req_1" }, "rate_limit_error: You have reached your API usage limits"],
+    ["OpenAI", { error: { message: "Invalid model", type: "invalid_request_error", param: "model", code: "model_not_found" } }, "model_not_found: Invalid model"],
+    ["OpenAI without a code", { error: { message: "Rate limit reached", type: "requests", param: null, code: null } }, "requests: Rate limit reached"],
+    ["OpenAI Responses", { error: { message: "Unsupported parameter", type: "invalid_request_error", param: "temperature", code: "unsupported_parameter" } }, "unsupported_parameter: Unsupported parameter"],
+    ["Azure OpenAI", { error: { message: "Filtered", param: "prompt", code: "content_filter", status: 400, innererror: { code: "ResponsibleAIPolicyViolation" } } }, "content_filter: Filtered"],
+    ["Gemini and Vertex", { error: { code: 400, message: "API key not valid.", status: "INVALID_ARGUMENT", details: [] } }, "400: API key not valid."],
+    ["Gemini Interactions", { error: { code: "invalid_request", message: "The value is not supported" } }, "invalid_request: The value is not supported"],
+    ["Bedrock", { message: "Model access denied." }, "Model access denied."],
+    ["an error nested two levels deep", { error: { error: { type: "deep_type", message: "Deep" } } }, "Upstream request failed."],
+    ["a code beside a nested type", { code: "insufficient_quota", error: { type: "server_error" } }, "insufficient_quota: server_error"],
+    ["a status beside a nested type", { code: 429, error: { type: "rate_limit_error", message: "Slow down" } }, "429: rate_limit_error: Slow down"],
+    ["a code beside a nested code", { code: "bad_request", error: { code: "context_length_exceeded", message: "Too long" } }, "bad_request: context_length_exceeded: Too long"],
+    ["a type beside a nested code", { type: "rate_limit_exceeded", error: { code: "too_many_tokens" } }, "rate_limit_exceeded: too_many_tokens"],
+    ["the same code at both levels", { code: "overloaded", error: { code: "overloaded", message: "Busy" } }, "overloaded: Busy"],
+    ["a bare type beside a nested type", { type: "error", error: { type: "overloaded_error" } }, "overloaded_error"],
+    ["a type beside an empty nested error", { type: "rate_limited", error: {} }, "rate_limited"],
+    ["a type and a message beside a nested error", { type: "top_type", message: "Top", error: { type: "nested_type", message: "Nested" } }, "top_type: Top"],
+    ["xAI", { code: "Client specified an invalid argument", error: "Incorrect API key provided" }, "Client specified an invalid argument: Incorrect API key provided"],
+    ["a code beside a detail", { code: "validation_error", detail: "Validation failed" }, "validation_error: Validation failed"],
+    ["a code longer than a label may be", { code: "c".repeat(500) }, "c".repeat(60)],
+    ["two long labels before a message", { code: "a".repeat(190), error: { code: "b".repeat(190), message: "Still shown" } }, `${"a".repeat(60)}: ${"b".repeat(60)}: Still shown`],
+    ["a type equal to its error string", { type: "overloaded", error: "overloaded" }, "overloaded"],
+    ["a bare type beside a nested message", { type: "error", error: { message: "Overloaded" } }, "Overloaded"],
+    ["a bare type beside an empty nested error", { type: "error", error: {} }, "error"],
+    ["a body with its own message and a nested error", { code: "top_code", message: "Top", error: { type: "nested_type", message: "Nested" } }, "top_code: Top"],
+    ["OpenRouter", { error: { code: 402, message: "Insufficient credits", metadata: {} } }, "402: Insufficient credits"],
+    ["Mistral", { object: "error", message: "Invalid model: x", type: "invalid_request_error", param: "model", code: "unknown_model" }, "unknown_model: Invalid model: x"],
+    ["Mistral 422", { detail: "Validation failed" }, "Validation failed"],
+    ["Groq", { error: { message: "Model decommissioned", type: "invalid_request_error" } }, "invalid_request_error: Model decommissioned"],
+    ["Ollama", { error: "model \"x\" not found" }, "model \"x\" not found"],
+    ["an Anthropic SSE error frame", { raw: "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n" }, "overloaded_error: Overloaded"],
+    ["an OpenAI Responses SSE error frame", { raw: "event: error\ndata: {\"type\":\"error\",\"code\":\"ERR_X\",\"message\":\"Went wrong\",\"param\":null,\"sequence_number\":1}\n\n" }, "ERR_X: Went wrong"]
+  ]) {
+    await t.test(name, () => {
+      const input = JSON.stringify({ error: { message: "All target providers failed.", attempts: [{ provider_name: "P", stage: "upstream_response", status: 400, message: "Upstream request failed.", details }] } });
+      const message = JSON.parse(appendAggregateErrorAttemptSummary(input)).error.message;
+      assert.ok(message.endsWith(`[P|upstream_response|400] ${reason}`), message);
+    });
+  }
+});
