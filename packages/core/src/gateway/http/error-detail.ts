@@ -77,7 +77,7 @@ export function appendAggregateErrorAttemptSummary(text: string, previousAttempt
   if (typeof parsedError.message !== "string" || !Array.isArray(parsedError.attempts) || parsedError.attempts.length === 0) {
     return undefined;
   }
-  // Gateway llmr.5 writes the same summary into its message; drop it so it is not written twice.
+  // The gateway writes the same summary into its own message, so drop it before adding the full one.
   const received = formatAttemptSummaries(parsedError.attempts);
   const message = received && parsedError.message.endsWith(` ${received}`)
     ? parsedError.message.slice(0, -received.length - 1)
