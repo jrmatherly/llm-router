@@ -21,6 +21,7 @@ import {
   resetOpenCodePublicFreeTierState,
   withOpenCodePublicFreeTierTools
 } from "@llmr/core/agents/local-providers/opencode-freetier.ts";
+import { localLoginKind } from "@llmr/core/agents/local-providers/login-origins.ts";
 
 test("OpenCode free-tier session IDs embed a fresh descending timestamp", () => {
   resetOpenCodePublicFreeTierState();
@@ -175,6 +176,27 @@ test("OpenCode free-tier plugin detector only matches managed public imports", (
   assert.equal(isOpenCodePublicFreeTierPlugin({ key: "external-opencode-public-freetier" }), false);
   assert.equal(isOpenCodePublicFreeTierPlugin({}), false);
   assert.equal(isOpenCodePublicFreeTierPlugin(undefined), false);
+});
+
+test("an OpenCode free-tier plugin is known by the suffix before its runtime tail, and another login's key is not one", () => {
+  for (const key of [
+    "llmr-local-agent-opencode-public-opencode-public-freetier",
+    "llmr-local-agent-opencode-public-opencode-public-freetier-internal",
+    "llmr-local-agent-opencode-public-opencode-public-freetier-runtime-opencode-public::openai_chat_completions",
+    "llmr-local-agent-opencode-public-freetier-runtime-zcode-api-key"
+  ]) {
+    assert.equal(isOpenCodePublicFreeTierPlugin({ key }), true, key);
+    assert.equal(localLoginKind({ key }), undefined, key);
+  }
+  for (const [key, kind] of [
+    ["llmr-local-agent-zcode-api-zcode-api-key-runtime-opencode-public-freetier", "zcode"],
+    ["llmr-local-agent-codex-api-codex-oauth-internal-runtime-x-opencode-public-freetier", "codex"],
+    ["llmr-local-agent-opencode-public-freetier-extra", "unknown"],
+    ["llmr-local-agent-x-opencode-public-freetier-y", "unknown"]
+  ]) {
+    assert.equal(isOpenCodePublicFreeTierPlugin({ key }), false, key);
+    assert.equal(localLoginKind({ key }), kind, key);
+  }
 });
 
 test("OpenCode free-tier import plugin never overrides auth", () => {

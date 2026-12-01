@@ -3,8 +3,7 @@ import { codexDefaultBaseUrl } from "@llmr/core/agents/local-providers/codex";
 import { grokLoginUrls } from "@llmr/core/agents/local-providers/grok";
 import { kimiLoginBaseUrls } from "@llmr/core/agents/local-providers/kimi";
 import { openCodeLoginBaseUrls } from "@llmr/core/agents/local-providers/opencode";
-import { isOpenCodePublicFreeTierPlugin } from "@llmr/core/agents/local-providers/opencode-freetier";
-import { isRecord, readString } from "@llmr/core/agents/local-providers/shared";
+import { isRecord, localAgentPluginKeySuffix, readString } from "@llmr/core/agents/local-providers/shared";
 import { readZcodeLocalProviderCredential } from "@llmr/core/agents/local-providers/zcode";
 import { findProviderPresetByBaseUrl } from "@llmr/core/providers/presets/index";
 
@@ -21,9 +20,6 @@ const kindsBySuffix: Record<string, LocalLoginKind> = {
   "zcode-api-key": "zcode"
 };
 
-// The suffix is read before any "-runtime-<provider>" tail, which the gateway compiler adds and a provider's name shapes.
-const loginKeyPattern = /^llmr-local-agent-(?:.*?-)?(claude-apps-gateway-oauth|claude-code-oauth|codex-oauth|grok-cli-oauth|kimi-cli-oauth|kimi-cli-api-key|zcode-api-key|opencode(?:-go)?-[a-z-]+-api-key)(?:-internal)?(?:-recovered)?(?:-runtime-.*)?$/;
-
 const kindLabels: Record<LocalLoginKind, string> = {
   "claude-apps-gateway": "Claude apps gateway",
   "claude-code": "Claude Code",
@@ -39,10 +35,13 @@ const kindLabels: Record<LocalLoginKind, string> = {
 // A key with the local-login prefix and no known suffix is a login whose addresses are unknown, so it owns none.
 export function localLoginKind(plugin: unknown): LocalLoginKind | undefined {
   const key = isRecord(plugin) ? readString(plugin.key)?.toLowerCase() : undefined;
-  if (!key?.startsWith("llmr-local-agent-") || isOpenCodePublicFreeTierPlugin(plugin)) {
+  if (!key?.startsWith("llmr-local-agent-")) {
     return undefined;
   }
-  const suffix = loginKeyPattern.exec(key)?.[1];
+  const suffix = localAgentPluginKeySuffix(key);
+  if (suffix === "opencode-public-freetier") {
+    return undefined;
+  }
   return suffix ? kindsBySuffix[suffix.startsWith("opencode") ? "opencode" : suffix] : "unknown";
 }
 
