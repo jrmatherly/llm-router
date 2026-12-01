@@ -8,6 +8,36 @@ How to read a row. **Since 9.0.0?** says `new` when a PR after tag `v9.0.0` intr
 
 One planned task is not built and is not a finding: harness Task 5, batch 5, which waits on the owner's word for the gateway fork. *Since 2026-11-29: a second is restore Task 9, the Codex token command prototype, never run. It is Task G2.4 of the program plan. Harness Task 5's last two steps are Task D2.2 Steps 8 and 9 and PR D3 of that plan.*
 
+## Where each item that waits on the owner stands
+
+Read on 2026-12-01 UTC against this register, the Apps gateway spec and every message the owner typed in the three sessions before. This table is the one place that says whether an item is a question. A handoff, a plan line or a reply that lists a row of the first two groups as "undecided" or "needs his answer" is wrong. Change the row here when an item moves, in the same commit as the work.
+
+**Decided. What is left is a go-ahead to build, which is asked once and plainly, not as a question about the design.**
+
+| Item | Decided | What is left |
+|---|---|---|
+| F-GATEWAY-58 | 2026-11-30: yes, on his deferral to the recommendation, and the harness run settled the wording | The small page and docs PR, not built |
+| PR D3 (the pin moves to `llmr.5`) | GATEs D-4 and D-5 are done and `llmr.5` is released, 2026-11-30 UTC. The plan is written | The build. He asked what it involves on 2026-11-30 and gave no go-ahead. `packages/core/package.json` still pins `llmr.4` (read, 2026-12-01). The plan text is audited against the code first |
+| Apps gateway phase 3 | The spec is accepted and D-6 says no question in it is open, 2026-11-24. Phases 1 and 2 each ran on a go-ahead | A go-ahead to write phase 3's plan. There is no pick between options |
+| F-TEST-99, F-TEST-50 with F-TEST-87, and F-TEST-101 | 2026-12-01 UTC: "Yes, build item 3 with F-TEST-101 as one PR" | The PR, being built |
+
+**Decided. What is left is a permission.**
+
+| Item | Decided | What is left |
+|---|---|---|
+| GATE C-3 (F-PRICE-12, F-PRICE-33) | 2026-11-28: a count first, on a machine with real traffic | His word to read his real `usage.sqlite` and `request-logs.sqlite`, on copies with LLM Router quit. The corrected query is in section 8.1 of [`../research/2026-11-30-open-items-research.md`](../research/2026-11-30-open-items-research.md) |
+
+**Not decided. Each has a researched recommendation he has not accepted.**
+
+| Item | Recommendation | Asked |
+|---|---|---|
+| F-TEST-100 | Dismiss 41 of the 42 alerts and leave alert 1 open | Twice on 2026-11-30. He chose the security fix the first time and asked for more research the second |
+| F-GATEWAY-72 | A six-line fix, or a stated limit | Not put to him as a question |
+| F-DOCS-8 | One shared export helper on SQLite's backup call | Not put to him as a question |
+| F-DOCS-9 | Two docs sentences | Not put to him as a question |
+| The follow-ups of PR 235 and the PR of the low findings | Outside this repository, as F-GATEWAY-73 says | Listed for him on 2026-12-01 UTC, no answer |
+| The other test groups of the research note | Twelve groups proposed, two of them now approved above | Listed for him on 2026-11-30, no answer |
+
 ## The owner's answers, 2026-11-27
 
 The tables below are the proposal as first written. These answers came the same day and are not folded into the rows or the counts.
@@ -166,6 +196,7 @@ The tables below are the proposal as first written. These answers came the same 
     - **How it was built:** the first fix and two more were each bypassed by a reviewer before the push or before the merge. On the owner's word, "Fix the root first", every place a login is attached to a request was mapped by a run, one rule was designed from the map, a builder on another model audited the design against the code before building it with a failing test per path, and three reviews attacked the result. The lead ran the four suites and the probes on the final code.
     - **Not in it, and recorded outside this repository:** the match between a login and its provider still goes by name, which decides routing and no longer decides where a credential goes. No count changes.
   - **The Tests run on `main` at `a6e9cb5a` failed, run 46548804720, on one test of the Windows job, and it is F-TEST-101.** The session-start notice of the next session named the run. The commit changed only docs, and the runs for the three commits after it passed on every job (run, `gh run list --branch main`). `test` rises by one, to 61, and the total to 255.
+  - **The items that wait on the owner were sorted on 2026-12-01 UTC, after a pickup listed decided items as undecided.** The table "Where each item that waits on the owner stands", at the top of this file, says for each whether it is decided, and what is left. He approved one PR the same day for F-TEST-99, F-TEST-50 with F-TEST-87 and F-TEST-101. No count changes.
 
 ## Counts
 
