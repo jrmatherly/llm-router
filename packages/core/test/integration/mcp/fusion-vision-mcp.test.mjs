@@ -584,7 +584,7 @@ test("Fusion vision MCP does not follow a redirect of the vision request to anot
   if (!canary) {
     return;
   }
-  const child = spawnVision(t, canary.port, { VISION_BASE_URL: `${canary.stub}/v1` });
+  const child = spawnVision(t, canary.port, { VISION_BASE_URL: `${canary.stub}/v1`, VISION_FALLBACK_MODELS_JSON: JSON.stringify(["fallback-vision"]) });
 
   const response = await sendJsonRpc(child, {
     id: 1,

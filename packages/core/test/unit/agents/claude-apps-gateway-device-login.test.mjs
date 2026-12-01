@@ -198,7 +198,7 @@ test("a sign-in does not follow a redirect to another address", async (t) => {
   const refused = new RegExp(`HTTP 307 redirect to ${elsewhere.url} not followed`);
   assert.match(discoveryError.message, refused);
   assert.match(deviceError.message, refused);
-  assert.equal(wait.status, "pending");
+  assert.match(wait.message, refused);
   assert.equal(existsSync(claudeAppsGatewaySessionFile(token.url, configDir)), false);
 });
 
