@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PRs 6 to 9 are not built.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PR 6 is merged as PR 244 (`7f847790`), with the redirect rule the owner chose on 2026-12-01 UTC in place of the rule in Task 6.9's first text, and with one addition he asked for, the background start for the Electron spec. PRs 7 to 9 are not built.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -577,11 +577,11 @@ Each task below has its fault, inputs, test names, assertions and exact change i
 **Interfaces:**
 - Produces: `export async function fetchMediaArtifact(value: string, providerBaseUrl: string, signal: AbortSignal, headers?: Record<string, string>): Promise<Response>`
 
-- [ ] **Step 1: Write the two tests** named in the companion, Task 6.1.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/providers/<file>.test.js`. Expected: 1 of 2 fails, the one the companion marks. The other is the ordinary case and passes today (inferred).
-- [ ] **Step 3: Make the change** the companion gives.
-- [ ] **Step 4: Run** the same command. Expected: 2 of 2.
-- [ ] **Step 5: Commit.** `fix(providers): tighten the provider icon fetch`
+- [x] **Step 1: Write the two tests** named in the companion, Task 6.1.
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/providers/<file>.test.js`. Expected: 1 of 2 fails, the one the companion marks. The other is the ordinary case and passes today (inferred).
+- [x] **Step 3: Make the change** the companion gives.
+- [x] **Step 4: Run** the same command. Expected: 2 of 2.
+- [x] **Step 5: Commit.** `fix(providers): tighten the provider icon fetch`
 
 ### Task 6.2: How a login's kind is read
 
@@ -591,11 +591,11 @@ Each task below has its fault, inputs, test names, assertions and exact change i
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Change the existing test** as the companion says, Task 6.2.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/local-agent-provider-opencode-freetier.test.js`. Expected: that test fails, the rest pass.
-- [ ] **Step 3: Make the three-line change** the companion gives.
-- [ ] **Step 4: Run** the same command. Expected: all pass.
-- [ ] **Step 5: Commit.** `fix(providers): tighten how a login's kind is read`
+- [x] **Step 1: Change the existing test** as the companion says, Task 6.2.
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/local-agent-provider-opencode-freetier.test.js`. Expected: that test fails, the rest pass.
+- [x] **Step 3: Make the three-line change** the companion gives.
+- [x] **Step 4: Run** the same command. Expected: all pass.
+- [x] **Step 5: Commit.** `fix(providers): tighten how a login's kind is read`
 
 ### Task 6.3: Plugin body transforms, and alert 34's line
 
@@ -605,11 +605,11 @@ Each task below has its fault, inputs, test names, assertions and exact change i
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Write the two tests** named in the companion, Task 6.3.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/providers/<file>.test.js`. Expected: 1 of 2 fails, the one the companion marks.
-- [ ] **Step 3: Make the change** the companion gives. In the same commit, at `probe.ts:1762` in `protocolHints`, delete the first of the two `includes` tests. Any text that holds the first literal holds the second, so no behaviour changes and no test is added for it.
-- [ ] **Step 4: Run** the same command. Expected: 2 of 2.
-- [ ] **Step 5: Commit.** `fix(providers): tighten plugin body transforms`
+- [x] **Step 1: Write the two tests** named in the companion, Task 6.3.
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/providers/<file>.test.js`. Expected: 1 of 2 fails, the one the companion marks.
+- [x] **Step 3: Make the change** the companion gives. In the same commit, at `probe.ts:1762` in `protocolHints`, delete the first of the two `includes` tests. Any text that holds the first literal holds the second, so no behaviour changes and no test is added for it.
+- [x] **Step 4: Run** the same command. Expected: 2 of 2.
+- [x] **Step 5: Commit.** `fix(providers): tighten plugin body transforms`
 
 ### Task 6.4: The SSE endpoint, in discovery and in the tool hub
 
@@ -621,11 +621,11 @@ Each task below has its fault, inputs, test names, assertions and exact change i
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Write the three tests** named in the companion, Task 6.4.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/mcp/<file>.test.js`, then `ONE --test-name-pattern="<the new test's name>" .test-dist/core/test/integration/mcp/toolhub-mcp-runtime.test.js`. Expected: 1 of 2 fails in the unit file. The tool hub test fails after about 12 seconds (run, auditor).
-- [ ] **Step 3: Make both changes** the companion gives. The tool hub change has three lines after its refusal that the audit added. They are in the companion.
-- [ ] **Step 4: Run** both commands. Expected: all pass.
-- [ ] **Step 5: Commit.** `fix(mcp): tighten the SSE endpoint handling`
+- [x] **Step 1: Write the three tests** named in the companion, Task 6.4.
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/mcp/<file>.test.js`, then `ONE --test-name-pattern="<the new test's name>" .test-dist/core/test/integration/mcp/toolhub-mcp-runtime.test.js`. Expected: 1 of 2 fails in the unit file. The tool hub test fails after about 12 seconds (run, auditor).
+- [x] **Step 3: Make both changes** the companion gives. The tool hub change has three lines after its refusal that the audit added. They are in the companion.
+- [x] **Step 4: Run** both commands. Expected: all pass.
+- [x] **Step 5: Commit.** `fix(mcp): tighten the SSE endpoint handling`
 
 ### Task 6.5: Error body redaction
 
@@ -635,11 +635,11 @@ Each task below has its fault, inputs, test names, assertions and exact change i
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Write the two tests** named in the companion, Task 6.5.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/gateway/send-gateway-error.test.js`. Expected: 1 of the 2 new tests fails, the one the companion marks.
-- [ ] **Step 3: Make the three pattern edits** the companion gives.
-- [ ] **Step 4: Run** the same command. Expected: all pass.
-- [ ] **Step 5: Commit.** `fix(gateway): tighten error body redaction`
+- [x] **Step 1: Write the two tests** named in the companion, Task 6.5.
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/gateway/send-gateway-error.test.js`. Expected: 1 of the 2 new tests fails, the one the companion marks.
+- [x] **Step 3: Make the three pattern edits** the companion gives.
+- [x] **Step 4: Run** the same command. Expected: all pass.
+- [x] **Step 5: Commit.** `fix(gateway): tighten error body redaction`
 
 ### Task 6.6: The copied launch command on Windows (alert 43)
 
@@ -649,11 +649,11 @@ Each task below has its fault, inputs, test names, assertions and exact change i
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Write the test** named in the companion, Task 6.6. It stubs `process.platform`.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/profiles/profile-launch-core.test.js`. Expected: the new test fails.
-- [ ] **Step 3: Make the change** the companion gives.
-- [ ] **Step 4: Run** the same command. Expected: all pass.
-- [ ] **Step 5: Commit.** `fix(profiles): give some profiles by id in the copied Windows command`
+- [x] **Step 1: Write the test** named in the companion, Task 6.6. It stubs `process.platform`.
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/profiles/profile-launch-core.test.js`. Expected: the new test fails.
+- [x] **Step 3: Make the change** the companion gives.
+- [x] **Step 4: Run** the same command. Expected: all pass.
+- [x] **Step 5: Commit.** `fix(profiles): give some profiles by id in the copied Windows command`
 
 ### Task 6.7: A pattern in the plugin SQL check (alert 2)
 
@@ -664,11 +664,11 @@ Each task below has its fault, inputs, test names, assertions and exact change i
 **Interfaces:**
 - Produces: `export function sqlCanReturnRows(sql: string): boolean`. The function exists and is not exported today.
 
-- [ ] **Step 1: Write the two tests** named in the companion, Task 6.7, and add `export` to the function. Without the export `node build/test.mjs core` stops with esbuild's "No matching export" (inferred).
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/plugins/<file>.test.js`. Expected: 1 of 2 fails. The companion says what the failing run looks like.
-- [ ] **Step 3: Change the one pattern arm** the companion gives.
-- [ ] **Step 4: Run** the same command. Expected: 2 of 2.
-- [ ] **Step 5: Commit.** `fix(plugins): simplify a pattern in the plugin SQL check`
+- [x] **Step 1: Write the two tests** named in the companion, Task 6.7, and add `export` to the function. Without the export `node build/test.mjs core` stops with esbuild's "No matching export" (inferred).
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/plugins/<file>.test.js`. Expected: 1 of 2 fails. The companion says what the failing run looks like.
+- [x] **Step 3: Change the one pattern arm** the companion gives.
+- [x] **Step 4: Run** the same command. Expected: 2 of 2.
+- [x] **Step 5: Commit.** `fix(plugins): simplify a pattern in the plugin SQL check`
 
 ### Task 6.8: Free-tier ids are drawn with `randomInt` (alert 40)
 
@@ -680,10 +680,10 @@ Each task below has its fault, inputs, test names, assertions and exact change i
 
 No failing test is possible here. The change removes a bias that the shape assertions (`/^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/`) cannot see.
 
-- [ ] **Step 1: Run** `ONE .test-dist/core/test/unit/agents/local-agent-provider-opencode-freetier.test.js`. Expected: all pass.
-- [ ] **Step 2: Replace** the byte and the modulo with `randomInt(OPENCODE_ID_BASE62.length)` from `node:crypto`. `randomBytes` leaves the import.
-- [ ] **Step 3: Run** the same command and `npm run typecheck`. Expected: all pass, clean. (run, research) The bias fell from a ratio of 1.248 to 0.999 over 200,000 ids.
-- [ ] **Step 4: Commit.** `fix(providers): draw free-tier ids with randomInt`
+- [x] **Step 1: Run** `ONE .test-dist/core/test/unit/agents/local-agent-provider-opencode-freetier.test.js`. Expected: all pass.
+- [x] **Step 2: Replace** the byte and the modulo with `randomInt(OPENCODE_ID_BASE62.length)` from `node:crypto`. `randomBytes` leaves the import.
+- [x] **Step 3: Run** the same command and `npm run typecheck`. Expected: all pass, clean. (run, research) The bias fell from a ratio of 1.248 to 0.999 over 200,000 ids.
+- [x] **Step 4: Commit.** `fix(providers): draw free-tier ids with randomInt`
 
 ### Task 6.9: Redirects in LLM Router's own requests
 
@@ -704,25 +704,39 @@ This task is this plan's design. The research did not prototype it. An auditor b
 **Interfaces:**
 - Produces: one exported helper. Its name, signature and body are in the companion. The body is given whole there, because the algorithm is the decision.
 
-- [ ] **Step 1: Write the six tests of the new module** named in the companion, Task 6.9.
-- [ ] **Step 2: Run** `node build/test.mjs core`. Expected: the build stops with esbuild's "Could not resolve", since the module does not exist. A missing module fails in the build and not in the test run.
-- [ ] **Step 3: Create the module.** Run `ONE .test-dist/core/test/unit/proxy/<file>.test.js`. Expected: 6 of 6 (run, auditor).
-- [ ] **Step 4: Write the seven caller tests** named in the companion.
-- [ ] **Step 5: Run** each file through `ONE`. Expected: 6 of the 7 fail. The seventh is the ordinary case of Review Focus 3 and passes before and after. (run, auditor, for the first four) Each fails with its fix undone. (inferred) The three in the last two files, which no one has built.
-- [ ] **Step 6: Change the callers** as the companion's table says.
-- [ ] **Step 7: Run** each file again, then `npm run typecheck`. Expected: all pass, clean.
-- [ ] **Step 8: Commit.** `fix(core): tighten redirect handling in LLM Router's own requests`
+- [x] **Step 1: Write the six tests of the new module** named in the companion, Task 6.9.
+- [x] **Step 2: Run** `node build/test.mjs core`. Expected: the build stops with esbuild's "Could not resolve", since the module does not exist. A missing module fails in the build and not in the test run.
+- [x] **Step 3: Create the module.** Run `ONE .test-dist/core/test/unit/proxy/<file>.test.js`. Expected: 6 of 6 (run, auditor).
+- [x] **Step 4: Write the seven caller tests** named in the companion.
+- [x] **Step 5: Run** each file through `ONE`. Expected: 6 of the 7 fail. The seventh is the ordinary case of Review Focus 3 and passes before and after. (run, auditor, for the first four) Each fails with its fix undone. (inferred) The three in the last two files, which no one has built.
+- [x] **Step 6: Change the callers** as the companion's table says.
+- [x] **Step 7: Run** each file again, then `npm run typecheck`. Expected: all pass, clean.
+- [x] **Step 8: Commit.** `fix(core): tighten redirect handling in LLM Router's own requests`
 
 **Not checked for this task.** The tool hub's three fetches inside the built runtime bundle. A proxy between LLM Router and the host (run, auditor: no proxy-origin problem returned in the suite). The two callers added after the audit, in any run.
 
 ### Landing PR 6
 
-- [ ] `/verify`, then the core suite with the gateway entry. Expected: 0 failed, and the pass count rises by the tests this PR adds. The builder states the totals.
-- [ ] Open the PR: `fix(core): harden several provider, plugin and MCP paths`. The body lists the alert numbers and the refusals above, and nothing from the companion.
-- [ ] Review on another model: `code-reviewer`, `silent-failure-hunter`, `pr-test-analyzer` with `model: "opus"`. The reviewers get the companion's path. Each is told to try one input per item that the tests do not hold. One fix round. A finding beyond the tasks goes to the private findings file, with a neutral register row.
-- [ ] Read every CI job by hand. The CodeQL check must report 2, 17, 34, 40 and 43 as fixed. Report an alert that stays open with the query's reason. Do not dismiss it without the owner's word.
-- [ ] The owner's word to merge. Security fixes also need his word before the push (the standing rule).
-- [ ] Register at the merge: F-GATEWAY-73 gains a neutral "Since" sentence, and the standing table's hardening row leaves. With PR 1 merged, read the open alert count with `gh api "repos/jrmatherly/llm-router/code-scanning/alerts?state=open" --jq length`. Expected: `0`.
+- [x] `/verify`, then the core suite with the gateway entry. Expected: 0 failed, and the pass count rises by the tests this PR adds. The builder states the totals.
+- [x] Open the PR: `fix(core): harden several provider, plugin and MCP paths`. The body lists the alert numbers and the refusals above, and nothing from the companion.
+- [x] Review on another model: `code-reviewer`, `silent-failure-hunter`, `pr-test-analyzer` with `model: "opus"`. The reviewers get the companion's path. Each is told to try one input per item that the tests do not hold. One fix round. A finding beyond the tasks goes to the private findings file, with a neutral register row.
+- [x] Read every CI job by hand. The CodeQL check must report 2, 17, 34, 40 and 43 as fixed. Report an alert that stays open with the query's reason. Do not dismiss it without the owner's word.
+- [x] The owner's word to merge. Security fixes also need his word before the push (the standing rule).
+- [x] Register at the merge: F-GATEWAY-73 gains a neutral "Since" sentence, and the standing table's hardening row leaves. With PR 1 merged, read the open alert count with `gh api "repos/jrmatherly/llm-router/code-scanning/alerts?state=open" --jq length`. Expected: `0`.
+
+Landed 2026-12-01 UTC: merged as PR 244 (`7f847790`) after four reviews and two fix rounds. The code scanning check on the PR's merge ref found no open alert. Changed from this text:
+
+- **The redirect rule (Task 6.9).** The owner chose it on 2026-12-01 UTC, after research he asked for. A redirect is followed only to the same scheme, host and port. A GET or HEAD follows any redirect status. Any other method follows 307 and 308 only. Three hops at most, and a `Location` with a username or password is refused. The first text followed 307 and 308 only for every method, and its reason, that 301, 302 and 303 turn a POST into a GET, does not apply to a GET. The MCP SDKs use this rule since their fix for CVE-2026-111769. Not taken: `http://` to `https://` on the same host.
+- **Token refreshes and the Fusion usage event** go through `fetchWithoutRedirect` in the same module, where the text said `redirect: "error"`, so the error names the address and says it answered with a redirect. The usage event is not retried after one.
+- **Task 6.10, added on the owner's word.** `LLMR_INTERNAL_BACKGROUND_TEST=1` starts an unpackaged desktop build with its Dock icon hidden and no window shown or focused. Only `tests/e2e/electron-cdp.spec.ts` sets it. Run once on a Mac: the spec passed 6 of 6 and the frontmost app, sampled 24 times, did not change. F-TEST-110 has what it does not hold back.
+- **Task 6.2's lines** answer "unknown" when the rest of the key holds any other login's suffix anywhere, where the text's three lines read it only at an anchored position. They are still interim, and Task 9.2 still deletes them.
+- **Task 6.5** has four changes where Step 3 says three, and the bare-secret pattern is two replaces, so that the `sk`, `rk` and `pk` arm stays case-insensitive. The cookie replace stops where a JSON string ends.
+- **Task 6.6** also covers the three typographic double quotes that PowerShell reads as quotes.
+- **A model refresh** whose guessed address is refused reports it only when no protocol works. With a working protocol it writes one warning and returns as before.
+- **A build with a missing module** stops with esbuild's "Cannot read file", not "Could not resolve" (Task 6.9 Step 2).
+- **One fault outside the tasks is fixed**: `listLegacySseMcpServerTools` left a promise unawaited when its GET failed first, which was an unhandled rejection on `main` too.
+
+Counts at the head that merged: core 2,988 tests, 2,972 passed, 0 failed, 16 skipped; on the Windows job 2,878 passed and 110 skipped. Electron 48 of 48. End to end 44 passed. The register rows from its reviews are F-GATEWAY-81, F-GATEWAY-82 and F-TEST-110.
 
 ---
 
