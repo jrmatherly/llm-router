@@ -69,8 +69,13 @@ const ownedByFiles = new Map<LocalLoginKind, { key: string; urls: string[] }>();
 function fileLoginUrls(kind: LocalLoginKind, login: FileLogin): string[] {
   const { env, files } = login.sources();
   const key = JSON.stringify([env, files.map((file) => {
-    const stat = statSync(file, { throwIfNoEntry: false });
-    return [file, stat?.mtimeMs, stat?.size];
+    try {
+      const stat = statSync(file, { throwIfNoEntry: false });
+      return [file, stat?.mtimeMs, stat?.size];
+    } catch {
+      // A folder that cannot be opened is a login that cannot be read, which the reader below reports.
+      return [file, "unreadable"];
+    }
   })]);
   const cached = ownedByFiles.get(kind);
   if (cached?.key === key) {

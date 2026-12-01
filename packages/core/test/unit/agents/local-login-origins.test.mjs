@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -73,4 +73,17 @@ test("a login whose file is gone or half-written is refused with the file it was
   writeFileSync(files[1], JSON.stringify({ provider: { zcode: { kind: "anthropic", options: { apiKey: "zcode-secret", baseURL: "https://zcode.z.ai/api/v1/zcode-plan/anthropic" } } } }));
   assert.equal(localLoginRefusal(zcodePlugin, url), undefined);
   assert.match(localLoginRefusal(zcodePlugin, "https://usage.example/v1/messages") ?? "", /ZCode login's credential is sent only to its own address, and https:\/\/usage\.example is not one/);
+});
+
+test("a login whose folder cannot be opened is refused, not an error", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
+  const home = useEnvDir(t, "ZCODE_HOME");
+  const folder = path.join(home, "cli");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, "config.json"), JSON.stringify({ provider: { zcode: { kind: "anthropic", options: { apiKey: "zcode-secret", baseURL: "https://zcode.z.ai/api/v1/zcode-plan/anthropic" } } } }));
+  chmodSync(folder, 0o000);
+  try {
+    assert.match(localLoginRefusal(zcodePlugin, "https://zcode.z.ai/api/v1/zcode-plan/anthropic/v1/messages") ?? "", /^No ZCode login could be read from /);
+  } finally {
+    chmodSync(folder, 0o700);
+  }
 });
