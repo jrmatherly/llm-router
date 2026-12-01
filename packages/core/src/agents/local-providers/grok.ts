@@ -4,7 +4,7 @@ import type {
   GatewayProviderCapability,
   GatewayProviderConfig,
   LocalAgentProviderCandidate,
-  LocalAgentProviderImportResult,
+  LocalAgentProviderImportTemplates,
   ProviderAccountConfig,
   ProviderAccountConnectorConfig,
   ProviderAccountMappingConfig,
@@ -250,7 +250,7 @@ export function grokCandidate(): LocalAgentProviderCandidate {
   return missingCandidate("grok", grokProviderId, grokProviderName, "openai_responses", catalog.models, catalog.modelDisplayNames);
 }
 
-export async function importGrokProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): Promise<LocalAgentProviderImportResult> {
+export async function importGrokProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): Promise<LocalAgentProviderImportTemplates> {
   const auth = await resolveGrokAuth();
   if (!auth?.accessToken || grokAccessTokenExpired(auth)) {
     throw new Error("Grok CLI access token was not found or is expired.");
@@ -490,7 +490,7 @@ function importGrokProviderWithAuth(
   candidate: LocalAgentProviderCandidate,
   providerNames: string[],
   auth: GrokTokenSet
-): LocalAgentProviderImportResult {
+): LocalAgentProviderImportTemplates {
   const catalog = readGrokLocalModelCatalog();
   const provider = providerPayload(
     {

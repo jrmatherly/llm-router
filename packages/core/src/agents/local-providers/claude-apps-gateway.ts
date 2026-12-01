@@ -2,7 +2,7 @@ import type {
   ClaudeAppsGatewaySignOutRequest,
   ClaudeAppsGatewaySignOutResult,
   LocalAgentProviderCandidate,
-  LocalAgentProviderImportResult
+  LocalAgentProviderImportTemplates
 } from "@llmr/core/contracts/app";
 import {
   ClaudeAppsGatewayAuthError,
@@ -35,7 +35,7 @@ export async function importClaudeAppsGatewayProvider(
   candidate: LocalAgentProviderCandidate,
   providerNames: string[],
   configDir?: string
-): Promise<LocalAgentProviderImportResult> {
+): Promise<LocalAgentProviderImportTemplates> {
   const stored = listClaudeAppsGatewaySessions(configDir).find((item) => claudeAppsGatewayCandidateId(item.gatewayUrl) === candidate.id);
   const signInAgain = "Claude apps gateway session was not found or is expired. Sign in again.";
   const session = stored

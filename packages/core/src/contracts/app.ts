@@ -479,9 +479,12 @@ export type LocalAgentProviderImportRequest = {
 
 export type LocalAgentProviderImportResult = {
   candidate: LocalAgentProviderCandidate;
+  loginId: string;
   provider: ProviderDeepLinkPayload;
   providerPlugins: unknown[];
 };
+
+export type LocalAgentProviderImportTemplates = Omit<LocalAgentProviderImportResult, "loginId">;
 
 export type LocalAgentProviderProbeRequest = {
   forceRefresh?: boolean;

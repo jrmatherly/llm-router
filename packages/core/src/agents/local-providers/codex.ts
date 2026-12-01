@@ -3,7 +3,7 @@ import { accessSync, closeSync, constants as fsConstants, linkSync, lstatSync, m
 import path from "node:path";
 import type {
   LocalAgentProviderCandidate,
-  LocalAgentProviderImportResult,
+  LocalAgentProviderImportTemplates,
   LocalAgentProviderProbeResult,
   GatewayProviderConfig,
   ProviderAccountConfig,
@@ -296,7 +296,7 @@ export function codexCandidate(): LocalAgentProviderCandidate {
   return missingCandidate("codex", "codex-api", "Codex API", "openai_responses", catalog.models, catalog.modelDisplayNames);
 }
 
-export async function importCodexProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): Promise<LocalAgentProviderImportResult> {
+export async function importCodexProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): Promise<LocalAgentProviderImportTemplates> {
   const auth = readCodexAuth();
   if (!auth?.refreshToken && !auth?.accessToken) {
     throw new Error("Codex login token was not found.");

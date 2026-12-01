@@ -30,14 +30,6 @@ export const localAgentProviderApiKey = "llmr-local-agent-login";
 // variable that only picks a file's path is covered by the path.
 export type LoginSources = { env: Array<string | undefined>; files: string[] };
 
-// The suffix is read before any "-runtime-<provider>" tail, which the gateway compiler adds and a provider's name shapes,
-// so the earliest known suffix in the key is the one that counts.
-const localAgentPluginKeyPattern = /^llmr-local-agent-(?:.*?-)??(claude-apps-gateway-oauth|claude-code-oauth|codex-oauth|grok-cli-oauth|kimi-cli-oauth|kimi-cli-api-key|zcode-api-key|opencode-public-freetier|opencode(?:-go)?-[a-z-]+-api-key)(?:-internal)?(?:-recovered)?(?:-runtime-.*)?$/;
-
-export function localAgentPluginKeySuffix(key: string): string | undefined {
-  return localAgentPluginKeyPattern.exec(key)?.[1];
-}
-
 export function missingCandidate(
   kind: LocalAgentProviderKind,
   id: string,

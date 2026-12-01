@@ -4,22 +4,12 @@ import { codexDefaultBaseUrl } from "@llmr/core/agents/local-providers/codex";
 import { grokLoginSources, grokLoginUrls } from "@llmr/core/agents/local-providers/grok";
 import { kimiLoginBaseUrls, kimiLoginSources } from "@llmr/core/agents/local-providers/kimi";
 import { openCodeLoginBaseUrls, openCodeLoginSources } from "@llmr/core/agents/local-providers/opencode";
-import { isRecord, localAgentPluginKeySuffix, readString, type LoginSources } from "@llmr/core/agents/local-providers/shared";
+import { isRecord, readString, type LoginSources } from "@llmr/core/agents/local-providers/shared";
 import { readZcodeLocalProviderCredential, zcodeLoginSources } from "@llmr/core/agents/local-providers/zcode";
+import { isLocalLoginPlugin, loginStamp } from "@llmr/core/providers/login-binding";
 import { findProviderPresetByBaseUrl } from "@llmr/core/providers/presets/index";
 
 export type LocalLoginKind = "claude-apps-gateway" | "claude-code" | "codex" | "grok" | "kimi-api-key" | "kimi-oauth" | "opencode" | "unknown" | "zcode";
-
-const kindsBySuffix: Record<string, LocalLoginKind> = {
-  "claude-apps-gateway-oauth": "claude-apps-gateway",
-  "claude-code-oauth": "claude-code",
-  "codex-oauth": "codex",
-  "grok-cli-oauth": "grok",
-  "kimi-cli-api-key": "kimi-api-key",
-  "kimi-cli-oauth": "kimi-oauth",
-  opencode: "opencode",
-  "zcode-api-key": "zcode"
-};
 
 const kindLabels: Record<LocalLoginKind, string> = {
   "claude-apps-gateway": "Claude apps gateway",
@@ -33,18 +23,17 @@ const kindLabels: Record<LocalLoginKind, string> = {
   zcode: "ZCode"
 };
 
-// A key with the local-login prefix and no known suffix is a login whose addresses are unknown, so it owns none.
+// The kind is the one import stamped. A login with no stamp, or a kind this version does not know, has unknown
+// addresses, so it owns none.
 export function localLoginKind(plugin: unknown): LocalLoginKind | undefined {
-  const key = isRecord(plugin) ? readString(plugin.key)?.toLowerCase() : undefined;
-  if (!key?.startsWith("llmr-local-agent-")) {
+  if (!isLocalLoginPlugin(plugin)) {
     return undefined;
   }
-  const suffix = localAgentPluginKeySuffix(key);
-  if (suffix === "opencode-public-freetier") {
-    const rest = key.replace(suffix, "");
-    return localAgentPluginKeySuffix(rest) || Object.keys(kindsBySuffix).some((other) => other !== "opencode" && rest.includes(other)) ? "unknown" : undefined;
+  const kind = loginStamp(plugin)?.kind;
+  if (kind === "opencode-public") {
+    return undefined;
   }
-  return suffix ? kindsBySuffix[suffix.startsWith("opencode") ? "opencode" : suffix] : "unknown";
+  return kind && Object.hasOwn(kindLabels, kind) ? kind as LocalLoginKind : "unknown";
 }
 
 type FileLogin = { read: () => string[]; sources: () => LoginSources };

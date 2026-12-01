@@ -5,7 +5,7 @@ import type {
   GatewayProviderConfig,
   GatewayProviderProtocol,
   LocalAgentProviderCandidate,
-  LocalAgentProviderImportResult,
+  LocalAgentProviderImportTemplates,
   ProviderAccountConfig,
   ProviderAccountConnectorConfig
 } from "@llmr/core/contracts/app";
@@ -163,7 +163,7 @@ export function opencodeCandidates(): LocalAgentProviderCandidate[] {
 export function importOpenCodeProvider(
   candidate: LocalAgentProviderCandidate,
   providerNames: string[]
-): LocalAgentProviderImportResult {
+): LocalAgentProviderImportTemplates {
   if (!isOpenCodeProtocol(candidate.protocol)) {
     throw new Error(`Unsupported OpenCode protocol: ${candidate.protocol}`);
   }

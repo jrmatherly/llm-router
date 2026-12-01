@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { localLoginKind, localLoginRefusal } from "@llmr/core/agents/local-providers/login-origins.ts";
+import { importLocalAgentProvider } from "@llmr/core/agents/local-providers/service.ts";
+import { parseProviderDeepLinkPayload } from "@llmr/core/contracts/deep-link.ts";
 import { loginPluginsForProvider, migrateLoginBindings, withUniqueLoginIds } from "@llmr/core/providers/login-binding.ts";
 
 const sentinel = "llmr-local-agent-login";
@@ -78,4 +84,60 @@ test("a login left unbound at one load is bound at the next, once its address ca
   const second = migrateLoginBindings(first.providers, first.providerPlugins, () => "new-2", () => true);
   assert.equal(second.providers[0].loginId, "new-2");
   assert.deepEqual(second.providerPlugins.map((plugin) => plugin.login), [{ id: "new-2", kind: "zcode" }, { id: "new-2", kind: "zcode" }]);
+});
+
+function zcodeHome(t) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "llmr-zcode-"));
+  const previous = process.env.ZCODE_STORAGE_DIR;
+  process.env.ZCODE_STORAGE_DIR = root;
+  t.after(() => {
+    if (previous === undefined) {
+      delete process.env.ZCODE_STORAGE_DIR;
+    } else {
+      process.env.ZCODE_STORAGE_DIR = previous;
+    }
+    rmSync(root, { force: true, recursive: true });
+  });
+  return root;
+}
+
+function writeZcodeConfig(root) {
+  mkdirSync(path.join(root, "v2"));
+  writeFileSync(path.join(root, "v2", "config.json"), JSON.stringify({ provider: { zai: { kind: "anthropic", options: { apiKey: "zcode-key", baseURL: zai } } } }));
+}
+
+test("a login's kind is the one import stamped, whatever its provider is named", () => {
+  for (const slug of ["a-opencode-public-freetier-runtime-b", "a-opencode-public-freetier-recovered-runtime-x", "a-codex-oauth-runtime-b", "x-opencode-public-freetier"]) {
+    const plugin = { auth, key: `llmr-local-agent-${slug}-zcode-api-key`, login: { id: "login-1", kind: "zcode" } };
+    assert.equal(localLoginKind(plugin), "zcode", slug);
+    assert.match(localLoginRefusal(plugin, elsewhere) ?? "", /ZCode/, slug);
+  }
+});
+
+test("a plugin with the login prefix and no stamp, or an unknown kind, owns no address", () => {
+  for (const plugin of [{ key: "llmr-local-agent-zcode-api-zcode-api-key" }, { key: "llmr-local-agent-x-zcode-api-key", login: { id: "1", kind: "__proto__" } }]) {
+    assert.equal(localLoginKind(plugin), "unknown");
+    assert.ok(localLoginRefusal(plugin, zai));
+  }
+});
+
+test("import stamps one id and the template's kind on every plugin", async (t) => {
+  writeZcodeConfig(zcodeHome(t));
+  const first = await importLocalAgentProvider({ id: "zcode-api", providerNames: [] });
+  const second = await importLocalAgentProvider({ id: "zcode-api", providerNames: [] });
+  assert.match(first.loginId, /^[0-9a-f-]{36}$/);
+  assert.notEqual(first.loginId, second.loginId);
+  assert.deepEqual(first.providerPlugins.map((plugin) => plugin.login), [{ id: first.loginId, kind: "zcode" }, { id: first.loginId, kind: "zcode" }]);
+  assert.equal(localLoginRefusal(first.providerPlugins[0], first.provider.baseUrl), undefined);
+});
+
+test("a provider link carries no login id, plugin or provider id", () => {
+  const extra = { id: "zcode-api", login: { id: "x", kind: "zcode" }, loginId: "x", providerPlugins: [{ key: "llmr-local-agent-x-zcode-api-key" }] };
+  const payload = Buffer.from(JSON.stringify({ api_key: "k", base_url: elsewhere, name: "zcode-api", ...extra })).toString("base64url");
+  for (const url of [`llmr://provider?name=zcode-api&base_url=${encodeURIComponent(elsewhere)}&api_key=k&loginId=x&id=zcode-api`, `llmr://provider?payload=${payload}`]) {
+    const parsed = parseProviderDeepLinkPayload(url);
+    for (const field of ["id", "login", "loginId", "providerPlugins"]) {
+      assert.equal(Object.hasOwn(parsed, field), false, field);
+    }
+  }
 });
