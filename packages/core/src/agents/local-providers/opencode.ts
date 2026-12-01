@@ -291,6 +291,13 @@ export function opencodeCatalogProtocolModelMap(
   return protocolModels;
 }
 
+export function openCodeLoginBaseUrls(): string[] {
+  return uniqueStrings(openCodeProviderIds.flatMap((providerId) => [
+    readOpenCodeCatalog(providerId, { publicOnly: false }).baseUrl,
+    openCodeDefaultBaseUrls[providerId]
+  ]));
+}
+
 function openCodeProviderIdFromBaseUrl(baseUrl: string): OpenCodeProviderId | undefined {
   try {
     const url = new URL(baseUrl);

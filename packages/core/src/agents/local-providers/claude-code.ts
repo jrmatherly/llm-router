@@ -10,6 +10,8 @@ import {
   uniqueProviderName
 } from "@llmr/core/agents/local-providers/shared";
 
+export const claudeCodeBaseUrl = "https://api.anthropic.com";
+
 export function claudeCodeCandidate(): LocalAgentProviderCandidate {
   return {
     detail: "Forwards the login Claude Code sends. Usable only from a Claude Code profile in Claude login mode. Nothing is stored.",
@@ -27,7 +29,7 @@ export function claudeCodeCandidate(): LocalAgentProviderCandidate {
 export async function importClaudeCodeProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): Promise<LocalAgentProviderImportResult> {
   return {
     candidate,
-    provider: providerPayload(candidate, uniqueProviderName(providerNames, "Claude Code API"), "https://api.anthropic.com"),
+    provider: providerPayload(candidate, uniqueProviderName(providerNames, "Claude Code API"), claudeCodeBaseUrl),
     providerPlugins: [
       { key: `llmr-local-agent-${providerNameSlugPlaceholder}-claude-code-oauth`, providerName: providerNamePlaceholder },
       { key: `llmr-local-agent-${providerNameSlugPlaceholder}-claude-code-oauth-internal`, providerName: providerInternalNamePlaceholder }

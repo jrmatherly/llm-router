@@ -828,6 +828,15 @@ function grokStorageRoot(): string {
   return resolveUserPath("~/.grok");
 }
 
+// Every address the Grok CLI's own files and settings send its login to.
+export function grokLoginUrls(): string[] {
+  const cachedBaseUrls = grokModelCatalogItems(readJsonRecord(grokModelsCacheFile())).map(({ value }) => {
+    const info = isRecord(value) && isRecord(value.info) ? value.info : isRecord(value) ? value : {};
+    return readString(info.base_url) || readString(info.baseUrl);
+  });
+  return uniqueStrings([...cachedBaseUrls, grokRuntimeDefaultBaseUrl(), grokBillingEndpoint(), grokSubscriptionEndpoint(), GROK_API_MEDIA_BASE_URL]);
+}
+
 function grokRuntimeDefaultBaseUrl(): string {
   return process.env.GROK_CLI_CHAT_PROXY_BASE_URL?.trim() || grokDefaultBaseUrl;
 }

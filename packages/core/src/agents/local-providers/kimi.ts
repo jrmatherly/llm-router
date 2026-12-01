@@ -310,6 +310,10 @@ function readKimiConfiguredProviders(): KimiConfiguredProvider[] {
   });
 }
 
+export function kimiLoginBaseUrls(): string[] {
+  return uniqueStrings([...readKimiConfiguredProviders().map((provider) => provider.baseUrl), kimiDefaultBaseUrl, kimiPlatformBaseUrl]);
+}
+
 function kimiModelsForProvider(
   sections: KimiTomlSection[],
   providerId: string,
