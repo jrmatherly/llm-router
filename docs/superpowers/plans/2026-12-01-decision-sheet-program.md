@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PRs 4 to 9 are not built.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PRs 5 to 9 are not built.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -339,7 +339,7 @@ Landed 2026-12-01 UTC on `main`: `06853838`, `3cac1c38` and the register commit 
 - Produces: `export const gatewayStopGraceMs = 10000;` and `export const gatewayStopKillMs = gatewayStopGraceMs + 500;` in `stop-grace.ts`. Task 4.2 consumes the second.
 - Produces: `stopGatewayChild(child: ChildProcess, graceMs = gatewayStopKillMs): Promise<void>`.
 
-- [ ] **Step 1: Write the failing wire test**, before the WebSocket test:
+- [x] **Step 1: Write the failing wire test**, before the WebSocket test:
 
   ```js
   test("a stop waits for trace writes that take more than two seconds, so no row is lost (single)", { skip, timeout: 90000 }, async (t) => {
@@ -356,15 +356,15 @@ Landed 2026-12-01 UTC on `main`: `06853838`, `3cac1c38` and the register commit 
   });
   ```
 
-- [ ] **Step 2: Run** `ONE --test-name-pattern="more than two seconds" .test-dist/core/test/integration/gateway/october-issues-wire.test.js`. Expected: FAIL in `untilThreeRowsAndEvents`, "Listed 0 of 3" or "2 of 3", with the log line `The stop ran out of its 2000 ms`.
-- [ ] **Step 3: Write the unit test** in `stop-gateway-child.test.mjs`: `stopGatewayChild leaves a child that drains for three seconds to exit on its own`, with `{ timeout: 20000 }`. The child answers `gateway:stop` with `setTimeout(() => process.exit(0), 3000)`. Call `stopGatewayChild(child)` with no second argument, with `console.warn` mocked. Assert `child.exitCode === 0` and `warn.mock.calls.length === 0`. Expected now: FAIL, the child is killed at 2,500 ms.
-- [ ] **Step 4: Implement.** Create `stop-grace.ts`. The bootstrap imports `gatewayStopGraceMs` from `@llmr/core/gateway/core-runtime/stop-grace` and its own constant at line 24 is deleted. `stopGatewayChild`'s default becomes `gatewayStopKillMs`. The WebSocket test at line 389 imports `gatewayStopGraceMs` from `@llmr/core/gateway/core-runtime/stop-grace.ts` in place of the regex over the bootstrap's source. With the grace at 10,000 ms that test's `stopMs < gatewayStopGraceMs` is five times looser. That is accepted. A close that waits on the WebSocket still ends only when the grace runs out, so the test still fails on the fault, after about 10 seconds.
-- [ ] **Step 5: Check the bundle.** Run `node build/test.mjs core`, then `grep -c 'require("@llmr' .test-dist/core/runtime/gateway-bootstrap.js` and `grep -c "var gatewayStopGraceMs = 1e4;" .test-dist/core/runtime/gateway-bootstrap.js`. Expected: `0` and `1` (run, auditor, at line 30 of the built file). The wire tests start this file, so Step 8 is the second proof.
-- [ ] **Step 6: Write the failing test for the sync's log line**, in `raw-trace-sync.test.mjs`, named `a bundle moved to the dead letters with no manifest is reported with its name`. It is the test at line 958 with `console.warn` mocked: a source bundle with no manifest, and `now: () => Date.now() + 2 * graceMs`. After the bundle is in `.llmr-dead-letter`, assert one warning matches `/Moved the unfinished raw trace \S+ to the dead letters \(incomplete_source\), so its Logs row and usage event are not recorded/`. Run `ONE .test-dist/core/test/unit/observability/raw-trace-sync.test.js`. Expected: the new test fails, 53 pass. No one has built this test.
-- [ ] **Step 7: The two log lines.** The child's "ran out" line ends with ` Bundles with no manifest: <names joined by ", ", or "none">.` The names come from `start.config.rawTrace.spoolDir`, kept at start. They are the directories there whose name does not start with `.` and that have no `manifest.json`. A read error gives an empty list. In `raw-trace-sync.ts`, after the move, `console.warn` this line: `[gateway] Moved the unfinished raw trace <id> to the dead letters (<reason>), so its Logs row and usage event are not recorded: <lastError>`, with `<id>` the bundle directory's base name and `<reason>` `source_capacity` or `incomplete_source`.
-- [ ] **Step 8: Run** the whole wire file through `ONE`, then `stop-gateway-child.test.js` and `raw-trace-sync.test.js`. Expected: 32 of 32 in the wire file in about 65 seconds, 6 of 6 in `stop-gateway-child` (run, auditor), and 54 of 54 in `raw-trace-sync`.
-- [ ] **Step 9: Prove the host's budget matters.** Set `stopGatewayChild`'s default to `2500`. Expected: the new wire test fails with "did not exit within 2500 ms" in the log. Revert. Then set `gatewayStopGraceMs` to `2000` for one run. Expected: the new wire test fails, and the child's "ran out" line in the log ends with the bundle names. Revert.
-- [ ] **Step 10: Commit.** `fix(gateway): give a stop ten seconds for trace writes, from one shared constant`
+- [x] **Step 2: Run** `ONE --test-name-pattern="more than two seconds" .test-dist/core/test/integration/gateway/october-issues-wire.test.js`. Expected: FAIL in `untilThreeRowsAndEvents`, "Listed 0 of 3" or "2 of 3", with the log line `The stop ran out of its 2000 ms`.
+- [x] **Step 3: Write the unit test** in `stop-gateway-child.test.mjs`: `stopGatewayChild leaves a child that drains for three seconds to exit on its own`, with `{ timeout: 20000 }`. The child answers `gateway:stop` with `setTimeout(() => process.exit(0), 3000)`. Call `stopGatewayChild(child)` with no second argument, with `console.warn` mocked. Assert `child.exitCode === 0` and `warn.mock.calls.length === 0`. Expected now: FAIL, the child is killed at 2,500 ms.
+- [x] **Step 4: Implement.** Create `stop-grace.ts`. The bootstrap imports `gatewayStopGraceMs` from `@llmr/core/gateway/core-runtime/stop-grace` and its own constant at line 24 is deleted. `stopGatewayChild`'s default becomes `gatewayStopKillMs`. The WebSocket test at line 389 imports `gatewayStopGraceMs` from `@llmr/core/gateway/core-runtime/stop-grace.ts` in place of the regex over the bootstrap's source. With the grace at 10,000 ms that test's `stopMs < gatewayStopGraceMs` is five times looser. That is accepted. A close that waits on the WebSocket still ends only when the grace runs out, so the test still fails on the fault, after about 10 seconds.
+- [x] **Step 5: Check the bundle.** Run `node build/test.mjs core`, then `grep -c 'require("@llmr' .test-dist/core/runtime/gateway-bootstrap.js` and `grep -c "var gatewayStopGraceMs = 1e4;" .test-dist/core/runtime/gateway-bootstrap.js`. Expected: `0` and `1` (run, auditor, at line 30 of the built file). The wire tests start this file, so Step 8 is the second proof.
+- [x] **Step 6: Write the failing test for the sync's log line**, in `raw-trace-sync.test.mjs`, named `a bundle moved to the dead letters with no manifest is reported with its name`. It is the test at line 958 with `console.warn` mocked: a source bundle with no manifest, and `now: () => Date.now() + 2 * graceMs`. After the bundle is in `.llmr-dead-letter`, assert one warning matches `/Moved the unfinished raw trace \S+ to the dead letters \(incomplete_source\), so its Logs row and usage event are not recorded/`. Run `ONE .test-dist/core/test/unit/observability/raw-trace-sync.test.js`. Expected: the new test fails, 53 pass. No one has built this test.
+- [x] **Step 7: The two log lines.** The child's "ran out" line ends with ` Bundles with no manifest: <names joined by ", ", or "none">.` The names come from `start.config.rawTrace.spoolDir`, kept at start. They are the directories there whose name does not start with `.` and that have no `manifest.json`. A read error gives an empty list. In `raw-trace-sync.ts`, after the move, `console.warn` this line: `[gateway] Moved the unfinished raw trace <id> to the dead letters (<reason>), so its Logs row and usage event are not recorded: <lastError>`, with `<id>` the bundle directory's base name and `<reason>` `source_capacity` or `incomplete_source`.
+- [x] **Step 8: Run** the whole wire file through `ONE`, then `stop-gateway-child.test.js` and `raw-trace-sync.test.js`. Expected: 32 of 32 in the wire file in about 65 seconds, 6 of 6 in `stop-gateway-child` (run, auditor), and 54 of 54 in `raw-trace-sync`.
+- [x] **Step 9: Prove the host's budget matters.** Set `stopGatewayChild`'s default to `2500`. Expected: the new wire test fails with "did not exit within 2500 ms" in the log. Revert. Then set `gatewayStopGraceMs` to `2000` for one run. Expected: the new wire test fails, and the child's "ran out" line in the log ends with the bundle names. Revert.
+- [x] **Step 10: Commit.** `fix(gateway): give a stop ten seconds for trace writes, from one shared constant`
 
 ### Task 4.2: A previous gateway is waited for, killed when silent, and named when stuck
 
@@ -377,7 +377,7 @@ Landed 2026-12-01 UTC on `main`: `06853838`, `3cac1c38` and the register commit 
 - Consumes: `gatewayStopKillMs` from Task 4.1.
 - Produces, private to `supervisor.ts`: `waitForProcessOrPortGone(pid: number, coreEndpoint: string, budgetMs: number): Promise<boolean>`, polling every 100 ms, true when the pid is gone or the port refuses. `coreGatewayPortRefuses(coreEndpoint: string): Promise<boolean>`, true only when `net.connect` gets `ECONNREFUSED`. Its socket has a 500 ms timeout, and a timeout resolves false.
 
-- [ ] **Step 1: Write the failing tests.** A helper `previousRuntime(t, onTerm)` forks a script that serves `/health` with its runtime id on a loopback port, runs `onTerm` on SIGTERM, and is marked with `writeManagedCoreGatewayMarker(child, runtimeId)`. `t.after` kills it and calls `removeManagedCoreGatewayMarker()`. `binds(port)` is true when a server can listen there.
+- [x] **Step 1: Write the failing tests.** A helper `previousRuntime(t, onTerm)` forks a script that serves `/health` with its runtime id on a loopback port, runs `onTerm` on SIGTERM, and is marked with `writeManagedCoreGatewayMarker(child, runtimeId)`. `t.after` kills it and calls `removeManagedCoreGatewayMarker()`. `binds(port)` is true when a server can listen there.
 
   ```js
   test("F-GATEWAY-72 a previous runtime that keeps its port and stops answering after SIGTERM is killed", { timeout: 30000 }, async (t) => {
@@ -406,26 +406,28 @@ Landed 2026-12-01 UTC on `main`: `06853838`, `3cac1c38` and the register commit 
   ```
 
   `runtime.exited()` races the exit against 15 seconds. In the second test the runtime keeps its port and stops answering while it drains. A runtime that closes its listener first would pass with any budget, because the port refuses at once and the budget is never read (run, auditor).
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/gateway/stop-previous-gateway.test.js`. Expected: all three fail today. The first fails on its elapsed-time assertion (`actual: false`) after about 570 ms (run, auditor). The second fails on its bind check, since today's code reads a silent runtime as stopped (inferred). The third fails with "Missing expected rejection".
-- [ ] **Step 3: Implement** in `stopPreviousManagedCoreGateway`. After the health read at line 848: when there is no answer and the port does not refuse, throw `new Error(\`A previous LLMR gateway (process ${pid}) still holds ${coreEndpoint} and does not answer. End process ${pid}, then start LLMR again.\`)` and keep the marker. The process is never killed when its runtime id could not be read. After SIGTERM, `waitForProcessOrPortGone(pid, coreEndpoint, gatewayStopKillMs)` replaces `waitForCoreGatewayStop` at line 861. After SIGKILL, `waitForProcessOrPortGone(pid, coreEndpoint, 1000)` replaces line 871. `waitForCoreGatewayStop` stays exported for its other callers.
-- [ ] **Step 4: Run** the file. Expected: 3 of 3, in about 10.7, 3.1 and 0.5 seconds (run, auditor).
-- [ ] **Step 5: Prove the budget matters.** Pass `2500` in place of `gatewayStopKillMs`. Expected: the second test fails with `{ code: null, signal: 'SIGKILL' }` (run, auditor). Revert.
-- [ ] **Step 6: The docs entry**, with this text:
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/gateway/stop-previous-gateway.test.js`. Expected: all three fail today. The first fails on its elapsed-time assertion (`actual: false`) after about 570 ms (run, auditor). The second fails on its bind check, since today's code reads a silent runtime as stopped (inferred). The third fails with "Missing expected rejection".
+- [x] **Step 3: Implement** in `stopPreviousManagedCoreGateway`. After the health read at line 848: when there is no answer and the port does not refuse, throw `new Error(\`A previous LLMR gateway (process ${pid}) still holds ${coreEndpoint} and does not answer. End process ${pid}, then start LLMR again.\`)` and keep the marker. The process is never killed when its runtime id could not be read. After SIGTERM, `waitForProcessOrPortGone(pid, coreEndpoint, gatewayStopKillMs)` replaces `waitForCoreGatewayStop` at line 861. After SIGKILL, `waitForProcessOrPortGone(pid, coreEndpoint, 1000)` replaces line 871. `waitForCoreGatewayStop` stays exported for its other callers.
+- [x] **Step 4: Run** the file. Expected: 3 of 3, in about 10.7, 3.1 and 0.5 seconds (run, auditor).
+- [x] **Step 5: Prove the budget matters.** Pass `2500` in place of `gatewayStopKillMs`. Expected: the second test fails with `{ code: null, signal: 'SIGKILL' }` (run, auditor). Revert.
+- [x] **Step 6: The docs entry**, with this text:
 
   > #### Q: The gateway does not start, and the error says the address is in use (`EADDRINUSE`) or that a previous LLMR gateway still holds it.
   >
   > A: A gateway from an earlier LLMR run is still running and holds the core gateway's port, but it no longer answers. LLMR stops a previous gateway only while it answers, because a process that does not answer cannot be told apart from another program. End that process yourself, then start LLMR again. The error names its process ID when LLMR knows it. Otherwise find it by the port in the error: `lsof -nP -iTCP:<port> -sTCP:LISTEN` on macOS and Linux, or `netstat -ano | findstr :<port>` on Windows.
 
-- [ ] **Step 7: Commit.** `fix(gateway): wait for a previous gateway's port, kill a silent holder and name a stuck one`
+- [x] **Step 7: Commit.** `fix(gateway): wait for a previous gateway's port, kill a silent holder and name a stuck one`
 
 ### Landing PR 4
 
-- [ ] `/verify`, then the core suite with the gateway entry. Expected: no failure, and no test that still reads 2,000 or 2,500 ms.
-- [ ] Open the PR: `fix(gateway): keep slow trace writes through a stop, and stop a previous gateway that holds the port`.
-- [ ] Review on another model (`code-reviewer`, `silent-failure-hunter`, `pr-test-analyzer`, `model: "opus"`), one fix round.
-- [ ] Read every CI job by hand. Search the Intel Mac job's log for `ran out of its`. Report any hit with the bundle names the new line gives.
-- [ ] The owner's word to merge, then the squash merge.
-- [ ] Register at the merge: F-TEST-102 and F-GATEWAY-72 move to "Closed since found", the standing table's F-GATEWAY-72 row leaves, recount.
+- [x] `/verify`, then the core suite with the gateway entry. Expected: no failure, and no test that still reads 2,000 or 2,500 ms.
+- [x] Open the PR: `fix(gateway): keep slow trace writes through a stop, and stop a previous gateway that holds the port`.
+- [x] Review on another model (`code-reviewer`, `silent-failure-hunter`, `pr-test-analyzer`, `model: "opus"`), one fix round.
+- [x] Read every CI job by hand. Search the Intel Mac job's log for `ran out of its`. Report any hit with the bundle names the new line gives.
+- [x] The owner's word to merge, then the squash merge.
+- [x] Register at the merge: F-TEST-102 and F-GATEWAY-72 move to "Closed since found", the standing table's F-GATEWAY-72 row leaves, recount.
+
+Landed 2026-12-01 UTC: merged as PR 242 (`0b67117a`) after four reviews and two fix rounds. Changed from this text: the port probe answers accepted, refused or unknown, and a start is refused only on "accepted" with no health answer; the error names the recorded process and asks the user to check it first; a process that survives the kill is named and keeps its marker; `llmr stop` waits 15.5 seconds; the Step 6 log test dropped `inboxMaxBytes: 1`, which forced the reason `source_capacity`; the three stand-in tests that need a SIGTERM handler are skipped on Windows. The register gained F-GATEWAY-77 to F-GATEWAY-80 and F-TEST-108.
 
 ---
 
