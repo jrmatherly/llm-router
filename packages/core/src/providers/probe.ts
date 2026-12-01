@@ -1218,12 +1218,18 @@ function jsonPathParent(target: Record<string, unknown>, parts: string[]): Recor
   return isRecord(current) ? current : undefined;
 }
 
+const prototypeKeys = ["__proto__", "constructor", "prototype"];
+
 function jsonPathParts(path: string): string[] {
-  return path.split(".").map((part) => part.trim()).filter(Boolean);
+  const parts = path.split(".").map((part) => part.trim()).filter(Boolean);
+  return parts.some((part) => prototypeKeys.includes(part)) ? [] : parts;
 }
 
 function mergeJsonObject(target: Record<string, unknown>, source: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(source)) {
+    if (prototypeKeys.includes(key)) {
+      continue;
+    }
     if (isRecord(value) && isRecord(target[key])) {
       mergeJsonObject(target[key], value);
     } else {
@@ -1759,7 +1765,7 @@ function protocolHints(value: string): GatewayProviderCapabilityProtocol[] {
   if (normalized.includes("responses")) {
     hints.push("openai_responses");
   }
-  if (normalized.includes("api.openai.com") || normalized.includes("openai")) {
+  if (normalized.includes("openai")) {
     hints.push("openai_responses");
   }
   if (normalized.includes("anthropic") || normalized.includes("/messages")) {
