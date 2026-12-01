@@ -19,6 +19,8 @@ Read on 2026-12-01 UTC against this register, the Apps gateway spec and every me
 | F-GATEWAY-58 | 2026-11-30: yes, on his deferral to the recommendation, and the harness run settled the wording | The small page and docs PR, not built |
 | Apps gateway phase 3 | The spec is accepted and D-6 says no question in it is open, 2026-11-24. Phases 1 and 2 each ran on a go-ahead | A go-ahead to write phase 3's plan. There is no pick between options |
 | The match between a login and its provider | 2026-12-01 UTC, after the fourth research round's design: "A", an opaque id that import writes on the provider and on the login's plugin, so names take no part in the match. On the two points he deferred ("I defer to you"), the lead's choice: an old config's login binds only to a provider whose address the login owns, and an unbound login says "import again" in the interface | Its plan, written and audited, then the build. The design and its prototype are outside this repository |
+| F-DOCS-8, the data export | 2026-12-01 UTC, on his deferral ("I defer to your researched, identified, validated and confirmed findings and recommendations"), the lead's choice from the fourth round's measurements: one snapshot helper on `VACUUM INTO`, and the JSON written as a stream so no size limit is left but the disk. The format does not change. The docs sentence about keeping logs is corrected to say large request bodies are not in the export, and including them is a new row for later | Its task in the plan, then the build |
+| F-GATEWAY-72 | 2026-12-01 UTC, on the same deferral: the 34-line patch, not the stated limit. It waits until the pid is gone or the port refuses, kills a silent holder, never killed a draining runtime in 5 of 5 runs, and names the process in the error when a runtime does not answer | Its task in the plan, then the build |
 
 **Decided, and parked until there is something to run it on. Not a question.**
 
@@ -33,8 +35,6 @@ Read on 2026-12-01 UTC against this register, the Apps gateway spec and every me
 | The release workflow's guard (alert 1) | One line and a pin, its own small PR, first | 2026-12-01 UTC |
 | The redirect fix in the gateway fork, then LLM Router's listener removed | Two lines in the fork, released as `llmr.6`, then a pin move. The push and the tag need his word | 2026-12-01 UTC |
 | One hardening PR for the low findings | About 70 lines and six tests | 2026-12-01 UTC |
-| F-GATEWAY-72 | A stated limit. The six-line fix does harm | 2026-12-01 UTC |
-| F-DOCS-8 | `VACUUM INTO` in a worker thread, one helper. The export's size limit is a second choice of his | 2026-12-01 UTC |
 | F-DOCS-9 | The corrected docs text | 2026-12-01 UTC |
 | The test rows | Build F-TEST-94 and F-TEST-96 with F-TEST-103, look into F-TEST-102, then the commit gate's root and output order. Close nine rows with no fix. Leave the rest | 2026-12-01 UTC |
 
