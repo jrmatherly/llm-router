@@ -21,7 +21,7 @@ import {
   resetOpenCodePublicFreeTierState,
   withOpenCodePublicFreeTierTools
 } from "@llmr/core/agents/local-providers/opencode-freetier.ts";
-import { localLoginKind } from "@llmr/core/agents/local-providers/login-origins.ts";
+import { localLoginKind, localLoginRefusal } from "@llmr/core/agents/local-providers/login-origins.ts";
 
 test("OpenCode free-tier session IDs embed a fresh descending timestamp", () => {
   resetOpenCodePublicFreeTierState();
@@ -183,10 +183,20 @@ test("an OpenCode free-tier plugin is known by the suffix before its runtime tai
     "llmr-local-agent-opencode-public-opencode-public-freetier",
     "llmr-local-agent-opencode-public-opencode-public-freetier-internal",
     "llmr-local-agent-opencode-public-opencode-public-freetier-runtime-opencode-public::openai_chat_completions",
-    "llmr-local-agent-opencode-public-freetier-runtime-zcode-api-key"
+    "llmr-local-agent-opencode-public-opencode-public-freetier-runtime-codex-api"
   ]) {
     assert.equal(isOpenCodePublicFreeTierPlugin({ key }), true, key);
     assert.equal(localLoginKind({ key }), undefined, key);
+  }
+  for (const key of [
+    "llmr-local-agent-opencode-public-freetier-runtime-zcode-api-key",
+    "llmr-local-agent-a-opencode-public-freetier-runtime-b-zcode-api-key",
+    "llmr-local-agent-a-opencode-public-freetier-recovered-runtime-x-zcode-api-key",
+    "llmr-local-agent-a-opencode-public-freetier-runtime-b-codex-oauth",
+    "llmr-local-agent-a-opencode-public-freetier-runtime-b-opencode-go-zen-api-key"
+  ]) {
+    assert.equal(localLoginKind({ key }), "unknown", key);
+    assert.ok(localLoginRefusal({ key }, "http://127.0.0.1:9/v1"), key);
   }
   for (const [key, kind] of [
     ["llmr-local-agent-zcode-api-zcode-api-key-runtime-opencode-public-freetier", "zcode"],
