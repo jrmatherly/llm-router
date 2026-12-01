@@ -52,7 +52,9 @@ function binds(port) {
   });
 }
 
-test("F-GATEWAY-72 a previous runtime that keeps its port and stops answering after SIGTERM is killed", { timeout: 30000 }, async (t) => {
+const noTermHandler = process.platform === "win32" && "Windows ends a process on SIGTERM without running its handler";
+
+test("F-GATEWAY-72 a previous runtime that keeps its port and stops answering after SIGTERM is killed", { skip: noTermHandler, timeout: 30000 }, async (t) => {
   const runtime = await previousRuntime(t, "silent = true;");
   const started = Date.now();
   await stopPreviousManagedCoreGateway(runtime.endpoint);
@@ -61,7 +63,7 @@ test("F-GATEWAY-72 a previous runtime that keeps its port and stops answering af
   assert.equal(await binds(runtime.port), true);
 });
 
-test("F-GATEWAY-72 a previous runtime that drains for three seconds, inside its grace, exits on its own", { timeout: 30000 }, async (t) => {
+test("F-GATEWAY-72 a previous runtime that drains for three seconds, inside its grace, exits on its own", { skip: noTermHandler, timeout: 30000 }, async (t) => {
   const runtime = await previousRuntime(t, "silent = true; setTimeout(() => process.exit(0), 3000);");
   await stopPreviousManagedCoreGateway(runtime.endpoint);
   assert.equal(await binds(runtime.port), true);
@@ -81,7 +83,7 @@ test("F-GATEWAY-72 a live marked process with nothing on the endpoint's port is 
   assert.equal(await loadPersistedRuntimeState("gateway"), undefined);
 });
 
-test("F-GATEWAY-72 a previous runtime that closes its port on SIGTERM and exits after the kill budget is not killed", { timeout: 30000 }, async (t) => {
+test("F-GATEWAY-72 a previous runtime that closes its port on SIGTERM and exits after the kill budget is not killed", { skip: noTermHandler, timeout: 30000 }, async (t) => {
   const runtime = await previousRuntime(t, `server.close(); setTimeout(() => process.exit(0), ${gatewayStopKillMs + 1000});`);
   await stopPreviousManagedCoreGateway(runtime.endpoint);
   assert.deepEqual(await runtime.exited(), { code: 0, signal: null });
@@ -90,6 +92,6 @@ test("F-GATEWAY-72 a previous runtime that closes its port on SIGTERM and exits 
 test("F-GATEWAY-72 a previous runtime already stuck before the start is named, and its marker is kept", { skip: process.platform === "win32" && "Windows has no SIGSTOP" }, async (t) => {
   const runtime = await previousRuntime(t, "");
   process.kill(runtime.pid, "SIGSTOP");
-  await assert.rejects(stopPreviousManagedCoreGateway(runtime.endpoint), new RegExp(`${runtime.endpoint.replace(/[.]/g, "\\.")} is held and does not answer\\. LLM Router recorded process ${runtime.pid} as its previous gateway, so check that process ${runtime.pid} is LLM Router before you end it`));
+  await assert.rejects(stopPreviousManagedCoreGateway(runtime.endpoint), { message: `${runtime.endpoint} is held and does not answer. LLM Router recorded process ${runtime.pid} as its previous gateway, so check that process ${runtime.pid} is LLM Router before you end it, then start LLM Router again.` });
   assert.equal((await loadPersistedRuntimeState("gateway"))?.pid, runtime.pid);
 });
