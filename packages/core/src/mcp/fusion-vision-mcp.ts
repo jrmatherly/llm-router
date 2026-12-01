@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
-import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
+import { fetchSameOriginOnly, fetchWithoutRedirect, RedirectNotFollowedError } from "@llmr/core/proxy/redirect-guard";
 
 type JsonPrimitive = boolean | null | number | string;
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -402,14 +402,13 @@ async function publishVisionUsage(
   let lastError: unknown;
   for (let attempt = 1; attempt <= fusionUsageSyncMaxAttempts; attempt += 1) {
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetchWithoutRedirect(fetch, endpoint, {
         body: JSON.stringify(event),
         headers: {
           [header]: token,
           "content-type": "application/json"
         },
         method: "POST",
-        redirect: "error",
         signal: AbortSignal.timeout(fusionUsageSyncTimeoutMs)
       });
       const rawBody = await response.text();
@@ -457,7 +456,7 @@ class FusionUsageSyncRejectedError extends Error {
 }
 
 function usageSyncErrorIsRetryable(error: unknown): boolean {
-  return !(error instanceof FusionUsageSyncRejectedError) &&
+  return !(error instanceof FusionUsageSyncRejectedError) && !(error instanceof RedirectNotFollowedError) &&
     (!(error instanceof FusionUsageSyncHttpError) || error.retryable);
 }
 

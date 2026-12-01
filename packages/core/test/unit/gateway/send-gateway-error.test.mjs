@@ -86,6 +86,23 @@ test("a 502 body drops a Google key, a JWT, a Slack token, a cookie, a JSON key 
   });
 });
 
+test("a 502 body drops a cookie given as a JSON pair and an upper-case key", async () => {
+  const message = '{"cookie":"session=abc","Set-Cookie":"x=y"} SK-ABCDEFGHIJKLMNOP';
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    const text = JSON.parse((await post(port, 0)).body).error.message;
+    for (const secret of ["session=abc", "x=y", "SK-ABCDEFGHIJKLMNOP"]) assert.ok(!text.includes(secret), `${secret} in ${text}`);
+  });
+});
+
+test("a 502 body keeps the rest of a one-line JSON error that mentions a cookie", async () => {
+  const message = '{"error":{"message":"missing cookie: please sign in","code":401,"request_id":"req_1"}}';
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    const body = JSON.parse(JSON.parse((await post(port, 0)).body).error.message);
+    assert.equal(body.error.code, 401);
+    assert.equal(body.error.request_id, "req_1");
+  });
+});
+
 test("a 502 body keeps ordinary words that sit near those shapes", async () => {
   const message = 'model "key-value-store" not found; the key field is required; {"model":"m","stream":true}';
   await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {

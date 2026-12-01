@@ -34,6 +34,7 @@ import {
   type OAuthTokenSet
 } from "@llmr/core/agents/local-providers/shared";
 import { writeFileAtomic } from "@llmr/core/profiles/backup-files";
+import { fetchWithoutRedirect } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import { normalizeProviderBaseUrl } from "@llmr/core/providers/url";
 import { resolveUserPath } from "@llmr/core/runtime/app-paths";
@@ -712,7 +713,7 @@ async function refreshGrokAuth(auth: GrokTokenSet): Promise<GrokTokenSet> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetchWithSystemProxy(tokenEndpoint, {
+    const response = await fetchWithoutRedirect(fetchWithSystemProxy, tokenEndpoint, {
       body: new URLSearchParams({
         client_id: clientId,
         grant_type: "refresh_token",
@@ -722,7 +723,6 @@ async function refreshGrokAuth(auth: GrokTokenSet): Promise<GrokTokenSet> {
         "content-type": "application/x-www-form-urlencoded"
       },
       method: "POST",
-      redirect: "error",
       signal: controller.signal
     });
     const text = await response.text();

@@ -201,7 +201,7 @@ async function fetchWithTimeout(url: string, baseUrl: string): Promise<Response>
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), providerIconFetchTimeoutMs);
   try {
-    return await fetchMediaArtifact(url, baseUrl, controller.signal, {
+    return await fetchMediaArtifact(url.split("#")[0], baseUrl, controller.signal, {
       "User-Agent": providerIconUserAgent,
       Accept: "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.9,text/html;q=0.6,*/*;q=0.1"
     });

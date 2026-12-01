@@ -193,7 +193,9 @@ test("an OpenCode free-tier plugin is known by the suffix before its runtime tai
     "llmr-local-agent-a-opencode-public-freetier-runtime-b-zcode-api-key",
     "llmr-local-agent-a-opencode-public-freetier-recovered-runtime-x-zcode-api-key",
     "llmr-local-agent-a-opencode-public-freetier-runtime-b-codex-oauth",
-    "llmr-local-agent-a-opencode-public-freetier-runtime-b-opencode-go-zen-api-key"
+    "llmr-local-agent-a-opencode-public-freetier-runtime-b-opencode-go-zen-api-key",
+    "llmr-local-agent-a-opencode-public-freetier-runtime-b-codex-oauth-x",
+    "llmr-local-agent-a-opencode-public-freetier-runtime-b-zcode-api-key-x"
   ]) {
     assert.equal(localLoginKind({ key }), "unknown", key);
     assert.ok(localLoginRefusal({ key }, "http://127.0.0.1:9/v1"), key);

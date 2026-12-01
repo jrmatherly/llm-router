@@ -880,7 +880,9 @@ test("a configured web search does not carry its key across a redirect to anothe
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ results: [{ description: "Body", link: "https://example.test/one", title: "One" }] }));
   });
+  let stubHits = 0;
   const stub = await listen((request, response) => {
+    stubHits += 1;
     response.writeHead(307, { location: `${canary}${request.url}` });
     response.end();
   });
@@ -916,6 +918,7 @@ test("a configured web search does not carry its key across a redirect to anothe
     toolName: "research_web_search"
   }, undefined, config);
 
+  assert.equal(stubHits, 1);
   assert.deepEqual(canaryHits, []);
   assert.deepEqual(records, []);
 });

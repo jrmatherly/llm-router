@@ -184,6 +184,8 @@ test("a token refresh does not follow a redirect", async (t) => {
 
   assert.deepEqual(canary, []);
   assert.ok(outcome.error, JSON.stringify(outcome));
+  assert.match(outcome.error.message, /redirect, which is not followed/);
+  assert.ok(outcome.error.message.includes(`http://127.0.0.1:${stub.address().port}`), outcome.error.message);
 });
 
 test("concurrent callers share one refresh", async (t) => {

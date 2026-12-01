@@ -76,3 +76,35 @@ test("a local provider still gets the icon its own page names", async (t) => {
   assert.equal(result.sourceUrl, `http://127.0.0.1:${site.port}/static/icon.png`);
   assert.ok(result.cachedFile);
 });
+
+test("a local provider still gets an icon its page names with a fragment", async (t) => {
+  loopbackOnlyFetch(t);
+  const site = await iconSite(() => "/static/icon.png#v2");
+  t.after(() => site.server.close());
+
+  const result = await detectProviderIcon({ baseUrl: `http://127.0.0.1:${site.port}/v1`, force: true });
+
+  assert.match(result.sourceUrl ?? "", /\/static\/icon\.png/);
+  assert.ok(result.cachedFile);
+});
+
+test("a provider page whose own address redirects to another address on this machine gets no icon from there", async (t) => {
+  loopbackOnlyFetch(t);
+  const inner = await listen((request, response) => {
+    inner.hits.push(request.url);
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end("<html></html>");
+  });
+  inner.hits = [];
+  const site = await listen((request, response) => {
+    response.writeHead(request.url === "/" ? 302 : 404, request.url === "/" ? { location: `http://127.0.0.1:${inner.port}/` } : {});
+    response.end();
+  });
+  t.after(() => {
+    for (const server of [inner.server, site.server]) server.close();
+  });
+
+  await detectProviderIcon({ baseUrl: `http://127.0.0.1:${site.port}/v1`, force: true });
+
+  assert.deepEqual(inner.hits, []);
+});

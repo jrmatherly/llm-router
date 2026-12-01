@@ -20,7 +20,7 @@ import { ClaudeAppsGatewayAuthError, claudeAppsGatewaySessionExpired, readClaude
 import { isLocalClaudeCodeOauthProviderPlugin } from "@llmr/core/providers/oauth-plugin";
 import { findProviderPresetByBaseUrl, providerApiKeySafetyIssue } from "@llmr/core/providers/presets/index";
 import { getProviderCatalogModels } from "@llmr/core/providers/model-catalog";
-import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
+import { fetchSameOriginOnly, RedirectNotFollowedError } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import {
   compactProviderUrl,
@@ -46,6 +46,7 @@ type FetchJsonResult = {
   detectedProvider?: DetectedProviderKind;
   headers?: Record<string, string>;
   payload?: unknown;
+  redirectRefused?: boolean;
   status?: number;
   text: string;
 };
@@ -61,6 +62,7 @@ type ModelFetchResult = {
   baseUrl?: string;
   modelDisplayNames?: Record<string, string>;
   models: string[];
+  redirectRefusal?: string;
 };
 
 type ProtocolEndpoint = {
@@ -146,8 +148,8 @@ export async function probeGatewayProviderCandidates(
   request: GatewayProviderProbeCandidatesRequest
 ): Promise<GatewayProviderProbeCandidateResult | undefined> {
   const { error, result } = await probeCandidates(request);
-  // A refused login is the answer the dialog shows, where another failure only means no models were found.
-  if (!result && error instanceof LocalLoginRefusalError) {
+  // A refused login or redirect is the answer the dialog shows, where another failure only means no models were found.
+  if (!result && (error instanceof LocalLoginRefusalError || error instanceof RedirectNotFollowedError)) {
     throw error;
   }
   return result;
@@ -588,6 +590,7 @@ async function probeModels(
   allowedProtocols: GatewayProviderCapabilityProtocol[] = [],
   providerPlugins: unknown[] = []
 ): Promise<ModelProbeResult> {
+  let redirectRefusal: string | undefined;
   for (const source of orderedModelSources(parsed, allowedProtocols)) {
     const result = await fetchModelsForSource(parsed, source, apiKey, providerPlugins);
     if (result.models.length > 0) {
@@ -598,8 +601,12 @@ async function probeModels(
         source
       };
     }
+    redirectRefusal ??= result.redirectRefusal;
   }
 
+  if (redirectRefusal) {
+    throw new RedirectNotFollowedError(redirectRefusal);
+  }
   return {
     models: []
   };
@@ -611,6 +618,7 @@ async function fetchModelsForSource(
   apiKey: string | undefined,
   providerPlugins: unknown[] = []
 ): Promise<ModelFetchResult> {
+  let redirectRefusal: string | undefined;
   if (source === "openai") {
     for (const baseUrl of parsed.openaiBaseUrlCandidates) {
       const request = await providerProbeAuthRequest(
@@ -633,10 +641,12 @@ async function fetchModelsForSource(
           ...modelList
         };
       }
+      if (result.redirectRefused) redirectRefusal ??= result.text;
     }
 
     return {
-      models: []
+      models: [],
+      redirectRefusal
     };
   }
 
@@ -662,10 +672,12 @@ async function fetchModelsForSource(
           ...modelList
         };
       }
+      if (result.redirectRefused) redirectRefusal ??= result.text;
     }
 
     return {
-      models: []
+      models: [],
+      redirectRefusal
     };
   }
 
@@ -684,7 +696,8 @@ async function fetchModelsForSource(
   const result = await requestJson(request.url, request.init);
   return {
     baseUrl: parsed.geminiBaseUrl,
-    ...parseModelList(result.payload, "gemini")
+    ...parseModelList(result.payload, "gemini"),
+    redirectRefusal: result.redirectRefused ? result.text : undefined
   };
 }
 
@@ -1364,6 +1377,7 @@ async function requestJson(url: string, init: RequestInit): Promise<FetchJsonRes
     };
   } catch (error) {
     return {
+      redirectRefused: error instanceof RedirectNotFollowedError,
       text: formatError(error)
     };
   } finally {

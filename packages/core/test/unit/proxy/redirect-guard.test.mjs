@@ -99,6 +99,18 @@ test("the refusal names no path or query of another origin", async (t) => {
   assert.deepEqual(canary.hits, []);
 });
 
+test("a redirect to an address that is not http or https is refused as another address", async (t) => {
+  for (const location of ["file:///etc/passwd", "data:text/plain,hi"]) {
+    const upstream = await serve(t, (_request, response) => {
+      response.writeHead(307, { location });
+      response.end();
+    });
+    await assert.rejects(fetchSameOriginOnly(fetch, `${upstream.origin}/v1`, init), {
+      message: "HTTP 307 redirect to another address not followed. If that is the right address, set it as the URL.",
+    });
+  }
+});
+
 test("a 3xx without a Location is returned as it is", async (t) => {
   const upstream = await serve(t, (_request, response) => {
     response.writeHead(304);

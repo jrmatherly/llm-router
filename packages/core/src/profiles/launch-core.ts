@@ -91,7 +91,7 @@ export function profileOpenCommand(
 ): string {
   const windows = process.platform === "win32";
   const quote = windows ? windowsCommandQuote : shellQuote;
-  const ref = windows && /["%!^`$]|\\$/.test(profileRef) ? profile.id : profileRef;
+  const ref = windows && /["“”„%!^`$]|\\$/.test(profileRef) ? profile.id : profileRef;
   const parts = [quote(command), quote(ref)];
   if (surface === "app") {
     parts.push(surface);

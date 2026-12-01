@@ -305,7 +305,7 @@ test("on Windows a profile name the shell would read differently is given by id 
   Object.defineProperty(process, "platform", { value: "win32" });
   t.after(() => Object.defineProperty(process, "platform", platform));
 
-  for (const name of ['x" & calc & "', "my dir\\", "100%", "$env:USERNAME"]) {
+  for (const name of ['x" & calc & "', "my dir\\", "100%", "$env:USERNAME", "x”; echo INJECTED; “", "x„", "a!b", "a^b", "a`b"]) {
     assert.equal(profileOpenCommand(claudeProfile, "cli", "llmr", name), "llmr claude-main", name);
   }
   assert.equal(profileOpenCommand(claudeProfile, "cli", "llmr", "Claude & Main"), 'llmr "Claude & Main"');

@@ -31,18 +31,26 @@ async function probeWith(t, request) {
 }
 
 test("a provider plugin's body transform cannot write to every object's prototype", async (t) => {
+  const objectToString = Object.prototype.toString;
   t.after(() => {
     delete Object.prototype.pollutedMerge;
     delete Object.prototype.pollutedSet;
     delete Object.prototype.pollutedCtor;
+    delete Object.prototype.pollutedNested;
+    Object.prototype.toString = objectToString;
   });
 
   await probeWith(t, { bodyMerge: JSON.parse('{"__proto__":{"pollutedMerge":"yes"}}') });
-  await probeWith(t, { bodySet: { "__proto__.pollutedSet": "yes", "constructor.prototype.pollutedCtor": "yes" } });
+  await probeWith(t, {
+    bodySet: { "__proto__.pollutedSet": "yes", "constructor.prototype.pollutedCtor": "yes", "metadata.__proto__.pollutedNested": "yes" }
+  });
+  await probeWith(t, { bodyRemove: ["metadata.__proto__.toString", "__proto__.toString"] });
 
   assert.equal({}.pollutedMerge, undefined);
   assert.equal({}.pollutedSet, undefined);
   assert.equal({}.pollutedCtor, undefined);
+  assert.equal({}.pollutedNested, undefined);
+  assert.equal(typeof {}.toString, "function");
 });
 
 test("a provider plugin's body transform still merges and sets ordinary fields", async (t) => {

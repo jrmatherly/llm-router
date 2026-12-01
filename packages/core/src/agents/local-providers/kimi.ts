@@ -12,6 +12,7 @@ import type {
 } from "@llmr/core/contracts/app";
 import { withoutLlmrSecretEnv } from "@llmr/core/mcp/child-env";
 import { commandLaunch } from "@llmr/core/platform/command-path";
+import { fetchWithoutRedirect } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import { findProviderPresetByBaseUrl } from "@llmr/core/providers/presets/index";
 import { resolveUserPath } from "@llmr/core/runtime/app-paths";
@@ -414,7 +415,7 @@ async function refreshKimiAuth(auth: KimiTokenSet): Promise<KimiTokenSet> {
   const timer = setTimeout(() => controller.abort(), kimiOauthRefreshTimeoutMs);
   const oauthHost = (auth.oauthHost || kimiOauthHost).replace(/\/+$/, "");
   try {
-    const response = await fetchWithSystemProxy(`${oauthHost}/api/oauth/token`, {
+    const response = await fetchWithoutRedirect(fetchWithSystemProxy, `${oauthHost}/api/oauth/token`, {
       body: new URLSearchParams({
         client_id: kimiOauthClientId,
         grant_type: "refresh_token",
@@ -426,7 +427,6 @@ async function refreshKimiAuth(auth: KimiTokenSet): Promise<KimiTokenSet> {
         "content-type": "application/x-www-form-urlencoded"
       },
       method: "POST",
-      redirect: "error",
       signal: controller.signal
     });
     const text = await response.text();

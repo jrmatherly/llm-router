@@ -1397,3 +1397,35 @@ test("a provider check does not carry the key across a redirect to another addre
   assert.deepEqual(canaryHits, []);
   assert.match(JSON.stringify(result.protocols), /redirect to http:\/\/127\.0\.0\.1:\d+ not followed/);
 });
+
+test("a model refresh whose models address answers with a redirect reports it", async (t) => {
+  const canaryHits = [];
+  const canary = http.createServer((request, response) => {
+    canaryHits.push(request.url);
+    response.end("{}");
+  });
+  await new Promise((resolve) => canary.listen(0, "127.0.0.1", resolve));
+  const stub = http.createServer((request, response) => {
+    if (request.url.endsWith("/models")) {
+      response.writeHead(301, { location: `http://127.0.0.1:${canary.address().port}${request.url}/` });
+      response.end();
+      return;
+    }
+    response.writeHead(400, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: { message: "model is required", type: "invalid_request_error" } }));
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    canary.close();
+    stub.close();
+  });
+  const baseUrl = `http://127.0.0.1:${stub.address().port}`;
+  const request = { apiKey: "k", forceRefresh: true, mode: "models", protocols: ["anthropic_messages"] };
+
+  await assert.rejects(probeGatewayProvider({ ...request, baseUrl }), /not followed/);
+  await assert.rejects(
+    probeGatewayProviderCandidates({ ...request, candidates: [{ baseUrl, protocols: ["anthropic_messages"] }] }),
+    /not followed/
+  );
+  assert.deepEqual(canaryHits, []);
+});

@@ -560,6 +560,10 @@ test("the Fusion usage event does not follow a redirect", async (t) => {
     LLMR_FUSION_USAGE_SYNC_HEADER: "x-llmr-billing-usage-token",
     LLMR_FUSION_USAGE_SYNC_TOKEN: "usage-token"
   });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
 
   const response = await sendJsonRpc(child, {
     id: 1,
@@ -569,8 +573,10 @@ test("the Fusion usage event does not follow a redirect", async (t) => {
   });
 
   assert.equal(response.result?.isError, undefined);
-  await waitFor(() => canary.hits.length > 0 || canary.stubHits === 3);
+  await waitFor(() => stderr.includes("Failed to publish lightweight usage event"));
   assert.deepEqual(canary.hits, []);
+  assert.equal(canary.stubHits, 1);
+  assert.match(stderr, /redirect, which is not followed/);
 });
 
 async function serveRedirect(t) {
