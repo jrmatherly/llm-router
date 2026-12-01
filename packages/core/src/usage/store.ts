@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -23,6 +23,7 @@ import {
 import type { RequestLogEnqueueResult } from "@llmr/core/observability/request-log-runtime";
 import type { RequestLogPriceUpdate } from "@llmr/core/observability/request-log-store";
 import { createBetterSqliteDatabase, type BetterSqliteDatabase } from "@llmr/core/storage/sqlite-native";
+import { snapshotSqliteDatabaseSync } from "@llmr/core/storage/sqlite-snapshot";
 import { normalizeUsageInputTokens } from "@llmr/core/usage/normalization";
 import { extractUsageFromBody, mergeUsageSnapshots } from "@llmr/core/usage/response-usage";
 import {
@@ -1050,13 +1051,7 @@ function sqlString(value: string): string {
 
 function copySqliteDatabaseToTemp(file: string): string {
   const target = join(tmpdir(), `llmr-request-logs-${process.pid}-${Date.now()}-${randomBytes(4).toString("hex")}.sqlite`);
-  copyFileSync(file, target);
-  for (const suffix of ["-wal", "-shm"]) {
-    const source = `${file}${suffix}`;
-    if (existsSync(source)) {
-      copyFileSync(source, `${target}${suffix}`);
-    }
-  }
+  snapshotSqliteDatabaseSync(file, target);
   return target;
 }
 

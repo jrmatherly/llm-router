@@ -79,6 +79,43 @@ test("a supplied token is never part of what LLMR prints, a generated one is", a
   assert.equal(describeWebManagementUrl({ openUrl, tokenGenerated: true, url }), openUrl);
 });
 
+test("an exported database opened alone holds every committed row, with no -wal or -shm entry", async (t) => {
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const { USAGE_DB_FILE } = await import("@llmr/core/config/constants.ts");
+  const Database = createRequire(path.join(process.cwd(), "package.json"))("better-sqlite3");
+  mkdirSync(path.dirname(USAGE_DB_FILE), { recursive: true });
+  const writer = new Database(USAGE_DB_FILE);
+  t.after(() => writer.close());
+  writer.pragma("journal_mode = WAL");
+  writer.pragma("wal_autocheckpoint = 0");
+  writer.exec("CREATE TABLE IF NOT EXISTS export_probe (id INTEGER PRIMARY KEY, body TEXT)");
+  const insert = writer.prepare("INSERT INTO export_probe (body) VALUES (?)");
+  // About 5 MB, so the export writes the database in more than one piece.
+  for (let index = 0; index < 500; index += 1) insert.run(`row ${index}`.padEnd(10_000, "x"));
+  const written = writer.prepare("SELECT count(*) AS n FROM export_probe").get().n;
+
+  const authToken = "test-web-auth-token-0123456789abcdef";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  t.after(() => runtime.close());
+  const exported = (await rpc(runtime.url, authToken, "exportData")).value;
+  t.after(() => rmSync(exported.file, { force: true }));
+
+  const payload = JSON.parse(readFileSync(exported.file, "utf8"));
+  const entry = payload.files.find((file) => file.name === path.basename(USAGE_DB_FILE));
+  const aloneDir = mkdtempSync(path.join(testTempRoot, "llmr-export-alone-"));
+  let reader;
+  t.after(() => {
+    reader?.close();
+    rmSync(aloneDir, { force: true, recursive: true });
+  });
+  const alone = path.join(aloneDir, "usage.sqlite");
+  writeFileSync(alone, Buffer.from(entry.base64, "base64"));
+  reader = new Database(alone, { readonly: true });
+  assert.equal(reader.pragma("integrity_check", { simple: true }), "ok");
+  assert.equal(reader.prepare("SELECT count(*) AS n FROM export_probe").get().n, written);
+  assert.deepEqual(payload.files.map((file) => file.name).filter((name) => /-(wal|shm)$/.test(name)), []);
+});
+
 test("a token set in the environment must be at least 32 characters", async (t) => {
   const previous = process.env.LLMR_WEB_AUTH_TOKEN;
   t.after(() => setOptionalEnv("LLMR_WEB_AUTH_TOKEN", previous));

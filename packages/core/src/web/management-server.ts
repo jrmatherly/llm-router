@@ -2,12 +2,13 @@ import { modelCatalogRefreshError, refreshModelCatalog } from "@llmr/core/models
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import packageJson from "../../package.json";
 import { redactWebRpcValue, redactWebSecrets, rejectWebSecretReferences, restoreWebConfigSecrets, restoreWebProbeSecrets } from "@llmr/core/web/provider-secrets";
+import { writeAppDataExport } from "@llmr/core/config/data-export";
 import { loadOnboardingFinished, markOnboardingFinished } from "@llmr/core/config/onboarding-state";
 import { scanBotHandoffBluetoothTargets, scanBotHandoffWifiTargets } from "@llmr/core/agents/bot-gateway/handoff-scan-service";
 import { cancelBotGatewayQrLogin, startBotGatewayQrLogin, waitBotGatewayQrLogin } from "@llmr/core/agents/bot-gateway/qr-login-service";
@@ -25,10 +26,6 @@ import {
   APP_NAME,
   CONFIGDIR,
   DATADIR,
-  LEGACY_ACTIVE_CONFIG_FILE,
-  LEGACY_APP_CONFIG_DB_FILES,
-  LEGACY_API_KEYS_DB_FILES,
-  LEGACY_CONFIG_FILE,
   PROXY_CA_CERT_FILE,
   REQUEST_LOGS_DB_FILE,
   USAGE_DB_FILE
@@ -1004,24 +1001,7 @@ async function exportAppData(): Promise<AppDataExportResult> {
   const exportDir = defaultExportDir();
   mkdirSync(exportDir, { recursive: true });
   const file = path.join(exportDir, `llm-router-data-${fileSafeTimestamp(exportedAt)}.json`);
-  assertExportTargetIsNotInternalDataFile(file);
-  const payload = {
-    app: {
-      name: APP_NAME,
-      platform: process.platform,
-      version: packageJson.version
-    },
-    appState: {
-      onboardingFinished: await loadOnboardingFinished()
-    },
-    config: await loadAppConfig(),
-    exportedAt,
-    files: readDataExportFiles(),
-    kind: "llm-router-data-export",
-    version: 1
-  };
-
-  writeFileSync(file, `${JSON.stringify(payload, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  await writeAppDataExport(file, exportedAt, { name: APP_NAME, platform: process.platform, version: packageJson.version });
   return {
     canceled: false,
     exportedAt,
@@ -1032,53 +1012,6 @@ async function exportAppData(): Promise<AppDataExportResult> {
 function defaultExportDir(): string {
   const downloads = path.join(os.homedir(), "Downloads");
   return existsSync(downloads) ? downloads : CONFIGDIR;
-}
-
-function readDataExportFiles(): Array<{ base64: string; name: string; path: string; sizeBytes: number }> {
-  const files: Array<{ base64: string; name: string; path: string; sizeBytes: number }> = [];
-  for (const file of dataExportCandidateFiles()) {
-    try {
-      if (!isFile(file)) {
-        continue;
-      }
-      const stat = statSync(file);
-      files.push({
-        base64: readFileSync(file).toString("base64"),
-        name: path.basename(file),
-        path: file,
-        sizeBytes: stat.size
-      });
-    } catch (error) {
-      console.warn(`[export] Failed to include ${file}: ${formatError(error)}`);
-    }
-  }
-  return files;
-}
-
-function dataExportCandidateFiles(): string[] {
-  return uniqueStrings([
-    ...sqliteDataFiles(APP_CONFIG_DB_FILE),
-    ...LEGACY_APP_CONFIG_DB_FILES.flatMap(sqliteDataFiles),
-    ...LEGACY_API_KEYS_DB_FILES.flatMap(sqliteDataFiles),
-    ...sqliteDataFiles(REQUEST_LOGS_DB_FILE),
-    ...sqliteDataFiles(USAGE_DB_FILE)
-  ]);
-}
-
-function sqliteDataFiles(file: string): string[] {
-  return [file, `${file}-wal`, `${file}-shm`];
-}
-
-function assertExportTargetIsNotInternalDataFile(file: string): void {
-  const target = path.resolve(file);
-  const reserved = new Set([
-    LEGACY_ACTIVE_CONFIG_FILE,
-    LEGACY_CONFIG_FILE,
-    ...dataExportCandidateFiles()
-  ].map((item) => path.resolve(item)));
-  if (reserved.has(target)) {
-    throw new Error("Choose a different export path. Internal LLMR data files cannot be overwritten.");
-  }
 }
 
 function inspectPluginDirectory(directory: string): PluginDirectorySelection {
@@ -1739,19 +1672,6 @@ function isFile(file: string): boolean {
   } catch {
     return false;
   }
-}
-
-function uniqueStrings(values: string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const value of values) {
-    if (!value || seen.has(value)) {
-      continue;
-    }
-    seen.add(value);
-    result.push(value);
-  }
-  return result;
 }
 
 function fileSafeTimestamp(value: string): string {
