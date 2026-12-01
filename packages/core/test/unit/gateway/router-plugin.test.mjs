@@ -159,11 +159,17 @@ test("LLMR router core plugin exposes route endpoint and beforeRouting transform
   assert.equal(resolved.requestBody.model, "beta");
 });
 
-test("LLMR router core plugin publishes live token rate snapshots from the single runtime", async () => {
+test("LLMR router core plugin publishes live token rate snapshots from the single runtime", { timeout: 10000 }, async () => {
   const originalSend = process.send;
   const messages = [];
+  const isRateSnapshot = (message) =>
+    message?.type === llmrLiveTokenRateSnapshotMessageType &&
+    message.activeRequests === 1 &&
+    message.tokensPerSecond > 0;
+  let closeUpstream;
   process.send = (message) => {
     messages.push(message);
+    if (isRateSnapshot(message)) closeUpstream?.();
     return true;
   };
   try {
@@ -190,10 +196,10 @@ test("LLMR router core plugin publishes live token rate snapshots from the singl
     const upstreamResponse = new Response(new ReadableStream({
       start(controller) {
         controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"first token"}}]}\n\n'));
-        setTimeout(() => {
-          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":" second token"}}]}\n\n'));
-        }, 275);
-        setTimeout(() => controller.close(), 325);
+        closeUpstream = () => {
+          closeUpstream = undefined;
+          controller.close();
+        };
       }
     }), {
       headers: { "content-type": "text/event-stream" },
@@ -216,11 +222,7 @@ test("LLMR router core plugin publishes live token rate snapshots from the singl
 
     assert.ok(meteredResponse instanceof Response);
     await meteredResponse.text();
-    assert.ok(messages.some((message) =>
-      message?.type === llmrLiveTokenRateSnapshotMessageType &&
-      message.activeRequests === 1 &&
-      message.tokensPerSecond > 0
-    ));
+    assert.ok(messages.some(isRateSnapshot));
   } finally {
     process.emit("message", {
       enabled: false,
