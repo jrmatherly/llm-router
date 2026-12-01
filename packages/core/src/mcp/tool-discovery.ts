@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { mergeChildEnv, withoutLlmrSecretEnv } from "@llmr/core/mcp/child-env";
 import { commandLaunch, spawnCommandLaunch } from "@llmr/core/platform/command-path";
+import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import type {
   GatewayMcpRemoteServerConfig,
@@ -214,7 +215,7 @@ async function listLegacySseMcpServerTools(
   let nextId = 1;
 
   try {
-    const response = await fetchWithSystemProxy(server.url, {
+    const response = await fetchSameOriginOnly(fetchWithSystemProxy, server.url, {
       headers: mcpHttpHeaders(server, "", false),
       method: "GET",
       signal: controller.signal
@@ -323,7 +324,7 @@ async function postJsonRpc(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), mcpTimeoutMs(server));
   try {
-    const response = await fetchWithSystemProxy(url, {
+    const response = await fetchSameOriginOnly(fetchWithSystemProxy, url, {
       body: JSON.stringify(message),
       headers: mcpHttpHeaders(server, sessionId, true),
       method: "POST",

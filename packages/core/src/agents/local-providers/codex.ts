@@ -597,6 +597,7 @@ async function requestCodexTokenRefresh(record: Record<string, unknown>, refresh
       }),
       headers: { "content-type": "application/json" },
       method: "POST",
+      redirect: "error",
       signal: controller.signal
     });
     const payload = parseJson(await response.text());

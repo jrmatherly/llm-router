@@ -6,6 +6,7 @@ import type { BrowserWebSearchMcpIntegration, BrowserWebSearchProtocolRecord, Cl
 import { clampNumber, uniqueStrings } from "@llmr/core/gateway/internal/collections";
 import { defaultFusionWebSearchProvider } from "@llmr/core/gateway/internal/shared";
 import { queryMatchScore } from "@llmr/core/gateway/features/hosted-web-search/evidence";
+import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import { formatError } from "@llmr/core/gateway/http/io";
 
@@ -689,7 +690,7 @@ async function searchExa(input: WebSearchProviderInput): Promise<WebSearchProvid
 }
 
 async function fetchJson(input: string, init: RequestInit): Promise<unknown> {
-  const response = await fetchWithSystemProxy(input, init);
+  const response = await fetchSameOriginOnly(fetchWithSystemProxy, input, init);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { PassThrough, Readable } from "node:stream";
 import test from "node:test";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
@@ -861,6 +862,62 @@ test("gateway prefetches Serply Fusion web search records", async () => {
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+test("a configured web search does not carry its key across a redirect to another address", async (t) => {
+  const listen = async (handler) => {
+    const server = http.createServer(handler);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    return `http://127.0.0.1:${server.address().port}`;
+  };
+  const canaryHits = [];
+  const canary = await listen((request, response) => {
+    canaryHits.push({ headers: request.headers, url: request.url });
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ results: [{ description: "Body", link: "https://example.test/one", title: "One" }] }));
+  });
+  const stub = await listen((request, response) => {
+    response.writeHead(307, { location: `${canary}${request.url}` });
+    response.end();
+  });
+  t.mock.method(console, "warn", () => {});
+  const config = {
+    Providers: [],
+    Router: { fallback: { mode: "off", models: [], retryCount: 0 } },
+    gateway: {},
+    virtualModelProfiles: [
+      {
+        displayName: "Research",
+        enabled: true,
+        id: "research",
+        key: "research",
+        match: { exactAliases: ["Fusion/research"], prefixes: [], suffixes: [] },
+        metadata: {
+          fusionWebSearch: {
+            env: { SERPLY_API_KEY: "serply-key", SERPLY_SEARCH_ENDPOINT: `${stub}/serply-search` },
+            provider: "serply",
+            resultCount: 2,
+            toolName: "research_web_search"
+          }
+        }
+      }
+    ]
+  };
+
+  const records = await selectHostedWebSearchProtocolRecords({
+    protocol: "anthropic_messages",
+    queryHint: "search query",
+    requestId: "req-1",
+    sinceMs: Date.now() - 1000,
+    toolName: "research_web_search"
+  }, undefined, config);
+
+  assert.deepEqual(canaryHits, []);
+  assert.deepEqual(records, []);
 });
 
 test("gateway config does not create fallback tools for MCP-backed Fusion tools", () => {

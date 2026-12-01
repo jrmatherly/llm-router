@@ -1367,3 +1367,33 @@ test("Check and Refresh models do not follow a redirect from a local login's own
     assert.match(JSON.stringify(check), /The login's address answered with a redirect \(HTTP 307\)/, login.name);
   }
 });
+
+test("a provider check does not carry the key across a redirect to another address", async (t) => {
+  const canaryHits = [];
+  const canary = http.createServer((request, response) => {
+    canaryHits.push({ headers: request.headers, url: request.url });
+    response.end("{}");
+  });
+  await new Promise((resolve) => canary.listen(0, "127.0.0.1", resolve));
+  const stub = http.createServer((request, response) => {
+    response.writeHead(307, { location: `http://127.0.0.1:${canary.address().port}${request.url}` });
+    response.end();
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    canary.close();
+    stub.close();
+  });
+
+  const result = await probeGatewayProvider({
+    apiKey: "k",
+    baseUrl: `http://127.0.0.1:${stub.address().port}`,
+    forceRefresh: true,
+    mode: "connectivity",
+    models: ["m"],
+    protocols: ["anthropic_messages"]
+  });
+
+  assert.deepEqual(canaryHits, []);
+  assert.match(JSON.stringify(result.protocols), /redirect to http:\/\/127\.0\.0\.1:\d+ not followed/);
+});

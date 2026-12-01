@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
+import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
 
 type JsonPrimitive = boolean | null | number | string;
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -408,6 +409,7 @@ async function publishVisionUsage(
           "content-type": "application/json"
         },
         method: "POST",
+        redirect: "error",
         signal: AbortSignal.timeout(fusionUsageSyncTimeoutMs)
       });
       const rawBody = await response.text();
@@ -1141,7 +1143,7 @@ function requireEnv(name: string, label: string): string {
 }
 
 async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
-  const response = await fetch(url, init);
+  const response = await fetchSameOriginOnly(fetch, url, init);
   const rawText = await response.text();
   const payload = rawText ? parseJson(rawText) : {};
   if (!response.ok) {

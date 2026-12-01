@@ -20,6 +20,7 @@ import { ClaudeAppsGatewayAuthError, claudeAppsGatewaySessionExpired, readClaude
 import { isLocalClaudeCodeOauthProviderPlugin } from "@llmr/core/providers/oauth-plugin";
 import { findProviderPresetByBaseUrl, providerApiKeySafetyIssue } from "@llmr/core/providers/presets/index";
 import { getProviderCatalogModels } from "@llmr/core/providers/model-catalog";
+import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import {
   compactProviderUrl,
@@ -1345,10 +1346,9 @@ async function requestJson(url: string, init: RequestInit): Promise<FetchJsonRes
   const timer = setTimeout(() => controller.abort(), probeTimeoutMs);
 
   try {
-    const response = await fetchWithSystemProxy(url, {
-      ...init,
-      signal: controller.signal
-    });
+    const response = init.redirect === "manual"
+      ? await fetchWithSystemProxy(url, { ...init, signal: controller.signal })
+      : await fetchSameOriginOnly(fetchWithSystemProxy, url, { ...init, signal: controller.signal });
     if (init.redirect === "manual" && response.status >= 300 && response.status < 400) {
       await response.body?.cancel();
       return { text: localLoginRedirectRefusal(response.status) };

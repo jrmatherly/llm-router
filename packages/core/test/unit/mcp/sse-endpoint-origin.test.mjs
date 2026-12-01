@@ -72,3 +72,63 @@ test("an SSE MCP server that names its own message path still lists its tools", 
 
   assert.deepEqual(tools.map((tool) => tool.name), ["echo"]);
 });
+
+test("an MCP server's redirect to another origin is refused with its headers unsent", async (t) => {
+  const elsewhere = [];
+  const other = await listen((request, response) => {
+    elsewhere.push(request.headers);
+    response.end("{}");
+  });
+  const server = await listen((_request, response) => {
+    response.writeHead(307, { location: `http://127.0.0.1:${other.port}/mcp` });
+    response.end();
+  });
+  t.after(() => {
+    other.server.close();
+    server.server.close();
+  });
+
+  await assert.rejects(
+    listMcpServerTools({ headers: { "x-api-key": "mcp-secret" }, name: "redirecting", transport: "streamable-http", url: `http://127.0.0.1:${server.port}/mcp` }),
+    /not followed/
+  );
+  assert.deepEqual(elsewhere, []);
+});
+
+test("an MCP server that answers 307 to a neighbouring path on its own host still lists its tools", async (t) => {
+  const seen = [];
+  const server = await listen((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      seen.push({ key: request.headers["x-api-key"], method: request.method, url: request.url });
+      if (request.url === "/mcp") {
+        response.writeHead(307, { location: "/mcp/" });
+        response.end();
+        return;
+      }
+      const message = JSON.parse(body);
+      if (message.id === undefined) {
+        response.writeHead(202);
+        response.end();
+        return;
+      }
+      const result =
+        message.method === "tools/list"
+          ? { tools: [{ inputSchema: { type: "object" }, name: "echo" }] }
+          : { capabilities: {}, protocolVersion: "2025-03-26", serverInfo: { name: "s", version: "1" } };
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ id: message.id, jsonrpc: "2.0", result }));
+    });
+  });
+  t.after(() => server.server.close());
+
+  const tools = await listMcpServerTools({ headers: { "x-api-key": "mcp-secret" }, name: "slash", transport: "streamable-http", url: `http://127.0.0.1:${server.port}/mcp` });
+
+  assert.deepEqual(tools.map((tool) => tool.name), ["echo"]);
+  const followed = seen.filter((hit) => hit.url === "/mcp/");
+  assert.ok(followed.length > 0);
+  assert.ok(followed.every((hit) => hit.method === "POST" && hit.key === "mcp-secret"));
+});

@@ -8,6 +8,7 @@ import OpenAI from "openai";
 import { mergeChildEnv, withoutLlmrSecretEnv } from "@llmr/core/mcp/child-env";
 import { isLoopbackHostname } from "@llmr/core/net/loopback";
 import { commandLaunch, spawnCommandLaunch } from "@llmr/core/platform/command-path";
+import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
 
 type JsonPrimitive = boolean | null | number | string;
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -998,7 +999,7 @@ class SseMcpClient implements McpClient {
   private async openStream(): Promise<void> {
     const controller = new AbortController();
     this.streamAbort = controller;
-    const response = await fetch(this.server.url, {
+    const response = await fetchSameOriginOnly(fetch, this.server.url, {
       headers: this.headers(false),
       method: "GET",
       signal: controller.signal
@@ -1104,7 +1105,7 @@ class SseMcpClient implements McpClient {
   }
 
   private async post(message: Record<string, unknown>): Promise<void> {
-    const response = await fetch(this.endpointUrl, {
+    const response = await fetchSameOriginOnly(fetch, this.endpointUrl, {
       body: JSON.stringify(message),
       headers: this.headers(true),
       method: "POST"
@@ -1226,7 +1227,7 @@ class HttpMcpClient implements McpClient {
       if (this.sessionId) {
         headers.set("mcp-session-id", this.sessionId);
       }
-      const response = await fetch(this.server.url, {
+      const response = await fetchSameOriginOnly(fetch, this.server.url, {
         body: JSON.stringify(request),
         headers,
         method: "POST",

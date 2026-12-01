@@ -722,6 +722,7 @@ async function refreshGrokAuth(auth: GrokTokenSet): Promise<GrokTokenSet> {
         "content-type": "application/x-www-form-urlencoded"
       },
       method: "POST",
+      redirect: "error",
       signal: controller.signal
     });
     const text = await response.text();
