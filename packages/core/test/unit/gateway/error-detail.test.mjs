@@ -70,6 +70,22 @@ test("#1951 a client rendering only error.message sees the failed provider, root
   assert.equal(appendAggregateErrorAttemptSummary(result, [], context), undefined);
 });
 
+test("a summary the gateway already put in the message is not added twice", () => {
+  const attempts = [{ provider_name: "Provider", stage: "upstream", status: 429, message: "Too many requests" }];
+  const input = JSON.stringify({ error: { message: "All target providers failed. [Provider|upstream|429] Too many requests", attempts } });
+  const output = JSON.parse(appendAggregateErrorAttemptSummary(input, [], { requestedModel: "Provider/native" }));
+  assert.equal(output.error.message, "All target providers failed. [Provider|upstream|429] Too many requests Requested model: Provider/native.");
+});
+
+test("a gateway summary is replaced, not repeated, when earlier model-chain failures are added", () => {
+  const attempts = [{ provider_name: "Provider", stage: "model_resolution", status: 400, message: "Unknown final model" }];
+  const input = JSON.stringify({ error: { message: "All target providers failed. [Provider|model_resolution|400] Unknown final model", attempts } });
+  const previous = [{ model: "Primary/model", statusCode: 429 }];
+  const output = appendAggregateErrorAttemptSummary(input, previous);
+  assert.equal(JSON.parse(output).error.message, "All target providers failed. [Primary/model|llmr_fallback|429] Model Primary/model: HTTP 429 | [Provider|model_resolution|400] Unknown final model");
+  assert.equal(appendAggregateErrorAttemptSummary(output, previous), undefined);
+});
+
 test("#1951 a failure behind a system-default profile names the profile and the recovery action", () => {
   const input = JSON.stringify({ error: { message: "All target providers failed.", attempts: [{ provider_name: "Devin", stage: "upstream_response", status: 500, message: "Upstream request failed." }] } });
   const context = { recoveryProfile: "Codex\r\nMain", requestedModel: "Devin/agent" };
