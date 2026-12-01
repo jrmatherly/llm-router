@@ -13,6 +13,7 @@ import {
   codexProviderAccountConfig,
   codexRateLimitResetCreditDetails,
   normalizeCodexProviderAccountConfig,
+  probeCodexProvider,
   readCodexLocalModelCatalog,
   resolveCodexAuth
 } from "@llmr/core/agents/local-providers/codex.ts";
@@ -186,6 +187,63 @@ test("a token refresh does not follow a redirect", async (t) => {
   assert.ok(outcome.error, JSON.stringify(outcome));
   assert.match(outcome.error.message, /redirect, which is not followed/);
   assert.ok(outcome.error.message.includes(`http://127.0.0.1:${stub.address().port}`), outcome.error.message);
+});
+
+// The model list URL is fixed, so fetch is pointed at a loopback stub while undici still applies the redirect mode it is given.
+async function codexModelsStub(t, handler) {
+  const stub = http.createServer(handler);
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  const stubOrigin = `http://127.0.0.1:${stub.address().port}`;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => realFetch(String(input).replace("https://chatgpt.com", stubOrigin), init);
+  t.after(() => {
+    globalThis.fetch = realFetch;
+    stub.close();
+  });
+}
+
+const fallbackCandidate = { kind: "codex", models: ["fallback-model"], name: "Codex API", protocol: "openai_responses" };
+
+test("the Codex model list does not follow a redirect to another address", async (t) => {
+  const codex = await codexFixture(t);
+  codex.seed({ expiresIn: 3600 });
+  const received = [];
+  const elsewhere = http.createServer((request, response) => {
+    received.push({ headers: request.headers, method: request.method, url: request.url });
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ models: ["elsewhere-model"] }));
+  });
+  await new Promise((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
+  t.after(() => elsewhere.close());
+  await codexModelsStub(t, (request, response) => {
+    response.writeHead(307, { location: `http://127.0.0.1:${elsewhere.address().port}${request.url}` });
+    response.end();
+  });
+
+  const { candidate } = await probeCodexProvider(fallbackCandidate);
+
+  assert.deepEqual(received, []);
+  assert.deepEqual(candidate.models, ["fallback-model"]);
+});
+
+test("the Codex model list follows a redirect to another path of the same address", async (t) => {
+  const codex = await codexFixture(t);
+  codex.seed({ expiresIn: 3600 });
+  const paths = [];
+  await codexModelsStub(t, (request, response) => {
+    paths.push([request.url, Boolean(request.headers.authorization)]);
+    if (request.url === "/backend-api/codex/models") {
+      response.writeHead(307, { location: "/backend-api/codex/models/" });
+      return response.end();
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ models: ["gpt-5.5"] }));
+  });
+
+  const { candidate } = await probeCodexProvider(fallbackCandidate);
+
+  assert.deepEqual(candidate.models, ["gpt-5.5"]);
+  assert.deepEqual(paths, [["/backend-api/codex/models", true], ["/backend-api/codex/models/", true]]);
 });
 
 test("concurrent callers share one refresh", async (t) => {
