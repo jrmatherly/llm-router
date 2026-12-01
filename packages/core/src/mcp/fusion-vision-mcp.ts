@@ -288,7 +288,7 @@ async function analyzeVision(args: Record<string, unknown>): Promise<string> {
     let response: Response | undefined;
     let usageScheduled = false;
     try {
-      response = await fetch(resolveChatCompletionsUrl(baseUrl), {
+      response = await fetchSameOriginOnly(fetch, resolveChatCompletionsUrl(baseUrl), {
         body: JSON.stringify({ model, messages }),
         headers: {
           ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
