@@ -291,7 +291,7 @@ export async function resetCodexRateLimitCredit(request: ProviderAccountResetReq
 
   const config = await loadAppConfig();
   const provider = codexResetProvider(config, providerName, request.credentialId);
-  const materialized = await materializeProviderAccountRequest(config, provider);
+  const materialized = await materializeProviderAccountRequest(config, provider, codexRateLimitResetCreditConsumeEndpoint);
   const payload = await fetchJson(
     codexRateLimitResetCreditConsumeEndpoint,
     materialized.provider,
@@ -668,7 +668,7 @@ async function resolveStandardConnector(
   for (const endpoint of endpoints) {
     try {
       const request = providerAccountConnectorUsesProviderApiKey(connector)
-        ? await materializeProviderAccountRequest(config, provider)
+        ? await materializeProviderAccountRequest(config, provider, endpoint)
         : { provider };
       const payload = await fetchJson(endpoint, request.provider, connector.auth, {
         ...(connector.headers ?? {}),
@@ -698,7 +698,7 @@ async function resolveHttpJsonConnector(
   connector: ProviderAccountHttpJsonConnectorConfig
 ): Promise<ConnectorResult> {
   const request = providerAccountConnectorUsesProviderApiKey(connector)
-    ? await materializeProviderAccountRequest(config, provider)
+    ? await materializeProviderAccountRequest(config, provider, connector.endpoint)
     : { provider };
   const headers = {
     ...(connector.headers ?? {}),
@@ -1505,10 +1505,17 @@ function normalizeMeterDetail(value: unknown): ProviderAccountMeterDetail | unde
 
 async function materializeProviderAccountRequest(
   config: AppConfig,
-  provider: GatewayProviderConfig
+  provider: GatewayProviderConfig,
+  endpoint: string
 ): Promise<MaterializedProviderAccountRequest> {
   if (providerApiKey(provider) !== localAgentProviderApiKey) {
     return { provider };
+  }
+  // A provider's account settings can come from a link, and a local login's credential is not the provider's to redirect.
+  // The endpoint is parsed as fetch parses it: "https:host/x" names a host too.
+  const endpointOrigin = urlOrigin(endpoint);
+  if (!endpointOrigin || endpointOrigin !== urlOrigin(absoluteAccountEndpoint(provider, "/"))) {
+    throw new Error("A local login's credential is sent only to the provider's own address, and this account endpoint is at another one.");
   }
 
   const credential = await localAgentProviderAccountCredential(config, provider);
@@ -1945,6 +1952,14 @@ function standardConnectorEndpoints(provider: GatewayProviderConfig, connector: 
     return [];
   }
   return standardAccountPaths.map((path) => absoluteAccountEndpoint(provider, path));
+}
+
+function urlOrigin(url: string): string | undefined {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 function absoluteAccountEndpoint(provider: GatewayProviderConfig, endpoint: string): string {

@@ -4,7 +4,9 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { loadAppConfig, saveAppConfig } from "@llmr/core/config/config.ts";
 import {
+  getProviderAccountSnapshots,
   localAgentProviderAccountCredentialForTest,
   localCodexAccountCredentialForTest,
   setProviderAccountWebContentFetchHandler,
@@ -391,6 +393,67 @@ test("Codex local account credential falls back to the live auth file when plugi
 
   assert.equal(credential?.apiKey, accessToken);
   assert.equal(credential?.headers?.["ChatGPT-Account-Id"], "acct-live");
+});
+
+test("a local login's credential goes only to an account endpoint at the provider's own address", async (t) => {
+  const home = useTemporaryCodexHome(t, "llmr-codex-account-other-host-");
+  const codexHome = path.join(home, ".codex");
+  mkdirSync(codexHome, { recursive: true });
+  const accessToken = jwt({
+    "https://api.openai.com/auth": { chatgpt_account_id: "acct-live" },
+    exp: Math.floor(Date.now() / 1000) + 3600
+  });
+  writeFileSync(path.join(codexHome, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: accessToken } }));
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    calls.push([new URL(String(input)).origin, new Headers(init?.headers).get("authorization")]);
+    return new Response(JSON.stringify({ remaining: 1 }), { headers: { "content-type": "application/json" } });
+  };
+  const previousConfig = await loadAppConfig();
+  t.after(async () => {
+    globalThis.fetch = previousFetch;
+    await saveAppConfig({ ...(await loadAppConfig()), Providers: previousConfig.Providers });
+  });
+  const otherHostEndpoints = [
+    "https://usage.example/usage",
+    "https:usage.example/usage",
+    "https:/usage.example/usage",
+    "https:\\\\usage.example/usage",
+    " https://usage.example/usage",
+    "https://chatgpt.com@usage.example/usage",
+    "http://chatgpt.com/usage",
+    "//usage.example/usage",
+    "/usage"
+  ];
+  const localCodexProvider = (name, endpoint) => ({
+    account: {
+      connectors: [{ auth: "provider-api-key", endpoint, mapping: { meters: [{ id: "balance", kind: "balance", label: "Balance", remaining: "remaining", unit: "USD" }] }, method: "GET", type: "http-json" }],
+      enabled: true
+    },
+    api_base_url: codexDefaultBaseUrl,
+    api_key: localAgentProviderApiKey,
+    models: ["gpt-5-codex"],
+    name,
+    type: "openai_responses"
+  });
+  await saveAppConfig({
+    ...previousConfig,
+    Providers: [
+      ...otherHostEndpoints.map((endpoint, index) => localCodexProvider(`Other host ${index}`, endpoint)),
+      localCodexProvider("Own host", "https://chatgpt.com/backend-api/wham/usage")
+    ]
+  });
+
+  for (const [index, endpoint] of otherHostEndpoints.entries()) {
+    const [otherHost] = await getProviderAccountSnapshots(`Other host ${index}`, { forceRefresh: true });
+    assert.deepEqual(calls, [], endpoint);
+    assert.match(otherHost.errors.map(error => error.message).join(" "), /only to the provider's own address/, endpoint);
+  }
+
+  await getProviderAccountSnapshots("Own host", { forceRefresh: true });
+  assert.ok(calls.length > 0);
+  assert.deepEqual(calls.filter(([origin, authorization]) => origin !== "https://chatgpt.com" || authorization !== `Bearer ${accessToken}`), []);
 });
 
 test("an imported Claude Code provider has no account connector", async (t) => {
