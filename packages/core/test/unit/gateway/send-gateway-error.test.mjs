@@ -69,6 +69,30 @@ test("a 502 body keeps the message but drops credentials and the home directory"
   });
 });
 
+test("a 502 body drops a Google key, a JWT, a Slack token, a cookie, a JSON key and an account id", async () => {
+  const secrets = [
+    "AIzaSyD-0123456789abcdefghijklmnopqrstu",
+    "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhY2N0LTEifQ.c2lnbmF0dXJlLXZhbHVl",
+    "xoxb-123456789012-abcdefghijkl",
+    "session=s3cr3t-cookie-value",
+    "json-key-value-123",
+    "acct-0123-secret"
+  ];
+  const message = `upstream said key ${secrets[0]} jwt ${secrets[1]} slack ${secrets[2]} cookie: ${secrets[3]}\n{"key":"${secrets[4]}"} chatgpt-account-id: ${secrets[5]}`;
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    const text = JSON.parse((await post(port, 0)).body).error.message;
+    for (const secret of secrets) assert.ok(!text.includes(secret), `${secret} in ${text}`);
+    assert.match(text, /^upstream said key /);
+  });
+});
+
+test("a 502 body keeps ordinary words that sit near those shapes", async () => {
+  const message = 'model "key-value-store" not found; the key field is required; {"model":"m","stream":true}';
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    assert.equal(JSON.parse((await post(port, 0)).body).error.message, message);
+  });
+});
+
 test("a 502 body keeps a long message whole", async () => {
   const message = `Upstream rejected the request: ${"field detail ".repeat(40)}last field is invalid`;
   await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
