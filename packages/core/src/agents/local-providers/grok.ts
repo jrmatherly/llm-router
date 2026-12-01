@@ -30,6 +30,7 @@ import {
   readString,
   uniqueProviderName,
   uniqueStrings,
+  type LoginSources,
   type OAuthTokenSet
 } from "@llmr/core/agents/local-providers/shared";
 import { writeFileAtomic } from "@llmr/core/profiles/backup-files";
@@ -828,7 +829,13 @@ function grokStorageRoot(): string {
   return resolveUserPath("~/.grok");
 }
 
-// Every address the Grok CLI's own files and settings send its login to.
+export function grokLoginSources(): LoginSources {
+  return {
+    env: [process.env.GROK_CLI_CHAT_PROXY_BASE_URL, process.env.GROK_BILLING_ENDPOINT, process.env.GROK_SUBSCRIPTION_ENDPOINT],
+    files: [grokModelsCacheFile()]
+  };
+}
+
 export function grokLoginUrls(): string[] {
   const cachedBaseUrls = grokModelCatalogItems(readJsonRecord(grokModelsCacheFile())).map(({ value }) => {
     const info = isRecord(value) && isRecord(value.info) ? value.info : isRecord(value) ? value : {};

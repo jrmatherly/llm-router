@@ -24,7 +24,8 @@ import {
   readJsoncRecord,
   readString,
   uniqueProviderName,
-  uniqueStrings
+  uniqueStrings,
+  type LoginSources
 } from "@llmr/core/agents/local-providers/shared";
 import { findProviderPresetByBaseUrl } from "@llmr/core/providers/presets/index";
 import { openCodePublicFreeTierPlugin } from "@llmr/core/agents/local-providers/opencode-freetier";
@@ -289,6 +290,11 @@ export function opencodeCatalogProtocolModelMap(
     protocolModels[protocol] = [...catalog.models[protocol as OpenCodeProtocol]];
   }
   return protocolModels;
+}
+
+// The config list holds only the files that exist, so one that appears or goes changes the list.
+export function openCodeLoginSources(): LoginSources {
+  return { env: [process.env.OPENCODE_CONFIG_CONTENT], files: [openCodeModelsCacheFile(), ...openCodeConfigFiles()] };
 }
 
 export function openCodeLoginBaseUrls(): string[] {

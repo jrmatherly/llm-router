@@ -558,6 +558,7 @@ test("Codex reset credits send only a Codex login's token to the Codex address",
   const home = useTemporaryCodexHome(t, "llmr-login-origin-reset-");
   const codexToken = jwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-live" }, exp: Math.floor(Date.now() / 1000) + 3600 });
   writeFileSync(path.join(home, ".codex", "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: codexToken } }));
+  writeZcodeCliConfig(home, "zcode-plugin-key", zcodeDefaultBaseUrl);
   const calls = stubAccountFetch(t);
   const resetAccount = { connectors: [{ auth: "provider-api-key", endpoint: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", mapping: { meters: [] }, method: "GET", type: "http-json" }], enabled: true };
   await saveProvidersAndPlugins(t, [

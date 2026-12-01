@@ -1,10 +1,11 @@
+import { statSync } from "node:fs";
 import { claudeCodeBaseUrl } from "@llmr/core/agents/local-providers/claude-code";
 import { codexDefaultBaseUrl } from "@llmr/core/agents/local-providers/codex";
-import { grokLoginUrls } from "@llmr/core/agents/local-providers/grok";
-import { kimiLoginBaseUrls } from "@llmr/core/agents/local-providers/kimi";
-import { openCodeLoginBaseUrls } from "@llmr/core/agents/local-providers/opencode";
-import { isRecord, localAgentPluginKeySuffix, readString } from "@llmr/core/agents/local-providers/shared";
-import { readZcodeLocalProviderCredential } from "@llmr/core/agents/local-providers/zcode";
+import { grokLoginSources, grokLoginUrls } from "@llmr/core/agents/local-providers/grok";
+import { kimiLoginBaseUrls, kimiLoginSources } from "@llmr/core/agents/local-providers/kimi";
+import { openCodeLoginBaseUrls, openCodeLoginSources } from "@llmr/core/agents/local-providers/opencode";
+import { isRecord, localAgentPluginKeySuffix, readString, type LoginSources } from "@llmr/core/agents/local-providers/shared";
+import { readZcodeLocalProviderCredential, zcodeLoginSources } from "@llmr/core/agents/local-providers/zcode";
 import { findProviderPresetByBaseUrl } from "@llmr/core/providers/presets/index";
 
 export type LocalLoginKind = "claude-apps-gateway" | "claude-code" | "codex" | "grok" | "kimi-api-key" | "kimi-oauth" | "opencode" | "unknown" | "zcode";
@@ -45,8 +46,48 @@ export function localLoginKind(plugin: unknown): LocalLoginKind | undefined {
   return suffix ? kindsBySuffix[suffix.startsWith("opencode") ? "opencode" : suffix] : "unknown";
 }
 
-// Read at the time of use from the login's own files and the code's constants, never from a provider record.
+type FileLogin = { read: () => string[]; sources: () => LoginSources };
+
+// The kinds whose addresses are read from files. Each request checks them, so what they own is kept until a source
+// changes: a file's path, modification time or size, or a variable the reader uses.
+const fileLogins: Partial<Record<LocalLoginKind, FileLogin>> = {
+  grok: { read: grokLoginUrls, sources: grokLoginSources },
+  "kimi-api-key": { read: () => withPresetAccountUrls(kimiLoginBaseUrls()), sources: kimiLoginSources },
+  "kimi-oauth": { read: () => withPresetAccountUrls(kimiLoginBaseUrls()), sources: kimiLoginSources },
+  opencode: { read: () => withPresetAccountUrls(openCodeLoginBaseUrls()), sources: openCodeLoginSources },
+  zcode: {
+    read: () => {
+      const baseUrl = readZcodeLocalProviderCredential()?.baseUrl;
+      return baseUrl ? withPresetAccountUrls([baseUrl]) : [];
+    },
+    sources: zcodeLoginSources
+  }
+};
+
+const ownedByFiles = new Map<LocalLoginKind, { key: string; urls: string[] }>();
+
+function fileLoginUrls(kind: LocalLoginKind, login: FileLogin): string[] {
+  const { env, files } = login.sources();
+  const key = JSON.stringify([env, files.map((file) => {
+    const stat = statSync(file, { throwIfNoEntry: false });
+    return [file, stat?.mtimeMs, stat?.size];
+  })]);
+  const cached = ownedByFiles.get(kind);
+  if (cached?.key === key) {
+    return cached.urls;
+  }
+  const urls = login.read();
+  ownedByFiles.set(kind, { key, urls });
+  return urls;
+}
+
+// From the login's own files and the code's constants. The apps gateway's address is on the plugin, which import writes
+// from the gateway session; a link or manifest cannot set plugins. Nothing here comes from a provider record.
 function localLoginUrls(kind: LocalLoginKind, plugin: Record<string, unknown>): string[] {
+  const fileLogin = fileLogins[kind];
+  if (fileLogin) {
+    return fileLoginUrls(kind, fileLogin);
+  }
   switch (kind) {
     case "claude-apps-gateway": {
       const gateway = isRecord(plugin.claudeAppsGateway) ? readString(plugin.claudeAppsGateway.url) : undefined;
@@ -56,18 +97,7 @@ function localLoginUrls(kind: LocalLoginKind, plugin: Record<string, unknown>): 
       return [claudeCodeBaseUrl];
     case "codex":
       return [codexDefaultBaseUrl];
-    case "grok":
-      return grokLoginUrls();
-    case "kimi-api-key":
-    case "kimi-oauth":
-      return withPresetAccountUrls(kimiLoginBaseUrls());
-    case "opencode":
-      return withPresetAccountUrls(openCodeLoginBaseUrls());
-    case "zcode": {
-      const baseUrl = readZcodeLocalProviderCredential()?.baseUrl;
-      return baseUrl ? withPresetAccountUrls([baseUrl]) : [];
-    }
-    case "unknown":
+    default:
       return [];
   }
 }
@@ -105,7 +135,12 @@ export function localLoginRefusal(plugin: unknown, url: string, kind = localLogi
   if (origin && owned.includes(origin)) {
     return undefined;
   }
-  return `A ${kindLabels[kind]} login's credential is sent only to its own address, and ${origin ?? "an address that does not parse"} is not one. If the login moved, import it again from Providers, Add, Import local agent provider.`;
+  const importAgain = "import it again from Providers, Add, Import local agent provider.";
+  const files = owned.length === 0 ? fileLogins[kind]?.sources().files : undefined;
+  if (files) {
+    return `No ${kindLabels[kind]} login could be read from ${files.join(" or ")}, so its credential is not sent. If the login was removed, ${importAgain}`;
+  }
+  return `A ${kindLabels[kind]} login's credential is sent only to its own address, and ${origin ?? "an address that does not parse"} is not one. If the login moved, ${importAgain}`;
 }
 
 // A login's credential follows no redirect, since a header such as x-api-key would go along to the next address.

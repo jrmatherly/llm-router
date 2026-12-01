@@ -26,7 +26,8 @@ import {
   readJsonRecord,
   readString,
   uniqueProviderName,
-  uniqueStrings
+  uniqueStrings,
+  type LoginSources
 } from "@llmr/core/agents/local-providers/shared";
 
 const kimiDefaultBaseUrl = "https://api.kimi.com/coding/v1";
@@ -308,6 +309,10 @@ function readKimiConfiguredProviders(): KimiConfiguredProvider[] {
       sourceFile
     }];
   });
+}
+
+export function kimiLoginSources(): LoginSources {
+  return { env: [process.env.KIMI_CODE_BASE_URL], files: [kimiConfigFile()] };
 }
 
 export function kimiLoginBaseUrls(): string[] {

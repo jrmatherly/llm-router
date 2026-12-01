@@ -26,6 +26,10 @@ export const providerNameSlugPlaceholder = "__LLMR_PROVIDER_NAME_SLUG__";
 export const providerInternalNamePlaceholder = "__LLMR_PROVIDER_INTERNAL_NAME__";
 export const localAgentProviderApiKey = "llmr-local-agent-login";
 
+// What a login's own addresses are read from: the files, and the values of environment variables read directly. A
+// variable that only picks a file's path is covered by the path.
+export type LoginSources = { env: Array<string | undefined>; files: string[] };
+
 // The suffix is read before any "-runtime-<provider>" tail, which the gateway compiler adds and a provider's name shapes,
 // so the earliest known suffix in the key is the one that counts.
 const localAgentPluginKeyPattern = /^llmr-local-agent-(?:.*?-)??(claude-apps-gateway-oauth|claude-code-oauth|codex-oauth|grok-cli-oauth|kimi-cli-oauth|kimi-cli-api-key|zcode-api-key|opencode-public-freetier|opencode(?:-go)?-[a-z-]+-api-key)(?:-internal)?(?:-recovered)?(?:-runtime-.*)?$/;
