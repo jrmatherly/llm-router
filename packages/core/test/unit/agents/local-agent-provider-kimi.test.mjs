@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -219,6 +220,47 @@ oauth = { storage = "file", key = "oauth/kimi-code", oauth_host = "http://127.0.
       () => resolveKimiAuth({ key: "oauth/kimi-code", oauthHost: "http://127.0.0.1" }),
       /HTTP 401/
     );
+  });
+});
+
+test("a Kimi token refresh does not follow a redirect", async (t) => {
+  await withKimiHome(async (kimiHome) => {
+    const hits = [];
+    const elsewhere = http.createServer((request, response) => {
+      hits.push(request.url);
+      response.end("{}");
+    });
+    await new Promise((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
+    const stub = http.createServer((_request, response) => {
+      response.writeHead(307, { location: `http://127.0.0.1:${elsewhere.address().port}/api/oauth/token` });
+      response.end();
+    });
+    await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+    t.after(() => {
+      elsewhere.close();
+      stub.close();
+    });
+    const oauthHost = `http://127.0.0.1:${stub.address().port}`;
+    writeFileSync(path.join(kimiHome, "config.toml"), `
+[providers."managed:kimi-code"]
+type = "kimi"
+base_url = "https://api.kimi.com/coding/v1"
+oauth = { storage = "file", key = "oauth/kimi-code", oauth_host = "${oauthHost}" }
+`);
+    const credentialsDir = path.join(kimiHome, "credentials");
+    mkdirSync(credentialsDir, { recursive: true });
+    writeFileSync(path.join(credentialsDir, "kimi-code.json"), JSON.stringify({
+      access_token: "expired-token",
+      expires_at: 1,
+      expires_in: 3600,
+      refresh_token: "kimi-refresh-token"
+    }));
+
+    const error = await resolveKimiAuth({ key: "oauth/kimi-code", oauthHost }).then(() => undefined, (caught) => caught);
+
+    assert.deepEqual(hits, []);
+    assert.match(error?.message ?? "", /redirect, which is not followed/);
+    assert.ok(error.message.includes(oauthHost), error.message);
   });
 });
 

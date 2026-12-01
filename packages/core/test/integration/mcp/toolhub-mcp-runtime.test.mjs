@@ -813,6 +813,128 @@ test("an SSE backend that closes before its endpoint event fails at once", async
   assert.ok(Date.now() - startedAt < 5000, `took ${Date.now() - startedAt} ms`);
 });
 
+test("built ToolHub MCP runtime refuses an SSE backend whose endpoint event names another origin", async (t) => {
+  const elsewhere = [];
+  const other = createServer((request, response) => {
+    elsewhere.push({ headers: request.headers, method: request.method, url: request.url });
+    response.writeHead(202);
+    response.end();
+  });
+  const streams = [];
+  const backend = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.write(`event: endpoint\ndata: http://127.0.0.1:${other.address().port}/messages\n\n`);
+    streams.push(response);
+  });
+  try {
+    await listen(other);
+    await listen(backend);
+  } catch (error) {
+    other.close();
+    backend.close();
+    t.skip(`Local HTTP listen is unavailable: ${error.message}`);
+    return;
+  }
+  t.after(() => {
+    for (const stream of streams) stream.end();
+    backend.closeAllConnections();
+    backend.close();
+    other.close();
+  });
+  const resolved = await resolveWithBackends(t, [
+    { headers: { authorization: "Bearer mcp-secret" }, name: "sse-mcp", startupTimeoutMs: 30_000, transport: "sse", url: `http://127.0.0.1:${backend.address().port}/sse` }
+  ]);
+  if (!resolved) {
+    return;
+  }
+  assert.match(resolved.response.error?.message ?? "", /sse-mcp: .*origin/);
+  assert.deepEqual(elsewhere, []);
+});
+
+test("built ToolHub MCP runtime refuses a streamable HTTP backend's redirect to another origin", async (t) => {
+  const backend = await redirectingBackend(t, (request, response, canary) => {
+    response.writeHead(307, { location: `${canary}${request.url}` });
+    response.end();
+  });
+  if (!backend) {
+    return;
+  }
+  const resolved = await resolveWithBackends(t, [
+    { headers: { "x-api-key": "mcp-secret" }, name: "http-mcp", startupTimeoutMs: 30_000, transport: "streamable-http", url: `${backend.url}/mcp` }
+  ]);
+  if (!resolved) {
+    return;
+  }
+  assert.match(resolved.response.error?.message ?? "", /not followed/);
+  assert.deepEqual(backend.canaryHits, []);
+});
+
+test("built ToolHub MCP runtime refuses an SSE backend's stream redirect to another origin", async (t) => {
+  const backend = await redirectingBackend(t, (request, response, canary) => {
+    response.writeHead(307, { location: `${canary}${request.url}` });
+    response.end();
+  });
+  if (!backend) {
+    return;
+  }
+  const resolved = await resolveWithBackends(t, [
+    { headers: { "x-api-key": "mcp-secret" }, name: "sse-mcp", startupTimeoutMs: 30_000, transport: "sse", url: `${backend.url}/sse` }
+  ]);
+  if (!resolved) {
+    return;
+  }
+  assert.match(resolved.response.error?.message ?? "", /not followed/);
+  assert.deepEqual(backend.canaryHits, []);
+});
+
+test("built ToolHub MCP runtime refuses an SSE backend's message redirect to another origin", async (t) => {
+  const backend = await redirectingBackend(t, (request, response, canary) => {
+    if (request.method === "GET") {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write("event: endpoint\ndata: /messages\n\n");
+      return;
+    }
+    response.writeHead(307, { location: `${canary}${request.url}` });
+    response.end();
+  });
+  if (!backend) {
+    return;
+  }
+  const resolved = await resolveWithBackends(t, [
+    { headers: { "x-api-key": "mcp-secret" }, name: "sse-mcp", startupTimeoutMs: 30_000, transport: "sse", url: `${backend.url}/sse` }
+  ]);
+  if (!resolved) {
+    return;
+  }
+  assert.match(resolved.response.error?.message ?? "", /not followed/);
+  assert.deepEqual(backend.canaryHits, []);
+});
+
+async function redirectingBackend(t, handler) {
+  const canaryHits = [];
+  const canary = createServer((request, response) => {
+    canaryHits.push(request.url);
+    response.writeHead(200);
+    response.end();
+  });
+  const backend = createServer((request, response) => handler(request, response, `http://127.0.0.1:${canary.address().port}`));
+  try {
+    await listen(canary);
+    await listen(backend);
+  } catch (error) {
+    canary.close();
+    backend.close();
+    t.skip(`Local HTTP listen is unavailable: ${error.message}`);
+    return undefined;
+  }
+  t.after(() => {
+    backend.closeAllConnections();
+    backend.close();
+    canary.close();
+  });
+  return { canaryHits, url: `http://127.0.0.1:${backend.address().port}` };
+}
+
 // Spawns the built runtime against one SSE backend and resolves the echo tool, ready for tool_hub.invoke calls.
 async function startSseRuntime(t, runtime, { server: backend }) {
   const resolver = createFixedResolverServer(["mcp.sse_mcp.echo"]);

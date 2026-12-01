@@ -524,6 +524,91 @@ test("Fusion vision MCP forwards a local PNG file with a supported label", async
   assert.equal(provider.lastBody?.messages?.[0]?.content?.[1]?.image_url?.url, `data:image/png;base64,${pngA}`);
 });
 
+test("the built Fusion web search does not carry its key across a redirect to another address", async (t) => {
+  const canary = await serveRedirect(t);
+  if (!canary) {
+    return;
+  }
+  const child = spawnVision(t, canary.port, {
+    FUSION_BUILTIN_TOOL_KIND: "web_search",
+    FUSION_TOOL_NAME: "web_search",
+    SEARCH_PROVIDER: "serply",
+    SERPLY_API_KEY: "k",
+    SERPLY_SEARCH_ENDPOINT: `${canary.stub}/v1/search`
+  });
+
+  const response = await sendJsonRpc(child, {
+    id: 1,
+    jsonrpc: "2.0",
+    method: "tools/call",
+    params: { arguments: { prompt: "q" }, name: "web_search" }
+  });
+
+  assert.deepEqual(canary.hits, []);
+  assert.equal(response.result?.isError, true);
+  assert.match(response.result?.content?.[0]?.text, /not followed/);
+});
+
+test("the Fusion usage event does not follow a redirect", async (t) => {
+  const provider = await serveVision(t);
+  const canary = await serveRedirect(t);
+  if (!provider || !canary) {
+    return;
+  }
+  const child = spawnVision(t, provider.port, {
+    LLMR_FUSION_USAGE_SYNC_ENDPOINT: `${canary.stub}/usage`,
+    LLMR_FUSION_USAGE_SYNC_HEADER: "x-llmr-billing-usage-token",
+    LLMR_FUSION_USAGE_SYNC_TOKEN: "usage-token"
+  });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+
+  const response = await sendJsonRpc(child, {
+    id: 1,
+    jsonrpc: "2.0",
+    method: "tools/call",
+    params: { arguments: { imageBase64: pngA, prompt: "Read it." }, name: "vision_understand" }
+  });
+
+  assert.equal(response.result?.isError, undefined);
+  await waitFor(() => stderr.includes("Failed to publish lightweight usage event"));
+  assert.deepEqual(canary.hits, []);
+  assert.equal(canary.stubHits, 1);
+  assert.match(stderr, /redirect, which is not followed/);
+});
+
+async function serveRedirect(t) {
+  const hits = [];
+  let stubHits = 0;
+  const canary = http.createServer((request, response) => {
+    hits.push({ headers: request.headers, url: request.url });
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ applied: true, ok: true, results: [] }));
+  });
+  const stub = http.createServer((request, response) => {
+    stubHits += 1;
+    response.writeHead(307, { location: `http://127.0.0.1:${canary.address().port}${request.url}` });
+    response.end();
+  });
+  try {
+    await listen(canary);
+    await listen(stub);
+  } catch (error) {
+    if (isLocalListenUnavailable(error)) {
+      t.skip(`Local HTTP listen is unavailable: ${formatError(error)}`);
+      return undefined;
+    }
+    throw error;
+  }
+  t.after(() => {
+    canary.close();
+    stub.close();
+  });
+  return { hits, port: canary.address().port, stub: `http://127.0.0.1:${stub.address().port}`, get stubHits() { return stubHits; } };
+}
+
 async function serveVision(t, respond) {
   let requests = 0;
   let lastBody;

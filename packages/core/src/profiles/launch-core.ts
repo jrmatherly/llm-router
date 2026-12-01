@@ -89,8 +89,10 @@ export function profileOpenCommand(
   command = "llmr",
   profileRef = profile.name?.trim() || profile.id
 ): string {
-  const quote = process.platform === "win32" ? windowsCommandQuote : shellQuote;
-  const parts = [quote(command), quote(profileRef)];
+  const windows = process.platform === "win32";
+  const quote = windows ? windowsCommandQuote : shellQuote;
+  const ref = windows && /["“”„%!^`$]|\\$/.test(profileRef) ? profile.id : profileRef;
+  const parts = [quote(command), quote(ref)];
   if (surface === "app") {
     parts.push(surface);
   }
@@ -403,7 +405,7 @@ function windowsCommandQuote(value: string): string {
   const normalized = value.replace(/\r?\n/g, " ");
   return /^[A-Za-z0-9_.:/\\-]+$/.test(normalized)
     ? normalized
-    : `"${normalized.replace(/"/g, '\\"')}"`;
+    : `"${normalized}"`;
 }
 
 function isWindowsCommandScript(command: string): boolean {

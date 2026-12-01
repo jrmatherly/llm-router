@@ -199,11 +199,11 @@ export class GatewayMediaExecutor {
   }
 }
 
-async function fetchMediaArtifact(value: string, providerBaseUrl: string, signal: AbortSignal): Promise<Response> {
+export async function fetchMediaArtifact(value: string, providerBaseUrl: string, signal: AbortSignal, headers?: Record<string, string>): Promise<Response> {
   let current = parseArtifactUrl(value);
   for (let redirectCount = 0; redirectCount <= maxArtifactRedirects; redirectCount += 1) {
     await assertArtifactUrlAllowed(current, providerBaseUrl);
-    const response = await fetchWithSystemProxy(current, { redirect: "manual", signal });
+    const response = await fetchWithSystemProxy(current, { headers, redirect: "manual", signal });
     if (!isRedirectStatus(response.status)) return response;
     const location = response.headers.get("location");
     await response.body?.cancel();

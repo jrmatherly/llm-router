@@ -41,7 +41,8 @@ export function localLoginKind(plugin: unknown): LocalLoginKind | undefined {
   }
   const suffix = localAgentPluginKeySuffix(key);
   if (suffix === "opencode-public-freetier") {
-    return undefined;
+    const rest = key.replace(suffix, "");
+    return localAgentPluginKeySuffix(rest) || Object.keys(kindsBySuffix).some((other) => other !== "opencode" && rest.includes(other)) ? "unknown" : undefined;
   }
   return suffix ? kindsBySuffix[suffix.startsWith("opencode") ? "opencode" : suffix] : "unknown";
 }

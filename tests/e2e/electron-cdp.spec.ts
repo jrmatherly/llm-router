@@ -345,6 +345,7 @@ async function startElectronOverCdp(): Promise<ElectronCdpRuntime> {
       env: {
         ...process.env,
         LLMR_INTERNAL_APP_DATA_DIR: path.join(testHome, "app-data"),
+        LLMR_INTERNAL_BACKGROUND_TEST: "1",
         LLMR_INTERNAL_HOME_DIR: testHome,
         LLMR_INTERNAL_USER_DATA_DIR: path.join(testHome, "user-data"),
         LLMR_MODEL_CATALOG_PATH: path.join(projectRoot, "packages", "core", "models.json"),

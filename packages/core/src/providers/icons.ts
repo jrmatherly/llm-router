@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PROVIDER_ICON_CACHE_DIR } from "@llmr/core/config/constants";
-import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import type { ProviderIconDetectionRequest, ProviderIconDetectionResult } from "@llmr/core/contracts/app";
+import { fetchMediaArtifact } from "@llmr/core/media/executors";
 import { compactProviderUrl, providerUrlWithDefaultScheme } from "@llmr/core/providers/url";
 
 const faviconServiceUrl = "https://t0.gstatic.com/faviconV2";
@@ -27,9 +27,10 @@ export async function detectProviderIcon(request: ProviderIconDetectionRequest):
     };
   }
 
-  const candidates = await providerIconCandidateUrls(siteUrls, request.sourceUrls);
+  const baseUrl = siteUrls[siteUrls.length - 1];
+  const candidates = await providerIconCandidateUrls(siteUrls, request.sourceUrls, baseUrl);
   for (const sourceUrl of candidates) {
-    const downloaded = await downloadProviderIconCandidate(sourceUrl, cacheKey);
+    const downloaded = await downloadProviderIconCandidate(sourceUrl, cacheKey, baseUrl);
     if (downloaded) {
       return {
         cachedFile: downloaded,
@@ -74,7 +75,7 @@ function providerIconSiteUrls(value: string): string[] {
   }
 }
 
-async function providerIconCandidateUrls(siteUrls: string[], sourceUrls: string[] | undefined): Promise<string[]> {
+async function providerIconCandidateUrls(siteUrls: string[], sourceUrls: string[] | undefined, baseUrl: string): Promise<string[]> {
   const explicitCandidates = providerIconSourceUrls(sourceUrls);
   const serviceCandidates = siteUrls.map((siteUrl) => {
     const params = new URLSearchParams({
@@ -91,7 +92,7 @@ async function providerIconCandidateUrls(siteUrls: string[], sourceUrls: string[
     new URL("/favicon.png", siteUrl).toString(),
     new URL("/apple-touch-icon.png", siteUrl).toString()
   ]);
-  const htmlCandidates = await discoverHtmlProviderIconUrls(siteUrls);
+  const htmlCandidates = await discoverHtmlProviderIconUrls(siteUrls, baseUrl);
 
   return uniqueStrings([...explicitCandidates, ...serviceCandidates, ...htmlCandidates, ...directCandidates]);
 }
@@ -113,11 +114,11 @@ function providerIconSourceUrls(sourceUrls: string[] | undefined): string[] {
     });
 }
 
-async function discoverHtmlProviderIconUrls(siteUrls: string[]): Promise<string[]> {
+async function discoverHtmlProviderIconUrls(siteUrls: string[], baseUrl: string): Promise<string[]> {
   const candidates: string[] = [];
   for (const siteUrl of siteUrls) {
     try {
-      const response = await fetchWithTimeout(siteUrl);
+      const response = await fetchWithTimeout(siteUrl, baseUrl);
       if (!response.ok) {
         continue;
       }
@@ -164,9 +165,9 @@ function readHtmlAttribute(tag: string, name: string): string | undefined {
   return match?.[1] ?? match?.[2] ?? match?.[3];
 }
 
-async function downloadProviderIconCandidate(sourceUrl: string, cacheKey: string): Promise<string | undefined> {
+async function downloadProviderIconCandidate(sourceUrl: string, cacheKey: string, baseUrl: string): Promise<string | undefined> {
   try {
-    const response = await fetchWithTimeout(sourceUrl);
+    const response = await fetchWithTimeout(sourceUrl, baseUrl);
     if (!response.ok) {
       return undefined;
     }
@@ -196,16 +197,13 @@ async function downloadProviderIconCandidate(sourceUrl: string, cacheKey: string
   }
 }
 
-async function fetchWithTimeout(url: string): Promise<Response> {
+async function fetchWithTimeout(url: string, baseUrl: string): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), providerIconFetchTimeoutMs);
   try {
-    return await fetchWithSystemProxy(url, {
-      headers: {
-        "User-Agent": providerIconUserAgent,
-        Accept: "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.9,text/html;q=0.6,*/*;q=0.1"
-      },
-      signal: controller.signal
+    return await fetchMediaArtifact(url.split("#")[0], baseUrl, controller.signal, {
+      "User-Agent": providerIconUserAgent,
+      Accept: "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.9,text/html;q=0.6,*/*;q=0.1"
     });
   } finally {
     clearTimeout(timeout);

@@ -69,6 +69,72 @@ test("a 502 body keeps the message but drops credentials and the home directory"
   });
 });
 
+test("a 502 body drops a Google key, a JWT, a Slack token, a cookie, a JSON key and an account id", async () => {
+  const secrets = [
+    "AIzaSyD-0123456789abcdefghijklmnopqrstu",
+    "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhY2N0LTEifQ.c2lnbmF0dXJlLXZhbHVl",
+    "xoxb-123456789012-abcdefghijkl",
+    "session=s3cr3t-cookie-value",
+    "json-key-value-123",
+    "acct-0123-secret"
+  ];
+  const message = `upstream said key ${secrets[0]} jwt ${secrets[1]} slack ${secrets[2]} cookie: ${secrets[3]}\n{"key":"${secrets[4]}"} chatgpt-account-id: ${secrets[5]}`;
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    const text = JSON.parse((await post(port, 0)).body).error.message;
+    for (const secret of secrets) assert.ok(!text.includes(secret), `${secret} in ${text}`);
+    assert.match(text, /^upstream said key /);
+  });
+});
+
+test("a 502 body drops a cookie given as a JSON pair and an upper-case key", async () => {
+  const message = '{"cookie":"session=abc","Set-Cookie":"x=y"} SK-ABCDEFGHIJKLMNOP';
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    const text = JSON.parse((await post(port, 0)).body).error.message;
+    for (const secret of ["session=abc", "x=y", "SK-ABCDEFGHIJKLMNOP"]) assert.ok(!text.includes(secret), `${secret} in ${text}`);
+  });
+});
+
+test("a 502 body keeps the rest of a one-line JSON error that mentions a cookie", async () => {
+  const message = '{"error":{"message":"missing cookie: please sign in","code":401,"request_id":"req_1"}}';
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    const body = JSON.parse(JSON.parse((await post(port, 0)).body).error.message);
+    assert.equal(body.error.code, 401);
+    assert.equal(body.error.request_id, "req_1");
+  });
+});
+
+test("a 502 body drops a cookie line whose first value is quoted", async () => {
+  const message = 'upstream sent cookie: theme="dark"; session=s3cr3t-after-quote\nnext line';
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    const text = JSON.parse((await post(port, 0)).body).error.message;
+    assert.ok(!text.includes("s3cr3t-after-quote"), text);
+    assert.match(text, /next line$/);
+  });
+});
+
+test("a 502 body drops a cookie value around a stray or escaped quote", async () => {
+  const messages = [
+    'cookie: sid="SECRET6" x=SECRET7',
+    'cookie: sid=SECRET4"; b=SECRET5',
+    '{"message":"invalid cookie: \\"sid=SECRET21\\" rejected","code":401}',
+    'headers: {cookie: "sid=SECRET19", x: 1}',
+    'cookie: sid="SECRET16'
+  ];
+  for (const message of messages) {
+    await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+      const text = JSON.parse((await post(port, 0)).body).error.message;
+      assert.doesNotMatch(text, /SECRET/, text);
+    });
+  }
+});
+
+test("a 502 body keeps ordinary words that sit near those shapes", async () => {
+  const message = 'model "key-value-store" not found; the key field is required; {"model":"m","stream":true}';
+  await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+    assert.equal(JSON.parse((await post(port, 0)).body).error.message, message);
+  });
+});
+
 test("a 502 body keeps a long message whole", async () => {
   const message = `Upstream rejected the request: ${"field detail ".repeat(40)}last field is invalid`;
   await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {

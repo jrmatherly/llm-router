@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { mergeChildEnv, withoutLlmrSecretEnv } from "@llmr/core/mcp/child-env";
 import { commandLaunch, spawnCommandLaunch } from "@llmr/core/platform/command-path";
+import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import type {
   GatewayMcpRemoteServerConfig,
@@ -210,11 +211,13 @@ async function listLegacySseMcpServerTools(
     endpointResolve = resolve;
     endpointReject = reject;
   });
+  // The finally block rejects it, and nothing awaits it when the GET fails first.
+  endpointPromise.catch(() => undefined);
   let streamBuffer = "";
   let nextId = 1;
 
   try {
-    const response = await fetchWithSystemProxy(server.url, {
+    const response = await fetchSameOriginOnly(fetchWithSystemProxy, server.url, {
       headers: mcpHttpHeaders(server, "", false),
       method: "GET",
       signal: controller.signal
@@ -239,6 +242,9 @@ async function listLegacySseMcpServerTools(
 
     const endpoint = await endpointPromise;
     const messageUrl = new URL(endpoint, server.url).toString();
+    if (new URL(messageUrl).origin !== new URL(server.url).origin) {
+      throw new Error(`SSE MCP endpoint origin ${new URL(messageUrl).origin} does not match the server's origin.`);
+    }
 
     await request(messageUrl, "initialize", {
       capabilities: {},
@@ -320,7 +326,7 @@ async function postJsonRpc(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), mcpTimeoutMs(server));
   try {
-    const response = await fetchWithSystemProxy(url, {
+    const response = await fetchSameOriginOnly(fetchWithSystemProxy, url, {
       body: JSON.stringify(message),
       headers: mcpHttpHeaders(server, sessionId, true),
       method: "POST",

@@ -20,6 +20,7 @@ import { ClaudeAppsGatewayAuthError, claudeAppsGatewaySessionExpired, readClaude
 import { isLocalClaudeCodeOauthProviderPlugin } from "@llmr/core/providers/oauth-plugin";
 import { findProviderPresetByBaseUrl, providerApiKeySafetyIssue } from "@llmr/core/providers/presets/index";
 import { getProviderCatalogModels } from "@llmr/core/providers/model-catalog";
+import { fetchSameOriginOnly, RedirectNotFollowedError } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import {
   compactProviderUrl,
@@ -45,6 +46,7 @@ type FetchJsonResult = {
   detectedProvider?: DetectedProviderKind;
   headers?: Record<string, string>;
   payload?: unknown;
+  redirectRefused?: boolean;
   status?: number;
   text: string;
 };
@@ -53,6 +55,7 @@ type ModelProbeResult = {
   baseUrl?: string;
   modelDisplayNames?: Record<string, string>;
   models: string[];
+  redirectRefusal?: string;
   source?: ModelSource;
 };
 
@@ -60,6 +63,7 @@ type ModelFetchResult = {
   baseUrl?: string;
   modelDisplayNames?: Record<string, string>;
   models: string[];
+  redirectRefusal?: string;
 };
 
 type ProtocolEndpoint = {
@@ -145,8 +149,8 @@ export async function probeGatewayProviderCandidates(
   request: GatewayProviderProbeCandidatesRequest
 ): Promise<GatewayProviderProbeCandidateResult | undefined> {
   const { error, result } = await probeCandidates(request);
-  // A refused login is the answer the dialog shows, where another failure only means no models were found.
-  if (!result && error instanceof LocalLoginRefusalError) {
+  // A refused login or redirect is the answer the dialog shows, where another failure only means no models were found.
+  if (!result && (error instanceof LocalLoginRefusalError || error instanceof RedirectNotFollowedError)) {
     throw error;
   }
   return result;
@@ -375,6 +379,12 @@ async function resolveGatewayProviderProbe(request: GatewayProviderProbeRequest)
     ? resolvedModelProbe.models
     : typedModels;
   const protocolResults = await probeProtocols(parsed, request.apiKey, models, protocols, mode, request.providerPlugins ?? []);
+  if (modelProbe.redirectRefusal) {
+    if (!protocolResults.some((item) => item.supported)) {
+      throw new RedirectNotFollowedError(modelProbe.redirectRefusal);
+    }
+    console.warn(`[providers] ${modelProbe.redirectRefusal}`);
+  }
   const detectedProtocol = detectProtocol(parsed, protocolResults, resolvedModelProbe.source, protocols);
   const normalizedBaseUrl = detectedProtocol
     ? resolveProbeBaseUrl(parsed, detectedProtocol, protocolResults, resolvedModelProbe)
@@ -587,6 +597,7 @@ async function probeModels(
   allowedProtocols: GatewayProviderCapabilityProtocol[] = [],
   providerPlugins: unknown[] = []
 ): Promise<ModelProbeResult> {
+  let redirectRefusal: string | undefined;
   for (const source of orderedModelSources(parsed, allowedProtocols)) {
     const result = await fetchModelsForSource(parsed, source, apiKey, providerPlugins);
     if (result.models.length > 0) {
@@ -597,10 +608,12 @@ async function probeModels(
         source
       };
     }
+    redirectRefusal ??= result.redirectRefusal;
   }
 
   return {
-    models: []
+    models: [],
+    redirectRefusal
   };
 }
 
@@ -610,6 +623,7 @@ async function fetchModelsForSource(
   apiKey: string | undefined,
   providerPlugins: unknown[] = []
 ): Promise<ModelFetchResult> {
+  let redirectRefusal: string | undefined;
   if (source === "openai") {
     for (const baseUrl of parsed.openaiBaseUrlCandidates) {
       const request = await providerProbeAuthRequest(
@@ -632,10 +646,12 @@ async function fetchModelsForSource(
           ...modelList
         };
       }
+      if (result.redirectRefused) redirectRefusal ??= result.text;
     }
 
     return {
-      models: []
+      models: [],
+      redirectRefusal
     };
   }
 
@@ -661,10 +677,12 @@ async function fetchModelsForSource(
           ...modelList
         };
       }
+      if (result.redirectRefused) redirectRefusal ??= result.text;
     }
 
     return {
-      models: []
+      models: [],
+      redirectRefusal
     };
   }
 
@@ -683,7 +701,8 @@ async function fetchModelsForSource(
   const result = await requestJson(request.url, request.init);
   return {
     baseUrl: parsed.geminiBaseUrl,
-    ...parseModelList(result.payload, "gemini")
+    ...parseModelList(result.payload, "gemini"),
+    redirectRefusal: result.redirectRefused ? result.text : undefined
   };
 }
 
@@ -1218,12 +1237,18 @@ function jsonPathParent(target: Record<string, unknown>, parts: string[]): Recor
   return isRecord(current) ? current : undefined;
 }
 
+const prototypeKeys = ["__proto__", "constructor", "prototype"];
+
 function jsonPathParts(path: string): string[] {
-  return path.split(".").map((part) => part.trim()).filter(Boolean);
+  const parts = path.split(".").map((part) => part.trim()).filter(Boolean);
+  return parts.some((part) => prototypeKeys.includes(part)) ? [] : parts;
 }
 
 function mergeJsonObject(target: Record<string, unknown>, source: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(source)) {
+    if (prototypeKeys.includes(key)) {
+      continue;
+    }
     if (isRecord(value) && isRecord(target[key])) {
       mergeJsonObject(target[key], value);
     } else {
@@ -1339,10 +1364,9 @@ async function requestJson(url: string, init: RequestInit): Promise<FetchJsonRes
   const timer = setTimeout(() => controller.abort(), probeTimeoutMs);
 
   try {
-    const response = await fetchWithSystemProxy(url, {
-      ...init,
-      signal: controller.signal
-    });
+    const response = init.redirect === "manual"
+      ? await fetchWithSystemProxy(url, { ...init, signal: controller.signal })
+      : await fetchSameOriginOnly(fetchWithSystemProxy, url, { ...init, signal: controller.signal });
     if (init.redirect === "manual" && response.status >= 300 && response.status < 400) {
       await response.body?.cancel();
       return { text: localLoginRedirectRefusal(response.status) };
@@ -1358,6 +1382,7 @@ async function requestJson(url: string, init: RequestInit): Promise<FetchJsonRes
     };
   } catch (error) {
     return {
+      redirectRefused: error instanceof RedirectNotFollowedError,
       text: formatError(error)
     };
   } finally {
@@ -1759,7 +1784,7 @@ function protocolHints(value: string): GatewayProviderCapabilityProtocol[] {
   if (normalized.includes("responses")) {
     hints.push("openai_responses");
   }
-  if (normalized.includes("api.openai.com") || normalized.includes("openai")) {
+  if (normalized.includes("openai")) {
     hints.push("openai_responses");
   }
   if (normalized.includes("anthropic") || normalized.includes("/messages")) {

@@ -300,6 +300,18 @@ test("profile config paths honor LLMR, custom, and global scopes", () => {
   );
 });
 
+test("on Windows a profile name the shell would read differently is given by id in the copied command", (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+
+  for (const name of ['x" & calc & "', "my dir\\", "100%", "$env:USERNAME", "x”y", "x“y", "x„", "a!b", "a^b", "a`b"]) {
+    assert.equal(profileOpenCommand(claudeProfile, "cli", "llmr", name), "llmr claude-main", name);
+  }
+  assert.equal(profileOpenCommand(claudeProfile, "cli", "llmr", "Claude & Main"), 'llmr "Claude & Main"');
+  assert.equal(profileOpenCommand(claudeProfile, "cli", "C:\\Users\\a b\\llmr.cmd", "Claude Main"), '"C:\\Users\\a b\\llmr.cmd" "Claude Main"');
+});
+
 test("profileOpenCommand quotes profile references for shell usage", () => {
   const cliCommand = profileOpenCommand(claudeProfile, "cli", "llmr", "Claude Main");
   const appCommand = profileOpenCommand(codexProfile, "app", "llmr", "Codex Main");

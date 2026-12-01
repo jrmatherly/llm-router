@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -358,6 +359,27 @@ test("Grok local provider surfaces refresh 401 when no peer rotation is on disk"
   });
 });
 
+test("a Grok token refresh does not follow a redirect", async (t) => {
+  await withGrokHome(async (grokHome) => {
+    writeGrokAuth(grokHome, {
+      key: "expired-token",
+      refresh_token: "grok-refresh-token",
+      expires_at: "2000-01-01T00:00:00Z",
+      oidc_client_id: "grok-client-id",
+      oidc_issuer: "https://auth.x.ai"
+    });
+    writeGrokModels(grokHome);
+    const canary = await redirectStubs(t);
+    process.env.GROK_OIDC_TOKEN_ENDPOINT = `${canary.stubOrigin}/grok/oauth/token`;
+
+    const error = await resolveGrokAuth().then(() => undefined, (caught) => caught);
+
+    assert.deepEqual(canary.hits, []);
+    assert.match(error?.message ?? "", /redirect, which is not followed/);
+    assert.ok(error.message.includes(canary.stubOrigin), error.message);
+  });
+});
+
 test("Grok local provider does not adopt a different account record on refresh 401", async (t) => {
   await withGrokHome(async (grokHome) => {
     writeGrokAuth(grokHome, {
@@ -594,6 +616,25 @@ async function withGrokHome(run) {
     restoreEnv("GROK_OIDC_TOKEN_ENDPOINT", previousGrokTokenEndpoint);
     rmSync(grokHome, { force: true, recursive: true });
   }
+}
+
+async function redirectStubs(t) {
+  const hits = [];
+  const elsewhere = http.createServer((request, response) => {
+    hits.push(request.url);
+    response.end("{}");
+  });
+  await new Promise((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
+  const stub = http.createServer((_request, response) => {
+    response.writeHead(307, { location: `http://127.0.0.1:${elsewhere.address().port}/oauth/token` });
+    response.end();
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    elsewhere.close();
+    stub.close();
+  });
+  return { hits, stubOrigin: `http://127.0.0.1:${stub.address().port}` };
 }
 
 function restoreEnv(name, value) {

@@ -160,6 +160,34 @@ test("the rotated login is saved to auth.json", async (t) => {
   }
 });
 
+test("a token refresh does not follow a redirect", async (t) => {
+  const codex = await codexFixture(t);
+  codex.seed();
+  const canary = [];
+  const elsewhere = http.createServer((request, response) => {
+    canary.push(request.url);
+    response.end("{}");
+  });
+  await new Promise((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
+  const stub = http.createServer((_request, response) => {
+    response.writeHead(307, { location: `http://127.0.0.1:${elsewhere.address().port}/oauth/token` });
+    response.end();
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    elsewhere.close();
+    stub.close();
+  });
+  process.env.CODEX_REFRESH_TOKEN_URL_OVERRIDE = `http://127.0.0.1:${stub.address().port}/oauth/token`;
+
+  const outcome = await resolveCodexAuth().then((auth) => ({ auth }), (error) => ({ error }));
+
+  assert.deepEqual(canary, []);
+  assert.ok(outcome.error, JSON.stringify(outcome));
+  assert.match(outcome.error.message, /redirect, which is not followed/);
+  assert.ok(outcome.error.message.includes(`http://127.0.0.1:${stub.address().port}`), outcome.error.message);
+});
+
 test("concurrent callers share one refresh", async (t) => {
   const codex = await codexFixture(t, { lifetimeSeconds: 30 });
   codex.seed();

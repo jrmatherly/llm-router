@@ -17,6 +17,7 @@ import type {
 import { CONFIGDIR } from "@llmr/core/config/constants";
 import { writeFileAtomic } from "@llmr/core/profiles/backup-files";
 import { normalizeProviderBaseUrl } from "@llmr/core/providers/url";
+import { fetchWithoutRedirect } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import { resolveRuntimeAppPath } from "@llmr/core/runtime/app-paths";
 import {
@@ -589,7 +590,7 @@ async function requestCodexTokenRefresh(record: Record<string, unknown>, refresh
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), codexRefreshTimeoutMs);
   try {
-    const response = await fetchWithSystemProxy(tokenEndpoint, {
+    const response = await fetchWithoutRedirect(fetchWithSystemProxy, tokenEndpoint, {
       body: JSON.stringify({
         client_id: readString(provenance.client_id) || codexOauthClientId,
         grant_type: "refresh_token",

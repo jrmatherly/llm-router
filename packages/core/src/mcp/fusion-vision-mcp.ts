@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
+import { fetchSameOriginOnly, fetchWithoutRedirect, RedirectNotFollowedError } from "@llmr/core/proxy/redirect-guard";
 
 type JsonPrimitive = boolean | null | number | string;
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -401,7 +402,7 @@ async function publishVisionUsage(
   let lastError: unknown;
   for (let attempt = 1; attempt <= fusionUsageSyncMaxAttempts; attempt += 1) {
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetchWithoutRedirect(fetch, endpoint, {
         body: JSON.stringify(event),
         headers: {
           [header]: token,
@@ -455,7 +456,7 @@ class FusionUsageSyncRejectedError extends Error {
 }
 
 function usageSyncErrorIsRetryable(error: unknown): boolean {
-  return !(error instanceof FusionUsageSyncRejectedError) &&
+  return !(error instanceof FusionUsageSyncRejectedError) && !(error instanceof RedirectNotFollowedError) &&
     (!(error instanceof FusionUsageSyncHttpError) || error.retryable);
 }
 
@@ -1141,7 +1142,7 @@ function requireEnv(name: string, label: string): string {
 }
 
 async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
-  const response = await fetch(url, init);
+  const response = await fetchSameOriginOnly(fetch, url, init);
   const rawText = await response.text();
   const payload = rawText ? parseJson(rawText) : {};
   if (!response.ok) {

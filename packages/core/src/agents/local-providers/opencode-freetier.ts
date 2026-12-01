@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import {
   isRecord,
   localAgentPluginKeySuffix,
@@ -216,10 +216,9 @@ function chatCompletionsPlaceholderTool(name: string): Record<string, unknown> {
 }
 
 function randomOpenCodeIdPart(): string {
-  const bytes = randomBytes(OPENCODE_ID_RANDOM_LENGTH);
   let result = "";
   for (let index = 0; index < OPENCODE_ID_RANDOM_LENGTH; index += 1) {
-    result += OPENCODE_ID_BASE62[bytes[index] % OPENCODE_ID_BASE62.length];
+    result += OPENCODE_ID_BASE62[randomInt(OPENCODE_ID_BASE62.length)];
   }
   return result;
 }

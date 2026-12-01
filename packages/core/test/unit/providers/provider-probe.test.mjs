@@ -1367,3 +1367,112 @@ test("Check and Refresh models do not follow a redirect from a local login's own
     assert.match(JSON.stringify(check), /The login's address answered with a redirect \(HTTP 307\)/, login.name);
   }
 });
+
+test("a provider check does not carry the key across a redirect to another address", async (t) => {
+  const canaryHits = [];
+  const canary = http.createServer((request, response) => {
+    canaryHits.push({ headers: request.headers, url: request.url });
+    response.end("{}");
+  });
+  await new Promise((resolve) => canary.listen(0, "127.0.0.1", resolve));
+  const stub = http.createServer((request, response) => {
+    response.writeHead(307, { location: `http://127.0.0.1:${canary.address().port}${request.url}` });
+    response.end();
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    canary.close();
+    stub.close();
+  });
+
+  const result = await probeGatewayProvider({
+    apiKey: "k",
+    baseUrl: `http://127.0.0.1:${stub.address().port}`,
+    forceRefresh: true,
+    mode: "connectivity",
+    models: ["m"],
+    protocols: ["anthropic_messages"]
+  });
+
+  assert.deepEqual(canaryHits, []);
+  assert.match(JSON.stringify(result.protocols), /redirect to http:\/\/127\.0\.0\.1:\d+ not followed/);
+});
+
+test("a model refresh whose models address answers with a redirect reports it", async (t) => {
+  const canaryHits = [];
+  const canary = http.createServer((request, response) => {
+    canaryHits.push(request.url);
+    response.end("{}");
+  });
+  await new Promise((resolve) => canary.listen(0, "127.0.0.1", resolve));
+  const stub = http.createServer((request, response) => {
+    if (request.url.endsWith("/models")) {
+      response.writeHead(301, { location: `http://127.0.0.1:${canary.address().port}${request.url}/` });
+      response.end();
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    canary.close();
+    stub.close();
+  });
+  const baseUrl = `http://127.0.0.1:${stub.address().port}`;
+  const request = { apiKey: "k", forceRefresh: true, mode: "models", protocols: ["anthropic_messages"] };
+
+  await assert.rejects(probeGatewayProvider({ ...request, baseUrl }), /not followed/);
+  await assert.rejects(
+    probeGatewayProviderCandidates({ ...request, candidates: [{ baseUrl, protocols: ["anthropic_messages"] }] }),
+    /not followed/
+  );
+  assert.deepEqual(canaryHits, []);
+});
+
+test("a model refresh keeps a working protocol when a guessed models address redirects", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const elsewhereHits = [];
+  const elsewhere = http.createServer((request, response) => {
+    elsewhereHits.push(request.url);
+    response.end("{}");
+  });
+  await new Promise((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => elsewhere.close(resolve)));
+  const stub = http.createServer((request, response) => {
+    if (request.url.startsWith("/v1beta/models")) {
+      response.writeHead(302, { location: `http://127.0.0.1:${elsewhere.address().port}/login` });
+      response.end();
+      return;
+    }
+    if (request.method === "POST" && request.url === "/v1/chat/completions") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({
+        choices: [{ finish_reason: "stop", index: 0, message: { content: "ok", role: "assistant" } }],
+        id: "x",
+        model: "m1",
+        object: "chat.completion"
+      }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => stub.close(resolve)));
+
+  const result = await probeGatewayProvider({
+    apiKey: "k",
+    baseUrl: `http://127.0.0.1:${stub.address().port}/v1`,
+    forceRefresh: true,
+    mode: "models",
+    models: ["m1"]
+  });
+
+  assert.equal(result.detectedProtocol, "openai_chat_completions");
+  assert.ok(result.protocols.some((item) => item.protocol === "openai_chat_completions" && item.supported));
+  assert.deepEqual(result.models, []);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /not followed/);
+  assert.deepEqual(elsewhereHits, []);
+});

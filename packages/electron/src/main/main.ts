@@ -1,11 +1,16 @@
-import { app, dialog } from "electron";
+import { app, BrowserWindow, dialog } from "electron";
 import { mkdirSync } from "node:fs";
 import { installSocketTypeOfServiceCompat } from "@llmr/core/platform/socket-compat";
 import { resolveRuntimeDataDir, setRuntimeAppPaths } from "@llmr/core/runtime/app-paths";
 import { copyMissingDirectoryContents, sameFilesystemPath } from "@llmr/core/storage/migration";
+import { backgroundTestModeEnabled } from "@llmr/electron/main/background-test-mode";
 import { startupErrorMessage } from "@llmr/electron/main/startup-error";
 
 installSocketTypeOfServiceCompat();
+
+if (backgroundTestModeEnabled(app.isPackaged, process.env)) {
+  startInBackground();
+}
 
 const appDataPath = readConfiguredRuntimePath("LLMR_INTERNAL_APP_DATA_DIR") ?? app.getPath("appData");
 const homePath = readConfiguredRuntimePath("LLMR_INTERNAL_HOME_DIR") ?? app.getPath("home");
@@ -52,6 +57,14 @@ function reportFatalStartupError(error: unknown): void {
   }
 
   app.exit(1);
+}
+
+function startInBackground(): void {
+  console.warn("[llmr] LLMR_INTERNAL_BACKGROUND_TEST is set, so the app started in background test mode and no window will show.");
+  app.dock?.hide();
+  for (const method of ["focus", "moveTop", "show", "showInactive"] as const) {
+    BrowserWindow.prototype[method] = () => undefined;
+  }
 }
 
 function readConfiguredRuntimePath(key: string): string | undefined {
