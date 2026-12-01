@@ -1,4 +1,4 @@
-const followedStatuses = new Set([307, 308]);
+const methodKeepingStatuses = new Set([307, 308]);
 
 export class RedirectNotFollowedError extends Error {}
 
@@ -11,6 +11,8 @@ export async function fetchWithoutRedirect(fetchImpl: typeof fetch, url: string,
 
 export async function fetchSameOriginOnly(fetchImpl: typeof fetch, url: string, init: RequestInit = {}): Promise<Response> {
   let current = url;
+  // Any redirect of a GET or HEAD keeps its method. A 301, 302 or 303 would turn another method into a GET.
+  const keepsMethod = /^(?:GET|HEAD)$/i.test(init.method ?? "GET");
   for (let hop = 0; ; hop += 1) {
     const response = await fetchImpl(current, { ...init, redirect: "manual" });
     const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
@@ -20,9 +22,9 @@ export async function fetchSameOriginOnly(fetchImpl: typeof fetch, url: string, 
     try {
       next = new URL(location, current);
     } catch {}
-    if (next && !/^https?:$/.test(next.protocol)) next = undefined;
+    if (next && (!/^https?:$/.test(next.protocol) || next.username || next.password)) next = undefined;
     const sameOrigin = next?.origin === new URL(current).origin;
-    if (next && sameOrigin && followedStatuses.has(response.status) && hop < 3) {
+    if (next && sameOrigin && (keepsMethod || methodKeepingStatuses.has(response.status)) && hop < 3) {
       current = next.toString();
       continue;
     }

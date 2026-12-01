@@ -1432,9 +1432,16 @@ test("a model refresh whose models address answers with a redirect reports it", 
 
 test("a model refresh keeps a working protocol when a guessed models address redirects", async (t) => {
   const warn = t.mock.method(console, "warn", () => {});
+  const elsewhereHits = [];
+  const elsewhere = http.createServer((request, response) => {
+    elsewhereHits.push(request.url);
+    response.end("{}");
+  });
+  await new Promise((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => elsewhere.close(resolve)));
   const stub = http.createServer((request, response) => {
     if (request.url.startsWith("/v1beta/models")) {
-      response.writeHead(302, { location: "/login" });
+      response.writeHead(302, { location: `http://127.0.0.1:${elsewhere.address().port}/login` });
       response.end();
       return;
     }
@@ -1467,4 +1474,5 @@ test("a model refresh keeps a working protocol when a guessed models address red
   assert.deepEqual(result.models, []);
   assert.equal(warn.mock.callCount(), 1);
   assert.match(String(warn.mock.calls[0].arguments[0]), /not followed/);
+  assert.deepEqual(elsewhereHits, []);
 });

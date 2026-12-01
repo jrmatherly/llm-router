@@ -61,7 +61,61 @@ test("a 307 or 308 to the same origin is followed with the method, headers and b
   }
 });
 
-test("a 301, 302 or 303 to the same origin is refused and the message names the path", async (t) => {
+test("a GET or HEAD follows any redirect status to the same origin, with its headers", async (t) => {
+  for (const method of ["GET", "HEAD"]) {
+    for (const status of [301, 302, 303, 307, 308]) {
+      const upstream = await serve(t, (request, response) => {
+        if (request.url === "/v1/models") {
+          response.writeHead(status, { location: "/v1/models/" });
+          response.end();
+          return;
+        }
+        response.writeHead(200);
+        response.end("second");
+      });
+      const response = await fetchSameOriginOnly(fetch, `${upstream.origin}/v1/models`, { headers: { "x-api-key": "secret" }, method });
+      assert.equal(response.status, 200);
+      assert.deepEqual(upstream.hits.map((hit) => [hit.method, hit.url, hit.headers["x-api-key"]]), [
+        [method, "/v1/models", "secret"],
+        [method, "/v1/models/", "secret"],
+      ]);
+    }
+  }
+});
+
+test("a GET's redirect to another origin, or to an address with credentials, is refused", async (t) => {
+  const canary = await serve(t, (_request, response) => response.end("ok"));
+  for (const status of [301, 302, 303, 307, 308]) {
+    const upstream = await serve(t, (_request, response) => {
+      response.writeHead(status, { location: `${canary.origin}/v1/models` });
+      response.end();
+    });
+    await assert.rejects(fetchSameOriginOnly(fetch, `${upstream.origin}/v1/models`, { headers: { "x-api-key": "secret" } }), {
+      message: `HTTP ${status} redirect to ${canary.origin} not followed. If that is the right address, set it as the URL.`,
+    });
+  }
+  assert.deepEqual(canary.hits, []);
+
+  const upstream = await serve(t, (request, response) => {
+    response.writeHead(301, { location: `http://user:pass@${request.headers.host}/v1/models/` });
+    response.end();
+  });
+  await assert.rejects(fetchSameOriginOnly(fetch, `${upstream.origin}/v1/models`, { headers: { "x-api-key": "secret" } }), {
+    message: "HTTP 301 redirect to another address not followed. If that is the right address, set it as the URL.",
+  });
+  assert.equal(upstream.hits.length, 1);
+});
+
+test("a GET's fourth same-origin hop is refused", async (t) => {
+  const upstream = await serve(t, (_request, response) => {
+    response.writeHead(301, { location: "/again" });
+    response.end();
+  });
+  await assert.rejects(fetchSameOriginOnly(fetch, `${upstream.origin}/start`), /HTTP 301 redirect to .*\/again not followed/);
+  assert.equal(upstream.hits.length, 4);
+});
+
+test("a POST's 301, 302 or 303 to the same origin is refused and the message names the path", async (t) => {
   for (const status of [301, 302, 303]) {
     const upstream = await serve(t, (_request, response) => {
       response.writeHead(status, { location: "/v1/other?x=1" });
