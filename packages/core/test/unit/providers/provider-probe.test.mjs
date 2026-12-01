@@ -1411,8 +1411,8 @@ test("a model refresh whose models address answers with a redirect reports it", 
       response.end();
       return;
     }
-    response.writeHead(400, { "content-type": "application/json" });
-    response.end(JSON.stringify({ error: { message: "model is required", type: "invalid_request_error" } }));
+    response.writeHead(404);
+    response.end();
   });
   await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -1428,4 +1428,43 @@ test("a model refresh whose models address answers with a redirect reports it", 
     /not followed/
   );
   assert.deepEqual(canaryHits, []);
+});
+
+test("a model refresh keeps a working protocol when a guessed models address redirects", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const stub = http.createServer((request, response) => {
+    if (request.url.startsWith("/v1beta/models")) {
+      response.writeHead(302, { location: "/login" });
+      response.end();
+      return;
+    }
+    if (request.method === "POST" && request.url === "/v1/chat/completions") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({
+        choices: [{ finish_reason: "stop", index: 0, message: { content: "ok", role: "assistant" } }],
+        id: "x",
+        model: "m1",
+        object: "chat.completion"
+      }));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => stub.close(resolve)));
+
+  const result = await probeGatewayProvider({
+    apiKey: "k",
+    baseUrl: `http://127.0.0.1:${stub.address().port}/v1`,
+    forceRefresh: true,
+    mode: "models",
+    models: ["m1"]
+  });
+
+  assert.equal(result.detectedProtocol, "openai_chat_completions");
+  assert.ok(result.protocols.some((item) => item.protocol === "openai_chat_completions" && item.supported));
+  assert.deepEqual(result.models, []);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /not followed/);
 });

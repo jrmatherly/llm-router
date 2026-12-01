@@ -112,6 +112,22 @@ test("a 502 body drops a cookie line whose first value is quoted", async () => {
   });
 });
 
+test("a 502 body drops a cookie value around a stray or escaped quote", async () => {
+  const messages = [
+    'cookie: sid="SECRET6" x=SECRET7',
+    'cookie: sid=SECRET4"; b=SECRET5',
+    '{"message":"invalid cookie: \\"sid=SECRET21\\" rejected","code":401}',
+    'headers: {cookie: "sid=SECRET19", x: 1}',
+    'cookie: sid="SECRET16'
+  ];
+  for (const message of messages) {
+    await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {
+      const text = JSON.parse((await post(port, 0)).body).error.message;
+      assert.doesNotMatch(text, /SECRET/, text);
+    });
+  }
+});
+
 test("a 502 body keeps ordinary words that sit near those shapes", async () => {
   const message = 'model "key-value-store" not found; the key field is required; {"model":"m","stream":true}';
   await withServer((_request, response) => sendGatewayError(response, new Error(message)), async (port) => {

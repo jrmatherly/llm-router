@@ -55,6 +55,7 @@ type ModelProbeResult = {
   baseUrl?: string;
   modelDisplayNames?: Record<string, string>;
   models: string[];
+  redirectRefusal?: string;
   source?: ModelSource;
 };
 
@@ -378,6 +379,12 @@ async function resolveGatewayProviderProbe(request: GatewayProviderProbeRequest)
     ? resolvedModelProbe.models
     : typedModels;
   const protocolResults = await probeProtocols(parsed, request.apiKey, models, protocols, mode, request.providerPlugins ?? []);
+  if (modelProbe.redirectRefusal) {
+    if (!protocolResults.some((item) => item.supported)) {
+      throw new RedirectNotFollowedError(modelProbe.redirectRefusal);
+    }
+    console.warn(`[providers] ${modelProbe.redirectRefusal}`);
+  }
   const detectedProtocol = detectProtocol(parsed, protocolResults, resolvedModelProbe.source, protocols);
   const normalizedBaseUrl = detectedProtocol
     ? resolveProbeBaseUrl(parsed, detectedProtocol, protocolResults, resolvedModelProbe)
@@ -604,11 +611,9 @@ async function probeModels(
     redirectRefusal ??= result.redirectRefusal;
   }
 
-  if (redirectRefusal) {
-    throw new RedirectNotFollowedError(redirectRefusal);
-  }
   return {
-    models: []
+    models: [],
+    redirectRefusal
   };
 }
 
