@@ -4,7 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { localLoginKind, localLoginRefusal } from "@llmr/core/agents/local-providers/login-origins.ts";
+import { codexDefaultBaseUrl } from "@llmr/core/agents/local-providers/codex.ts";
 import { importLocalAgentProvider } from "@llmr/core/agents/local-providers/service.ts";
+import { loadAppConfig, saveAppConfig } from "@llmr/core/config/config.ts";
+import { replacePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
+import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { parseProviderDeepLinkPayload } from "@llmr/core/contracts/deep-link.ts";
 import { loginPluginsForProvider, migrateLoginBindings, withUniqueLoginIds } from "@llmr/core/providers/login-binding.ts";
 
@@ -140,4 +144,65 @@ test("a provider link carries no login id, plugin or provider id", () => {
       assert.equal(Object.hasOwn(parsed, field), false, field);
     }
   }
+});
+
+const storedZcodeConfig = (fields) => ({ ...createDefaultAppConfig(), Providers: [provider({ id: "zcode-api", name: "ZCode API", ...fields })], providerPlugins: storedPlugins() });
+const codexPlugins = [
+  { codexOauth: {}, key: "llmr-local-agent-codex-api-codex-oauth", providerName: "Codex API" },
+  { codexOauth: {}, key: "llmr-local-agent-codex-api-codex-oauth-internal", providerName: "codex-api::openai_responses" }
+];
+const storedCodexConfig = (base) => ({
+  ...createDefaultAppConfig(),
+  Providers: [{ api_base_url: base, api_key: sentinel, id: "codex-api", models: ["gpt-5.5"], name: "Codex API", type: "openai_responses" }],
+  providerPlugins: codexPlugins
+});
+
+test("a 9.3.1 config is bound at its first load, and stays the same after a save and a second load", async (t) => {
+  writeZcodeConfig(zcodeHome(t));
+  await replacePersistedAppConfig(storedZcodeConfig());
+
+  const loaded = await loadAppConfig();
+  const id = loaded.Providers[0].loginId;
+  assert.match(id ?? "", /^[0-9a-f-]{36}$/);
+  assert.deepEqual(loaded.providerPlugins.map((plugin) => plugin.login), [{ id, kind: "zcode" }, { id, kind: "zcode" }]);
+  await saveAppConfig(loaded);
+  const reloaded = await loadAppConfig();
+  assert.equal(reloaded.Providers[0].loginId, id);
+  assert.deepEqual(reloaded.providerPlugins, loaded.providerPlugins);
+});
+
+test("a 9.3.1 config whose login cannot be read at the first load stays unbound, and binds once it can", async (t) => {
+  const root = zcodeHome(t);
+  await replacePersistedAppConfig(storedZcodeConfig());
+
+  const unread = await loadAppConfig();
+  assert.equal(unread.Providers[0].loginId, undefined);
+  assert.deepEqual(unread.providerPlugins.map((plugin) => plugin.login), [undefined, undefined]);
+  writeZcodeConfig(root);
+  const read = await loadAppConfig();
+  assert.match(read.Providers[0].loginId ?? "", /^[0-9a-f-]{36}$/);
+  assert.deepEqual(read.providerPlugins.map((plugin) => plugin.login?.id), [read.Providers[0].loginId, read.Providers[0].loginId]);
+});
+
+test("a stored Codex provider at Codex's own address is bound at its first load", async () => {
+  await replacePersistedAppConfig(storedCodexConfig(codexDefaultBaseUrl));
+  const loaded = await loadAppConfig();
+  const id = loaded.Providers[0].loginId;
+  assert.ok(id);
+  assert.deepEqual(loaded.providerPlugins.map((plugin) => plugin.login), [{ id, kind: "codex" }, { id, kind: "codex" }]);
+});
+
+test("a stored Codex provider at another address stays unbound", async () => {
+  await replacePersistedAppConfig(storedCodexConfig(elsewhere));
+  const loaded = await loadAppConfig();
+  assert.equal(loaded.Providers[0].loginId, undefined);
+  assert.deepEqual(loaded.providerPlugins.map((plugin) => plugin.login), [undefined, undefined]);
+});
+
+test("a stored ZCode provider at another address than its config names stays unbound", async (t) => {
+  writeZcodeConfig(zcodeHome(t));
+  await replacePersistedAppConfig(storedZcodeConfig({ api_base_url: elsewhere }));
+  const loaded = await loadAppConfig();
+  assert.equal(loaded.Providers[0].loginId, undefined);
+  assert.deepEqual(loaded.providerPlugins.map((plugin) => plugin.login), [undefined, undefined]);
 });

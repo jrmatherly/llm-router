@@ -18,6 +18,7 @@ import { LEGACY_ACTIVE_CONFIG_FILE, LEGACY_CONFIG_FILE } from "@llmr/core/config
 import { normalizeClaudeAppsGatewayUrl } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { normalizeCodexProviderAccountConfig } from "@llmr/core/agents/local-providers/codex";
 import { normalizeGrokProviderAccountConfig, normalizeGrokProviderMediaCapabilities } from "@llmr/core/agents/local-providers/grok";
+import { localLoginRefusal, type LocalLoginKind } from "@llmr/core/agents/local-providers/login-origins";
 import { removeOpenCodeProviderAccountConfig } from "@llmr/core/agents/local-providers/opencode";
 import { CLAUDE_CODE_DEFAULT_ENV, CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY_ENV, DEFAULT_TRAY_COMPONENT_VARIANTS, GATEWAY_PLUGIN_PERMISSION_IDS, GATEWAY_PLUGIN_SURFACE_IDS, OVERVIEW_WIDGET_SIZE_VALUES, ROUTER_FALLBACK_MAX_RETRY_COUNT, ROUTER_SCRIPT_API_VERSION, ROUTER_SCRIPT_DEFAULT_TIMEOUT_MS, ROUTER_SCRIPT_MAX_TIMEOUT_MS, TRAY_SINGLETON_WIDGET_TYPES, TRAY_TOP_WIDGET_TYPES, TRAY_WINDOW_MODULE_IDS, enforceSingleEnabledGlobalProfilePerAgent, isEnabledGlobalProfile, isRestorableGlobalProfile, knownGatewayPluginDefaultPermissions, knownGatewayPluginDefaultSurfaces } from "@llmr/core/contracts/app";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config";
@@ -29,6 +30,7 @@ import {
 import { providerRuntimeId } from "@llmr/core/routing/model-registry";
 import { reconcileProfileModelSelections } from "@llmr/core/profiles/model-selection";
 import { findProviderPresetByBaseUrl, primaryProviderPresetEndpoint, providerApiKeySafetyIssue, providerEndpointCanReceiveProviderApiKey } from "@llmr/core/providers/presets/index";
+import { migrateLoginBindings, withUniqueLoginIds } from "@llmr/core/providers/login-binding";
 import { withoutClaudeCodeStoredLogin } from "@llmr/core/providers/oauth-plugin";
 import type {
   AppConfig,
@@ -1018,6 +1020,12 @@ function pickConfig(value: Partial<AppConfig>): LoadedAppConfig {
   if (Array.isArray((value as Record<string, unknown>).providerPlugins)) {
     config.providerPlugins = withoutClaudeCodeStoredLogin((value as Record<string, unknown>).providerPlugins as unknown[]);
   }
+  if (config.Providers && config.providerPlugins) {
+    const bound = migrateLoginBindings(config.Providers, config.providerPlugins, randomUUID, (plugin, kind, provider) =>
+      kind === "opencode-public" || localLoginRefusal(plugin, provider.api_base_url ?? "", kind as LocalLoginKind) === undefined);
+    config.Providers = bound.providers;
+    config.providerPlugins = bound.providerPlugins;
+  }
   const virtualModelProfiles = (value as Record<string, unknown>).virtualModelProfiles;
   if (Array.isArray(virtualModelProfiles)) {
     config.virtualModelProfiles = virtualModelProfiles.map(removeVirtualModelToolLoopLimits) as AppConfig["virtualModelProfiles"];
@@ -1694,6 +1702,7 @@ function parseProviders(value: unknown): GatewayProviderConfig[] | undefined {
         forwardThinkingParameters: readProviderBoolean(name, "forwardThinkingParameters", item.forwardThinkingParameters ?? item.forward_thinking_parameters),
         icon: readString(item.icon),
         id: readString(item.id),
+        loginId: readString(item.loginId),
         enabled: item.enabled === false ? false : undefined,
         autoFetchModels: readProviderBoolean(name, "autoFetchModels", item.autoFetchModels ?? item.auto_fetch_models ?? item.autoRefreshModels ?? item.auto_refresh_models),
         autoFetchKnownModels: parseStringArray(item.autoFetchKnownModels ?? item.auto_fetch_known_models ?? item.autoRefreshKnownModels ?? item.auto_refresh_known_models),
@@ -1718,7 +1727,7 @@ function parseProviders(value: unknown): GatewayProviderConfig[] | undefined {
     })
     .filter((item): item is GatewayProviderConfig => Boolean(item));
 
-  return withProviderIds(providers);
+  return withUniqueLoginIds(withProviderIds(providers));
 }
 
 function parseModelDescriptions(value: unknown, models: string[]): Record<string, string> | undefined {
