@@ -357,7 +357,9 @@ test("a stop with a WebSocket open to the gateway still drains its trace writes"
   const stopStarted = Date.now();
   await service.stop();
   const stopMs = Date.now() - stopStarted;
-  assert.ok(stopMs < 1000, `The stop took ${stopMs} ms, so the gateway's close waited on the WebSocket until the child's grace ran out.`);
+  // A close that waits on the WebSocket ends only when the child's grace runs out.
+  const graceMs = Number(readFileSync(path.resolve(__dirname, "../../../../../packages/core/src/gateway/core-runtime/gateway-bootstrap.ts"), "utf8").match(/gatewayStopGraceMs = (\d+)/)[1]);
+  assert.ok(stopMs < graceMs, `The stop took ${stopMs} ms, so the gateway's close waited on the WebSocket until the child's grace ran out.`);
   await startWireService(t, "single");
   await untilThreeRowsAndEvents(sentAfter);
 });
