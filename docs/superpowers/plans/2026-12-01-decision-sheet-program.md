@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PRs 5 to 9 are not built.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PRs 6 to 9 are not built.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -457,7 +457,7 @@ Landed 2026-12-01 UTC: merged as PR 242 (`0b67117a`) after four reviews and two 
 **Interfaces:**
 - Produces: `snapshotSqliteDatabaseSync(source: string, target: string): void` and `snapshotSqliteDatabase(source: string, target: string): Promise<void>`. Both open the source with `{ fileMustExist: true, readonly: true, timeout: 5000 }`, run `VACUUM INTO ?` with the target, close, and remove a partial target on error before rethrowing. The async one runs in a `Worker` with `eval: true` that requires better-sqlite3 by the path `createRequire(__filename).resolve("better-sqlite3")` gives, as `supervisor.ts` resolves modules. No new esbuild entry.
 
-- [ ] **Step 1: Write the failing test.** The test loads the driver with `const Database = createRequire(path.join(process.cwd(), "package.json"))("better-sqlite3");`, as Task 5.2's tests do.
+- [x] **Step 1: Write the failing test.** The test loads the driver with `const Database = createRequire(path.join(process.cwd(), "package.json"))("better-sqlite3");`, as Task 5.2's tests do.
 
   ```js
   test("a snapshot taken while a writer holds rows in the WAL opens alone with every committed row", async (t) => {
@@ -478,10 +478,10 @@ Landed 2026-12-01 UTC: merged as PR 242 (`0b67117a`) after four reviews and two 
   });
   ```
 
-- [ ] **Step 2: Run** `node build/test.mjs core`. Expected: the build stops with esbuild's "Could not resolve", since the module does not exist.
-- [ ] **Step 3: Implement** the two functions. `copySqliteDatabaseToTemp` in `usage/store.ts` keeps its target name and calls `snapshotSqliteDatabaseSync(file, target)` in place of the three `copyFileSync` calls. It stays synchronous: it runs inside a synchronous backfill.
-- [ ] **Step 4: Run** `ONE .test-dist/core/test/unit/storage/sqlite-snapshot.test.js` and `npm run typecheck`. Expected: 2 of 2, clean.
-- [ ] **Step 5: Commit.** `fix(storage): snapshot a live SQLite database with VACUUM INTO`
+- [x] **Step 2: Run** `node build/test.mjs core`. Expected: the build stops with esbuild's "Could not resolve", since the module does not exist.
+- [x] **Step 3: Implement** the two functions. `copySqliteDatabaseToTemp` in `usage/store.ts` keeps its target name and calls `snapshotSqliteDatabaseSync(file, target)` in place of the three `copyFileSync` calls. It stays synchronous: it runs inside a synchronous backfill.
+- [x] **Step 4: Run** `ONE .test-dist/core/test/unit/storage/sqlite-snapshot.test.js` and `npm run typecheck`. Expected: 2 of 2, clean.
+- [x] **Step 5: Commit.** `fix(storage): snapshot a live SQLite database with VACUUM INTO`
 
 ### Task 5.2: One export writer, streamed
 
@@ -496,9 +496,9 @@ Landed 2026-12-01 UTC: merged as PR 242 (`0b67117a`) after four reviews and two 
 - Consumes: `snapshotSqliteDatabase` from Task 5.1.
 - Produces: `type DataExportApp = { name: string; platform: string; version: string }` and `writeAppDataExport(file: string, exportedAt: string, app: DataExportApp): Promise<void>`.
 
-- [ ] **Step 1: Write the failing RPC test**, `an exported database opened alone holds every committed row, with no -wal or -shm entry`. A writer kept open on `USAGE_DB_FILE` with `journal_mode = WAL` and `wal_autocheckpoint = 0` inserts 500 rows of 10,000 characters into `export_probe`, so the export writes more than one 3 MB piece. The test calls the `exportData` RPC, parses the file, decodes the `usage.sqlite` entry to a temp file and opens it alone. Assertions: `integrity_check` is `"ok"`, the row count equals the writer's, and `payload.files` has no name ending `-wal` or `-shm`.
-- [ ] **Step 2: Run** `ONE --test-name-pattern="exported database" .test-dist/core/test/unit/web/web-management-server.test.js`. Expected: FAIL with `SqliteError: no such table: export_probe`.
-- [ ] **Step 3: Write the failing writer tests** in `data-export.test.mjs`. `Database` is loaded with `createRequire(path.join(process.cwd(), "package.json"))("better-sqlite3")` in both test files. Until Step 4 creates the module, `node build/test.mjs core` stops with "Could not resolve".
+- [x] **Step 1: Write the failing RPC test**, `an exported database opened alone holds every committed row, with no -wal or -shm entry`. A writer kept open on `USAGE_DB_FILE` with `journal_mode = WAL` and `wal_autocheckpoint = 0` inserts 500 rows of 10,000 characters into `export_probe`, so the export writes more than one 3 MB piece. The test calls the `exportData` RPC, parses the file, decodes the `usage.sqlite` entry to a temp file and opens it alone. Assertions: `integrity_check` is `"ok"`, the row count equals the writer's, and `payload.files` has no name ending `-wal` or `-shm`.
+- [x] **Step 2: Run** `ONE --test-name-pattern="exported database" .test-dist/core/test/unit/web/web-management-server.test.js`. Expected: FAIL with `SqliteError: no such table: export_probe`.
+- [x] **Step 3: Write the failing writer tests** in `data-export.test.mjs`. `Database` is loaded with `createRequire(path.join(process.cwd(), "package.json"))("better-sqlite3")` in both test files. Until Step 4 creates the module, `node build/test.mjs core` stops with "Could not resolve".
 
   ```js
   test("an export keeps today's keys and its file mode", async () => {
@@ -522,22 +522,24 @@ Landed 2026-12-01 UTC: merged as PR 242 (`0b67117a`) after four reviews and two 
   });
   ```
 
-- [ ] **Step 4: Implement `writeAppDataExport(file: string, exportedAt: string, app: DataExportApp): Promise<void>`.** The tests pin the keys, the file mode `0o600`, the refusal to overwrite an internal file with today's message, and that any error other than a missing database removes the target and rethrows. Three choices the tests do not pin:
+- [x] **Step 4: Implement `writeAppDataExport(file: string, exportedAt: string, app: DataExportApp): Promise<void>`.** The tests pin the keys, the file mode `0o600`, the refusal to overwrite an internal file with today's message, and that any error other than a missing database removes the target and rethrows. Three choices the tests do not pin:
   - The file is written as a stream. The head is `JSON.stringify(head, null, 2)` without its closing brace, then `"files": [`, then one entry per database.
   - Each database is snapshotted with `snapshotSqliteDatabase` into a fresh `mkdtemp` directory, which is removed in `finally`. Its base64 is written in pieces of `3 * 1024 * 1024` bytes, a multiple of 3, so no piece is padded.
   - The databases are `APP_CONFIG_DB_FILE`, the legacy config and API-key databases, `REQUEST_LOGS_DB_FILE` and `USAGE_DB_FILE`, de-duplicated. Only one that does not exist is skipped.
-- [ ] **Step 5: Replace both callers.** Each `exportAppData` keeps its own dialog or directory choice and calls `writeAppDataExport(file, exportedAt, { name: APP_NAME, platform: process.platform, version })`, with `packageJson.version` on the web side and `app.getVersion()` on the desktop. Delete `readDataExportFiles`, `dataExportCandidateFiles`, `sqliteDataFiles`, `assertExportTargetIsNotInternalDataFile` and `uniqueStrings` from both files, with the imports only they used.
-- [ ] **Step 6: Run** both test files through `ONE`, then `npm run typecheck`, `npm run test:electron`. Expected: PASS (run, auditor: 54 of 54 in the web file and 47 of 47 in the Electron suite, with the reference).
-- [ ] **Step 7: Commit.** `fix(export): write each database as a snapshot and stream the JSON`
+- [x] **Step 5: Replace both callers.** Each `exportAppData` keeps its own dialog or directory choice and calls `writeAppDataExport(file, exportedAt, { name: APP_NAME, platform: process.platform, version })`, with `packageJson.version` on the web side and `app.getVersion()` on the desktop. Delete `readDataExportFiles`, `dataExportCandidateFiles`, `sqliteDataFiles`, `assertExportTargetIsNotInternalDataFile` and `uniqueStrings` from both files, with the imports only they used.
+- [x] **Step 6: Run** both test files through `ONE`, then `npm run typecheck`, `npm run test:electron`. Expected: PASS (run, auditor: 54 of 54 in the web file and 47 of 47 in the Electron suite, with the reference).
+- [x] **Step 7: Commit.** `fix(export): write each database as a snapshot and stream the JSON`
 
 ### Landing PR 5
 
-- [ ] `/verify`, then the core suite with the gateway entry.
-- [ ] Open the PR: `fix(export): export a consistent snapshot of each database, with no size limit`.
-- [ ] Review on another model (`code-reviewer`, `silent-failure-hunter`, `model: "opus"`), one fix round. The reviewer is asked to look for any path that leaves a partial export file or a temp snapshot.
-- [ ] Read every CI job by hand, the Windows job first. A temp snapshot must be closed before it is deleted there.
-- [ ] The owner's word to merge, then the squash merge.
-- [ ] Register at the merge: F-DOCS-8 moves to "Closed since found", its standing-table row leaves, recount.
+- [x] `/verify`, then the core suite with the gateway entry.
+- [x] Open the PR: `fix(export): export a consistent snapshot of each database, with no size limit`.
+- [x] Review on another model (`code-reviewer`, `silent-failure-hunter`, `model: "opus"`), one fix round. The reviewer is asked to look for any path that leaves a partial export file or a temp snapshot.
+- [x] Read every CI job by hand, the Windows job first. A temp snapshot must be closed before it is deleted there.
+- [x] The owner's word to merge, then the squash merge.
+- [x] Register at the merge: F-DOCS-8 moves to "Closed since found", its standing-table row leaves, recount.
+
+Landed 2026-12-01 UTC: merged as PR 243 (`5b8725b3`) after three reviews and one fix round. Changed from this text: a build with a missing module stops with esbuild's "Cannot read file", not "Could not resolve"; the writer uses a file handle with awaited writes, not a stream object; the export is written to a `.partial` file beside its target and renamed when whole; a snapshot error names its database; snapshots are named by their place in the list. The register gained F-DOCS-11, F-LOGS-29 and F-TEST-109.
 
 ---
 
