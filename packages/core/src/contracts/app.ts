@@ -175,6 +175,7 @@ export type GatewayProviderConfig = {
   forwardThinkingParameters?: boolean;
   icon?: string;
   id?: string;
+  loginId?: string;
   enabled?: boolean;
   autoFetchModels?: boolean;
   autoFetchKnownModels?: string[];
