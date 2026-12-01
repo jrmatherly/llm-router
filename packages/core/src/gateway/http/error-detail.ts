@@ -4,9 +4,10 @@
  * When every provider attempt fails, the core gateway responds with an
  * aggregate error whose per-attempt root causes (stage, status, message per
  * provider/credential) are kept in `error.attempts`. Most clients — including
- * Claude Code — only render `error.message`, so the actual failure reason
- * ("429 Throttling", "403 Model access denied", ...) stays invisible behind
- * the generic "All target providers failed." line.
+ * Claude Code — only render `error.message`, so the gateway also writes a
+ * summary of its attempts there. It knows only its own attempts: not the
+ * model chain's earlier ones, the model the client asked for, or the profile
+ * that routed the request.
  *
  * The helpers here expose the root cause through `error.message` for
  * single-field clients. Context-window errors from common OpenAI-compatible
@@ -77,7 +78,7 @@ export function appendAggregateErrorAttemptSummary(text: string, previousAttempt
   if (typeof parsedError.message !== "string" || !Array.isArray(parsedError.attempts) || parsedError.attempts.length === 0) {
     return undefined;
   }
-  // The gateway writes the same summary into its own message, so drop it before adding the full one.
+  // When the gateway's message ends with this summary, drop it before adding the full one.
   const received = formatAttemptSummaries(parsedError.attempts);
   const message = received && parsedError.message.endsWith(` ${received}`)
     ? parsedError.message.slice(0, -received.length - 1)

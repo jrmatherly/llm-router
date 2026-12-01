@@ -342,6 +342,30 @@ test("Logs rows sent before the gateway stops are listed after it", { skip, time
 });
 
 for (const layout of ["single", "compat"]) {
+  test(`an upstream refusal reaches the client with its reason once per attempt (${layout})`, { skip, timeout: 60000 }, async (t) => {
+    const failing = createServer((req, res) => {
+      req.resume();
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "upstream refused this request", type: "invalid_request_error" } }));
+    });
+    t.after(() => close(failing));
+    const failingUrl = await listen(failing);
+    const { port } = await startWireService(t, layout, (config) => {
+      config.Providers.push({ name: "Failing", id: "failing", models: ["broken"], type: "anthropic_messages", api_base_url: failingUrl, api_key: "test" });
+    });
+    const response = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+      body: JSON.stringify({ max_tokens: 8, messages: [{ content: "hi", role: "user" }], model: "Failing/broken" }),
+      headers: { "anthropic-version": "2023-06-01", authorization: "Bearer sk-wire-key-0001", "content-type": "application/json" },
+      method: "POST"
+    });
+    const text = await response.text();
+    const { attempts, message } = JSON.parse(text).error;
+    assert.ok(Array.isArray(attempts) && attempts.length > 0, text);
+    assert.equal(message.split("upstream refused this request").length - 1, Math.min(attempts.length, 8), text);
+  });
+}
+
+for (const layout of ["single", "compat"]) {
   test(`requests answered just before a stop keep their Logs rows and usage events (${layout})`, { skip, timeout: 60000 }, async (t) => {
     const { port, service } = await startWireService(t, layout);
     const sentAfter = await answerThreeMessages(port);
