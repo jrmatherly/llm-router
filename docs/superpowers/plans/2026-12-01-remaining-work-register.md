@@ -9,8 +9,8 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | Batch | Rows | S | M | L |
 |---|---|---|---|---|
 | S0: Before the VM pass | 1 | 1 | 0 | 0 |
-| RUN: Settle by a run | 2 | 1 | 0 | 0 |
-| VM: The VM pass | 14 | 5 | 1 | 0 |
+| RUN: Settle by a run | 1 | 0 | 0 | 0 |
+| VM: The VM pass | 15 | 6 | 1 | 0 |
 | B1: Login and redirect leftovers | 3 | 0 | 3 | 0 |
 | B2: The price rule | 8 | 6 | 2 | 0 |
 | B3: The price sweep and small price faults | 8 | 6 | 2 | 0 |
@@ -50,7 +50,6 @@ Rows a read could not settle. Each names its run. Once settled a row closes or j
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
 | F-CODEX-16 | Nothing shows what Workbuddy reads: `llm-router.config.toml`, a `[profiles.llm-router]` table in `config.toml`, or neither. | unknown | A run with Workbuddy. Not on this machine: `command -v workbuddy` found nothing, 2026-12-02 UTC | none | - |
-| F-TEST-18 | The first Docker harness run of PR 174 exited 1 after a Ctrl-C although it cleaned up in full. | unknown | Narrowed by a run with a stub child, 2026-12-02 UTC: the script exits 0 when the child dies by the signal and with the child's code when it exits by a code (`claude-apps-gateway-dev.mjs:220`), and cleanup was full both times. Left: how the real `claude gateway` exits on an interrupt, which needs a run of that binary | docker-harness | S |
 
 ## VM: The VM pass
 
@@ -71,6 +70,7 @@ Rows only the pass can settle. They become checks of the retargeted checklist.
 | F-GATEWAY-19 | Phase 0 Task 4 Step 6, items 3 to 5 (a browser sign-in, an import, Sign out and Check Connection in the window), and whether the fork has a request path that skips the provider hook, were left for the end pass. | unknown | VM check 4 of Phase E | vm-end-pass | M |
 | F-GATEWAY-28 | Anthropic's Desktop docs say current versions encrypt the key in the third-party `configLibrary` files, and LLM Router writes `inferenceGatewayApiKey` there in plain text. | unknown | VM check | vm-end-pass | S |
 | F-GATEWAY-45 | Claude Code retries a 401 eleven times over 180 seconds before it shows the message, in both layouts, so a wrong key looks like a hang. | unknown | A run against the current Claude Code version | vm-end-pass | S |
+| F-TEST-18 | The first Docker harness run of PR 174 exited 1 after a Ctrl-C although it cleaned up in full. | unknown | Narrowed by a run with a stub child, 2026-12-02 UTC: the script exits 0 when the child dies by the signal and with the child's code when it exits by a code (`claude-apps-gateway-dev.mjs:220`), and cleanup was full both times. Left: how the real `claude gateway` exits on an interrupt, left for the VM pass by the owner, 2026-12-02 UTC, as step 6 of the checklist's OFF-12 | docker-harness | S |
 | F-TEST-109 | Parts of PR 243 no test or run reaches. | open | One export in a packaged build | vm-pass | S |
 
 ## B1: Login and redirect leftovers
