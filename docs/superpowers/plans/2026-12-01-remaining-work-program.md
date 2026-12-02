@@ -16,7 +16,7 @@
 
 Carried from [`completed/2026-12-01-decision-sheet-program.md`](completed/2026-12-01-decision-sheet-program.md), "Global Constraints", which keeps the full text.
 
-- One VM pass, on a released build, comes before any remediation batch. Owner, 2026-11-25, confirmed 2026-12-01.
+- One VM pass, on a released build, comes before any remediation batch. Owner, 2026-11-25, confirmed 2026-12-01. On 2026-12-02 UTC he put the Apps gateway phases 3 to 7 before the pass: "finishing up this apps gateway implementation is the next top priority", "before we conduct a VM pass".
 - A batch builds what its rows say and nothing else. Anything else found becomes a register row.
 - A merge needs the owner's word, once per PR. A push or a tag on `jrmatherly/llmr-gateway` needs his word each time.
 - Security fault detail stays in `private/` until the fix is released. Public rows are written in neutral words.
@@ -43,7 +43,7 @@ None of these is a question. Each was carried from the old register's standing t
 | The VM pass comes before remediation | 2026-11-25. On 2026-12-01 he chose "Keep VM pass first" when the consolidation session asked | [`completed/2026-11-25-delivery-order.md`](completed/2026-11-25-delivery-order.md), decisions 1 and 2. The 2026-12-01 answer is in that session only |
 | ZCode work | Deferred, 2026-11-27 | Old register, the F-RESTORE-1 line of the owner's answers, and the finish plan |
 | GATE C-3, the count | A count first, on real traffic. Parked: no machine has usage | Old register, standing table |
-| Apps gateway phase 3 | The spec is accepted. What is left is a go-ahead to write its plan | Old register, standing table |
+| Apps gateway phases 3 to 7 | Go, 2026-12-02 UTC: the next priority after the package updates of PR 252, and before the VM pass. Phase 3's plan is the first step | His answer to the lead, in that session only |
 | F-GATEWAY-58 | Yes, 2026-11-30. The small page and docs PR is not built | Old register, standing table |
 | F-GATEWAY-54 | No. The code matches | Its own row |
 | F-PRICE-44 | No, C3's mark only, 2026-11-30 | Its own row |
@@ -67,8 +67,9 @@ Each step is the owner's, or waits on his word. Tick a box in the commit that do
 - [x] **Settle the RUN rows.** Done on 2026-12-02 UTC by reads and runs at `8bbc8dde`. Of fourteen, three closed (F-PRICE-54, F-CODEX-4, F-LABEL-16), seven joined the batch their group names, with F-TEST-71 open again because its mutant still survives, the two ZCode rows still reproduce and are parked, and two stay: F-CODEX-16 needs Workbuddy, which this machine does not have, and F-TEST-18 needs a run of the real `claude gateway`, which the owner left for the VM pass (OFF-12, step 6). One new row, F-TEST-117.
 - [x] **Retarget the VM checklist.** Done on 2026-12-02 UTC: [`../research/2026-11-27-vm-pass-9.4.0-checklist.md`](../research/2026-11-27-vm-pass-9.4.0-checklist.md) targets 9.4.0, with 91 checks: 78 VM checks, three of them left out as upgrades, and 13 OFF checks. Its new and changed text was audited against the code at `v9.4.0` on another model, and seven faults were fixed. Nothing in it was run on a VM. Its last section lists the steps that rest on a read or an inference.
 
-## Stage 1: the VM pass
+## Stage 1: the Apps gateway, then the VM pass
 
+- [ ] **The Apps gateway phases 3 to 7**, by the owner's word of 2026-12-02 UTC, before the pass. The spec is [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md), "Build order". Each phase gets its own plan, written and audited when its turn comes. Batch B7 touches the same pages and is planned with phase 3. The pass then runs on the release that carries them, so the checklist is retargeted from 9.4.0 before it.
 - [ ] **The pass**, by the owner, on the released build, 9.4.0. The 14 VM rows of the register become checks.
 - [ ] **Fold the results in.** Each failed check becomes a register row in the batch of its area. Each passed check closes its row.
 
@@ -360,7 +361,6 @@ Picks to research before this batch's plan is written (research first, then one 
 |---|---|---|
 | ZCode | F-RESTORE-1, 6, 8, 34, 40, 42, and N-1 below | The owner's word that ZCode work resumes. F-RESTORE-47, 48 and 49 need a run or a ZCode install first |
 | The C-3 count | F-PRICE-12, F-PRICE-33 | A machine with real usage. The corrected query is in [`../research/completed/2026-11-30-open-items-research.md`](../research/completed/2026-11-30-open-items-research.md), section 8.1 |
-| Apps gateway phases 3 to 7 | The spec, [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md) | His go-ahead to write phase 3's plan. Batch B7 touches the same pages, so the two are planned together |
 | Codex desktop identity | Upstream review row 27 | A live check with a Codex desktop build, then his decision |
 
 ## Watch
@@ -416,7 +416,8 @@ None has a register number yet. N-2 to N-6 are folded into the row named beside 
 | N-5 | The first clause of the Codex restore sentence in `profiles.md` is wrong too, beside the clause F-DOCS-4 names | Audit, read | B6, folded into F-DOCS-4 |
 | N-6 | The fork's two failure bodies differ in shape: only one carries a code | Audit, read | FK, beside F-GATEWAY-30 |
 | N-7 | One more item of F-GATEWAY-85's class, already on its private list | Audit, and read by two leads. The effect on a request was not run | B1, with F-GATEWAY-85 |
-| N-8, N-9 | Two follow-ups of the 2026-11-16 upstream review, recorded only in its log, lines 227 and 228 | Audit, read. Detail in the companion | A research pass, then a row each |
+| N-8 | A follow-up of the 2026-11-16 upstream review, recorded only in its log, line 227 | Researched 2026-12-02 UTC on another model, and the lines read again by the lead. Nothing in this repository reaches the path today. Detail in the companion | A limit row, if the owner agrees. No build |
+| N-9 | A route rewrite in the config that sets a header LLM Router keeps for itself (`authorization`, `cookie`, `x-api-key`) passes validation and shows as applied in the trace, and the header is then dropped before the provider call with no message (`routing/rewrite.ts`, `compileConfiguredRouteRewrite`) | Researched 2026-12-02 UTC: the compile and the drop were run in a scratch script by the researcher, and the lead read the compile path. Not run end to end through a gateway | B9, as a small row: say so when the rule is saved. Whether that is a warning or a refusal is the owner's |
 | N-10 | Five leftovers of a private plan of 2026-11-22 | Audit, read. Detail in the companion | B1 for LLM Router's, FK for the fork's |
 
 ## Files: what this replaced
