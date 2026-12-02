@@ -99,6 +99,25 @@ export function appsGatewaySignInEndedRereads(rereadHandles: Set<string>, adminH
   return true;
 }
 
+export type AppsGatewayLoadGate = { current(): number; next(): number };
+
+export function appsGatewayLoadGate(): AppsGatewayLoadGate {
+  let newest = 0;
+  return { current: () => newest, next: () => ++newest };
+}
+
+export function appsGatewayShowable<T>(gate: AppsGatewayLoadGate, started: number, value: T): T | undefined {
+  return started === gate.current() ? value : undefined;
+}
+
+export function appsGatewayReloadEnded(adminHandle: string | undefined, sections: AppsGatewayAdminReloaded): boolean {
+  return [sections.audit, sections.caps, sections.spend].some((section) => section.state === "loaded" && appsGatewaySignInEnded(adminHandle, section.result));
+}
+
+export function appsGatewayRereadFailed(rereadHandles: Set<string>, adminHandle: string): void {
+  rereadHandles.delete(adminHandle);
+}
+
 export function appsGatewayCandidateListed(candidateId: string, gateways: ManagedAppsGateway[]): boolean {
   return gateways.some((gateway) => {
     try {

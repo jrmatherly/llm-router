@@ -2,12 +2,13 @@ import type {
   AppsGatewayAdminKeyAccess, AppsGatewayAudit, AppsGatewayCapPeriod, AppsGatewayIdentity, AppsGatewayServed, AppsGatewaySpend, ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import {
-  addAppsGatewayCap, type AppsGatewayAdminReloaded, appsGatewayCapPoolAllowed, appsGatewayScopeLabel, appsGatewaySignInEnded, appsGatewayUnavailableLine,
-  appsGatewayViaLine, type AppsGatewayCapForm, type AppsGatewayCapList, type AppsGatewayLoad, type AppsGatewaySection, formatCents, formatUsd,
-  loadAppsGatewaySection, loadOlderAppsGatewayAudit, parseDollars, removeAppsGatewayCap
+  addAppsGatewayCap, type AppsGatewayAdminReloaded, appsGatewayCapPoolAllowed, appsGatewayLoadGate, appsGatewayReloadEnded, appsGatewayScopeLabel,
+  appsGatewayShowable, appsGatewaySignInEnded, appsGatewayUnavailableLine, appsGatewayViaLine, type AppsGatewayCapForm, type AppsGatewayCapList,
+  type AppsGatewayLoad, type AppsGatewayLoadGate, type AppsGatewaySection, formatCents, formatUsd, loadAppsGatewaySection, loadOlderAppsGatewayAudit,
+  parseDollars, removeAppsGatewayCap
 } from "../shared/apps-gateway-admin";
 import {
-  Button, Checkbox, CircleAlert, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useState
+  Button, Checkbox, CircleAlert, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useRef, useState
 } from "../shared/index";
 
 const appsGatewayPeriodOptions = [
@@ -366,13 +367,23 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
   const request = { adminHandle, gatewayId: gateway.id };
   const who = identity?.state === "signed-in" ? identity.email ?? identity.sub : undefined;
   const loadKey = [gateway.id, gateway.url, gateway.adminKey?.access, gateway.adminKey?.keyRef, adminHandle].join(" ");
+  // One gate per section, since a period change reloads only spend and must not drop a cap write's caps.
+  const gates = useRef({ audit: appsGatewayLoadGate(), caps: appsGatewayLoadGate(), served: appsGatewayLoadGate(), spend: appsGatewayLoadGate() }).current;
 
-  function keep<R extends { state: string; reason?: string }>(live: () => boolean, set: (load: AppsGatewayLoad<R>) => void) {
+  function keep<R extends { state: string; reason?: string }>(live: () => boolean, gate: AppsGatewayLoadGate, set: (load: AppsGatewayLoad<R>) => void) {
+    const started = gate.next();
     return (load: AppsGatewayLoad<R>) => {
-      if (!live()) return;
+      if (!live() || !appsGatewayShowable(gate, started, load)) return;
       set(load);
       if (load.state === "loaded" && appsGatewaySignInEnded(adminHandle, load.result)) onSignInEnded();
     };
+  }
+
+  function show<T>(gate: AppsGatewayLoadGate, started: number, value: T, set: (value: T) => void) {
+    if (!appsGatewayShowable(gate, started, value)) return;
+    // An older load still in flight must not replace this answer.
+    gate.next();
+    set(value);
   }
 
   useEffect(() => {
@@ -382,9 +393,9 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     setCaps({ state: "loading" });
     setAudit({ state: "loading" });
     setServed({ state: "loading" });
-    void loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)).then(keep(() => live, setCaps));
-    void loadAppsGatewaySection(() => api.getAppsGatewayAudit(request)).then(keep(() => live, setAudit));
-    void loadAppsGatewaySection(() => api.getAppsGatewayServed(request)).then(keep(() => live, setServed));
+    void loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)).then(keep(() => live, gates.caps, setCaps));
+    void loadAppsGatewaySection(() => api.getAppsGatewayAudit(request)).then(keep(() => live, gates.audit, setAudit));
+    void loadAppsGatewaySection(() => api.getAppsGatewayServed(request)).then(keep(() => live, gates.served, setServed));
     return () => {
       live = false;
     };
@@ -395,7 +406,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     if (!api) return;
     let live = true;
     setSpend({ state: "loading" });
-    void loadAppsGatewaySection(() => api.getAppsGatewaySpend({ ...request, period })).then(keep(() => live, setSpend));
+    void loadAppsGatewaySection(() => api.getAppsGatewaySpend({ ...request, period })).then(keep(() => live, gates.spend, setSpend));
     return () => {
       live = false;
     };
@@ -403,20 +414,26 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
 
   const shown = { period, ...(caps.state === "loaded" && caps.result.state === "ok" ? { via: caps.result.via } : {}) };
 
-  function showSections(sections: AppsGatewayAdminReloaded | undefined) {
+  function sectionsStarted() {
+    return { audit: gates.audit.current(), caps: gates.caps.current(), spend: gates.spend.current() };
+  }
+
+  function showSections(sections: AppsGatewayAdminReloaded | undefined, started: ReturnType<typeof sectionsStarted>) {
     if (!sections) return;
-    setCaps(sections.caps);
-    setAudit(sections.audit);
-    setSpend(sections.spend);
+    show(gates.caps, started.caps, sections.caps, setCaps);
+    show(gates.audit, started.audit, sections.audit, setAudit);
+    show(gates.spend, started.spend, sections.spend, setSpend);
+    if (appsGatewayReloadEnded(adminHandle, sections)) onSignInEnded();
   }
 
   async function addCap() {
     const api = window.llmr;
     if (!api) return;
     setCapBusy(true);
+    const started = sectionsStarted();
     const result = await addAppsGatewayCap(api, request, capForm, shown);
     setCapBusy(false);
-    showSections(result.sections);
+    showSections(result.sections, started);
     setCapError(result.error ?? "");
     if (!result.error) setCapForm(appsGatewayEmptyCapForm);
   }
@@ -426,9 +443,10 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     if (!api) return;
     setConfirmingId(undefined);
     setCapBusy(true);
+    const started = sectionsStarted();
     const result = await removeAppsGatewayCap(api, request, capId, shown);
     setCapBusy(false);
-    showSections(result.sections);
+    showSections(result.sections, started);
     setCapError(result.error ?? "");
   }
 
@@ -436,9 +454,11 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     const api = window.llmr;
     if (!api || audit.state !== "loaded" || audit.result.state !== "ok") return;
     const shown = audit.result;
+    const started = gates.audit.current();
     setOlderBusy(true);
     try {
-      setAudit({ result: { ...shown, value: await loadOlderAppsGatewayAudit(api, request, shown.value) }, state: "loaded" });
+      const older = await loadOlderAppsGatewayAudit(api, request, shown.value);
+      show(gates.audit, started, { result: { ...shown, value: older }, state: "loaded" as const }, setAudit);
       setAuditError("");
     } catch (error) {
       setAuditError(formatAppError(error));

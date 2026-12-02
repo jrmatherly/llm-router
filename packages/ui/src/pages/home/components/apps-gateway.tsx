@@ -3,7 +3,7 @@ import {
   appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, type AppsGatewayViewState, loadAppsGatewayView,
   readAppsGatewayAdminHandle, writeAppsGatewayAdminHandle
 } from "../shared/apps-gateway";
-import { appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
+import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
 import { AppsGatewayAdminSections, ErrorBox, SectionTitle } from "./apps-gateway-admin";
 import {
@@ -76,22 +76,25 @@ export function AppsGatewayView({
     setPageError(failure);
   }
 
-  async function readView(gateway: ManagedAppsGateway | undefined) {
+  // Answers whether the view it set carries an identity.
+  async function readView(gateway: ManagedAppsGateway | undefined): Promise<boolean> {
     const api = window.llmr;
     // A call for a gateway no longer selected would blank the selected one's view and drop its answer.
-    if (gateway && gateway.id !== selectedGatewayId.current) return;
+    if (gateway && gateway.id !== selectedGatewayId.current) return false;
     const request = ++viewRequest.current;
     setView({ state: "loading" });
     setIdentityError("");
-    if (!api || !gateway) return;
+    if (!api || !gateway) return false;
     try {
       const next = await loadAppsGatewayView(api, adminStorage(), gateway.url);
-      if (request !== viewRequest.current || gateway.id !== selectedGatewayId.current) return;
+      if (request !== viewRequest.current || gateway.id !== selectedGatewayId.current) return false;
       setView(next);
       if (next.state === "loaded" && next.identityError) setIdentityError(next.identityError);
       if (next.state === "loaded") setStatuses((current) => ({ ...current, [gateway.id]: next.status }));
+      return next.state === "loaded" && next.identity !== undefined;
     } catch (error) {
       if (request === viewRequest.current && gateway.id === selectedGatewayId.current) setIdentityError(formatAppError(error));
+      return false;
     }
   }
 
@@ -286,7 +289,10 @@ export function AppsGatewayView({
                   identity={view.identity}
                   onChangeKey={onChangeKey}
                   onSignInEnded={() => {
-                    if (appsGatewaySignInEndedRereads(signInEndedRereads.current, adminHandle)) void readView(selected);
+                    if (!adminHandle || !appsGatewaySignInEndedRereads(signInEndedRereads.current, adminHandle)) return;
+                    void readView(selected).then((loaded) => {
+                      if (!loaded) appsGatewayRereadFailed(signInEndedRereads.current, adminHandle);
+                    });
                   }}
                   web={view.web}
                 />

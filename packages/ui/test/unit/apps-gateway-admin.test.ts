@@ -7,6 +7,10 @@ import {
   appsGatewayCapDraft,
   appsGatewayCapDraftError,
   appsGatewayCapPoolAllowed,
+  appsGatewayLoadGate,
+  appsGatewayReloadEnded,
+  appsGatewayRereadFailed,
+  appsGatewayShowable,
   appsGatewaySignInEnded,
   appsGatewaySignInEndedRereads,
   appsGatewayUnavailableLine,
@@ -268,6 +272,34 @@ test("one handle re-reads the page at most once after its sign-in ended, and a n
   assert.equal(appsGatewaySignInEndedRereads(reread, "handle-2"), true);
   assert.equal(appsGatewaySignInEndedRereads(reread, "handle-2"), false);
   assert.equal(appsGatewaySignInEndedRereads(reread, undefined), false);
+});
+
+test("an answer started before a newer load is not shown, and the newest load's answer is", () => {
+  const gate = appsGatewayLoadGate();
+  const first = gate.next();
+  const second = gate.next();
+  assert.equal(gate.current(), second);
+  assert.equal(appsGatewayShowable(gate, first, "older"), undefined);
+  assert.equal(appsGatewayShowable(gate, second, "newer"), "newer");
+});
+
+test("a reload after a cap write whose caps answer signed-out reports that the sign-in ended, as a first load does", async () => {
+  const { api } = fakeApi({ getAppsGatewayCaps: async () => ({ reason: "signed-out", state: "unavailable" }) });
+  const result = await addAppsGatewayCap(api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
+  assert.ok(result.sections);
+  assert.equal(appsGatewayReloadEnded("handle-1", result.sections), true);
+  assert.equal(appsGatewayReloadEnded(undefined, result.sections), false);
+  const fine = await addAppsGatewayCap(fakeApi().api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
+  assert.ok(fine.sections);
+  assert.equal(appsGatewayReloadEnded("handle-1", fine.sections), false);
+});
+
+test("a re-read that failed lets the same handle re-read the page again", () => {
+  const reread = new Set<string>();
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), true);
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), false);
+  appsGatewayRereadFailed(reread, "handle-1");
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), true);
 });
 
 test("a gateway candidate is matched to a listed gateway by its host", () => {
