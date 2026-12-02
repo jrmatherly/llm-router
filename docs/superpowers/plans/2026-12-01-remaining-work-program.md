@@ -64,8 +64,8 @@ Each step is the owner's, or waits on his word. Tick a box in the commit that do
 - [x] **Draft the release note.**
 - [x] **GATE G-6.** 9.4.0, released on 2026-12-02 UTC on his word. It ships PRs 236, 237 and 239 to 249.
 - [ ] **After the release.** Done: the Docker Release job ran and was not skipped (run 46793645251), and F-GATEWAY-73 and F-GATEWAY-76 are closed. F-GATEWAY-82's sentences are in the provider guide and the ToolHub page since 2026-12-02 UTC. Left: F-PRICE-40's line was not in 9.4.0's note, and a published note cannot be changed, so it waits for the next release if downgrades are supported. The private findings files of PRs 244 to 249 stay until each item they hold is built or is a row of the companion.
-- [ ] **Settle the RUN rows.** Fourteen rows need a local run or one read of the fork, not a VM. They can go at any time the checkout is free. A settled row closes or joins the batch its group names.
-- [ ] **Retarget the VM checklist** ([`../research/2026-11-27-vm-pass-9.1.0-checklist.md`](../research/2026-11-27-vm-pass-9.1.0-checklist.md)) to 9.4.0. The section-by-section list is in `private/research/2026-12-01-consolidation/plans.md`, "VM checklist retarget, by section". Three premises of the old retarget task are out of date, and eight files link the checklist.
+- [x] **Settle the RUN rows.** Done on 2026-12-02 UTC by reads and runs at `8bbc8dde`. Of fourteen, three closed (F-PRICE-54, F-CODEX-4, F-LABEL-16), seven joined the batch their group names, with F-TEST-71 open again because its mutant still survives, the two ZCode rows still reproduce and are parked, and two stay: F-CODEX-16 needs Workbuddy, which this machine does not have, and F-TEST-18 needs a run of the real `claude gateway`. One new row, F-TEST-117.
+- [x] **Retarget the VM checklist.** Done on 2026-12-02 UTC: [`../research/2026-11-27-vm-pass-9.4.0-checklist.md`](../research/2026-11-27-vm-pass-9.4.0-checklist.md) targets 9.4.0, with 91 checks: 78 VM checks, three of them left out as upgrades, and 13 OFF checks. Its new and changed text was audited against the code at `v9.4.0` on another model, and seven faults were fixed. Nothing in it was run on a VM. Its last section lists the steps that rest on a read or an inference.
 
 ## Stage 1: the VM pass
 
@@ -147,13 +147,13 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B5: Restore: OpenCode, backups, catches, Pi, ids
 
-The other restore paths and their error handling. 17 rows: 14 small, 3 medium, 0 large.
+The other restore paths and their error handling. 18 rows: 15 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | pi-restore | RESTORE-11, RESTORE-12 |
 | profile-key-ids | RESTORE-14, RESTORE-35 |
-| opencode-json | RESTORE-16, RESTORE-17, RESTORE-18, RESTORE-19 |
+| opencode-json | RESTORE-16, RESTORE-17, RESTORE-18, RESTORE-19, RESTORE-21 |
 | backup-names | RESTORE-20, RESTORE-36, RESTORE-45 |
 | restore-catches | RESTORE-28, RESTORE-32, RESTORE-38, RESTORE-43, RESTORE-44 |
 | codex-message | RESTORE-46 |
@@ -187,12 +187,13 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 24 rows: 23 small, 1 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 25 rows: 24 small, 1 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | apps-gateway-admin-state | UI-12, UI-13, UI-14, UI-15 |
 | apps-gateway-a11y-layout | UI-17, UI-18 |
+| apps-gateway-session | GATEWAY-15 |
 | web-admin-sessions | GATEWAY-48, GATEWAY-56 |
 | none | GATEWAY-53 |
 | config-load-write | GATEWAY-55, GATEWAY-66 |
@@ -245,7 +246,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B10: Logs and the client label
 
-Retention sends, trace intake, the open row, forwarded identity, the stored mark. 14 rows: 12 small, 1 medium, 0 large.
+Retention sends, trace intake, the open row, forwarded identity, the stored mark. 15 rows: 12 small, 1 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -256,7 +257,7 @@ Retention sends, trace intake, the open row, forwarded identity, the stored mark
 | refusal-text | LOGS-22 |
 | - | LOGS-29 |
 | forwarded-identity | LABEL-3, LABEL-9 |
-| client-label | LABEL-6 |
+| client-label | LABEL-6, LABEL-7 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
@@ -280,14 +281,15 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B12: Tests: hangs, clocks, Windows
 
-Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 12 rows: 10 small, 2 medium, 0 large.
+Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 15 rows: 12 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| wall-clock-bounds | TEST-8, TEST-69 |
+| wall-clock-bounds | TEST-8, TEST-69, TEST-116 |
 | windows-test-env | TEST-55, TEST-59 |
+| test-order | TEST-58 |
 | hang-candidates | TEST-74, TEST-75, TEST-76, TEST-80, TEST-81 |
-| windows-cleanup | TEST-89, TEST-104 |
+| windows-cleanup | TEST-89, TEST-104, TEST-114 |
 | port-race | TEST-97 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
@@ -296,7 +298,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B13: Tests: coverage gaps
 
-Mutation gaps, UI behaviour no static render can see, single missing tests. 18 rows: 11 small, 7 medium, 0 large.
+Mutation gaps, UI behaviour no static render can see, single missing tests. 19 rows: 12 small, 7 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -304,7 +306,7 @@ Mutation gaps, UI behaviour no static render can see, single missing tests. 18 r
 | no-dom-ui | TEST-15, TEST-22, TEST-57, TEST-68, TEST-88 |
 | gateway-singleton | TEST-20 |
 | route-worker | TEST-32 |
-| mutation-gaps | TEST-47, TEST-48, TEST-90, TEST-91, TEST-92, TEST-106, TEST-108, TEST-115 |
+| mutation-gaps | TEST-47, TEST-48, TEST-71, TEST-90, TEST-91, TEST-92, TEST-106, TEST-108, TEST-115 |
 | ipc-types | TEST-67 |
 | request-log-tests | TEST-73 |
 
@@ -315,7 +317,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B14: Harness and CI
 
-The runner, the commit gate, workflows, Docker smoke, tidy-ups. 12 rows: 10 small, 2 medium, 0 large.
+The runner, the commit gate, workflows, Docker smoke, tidy-ups. 13 rows: 11 small, 2 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -324,7 +326,7 @@ The runner, the commit gate, workflows, Docker smoke, tidy-ups. 12 rows: 10 smal
 | harness-home | TEST-31 |
 | docker-smoke | TEST-60 |
 | ci-workflows | TEST-63, TEST-78, TEST-79 |
-| harness-paths | TEST-70 |
+| harness-paths | TEST-70, TEST-117 |
 | e2e-focus | TEST-110 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
@@ -434,7 +436,7 @@ Left in place:
 
 - `private/findings/2026-11-30-code-scanning-findings.md` and the three review findings files of 2026-12-01, until every item they hold is built or is a row of the companion.
 - One private plan of 2026-11-22, which N-10 still reads.
-- The VM checklist, [`../research/2026-11-27-vm-pass-9.1.0-checklist.md`](../research/2026-11-27-vm-pass-9.1.0-checklist.md), to be retargeted and renamed in Stage 0.
+- The VM checklist, [`../research/2026-11-27-vm-pass-9.4.0-checklist.md`](../research/2026-11-27-vm-pass-9.4.0-checklist.md), retargeted and renamed in Stage 0.
 - The Apps gateway spec. Its status line says phase 2 "has a plan". It merged as PR 227.
 - `docs/superpowers/upstream-review/`, the upstream-review skill's log.
 

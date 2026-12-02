@@ -9,31 +9,31 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | Batch | Rows | S | M | L |
 |---|---|---|---|---|
 | S0: Before the VM pass | 1 | 1 | 0 | 0 |
-| RUN: Settle by a run | 14 | 8 | 1 | 0 |
+| RUN: Settle by a run | 2 | 1 | 0 | 0 |
 | VM: The VM pass | 14 | 5 | 1 | 0 |
 | B1: Login and redirect leftovers | 3 | 0 | 3 | 0 |
 | B2: The price rule | 8 | 6 | 2 | 0 |
 | B3: The price sweep and small price faults | 8 | 6 | 2 | 0 |
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
-| B5: Restore: OpenCode, backups, catches, Pi, ids | 17 | 14 | 3 | 0 |
+| B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 24 | 23 | 1 | 0 |
+| B7: Apps gateway admin | 25 | 24 | 1 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
-| B10: Logs and the client label | 14 | 12 | 1 | 0 |
+| B10: Logs and the client label | 15 | 12 | 1 | 0 |
 | B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
-| B12: Tests: hangs, clocks, Windows | 12 | 10 | 2 | 0 |
-| B13: Tests: coverage gaps | 18 | 11 | 7 | 0 |
-| B14: Harness and CI | 12 | 10 | 2 | 0 |
+| B12: Tests: hangs, clocks, Windows | 15 | 12 | 3 | 0 |
+| B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
+| B14: Harness and CI | 13 | 11 | 2 | 0 |
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
-| PARK-ZCODE: Parked: ZCode | 6 | 6 | 0 | 0 |
+| PARK-ZCODE: Parked: ZCode | 8 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
-| CLOSE: Close | 10 | 0 | 0 | 0 |
-| Total | 262 | | | |
+| CLOSE: Close | 13 | 3 | 0 | 0 |
+| Total | 263 | | | |
 
-Rows that are work to build: 171. Rows that are not: 91.
+Rows that are work to build: 179. Rows that are not: 84.
 
 ## S0: Before the VM pass
 
@@ -49,20 +49,8 @@ Rows a read could not settle. Each names its run. Once settled a row closes or j
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-PRICE-54 | Task GF3.5's late rule has a TypeScript form (`pricedLateFor`, for each row and for Logs) and an SQL form (`julianday`, for the totals). | open (limit) | Check `emittedAt` format in the fork | late-price | S |
-| F-LABEL-7 | Agent Analysis in the single layout reads `unknown` in two cases where it named the agent, both headers sent with only `x-client-name` naming it, and an agent name past the 120th character. | unknown | Run the two cases | client-label | - |
-| F-LABEL-16 | The gateway guide says a request's headers rest in `raw-trace-spool` "for about a second". | partly | A run with a long stream to confirm the write time; then close | forwarded-identity | S |
-| F-RESTORE-21 | The "not valid JSON" guard still fires after an apply that already rewrote the file, which is status noise. | unknown | Settle by rerunning PR 170's scenario at `b639db1d`, or by reading how `takeoverStatuses` and the apply's own status merge. | opencode-json | S |
-| F-RESTORE-47 | Two System default ZCode profiles leave the profile key on disk. | unknown | Rerun round two's scenario (two System default ZCode profiles, one on, one off with another provider id, two saves, switch-off). | zcode-deferred | - |
-| F-RESTORE-49 | A user's ZCode cache that names LLM Router's id refuses the switch-off. | unknown | Rerun round two's scenario. | zcode-deferred | - |
-| F-CODEX-4 | A strip applied twice can differ from once on a file with a value left open, 12 of 12,000 cases. | unknown | Rerun PR 166's twice-versus-once fuzz against `stripManagedCodexConfigContent` at `main` | codex-strip-ownership | S |
-| F-CODEX-16 | Nothing shows what Workbuddy reads: `llm-router.config.toml`, a `[profiles.llm-router]` table in `config.toml`, or neither. | unknown | A run with Workbuddy | none | - |
-| F-GATEWAY-15 | A gateway token in a config saved before phase 0 Task 3 stays until the provider is imported again, and a sign-out can race the gateway child's refresh. | unknown | Settle by: grep where a plugin's `auth.headers.authorization` is read for a `claude-apps-gateway` login at `main`, and whether PR 249's load-time write rewrites such a plugin | apps-gateway-session | S |
-| F-TEST-18 | The first Docker harness run of PR 174 exited 1 after a Ctrl-C although it cleaned up in full. | unknown | Run the PR 174 Docker harness and Ctrl-C it, read the exit code | docker-harness | S |
-| F-TEST-58 | With `--test-randomize`, six more core test files fail when each is run alone, on seeds 1 and 2, of 215 files: `request-pipeline-cost-parity`, `usage-pricing-connection` (it does not end: the request log writer... | unknown | A randomized run on seeds 1 and 2 | test-order | M |
-| F-TEST-71 | No test has a `[[profiles.llm-router]]` array-of-tables header in a `config.toml` that a Codex restore gave back: with that half of the header check removed, every test of `profile-service.test.js` passes. | fixed | The test the row asks for exists. Rerun mutant M6 to close by a run | - | - |
-| F-TEST-114 | `recent issues: production HTTP, tool replay, logs and usage SQLite` (`recent-issues-wire.test.mjs`) failed once on the Windows job of the Tests workflow, on PR 249's head `7f708576` (run 46783718478, first attempt):... | unknown | Read whether the first row is late or lost on Windows | windows-cleanup | S |
-| F-TEST-116 | `route scripts expose HTTP request options and response metadata` (`route-script-runtime.test.mjs`) failed once on the Intel Mac job of the Tests workflow, on the release commit `da90f47d` (run 46792391992, first... | unknown | Read what the first script run of a fresh `RouteScriptRuntime` waits for on a slow runner | wall-clock-bounds | S |
+| F-CODEX-16 | Nothing shows what Workbuddy reads: `llm-router.config.toml`, a `[profiles.llm-router]` table in `config.toml`, or neither. | unknown | A run with Workbuddy. Not on this machine: `command -v workbuddy` found nothing, 2026-12-02 UTC | none | - |
+| F-TEST-18 | The first Docker harness run of PR 174 exited 1 after a Ctrl-C although it cleaned up in full. | unknown | Narrowed by a run with a stub child, 2026-12-02 UTC: the script exits 0 when the child dies by the signal and with the child's code when it exits by a code (`claude-apps-gateway-dev.mjs:220`), and cleanup was full both times. Left: how the real `claude gateway` exits on an interrupt, which needs a run of that binary | docker-harness | S |
 
 ## VM: The VM pass
 
@@ -152,6 +140,7 @@ The other restore paths and their error handling.
 | F-RESTORE-18 | An edited restore drops an OpenCode `provider` value that is not an object. | open | Keep the original's `provider` when it is not an object. | opencode-json | S |
 | F-RESTORE-19 | The default path flips from `opencode.json` to `opencode.jsonc`, which leaves a key behind or keeps a deleted file from coming back. | open | Pin the chosen name in the record, or accept as a limit. | opencode-json | S |
 | F-RESTORE-20 | A second save over a config that does not parse leaves a backup with the live key, and a generated-scope profile leaves a backup with the key in LLM Router's own folder. | open | Pass a token-blanking `contentForBackup` for every config that holds a key. | backup-names | M |
+| F-RESTORE-21 | The "not valid JSON" guard still fires after an apply that already rewrote the file, which is status noise. | open | Fires (read, 2026-12-02 UTC): the takeover restore (`profiles/service.ts:311`) runs before the apply, and `mergeProfileStatuses` keeps a failure first, so the stale failure replaces the apply's ok status. Fix the order or the merge | opencode-json | S |
 | F-RESTORE-28 | A failed `.claude.json` cache restore keeps the status ok and retries on every pass. | open | Decide if a failure should be not-ok. | restore-catches | S |
 | F-RESTORE-32 | A failed restore is logged two to four times in one save. | open | Log in one place. | restore-catches | S |
 | F-RESTORE-35 | A disabled profile whose id collides with an enabled one under `profileApiKeyId`, such as `a b` and `a-b`, would count as holding a kept key and get no restore. | open | Reject a colliding id at load, or accept as a limit. | profile-key-ids | S |
@@ -191,6 +180,7 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-UI-15 | The Admin key section shows only while the gateway's status is ready. | open | Show the key section, or at least its remove, outside the ready gate | apps-gateway-admin-state | S |
 | F-UI-17 | Accessible names in the new sections. | open | aria-labels with the scope, distinct Period names, `role="status"` or `aria-live` on the warning | apps-gateway-a11y-layout | S |
 | F-UI-18 | At 390 wide an audit row with a long `oidc:` actor cuts the action off after its first letter. | open | Let the line wrap, or put the actor on its own line | apps-gateway-a11y-layout | S |
+| F-GATEWAY-15 | A gateway token in a config saved before phase 0 Task 3 stays until the provider is imported again, and a sign-out can race the gateway child's refresh. | open | Settled by a read, 2026-12-02 UTC: the saved value is never sent (`config-compiler.ts:243`, the live hook and the probe each ignore it). It stays in the saved config through a load, because the load-time binding keeps the plugin's `auth` (`login-binding.ts:93`). Strip it at load, as `config.ts:1023` does for a Claude Code login. The sign-out race is not traced | apps-gateway-session | S |
 | F-GATEWAY-48 | Over the web interface an identity call with a handle the server knows and an address that fails the address rule throws that rule's error, where an unknown or missing handle answers signed out before the address is... | open | Normalise the address first, or catch and answer signed out | web-admin-sessions | S |
 | F-GATEWAY-53 | The gateway's token response carries no e-mail, so a session LLM Router stores for provider traffic has none either: a stored sign-in through the web RPC returned no `email`, and its session file has no such key. | open | Read the claim when the token answer has no email, where sessions are stored | none | S |
 | F-GATEWAY-55 | A whole-config load parses the managed gateway list (`config.ts`, `pickConfig`), so a whole-config save may still drop a stored entry this version cannot read. | partly | Keep stored entries in the load repair write; trim on remove | config-load-write | S |
@@ -267,6 +257,7 @@ Retention sends, trace intake, the open row, forwarded identity, the stored mark
 | F-LOGS-29 | The usage store's fallback copy of the request-log database can hold the main thread for up to 5 seconds. | open | Accept, or pass a shorter timeout | - | S |
 | F-LABEL-3 | A caller that holds LLM Router's own per-start core token and sends straight to the core port in the compatibility layout gets a forwarded id and e-mail on a usage event. | open | Take forwarded fields in the import only in the single layout | forwarded-identity | S |
 | F-LABEL-6 | A key save from a stale list that edits the marked key drops the mark, and so does a key write by an older build on the same database. | open | Carry the stored mark across a save that does not name it | client-label | S |
+| F-LABEL-7 | Agent Analysis in the single layout reads `unknown` in two cases where it named the agent, both headers sent with only `x-client-name` naming it, and an agent name past the 120th character. | open | Confirmed by a run, 2026-12-02 UTC: in the single layout Agent Analysis reads `unknown` in both cases, while compat reads `codex` from the stored headers | client-label | - |
 | F-LABEL-9 | In the compatibility layout a trace update to a row the host wrote does not write the forwarded fields. | open | Nothing needed if F-LABEL-3 is fixed; duplicate | forwarded-identity | - |
 
 ## B11: UI, data export, Windows files
@@ -291,6 +282,7 @@ Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup.
 |---|---|---|---|---|---|
 | F-TEST-8 | Three older request log tests fail when timers run late, and have not failed in CI. | open | Replace the fixed waits with a wait on the condition | wall-clock-bounds | S |
 | F-TEST-55 | What PR 205 leaves. | open | Stub the two shortcut roots | windows-test-env | S |
+| F-TEST-58 | With `--test-randomize`, six more core test files fail when each is run alone, on seeds 1 and 2, of 215 files: `request-pipeline-cost-parity`, `usage-pricing-connection` (it does not end: the request log writer... | open | Run at `8bbc8dde`, 2026-12-02 UTC, each file alone on seeds 1 and 2: `request-pipeline-cost-parity`, `usage-pricing-connection` (it ends now, with a MockTimers error), `october-issues-wire` (with the CI gateway entry) and `profile-legacy-sync` fail on both seeds, `config-credential-writes` on seed 1, and `profile-service` passes both. Each is a test that leaves state for the next | test-order | M |
 | F-TEST-59 | `isolateTestHome` in `build/test-home-env.mjs` sets `HOME` and `USERPROFILE` and none of `APPDATA`, `LOCALAPPDATA`, `ProgramFiles`, `ProgramFiles(x86)` and `ProgramW6432`, so any test that stubs Windows reads the... | open | Set or clear the five | windows-test-env | S |
 | F-TEST-69 | Nine more tests assert an upper bound on wall-clock time, the class of F-TEST-46: a pause of the runner longer than the margin fails the test with the product unchanged. | open | Widen or remove the bounds | wall-clock-bounds | M |
 | F-TEST-74 | 24 of the 27 `spawnSync` and `execFileSync` calls in `packages/core/test/integration/agents/codex-cli-middleware-runtime.test.mjs` have no `timeout`. | open | Add timeouts | hang-candidates | S |
@@ -301,6 +293,8 @@ Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup.
 | F-TEST-89 | `secrets-store.test.mjs`: the test that the database file stays private passes without the permissions call in `replaceSecret`, since opening the repository already secures the file. | open | `close`, and a test that fails without the chmod | windows-cleanup | M |
 | F-TEST-97 | `a gateway that cannot be reached is named in the error, and the key is not` (`claude-apps-gateway-admin-key.test.mjs`) gets its unreachable address from `closedPortUrl`, which opens a server on port 0, closes it and... | open | Use an unlistenable address | port-race | S |
 | F-TEST-104 | `virtual model with an internal tool rejects safeguards before any upstream call` (`credential-and-model-routing.test.mjs`) failed once on the Windows job of the Tests workflow, at `main` `eee049a3`, a commit that... | open | `maxRetries`, or leave to the test home | windows-cleanup | S |
+| F-TEST-114 | `recent issues: production HTTP, tool replay, logs and usage SQLite` (`recent-issues-wire.test.mjs`) failed once on the Windows job of the Tests workflow, on PR 249's head `7f708576` (run 46783718478, first attempt):... | open | Late, not lost (read, 2026-12-02 UTC): the cleanup that printed `EPERM` runs only after a commit is acknowledged (`request-log-runtime.ts:806`), so the first row was committed, most likely during teardown after the 10 s wait gave up. Make the wait follow the commit | windows-cleanup | S |
+| F-TEST-116 | `route scripts expose HTTP request options and response metadata` (`route-script-runtime.test.mjs`) failed once on the Intel Mac job of the Tests workflow, on the release commit `da90f47d` (run 46792391992, first... | open | Read, 2026-12-02 UTC: the test gives the script 500 ms (`route-script-runtime.test.mjs:31`) and the worker's deadline starts when the request arrives (`route-script-worker.ts:44`), so the first run of a fresh worker pays its first context and first `fetch` inside it. Give this test `timeoutMs: 5000`, as two tests of the same file do. Not reproduced | wall-clock-bounds | S |
 
 ## B13: Tests: coverage gaps
 
@@ -318,6 +312,7 @@ Mutation gaps, UI behaviour no static render can see, single missing tests.
 | F-TEST-57 | What PRs 209 and 210 leave in their tests. | partly | Last-rule assertion; a test of the clear | no-dom-ui | S |
 | F-TEST-67 | Nothing ties the preload script's methods (`packages/electron/src/main/preload.ts`) to the type of `Window["llmr"]` (`packages/ui/src/types/electron.d.ts`), so a preload method can drift from what the window expects... | open | `satisfies` the shared type | ipc-types | M |
 | F-TEST-68 | UI tests cannot run an effect, so none of `App.tsx`'s effects has a test: the package has no DOM library and component tests render to a string. | open | DOM library decision | no-dom-ui | M |
+| F-TEST-71 | No test has a `[[profiles.llm-router]]` array-of-tables header in a `config.toml` that a Codex restore gave back: with that half of the header check removed, every test of `profile-service.test.js` passes. | open | Mutant M6 rerun at `8bbc8dde`, 2026-12-02 UTC: it still survives, 474 of 474 pass. The two `[[profiles.llm-router]]` tests check only `config.toml`. Left: one test that checks `llm-router.config.toml` and the copy after a restore over an array-of-tables header | mutation-gaps | S |
 | F-TEST-73 | No test closes a request log runtime whose writer is not ready yet. | open | One test | request-log-tests | S |
 | F-TEST-88 | The Apps gateway page's effects have no test: a stale status or view answer setting no state, the sign-in run cleared when the gateway changes, the message when a browser refuses `sessionStorage`, and the page's own... | open | e2e spec or DOM library | no-dom-ui | M |
 | F-TEST-90 | Gaps in the admin key's tests. | open | Three small tests | mutation-gaps | S |
@@ -345,6 +340,7 @@ The runner, the commit gate, workflows, Docker smoke, tidy-ups.
 | F-TEST-78 | An environment named `copilot` exists on the repository with no protection rule, created 2026-10-28, and it is in no plan. | open | Delete or protect it (owner) | ci-workflows | S |
 | F-TEST-79 | `npm install-scripts ls` exits 0 with an unreviewed script, so a dependency bump can merge green with its install script skipped. | open | A CI step | ci-workflows | S |
 | F-TEST-110 | Parts of PR 244 no test or run reaches, and what its background test start does not hold back. | open | As the row says | e2e-focus | S |
+| F-TEST-117 | The five wire tests that start the real gateway skip every test unless `LLMR_TEST_GATEWAY_ENTRY` is set, and only the workflows set it, so a local `npm run test:core` passes without running them. | open | Have `build/run-tests.mjs` set it to the installed gateway's entry when it is unset | harness-paths | S |
 
 ## FK: The fork's next release
 
@@ -373,6 +369,8 @@ The owner deferred ZCode on 2026-11-27. Not a question.
 | F-RESTORE-34 | A second apply rewrites `~/.zcode/v2/bots-model-cache.v2.json` and its backup. | open | One fix with 8 and 42. | zcode-launch-writer | S |
 | F-RESTORE-40 | ZCode's message when a config the user deleted after a restore is left deleted lacks "Profile is disabled.", which every other agent's has: only the ZCode disable path builds it with `staysDisabled` false... | open | Pass `staysDisabled` through, as the other agents do. | zcode-deferred | S |
 | F-RESTORE-42 | A ZCode app launch writes the global ZCode file without the global writer (F-RESTORE-8), so it does not end the given-back mark. | open | One fix with 8 and 34. | zcode-launch-writer | S |
+| F-RESTORE-47 | Two System default ZCode profiles leave the profile key on disk. | open | Rerun at `8bbc8dde`, 2026-12-02 UTC: the switch-off is still refused and the profile key stays in `cli/config.json`. One profile with two saves passes | zcode-deferred | - |
+| F-RESTORE-49 | A user's ZCode cache that names LLM Router's id refuses the switch-off. | open | Rerun at `8bbc8dde`, 2026-12-02 UTC: the switch-off is refused after one save and after two, and LLM Router's cache entry stays. No key is involved | zcode-deferred | - |
 
 ## PARK-C3: Parked: the C-3 count
 
@@ -449,7 +447,10 @@ Fixed, answered or superseded. Leaves the open list at the move.
 |---|---|---|---|---|---|
 | F-PRICE-42 | Since PR 203 a row whose price gives no amount is marked `unpriced` once and no sweep reads it again. | fixed | Nothing | none | - |
 | F-PRICE-44 | PR C3 marks a fast, priority or flex cost as an estimate and does not price the tier. | moot as a question | Nothing; a limit | none | - |
+| F-PRICE-54 | Task GF3.5's late rule has a TypeScript form (`pricedLateFor`, for each row and for Logs) and an SQL form (`julianday`, for the totals). | closed by a run | Closed by a run, 2026-12-02 UTC: the fork at `1.0.22-llmr.6` writes `emittedAt` with `toISOString()` in all five places, and the TypeScript and SQL forms agreed on 160,032 date pairs across years 0000 to 9999 | late-price | S |
 | F-LABEL-8 | A row that nothing else names is named from its client label, so a key named `codex` names its rows, and older stored rows gain an agent. | partly | None; close as decided | client-label | - |
+| F-LABEL-16 | The gateway guide says a request's headers rest in `raw-trace-spool` "for about a second". | closed by a run | Closed by a run, 2026-12-02 UTC: on a 10 s stream, three runs, the headers were written 3 to 36 ms after the stream ended and removed 51 to 311 ms later. The guide's sentence holds | forwarded-identity | S |
+| F-CODEX-4 | A strip applied twice can differ from once on a file with a value left open, 12 of 12,000 cases. | closed by a run | Closed by a run, 2026-12-02 UTC, at `8bbc8dde`: a rebuilt fuzz of 36,000 cases on three seeds, about 18,000 with a value left open, found strip twice equal to strip once in every case. PR 166's own generator was not found, so this is not the same fuzz | codex-strip-ownership | S |
 | F-CODEX-10 | A user who defines a provider under LLM Router's own id with a proper header has it taken out while the profile is on and put back at the switch-off, and nothing tells them. | fixed | Nothing | none | - |
 | F-GATEWAY-54 | A refresh token the gateway refuses is answered with 503 `temporarily_unavailable` on the harness, where the gateway's protocol reference says 401 `invalid_grant`. | moot | Move out of Decide to `limit` (or closed as decided). GATEWAY `decide` count falls to 0 | none | - |
 | F-GATEWAY-73 | The code scanning triage of 2026-11-30 found faults that are real: one proven by a run and marked critical by the scanner (alerts 3, 4 and 5 share it), three that only the operator can reach (alerts 2, 17 and 43),... | fixed | Close at the release that ships PRs 244 to 249 | login-binding | - |
