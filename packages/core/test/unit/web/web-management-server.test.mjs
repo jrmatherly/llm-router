@@ -739,7 +739,10 @@ test("an admin read over the web whose refresh the gateway refuses answers signe
   const adminHandle = await webSignInKept(t, runtime.url, authToken, gateway.url);
   assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayCaps", [{ adminHandle, gatewayId }])).value, { reason: "signed-out", state: "unavailable" });
   assert.equal(gateway.requests.filter((request) => request.path === "/oauth/token").length, 2);
-  assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayServed", [{ adminHandle, gatewayId }])).value, { state: "signed-out" });
+  // The refusal dropped that handle, so the served read signs in again to meet a refusal of its own.
+  const servedHandle = await webSignInKept(t, runtime.url, authToken, gateway.url);
+  assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayServed", [{ adminHandle: servedHandle, gatewayId }])).value, { state: "signed-out" });
+  assert.equal(gateway.requests.filter((request) => request.path === "/oauth/token").length, 4);
 });
 
 async function webSignInKept(t, baseUrl, authToken, gatewayUrl) {
