@@ -102,6 +102,26 @@ test("a remove whose secret delete fails answers the list without the gateway an
   assertLoggedOnce(warnings);
 });
 
+test("a key save or clear while the config cannot be read is refused with the load error", async (t) => {
+  const gateway = await newGateway("https://gw-11.example.test");
+  breakStoredConfig(t);
+  const unreadable = (error) => error.message.startsWith("The configuration could not be read:");
+  await assert.rejects(setAppsGatewayAdminKey(gateway.id, "key-value-12", "read"), unreadable);
+  await assert.rejects(clearAppsGatewayAdminKey(gateway.id), unreadable);
+});
+
+// A row that is not JSON fails every load, as a damaged config would.
+function breakStoredConfig(t) {
+  assert.ok(path.resolve(APP_CONFIG_DB_FILE).startsWith(path.resolve(process.env.LLMR_TEST_HOME)), "config DB lives in this test's home");
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  const { value_json: stored } = database.prepare("SELECT value_json FROM app_config WHERE key = 'default'").get();
+  assert.equal(database.prepare("UPDATE app_config SET value_json = '{' WHERE key = 'default'").run().changes, 1);
+  t.after(() => {
+    database.prepare("UPDATE app_config SET value_json = ? WHERE key = 'default'").run(stored);
+    database.close();
+  });
+}
+
 // A trigger in the test's own database makes every secret delete throw, while inserts still work.
 function failSecretDeletes(t) {
   assert.ok(path.resolve(APP_CONFIG_DB_FILE).startsWith(path.resolve(process.env.LLMR_TEST_HOME)), "config DB lives in this test's home");

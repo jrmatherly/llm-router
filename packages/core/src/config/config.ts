@@ -497,14 +497,19 @@ export async function removeAppsGateway(id: unknown): Promise<ManagedAppsGateway
 }
 
 export async function listedAppsGateway(id: unknown): Promise<ManagedAppsGateway> {
-  const gateway = (await loadAppConfig()).appsGateways.find((item) => storedIdIs(item, id));
+  const config = await loadAppConfig();
+  const loadError = appConfigLoadError(config);
+  if (loadError) {
+    throw new Error(`The configuration could not be read: ${loadError}`);
+  }
+  const gateway = config.appsGateways.find((item) => storedIdIs(item, id));
   if (!gateway) {
     throw new Error("This gateway is not listed.");
   }
   return gateway;
 }
 
-// The secrets table is to hold more than admin keys, so a record may only read a reference written as one.
+// A record names its secret by ref, so only a ref this code wrote, marked by this prefix, is read.
 const appsGatewayAdminKeyRefPrefix = "apps-gateway-admin-key:";
 
 export async function setAppsGatewayAdminKey(gatewayId: string, key: string, access: AppsGatewayAdminKeyAccess): Promise<ManagedAppsGateway[]> {
@@ -568,7 +573,7 @@ function storedIdIs(gateway: unknown, id: unknown): boolean {
   return isObject(gateway) && typeof gateway.id === "string" && typeof id === "string" && Boolean(id.trim()) && gateway.id.trim() === id.trim();
 }
 
-// No record points at the secret any more, so a failed delete leaves an orphan to report, not a change to undo.
+// Callers delete only a secret no stored record names, so a failed delete is logged as an orphan, not thrown.
 async function forgetSecret(ref: string): Promise<void> {
   try {
     await deletePersistedSecret(ref);

@@ -60,7 +60,7 @@ test("an admin key saved while a load writes the settings back stays stored", { 
   let releaseHold;
   const released = new Promise((resolve) => { releaseHold = resolve; });
   let held = false;
-  // Holding the write-back itself places the key save between the load's read and its write on every run.
+  // Holding the write-back places the key save between the load's read and its write on every run.
   t.mock.method(configRepository, "replaceConfigSnapshot", async function (...args) {
     if (!held) {
       held = true;
