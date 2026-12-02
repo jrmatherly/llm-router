@@ -132,8 +132,9 @@ async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promi
 function withoutCredentials(error: unknown, secrets: Array<string | undefined>): Error {
   if (!(error instanceof Error)) return new Error(hideCredentials(String(error), secrets, credentialInError));
   const message = hideCredentials(error.message, secrets, credentialInError);
-  if (message !== error.message) Object.assign(error, { cause: undefined, message, stack: `${error.name}: ${message}` });
-  return error;
+  if (message !== error.message) Object.assign(error, { message, stack: `${error.name}: ${message}` });
+  // A cause is logged with the error and is not searched for a credential.
+  return Object.assign(error, { cause: undefined });
 }
 
 function namedVia(via: unknown): AppsGatewayAdminVia | undefined {

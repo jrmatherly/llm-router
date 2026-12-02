@@ -177,6 +177,22 @@ test("a change named for the bearer, with no usable session, sends nothing with 
   assert.equal(requests.length, 0);
 });
 
+test("a change named for the bearer after a refresh that failed rejects with that failure, and the stored key is not used", async (t) => {
+  const { gateway, requests } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }), { key: storedKey });
+  const sessionError = new Error("The token route answered HTTP 503.");
+  await assert.rejects(createAppsGatewayCap(asTarget({ gateway, session: undefined, sessionError }), groupDraft, "bearer"), sessionError);
+  assert.equal(requests.length, 0);
+});
+
+test("a request that fails keeps no cause", async (t) => {
+  const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
+  const error = await readAppsGatewayCaps(asTarget({ gateway: { ...gateway, url: "http://127.0.0.1:1" }, session })).then(
+    () => assert.fail("the call should fail"),
+    (caught) => caught
+  );
+  assert.equal(error.cause, undefined);
+});
+
 test("a change named for the bearer that the gateway refuses is not sent with the stored key", async (t) => {
   const { gateway, requests, session } = await setup(t, adminOnlyByKey(routes({ [`POST ${capsPath}`]: ok(groupCap) })), { key: storedKey });
   assert.deepEqual(await createAppsGatewayCap(asTarget({ gateway, session }), groupDraft, "bearer"), { message: notAdmin, reason: "not-admin", state: "unavailable" });
