@@ -296,6 +296,16 @@ export function ServedSection({ served }: { served: AppsGatewayLoad<AppsGatewayS
   );
 }
 
+export function AppsGatewayStoredKey({ busy, gateway, onClear }: { busy: boolean; gateway: ManagedAppsGateway; onClear: () => void }) {
+  if (!gateway.adminKey) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1">{`An admin key is stored (${gateway.adminKey.access === "read" ? "read-only" : "read and write"}).`}</div>
+      <Button disabled={busy} onClick={onClear} size="sm" type="button" variant="outline">Remove key</Button>
+    </div>
+  );
+}
+
 export function AdminKeySection({ access, busy, draft, error, gateway, onAccessChange, onClear, onDraftChange, onSave, web }: {
   access: AppsGatewayAdminKeyAccess;
   busy: boolean;
@@ -311,7 +321,7 @@ export function AdminKeySection({ access, busy, draft, error, gateway, onAccessC
   return (
     <div className="space-y-2 text-[12px]">
       <SectionTitle>Admin key</SectionTitle>
-      {gateway.adminKey ? <div>{`An admin key is stored (${gateway.adminKey.access === "read" ? "read-only" : "read and write"}).`}</div> : null}
+      <AppsGatewayStoredKey busy={busy} gateway={gateway} onClear={onClear} />
       {web ? <AppsGatewayMuted>Everyone who can open this LLM Router uses this key.</AppsGatewayMuted> : null}
       <AppsGatewayMuted>LLM Router stores the key and never shows it again.</AppsGatewayMuted>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -334,7 +344,6 @@ export function AdminKeySection({ access, busy, draft, error, gateway, onAccessC
           {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
           Save key
         </Button>
-        {gateway.adminKey ? <Button disabled={busy} onClick={onClear} size="sm" type="button" variant="outline">Remove key</Button> : null}
       </div>
       {error ? <ErrorBox message={error} /> : null}
     </div>

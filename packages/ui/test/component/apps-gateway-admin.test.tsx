@@ -3,7 +3,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AppsGatewayAudit, AppsGatewayCap, AppsGatewayServed, AppsGatewaySpend, ManagedAppsGateway } from "@llmr/core/contracts/app.ts";
 import {
-  AdminKeySection, AuditSection, CapsSection, ServedSection, SpendSection
+  AdminKeySection, AppsGatewayStoredKey, AuditSection, CapsSection, ServedSection, SpendSection
 } from "@llmr/ui/pages/home/components/apps-gateway-admin.tsx";
 import type { AppsGatewayCapForm, AppsGatewaySection } from "@llmr/ui/pages/home/shared/apps-gateway-admin.ts";
 
@@ -199,6 +199,14 @@ test("the key section says a key is stored and whether it is read-only, and hold
   assert.match(readOnly, /<input[^>]*type="password"/);
   assert.doesNotMatch(readOnly, /<input[^>]*value="[^"]/);
   assert.doesNotMatch(readOnly, /ref-1/);
+});
+
+test("a stored key shows its access and a Remove key button, and no stored key shows nothing", () => {
+  const stored = renderToStaticMarkup(<AppsGatewayStoredKey busy={false} gateway={{ ...gateway, adminKey: { access: "write", keyRef: "ref-1" } }} onClear={noop} />);
+  assert.match(stored, /An admin key is stored \(read and write\)\./);
+  assert.match(stored, /<button[^>]*>Remove key<\/button>/);
+  assert.doesNotMatch(stored, /ref-1/);
+  assert.equal(renderToStaticMarkup(<AppsGatewayStoredKey busy={false} gateway={gateway} onClear={noop} />), "");
 });
 
 test("the key section in the web interface says everyone uses the key", () => {

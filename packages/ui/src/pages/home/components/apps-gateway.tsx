@@ -5,7 +5,7 @@ import {
 } from "../shared/apps-gateway";
 import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
-import { AppsGatewayAdminSections, ErrorBox, SectionTitle } from "./apps-gateway-admin";
+import { AppsGatewayAdminSections, AppsGatewayStoredKey, ErrorBox, SectionTitle } from "./apps-gateway-admin";
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, Field, formatAppError, Globe, Input,
   LoaderCircle, motion, Plus, RefreshCw, Trash2, useEffect, useRef, useState
@@ -48,6 +48,8 @@ export function AppsGatewayView({
   const [view, setView] = useState<AppsGatewayViewState>({ state: "loading" });
   const [identityError, setIdentityError] = useState("");
   const [reading, setReading] = useState(false);
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [keyError, setKeyError] = useState("");
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
   const login = useRef<ReturnType<typeof runClaudeAppsGatewayLogin> | undefined>(undefined);
   const statusRequest = useRef(0);
@@ -110,6 +112,7 @@ export function AppsGatewayView({
     login.current?.cancel();
     login.current = undefined;
     setLoginPrompt(undefined);
+    setKeyError("");
     void readView(selected);
   }, [selected?.id, selected?.url]);
 
@@ -135,6 +138,16 @@ export function AppsGatewayView({
     setBusy(true);
     setPageError((await onRemoveGateway(gateway.id)) ?? "");
     setBusy(false);
+  }
+
+  // A save needs the gateway to answer, so only the clear is offered while it is not ready.
+  async function clearKey(gateway: ManagedAppsGateway) {
+    const api = window.llmr;
+    if (!api) return;
+    setKeyBusy(true);
+    const error = await onChangeKey(() => api.clearAppsGatewayAdminKey(gateway.id));
+    setKeyBusy(false);
+    setKeyError(error ?? "");
   }
 
   function checkAgain() {
@@ -284,6 +297,13 @@ export function AppsGatewayView({
                   <SectionTitle>Signed in</SectionTitle>
                   {identityError ? <ErrorBox message={identityError} /> : null}
                   {view.state === "loaded" && view.status.state === "ready" ? <SignedIn gateway={selected} loginPrompt={loginPrompt} onSignIn={signIn} onSignOut={signOut} view={view} /> : null}
+                </div>
+              ) : null}
+              {view.state === "loaded" && view.status.state !== "ready" && selected.adminKey ? (
+                <div className="space-y-2 text-[12px]">
+                  <SectionTitle>Admin key</SectionTitle>
+                  <AppsGatewayStoredKey busy={keyBusy} gateway={selected} onClear={() => void clearKey(selected)} />
+                  {keyError ? <ErrorBox message={keyError} /> : null}
                 </div>
               ) : null}
               {view.state === "loaded" && view.status.state === "ready" ? (
