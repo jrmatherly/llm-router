@@ -113,7 +113,7 @@ test("an identity call that fails still gives a loaded view, with the error and 
   assert.equal(storage.values.get(key), "h-1");
 });
 
-test("F-UI-14 a re-read keeps the view loaded for the same address, and shows loading for another", async () => {
+test("a re-read keeps the view loaded for the same address, and shows loading for another", async () => {
   const loaded = await loadAppsGatewayView(fakeApi({ calls: [], desktop: true }), undefined, gatewayUrl);
   assert.equal(appsGatewayViewWhileReading(loaded, gatewayUrl), loaded);
   assert.deepEqual(appsGatewayViewWhileReading(loaded, "https://gw.example.test"), { state: "loading" });

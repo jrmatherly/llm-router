@@ -150,7 +150,7 @@ export function AppsGatewayView({
     setKeyBusy(true);
     const error = await onChangeKey(() => api.clearAppsGatewayAdminKey(gateway.id));
     setKeyBusy(false);
-    setKeyError(error ?? "");
+    if (gateway.id === selectedGatewayId.current) setKeyError(error ?? "");
   }
 
   function checkAgain() {
@@ -315,13 +315,13 @@ export function AppsGatewayView({
                   gateway={selected}
                   identity={view.identity}
                   onChangeKey={onChangeKey}
-                  reads={viewReads}
                   onSignInEnded={() => {
                     if (!adminHandle || !appsGatewaySignInEndedRereads(signInEndedRereads.current, adminHandle)) return;
                     void readView(selected).then((loaded) => {
                       if (!loaded) appsGatewayRereadFailed(signInEndedRereads.current, adminHandle);
                     });
                   }}
+                  reads={viewReads}
                   web={view.web}
                 />
               ) : null}
