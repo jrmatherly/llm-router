@@ -192,7 +192,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 31 rows: 30 small, 1 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 39 rows: 38 small, 1 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -201,10 +201,11 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | apps-gateway-session | GATEWAY-15 |
 | web-admin-sessions | GATEWAY-48, GATEWAY-56, GATEWAY-86, GATEWAY-88 |
 | none | GATEWAY-53 |
-| config-load-write | GATEWAY-55, GATEWAY-66 |
-| admin-key-storage | GATEWAY-60, GATEWAY-61, GATEWAY-69, GATEWAY-70, GATEWAY-71, GATEWAY-87 |
+| config-load-write | GATEWAY-55, GATEWAY-66, GATEWAY-93, GATEWAY-97, GATEWAY-98 |
+| admin-key-storage | GATEWAY-60, GATEWAY-61, GATEWAY-69, GATEWAY-70, GATEWAY-71, GATEWAY-87, GATEWAY-92, GATEWAY-95, GATEWAY-96 |
 | admin-api-reads | GATEWAY-62, GATEWAY-63, GATEWAY-64, GATEWAY-65, GATEWAY-67, GATEWAY-68, GATEWAY-89, GATEWAY-90, GATEWAY-91 |
-| apps-gateway-tests | TEST-86, TEST-119 |
+| apps-gateway-page | GATEWAY-94 |
+| apps-gateway-tests | TEST-86, TEST-119, TEST-120 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
@@ -214,6 +215,12 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-GATEWAY-66: Include the gateway list in the revision, or have the repair write keep the stored list
 - F-GATEWAY-89: Show the refresh error first, or accept as a limit
 - F-GATEWAY-90: Remove the cause from the refresh error too, or state why not
+- F-GATEWAY-92: Before phase 5, limit the delete to marked references and sweep the old ones once; decide whether a reference names its gateway
+- F-GATEWAY-93: Return the kept list, or accept as a limit
+- F-GATEWAY-94: Show an unreadable key in the section, or accept as a limit
+- F-GATEWAY-95: Report the failed delete to the page, or sweep unnamed secrets on a later write
+- F-GATEWAY-96: Refuse an unknown id, or state why not
+- F-GATEWAY-97: Keep the raw list on the first load, or accept as a limit
 
 ### B8: Gateway process: start, stop, launch
 

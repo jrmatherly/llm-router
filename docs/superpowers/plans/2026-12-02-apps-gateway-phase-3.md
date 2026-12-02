@@ -112,6 +112,8 @@ Branch `fix/apps-gateway-admin-reads`. Closes F-GATEWAY-53, 62, 63, 64, 65, 68, 
 
 Branch `fix/apps-gateway-config-store`. Closes F-GATEWAY-55, 60, 61, 66, 70, 71. F-GATEWAY-67 starts here and closes with PR 4.
 
+> **As built, 2026-12-02.** The branch is stacked on PR 1's branch, because Task 2.2 edits functions PR 1 rewrote. After PR 1 merges it is rebased onto `main`. F-GATEWAY-71 closes for its read: the delete of a key's secret is not limited to marked references, and that is F-GATEWAY-92. `deleteAppsGatewayCap` was not moved to `readAnswer` (Task 2.2): `readAnswer` throws on every answer outside 2xx, so it cannot answer the 404 of a cap already gone. The function stays on `adminCall`, and that item of F-GATEWAY-67 is dropped, not carried to PR 4. The PR body names two things: an admin key stored before this PR is entered again, and the secret delete after a failed record write has the helper and no test.
+
 ### Task 2.1: the load repair keeps the stored list (F-GATEWAY-66, the rest of F-GATEWAY-55)
 
 **Files:** Modify `packages/core/src/config/config.ts` (the repair write in `loadAppConfig`, near line 373), `config-repository.ts` (`replaceConfigSnapshot`). Test `packages/core/test/unit/config/apps-gateways-unreadable-config.test.mjs`.
@@ -218,6 +220,7 @@ Branch `fix/apps-gateway-page-state`. Closes F-UI-12, 13, 14, 15, 17, 18.
 
 - [ ] Remove the branch of `readAppsGatewayStatus` that handles a rejected landing read: `readAppsGatewayVersion` never rejects. Read the function first and keep the branch if that is no longer true.
 - [ ] Drop `updatedAt` from `AppsGatewayCap` and from the reader (`readStampedCap`): nothing shows it. The audit event's `Omit<AppsGatewayCap, "updatedAt">` becomes `AppsGatewayCap`.
+- [ ] `deleteAppsGatewayCap` stays on `adminCall`. PR 2 found that `readAnswer` cannot answer the 404 of a cap already gone, so that item of the row is not done and the row's closing entry says so.
 - [ ] No behaviour changes. This closes F-GATEWAY-67. `npm run typecheck`, `npm run lint`, `npm run test:ui`. Commit.
 
 ## PR 5: People (phase 3, G-7)
@@ -346,4 +349,5 @@ Not a test in the suite. Follow the recipes in the phase 2 plan's "Build" sectio
 - The race half of F-GATEWAY-15 (Task 3.3).
 - A total across people. The list can be cut at 1,000.
 - A per-person page, charts, or a filter. The spec's People section is the join.
-- The seven rows the reviews of PR 1 added to B7 on 2026-12-02: F-GATEWAY-86 to F-GATEWAY-91 and F-TEST-119. B7 has 31 rows with them, and this plan fixes 24. Three are looked at when the PR that edits their file is built, and each is built there only on the owner's word: F-GATEWAY-87 with Task 2.3, and F-GATEWAY-86 and F-GATEWAY-88 with PR 3. F-GATEWAY-88 is the desktop identity path never applying the address rule, found while researching F-GATEWAY-48.
+- The seven rows the reviews of PR 1 added to B7 on 2026-12-02: F-GATEWAY-86 to F-GATEWAY-91 and F-TEST-119. B7 has 31 rows with them, and this plan fixes 24. Three are looked at when the PR that edits their file is built, and each is built there only on the owner's word: F-GATEWAY-87 with Task 2.3, and F-GATEWAY-86 and F-GATEWAY-88 with PR 3. F-GATEWAY-88 is the desktop identity path never applying the address rule, found while researching F-GATEWAY-48. Task 2.3 narrowed F-GATEWAY-87 to a store that itself fails.
+- The eight rows the reviews of PR 2 added to B7 on 2026-12-02: F-GATEWAY-92 to F-GATEWAY-98 and F-TEST-120. B7 has 39 rows with them. None is built by this plan. F-GATEWAY-92 has to be done before phase 5 stores another kind of secret.
