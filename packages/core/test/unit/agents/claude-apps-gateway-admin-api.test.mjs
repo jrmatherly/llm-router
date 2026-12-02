@@ -203,13 +203,20 @@ test("a stored key whose secret is gone reads as a missing key ahead of a refuse
   assert.equal(failedRefresh.requests.length, 0);
 });
 
-test("a request that fails keeps no cause", async (t) => {
+test("a request that fails keeps no cause, and keeps its class and message when they hold no credential", async (t) => {
   const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
-  const error = await readAppsGatewayCaps(asTarget({ gateway: { ...gateway, url: "http://127.0.0.1:1" }, session })).then(
+  const closed = "http://127.0.0.1:1";
+  const error = await readAppsGatewayCaps(asTarget({ gateway: { ...gateway, url: closed }, session })).then(
     () => assert.fail("the call should fail"),
     (caught) => caught
   );
+  const direct = await fetch(`${closed}${capsPath}`).then(
+    () => assert.fail("the fetch should fail"),
+    (caught) => caught
+  );
   assert.equal(error.cause, undefined);
+  assert.equal(error.constructor, TypeError);
+  assert.equal(error.message, direct.message);
 });
 
 test("a change named for the bearer that the gateway refuses is not sent with the stored key", async (t) => {
@@ -422,6 +429,11 @@ test("a cap amount sent as a negative number or a fraction is a fault", async (t
     const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok({ ...capList, data: [{ ...userCap, amount }] }) }));
     await assert.rejects(readAppsGatewayCaps(asTarget({ gateway, session })), /could not read/, String(amount));
   }
+});
+
+test("a cap amount sent as a whole number is read as cents", async (t) => {
+  const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok({ ...capList, data: [{ ...userCap, amount: 12345 }] }) }));
+  assert.equal((await readAppsGatewayCaps(asTarget({ gateway, session }))).value.caps[0].amountCents, 12345);
 });
 
 test("a spend answer with no next_page is a fault", async (t) => {
