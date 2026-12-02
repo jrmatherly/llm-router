@@ -73,7 +73,7 @@ Each step is the owner's, or waits on his word. Tick a box in the commit that do
 
 ## Stage 1: the Apps gateway, then the VM pass
 
-- [ ] **The Apps gateway phases 3 to 7**, by the owner's word of 2026-12-02 UTC, before the pass. The spec is [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md), "Build order". Each phase gets its own plan, written and audited when its turn comes. Batch B7 touches the same pages and is planned with phase 3. The pass then runs on the release that carries them, so the checklist is retargeted from 9.4.0 before it.
+- [ ] **The Apps gateway phases 3 to 7**, by the owner's word of 2026-12-02 UTC, before the pass. The spec is [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md), "Build order". Each phase gets its own plan, written and audited when its turn comes. Batch B7 touches the same pages and is planned with phase 3. Phase 3 and B7 are planned in [`2026-12-02-apps-gateway-phase-3.md`](2026-12-02-apps-gateway-phase-3.md), written and audited on 2026-12-02 UTC, not built: building waits on the owner's word and on his answer to its four picks and its grouping of B7. The pass then runs on the release that carries them, so the checklist is retargeted from 9.4.0 before it.
 - [ ] **The pass**, by the owner, on the released build, 9.4.0. The 14 VM rows of the register become checks.
 - [ ] **Fold the results in.** Each failed check becomes a register row in the batch of its area. Each passed check closes its row.
 

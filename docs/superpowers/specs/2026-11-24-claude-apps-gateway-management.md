@@ -1,6 +1,6 @@
 # Claude apps gateway management inside LLM Router
 
-Status: accepted by the owner on 2026-11-24, ready for a plan per phase. Audited the same day by two reviewers on other models, one for facts and one for the design, then reviewed twice more by the author with further live runs and a reading of Anthropic's terms. Confirmed findings from all three are applied. Phases 0 and 1 are built (PRs 160 and 221); nothing later is. Phase 2 has a plan. This spec lists what is wrong or missing today, the target design, and a build order. A plan per phase follows once the owner picks what to build.
+Status: accepted by the owner on 2026-11-24, ready for a plan per phase. Audited the same day by two reviewers on other models, one for facts and one for the design, then reviewed twice more by the author with further live runs and a reading of Anthropic's terms. Confirmed findings from all three are applied. Phases 0, 1 and 2 are built (PRs 160, 221 and 227); nothing later is. Phase 3 has a plan, [`2026-12-02-apps-gateway-phase-3.md`](../plans/2026-12-02-apps-gateway-phase-3.md), written with batch B7 and not built. This spec lists what is wrong or missing today, the target design, and a build order. A plan per phase follows once the owner picks what to build.
 
 ## Why
 
