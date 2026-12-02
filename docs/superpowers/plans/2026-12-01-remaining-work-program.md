@@ -44,7 +44,7 @@ None of these is a question. Each was carried from the old register's standing t
 | ZCode | Remove it and retire its parked rows, 2026-12-02 UTC, in a session of its own that plans the removal first. Until then no ZCode row is built. This replaces the deferral of 2026-11-27 | His answer to the lead, in that session only |
 | GATE C-3, the count | A count first, on real traffic. Parked: no machine has usage | Old register, standing table |
 | Apps gateway phases 3 to 7 | Go, 2026-12-02 UTC: the next priority after the package updates of PR 252, and before the VM pass. Phase 3's plan is the first step | His answer to the lead, in that session only |
-| F-GATEWAY-58 | Yes, 2026-11-30. The small page and docs PR is not built | Old register, standing table |
+| F-GATEWAY-58 | Yes, 2026-11-30. Built in PR 252 (`1c4a41f3`), 2026-12-02 UTC, not released | Old register, standing table |
 | F-GATEWAY-54 | No. The code matches | Its own row |
 | F-PRICE-44 | No, C3's mark only, 2026-11-30 | Its own row |
 | F-LABEL-5 | The first-value rule was dropped, 2026-11-27. That drops a fix. It does not close the row, which stays a limit | Its own row |
@@ -188,7 +188,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 25 rows: 24 small, 1 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 24 rows: 23 small, 1 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -198,7 +198,6 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | web-admin-sessions | GATEWAY-48, GATEWAY-56 |
 | none | GATEWAY-53 |
 | config-load-write | GATEWAY-55, GATEWAY-66 |
-| apps-gateway-page | GATEWAY-58 |
 | admin-key-storage | GATEWAY-60, GATEWAY-61, GATEWAY-69, GATEWAY-70, GATEWAY-71 |
 | admin-api-reads | GATEWAY-62, GATEWAY-63, GATEWAY-64, GATEWAY-65, GATEWAY-67, GATEWAY-68 |
 | apps-gateway-tests | TEST-86 |
@@ -208,7 +207,6 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-UI-15: Show the key section, or at least its remove, outside the ready gate
 - F-UI-18: Let the line wrap, or put the actor on its own line
 - F-GATEWAY-48: Normalise the address first, or catch and answer signed out
-- F-GATEWAY-58: Decided; the small page and docs PR is not built
 - F-GATEWAY-66: Include the gateway list in the revision, or have the repair write keep the stored list
 
 ### B8: Gateway process: start, stop, launch
@@ -395,6 +393,8 @@ Electron 46 moves the desktop app's Node to 26, tentatively on 2027-01-05 (the r
 ### The Renovate day of 2026-12-07
 
 Carried the same way. The procedure for every Renovate PR is in that plan under "A Renovate PR day".
+
+**Done early, 2026-12-02 UTC, on the owner's word:** all four updates of the table merged by hand as PR 252 (`1c4a41f3`), with every CI job green on its head, the Intel Mac and Windows jobs included. Left of the table: the one CDP connection by hand, the owner's. PR 253 carries the other lockfile updates of that day (Electron 45.5.0, openai, lucide-react, recharts, pm2, tldts) and was open when this was written.
 
 | Update | The check that proves it |
 |---|---|

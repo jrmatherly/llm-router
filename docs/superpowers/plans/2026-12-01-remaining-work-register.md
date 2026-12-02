@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 25 | 24 | 1 | 0 |
+| B7: Apps gateway admin | 24 | 23 | 1 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -30,10 +30,10 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
-| CLOSE: Close | 13 | 3 | 0 | 0 |
+| CLOSE: Close | 14 | 4 | 0 | 0 |
 | Total | 264 | | | |
 
-Rows that are work to build: 180. Rows that are not: 84.
+Rows that are work to build: 179. Rows that are not: 85.
 
 ## S0: Before the VM pass
 
@@ -185,7 +185,6 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-53 | The gateway's token response carries no e-mail, so a session LLM Router stores for provider traffic has none either: a stored sign-in through the web RPC returned no `email`, and its session file has no such key. | open | Read the claim when the token answer has no email, where sessions are stored | none | S |
 | F-GATEWAY-55 | A whole-config load parses the managed gateway list (`config.ts`, `pickConfig`), so a whole-config save may still drop a stored entry this version cannot read. | partly | Keep stored entries in the load repair write; trim on remove | config-load-write | S |
 | F-GATEWAY-56 | Web sign-out drops a handle without checking that it belongs to the address sent with it, and a sign-in confirmed while its cancel is in flight leaves a session in the server's memory with no handle in any browser,... | open | Check handle against address on sign-out; drop a kept session when the cancel wins | web-admin-sessions | S |
-| F-GATEWAY-58 | The page and the guide say "A cap of $0.00 blocks every request." That is too wide. | open | Decided; the small page and docs PR is not built | apps-gateway-page | S |
 | F-GATEWAY-60 | Saving, clearing or removing an admin key rejects when the delete of the old secret throws, though the record is already written (`config.ts`, `setAppsGatewayAdminKey`, `clearAppsGatewayAdminKey`, `removeAppsGateway`). | open | Catch and log the old secret's delete | admin-key-storage | S |
 | F-GATEWAY-61 | Two places check a trimmed value and use the raw one. | open | Trim on write in both | admin-key-storage | S |
 | F-GATEWAY-62 | Two answers of the admin API are read more loosely than the rest. | open | Non-negative whole cents for amounts; treat a missing `next_page` as malformed | admin-api-reads | S |
@@ -454,6 +453,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-CODEX-4 | A strip applied twice can differ from once on a file with a value left open, 12 of 12,000 cases. | closed by a run | Closed by a run, 2026-12-02 UTC, at `8bbc8dde`: a rebuilt fuzz of 36,000 cases on three seeds, about 18,000 with a value left open, found strip twice equal to strip once in every case. PR 166's own generator was not found, so this is not the same fuzz | codex-strip-ownership | S |
 | F-CODEX-10 | A user who defines a provider under LLM Router's own id with a proper header has it taken out while the profile is on and put back at the switch-off, and nothing tells them. | fixed | Nothing | none | - |
 | F-GATEWAY-54 | A refresh token the gateway refuses is answered with 503 `temporarily_unavailable` on the harness, where the gateway's protocol reference says 401 `invalid_grant`. | moot | Move out of Decide to `limit` (or closed as decided). GATEWAY `decide` count falls to 0 | none | - |
+| F-GATEWAY-58 | The page and the guide say "A cap of $0.00 blocks every request." That is too wide. | fixed | Closed by PR 252. Not released | apps-gateway-page | S |
 | F-GATEWAY-73 | The code scanning triage of 2026-11-30 found faults that are real: one proven by a run and marked critical by the scanner (alerts 3, 4 and 5 share it), three that only the operator can reach (alerts 2, 17 and 43),... | fixed | Close at the release that ships PRs 244 to 249 | login-binding | - |
 | F-GATEWAY-75 | Design C of the login binding, an option not taken: LLM Router stores no copy of a login's key or token, and builds the login's plugins at compile time from the login's files. | moot | Move to a decision note, out of the register | none | - |
 | F-GATEWAY-76 | A free-tier OpenCode provider with an unusual name can be read as another kind of OpenCode login, and its check is then refused. | fixed | Close at release | login-binding | - |
@@ -506,7 +506,6 @@ To correct at the move, or to drop with the old file.
 - F-GATEWAY-55: Yes: says a whole-config save may drop an entry, fixed by PR 228; "unreleased" stale
 - F-GATEWAY-56: "unreleased" stale
 - F-GATEWAY-57: "unreleased" stale
-- F-GATEWAY-58: "unreleased" stale
 - F-GATEWAY-60: "unreleased" stale
 - F-GATEWAY-61: "unreleased" stale
 - F-GATEWAY-62: "unreleased" stale
