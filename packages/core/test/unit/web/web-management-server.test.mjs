@@ -722,7 +722,7 @@ test("an admin read over the web whose refresh fails, not refused, reports the f
   }
 });
 
-test("served to me over the web whose refresh fails, not refused, reports the failure and not a sign-out", async (t) => {
+test("the served read over the web whose refresh fails, not refused, reports the failure and not a sign-out", async (t) => {
   const gateway = await startFakeAppsGateway(t, failingRefresh);
   const { authToken, runtime } = await startAppsGatewayWebServer(t);
   const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
@@ -732,7 +732,7 @@ test("served to me over the web whose refresh fails, not refused, reports the fa
   assert.match(response.body.error.message, /token refresh returned HTTP 503/);
 });
 
-test("an admin read over the web whose refresh the gateway refuses answers signed out", async (t) => {
+test("an admin read and the served read over the web whose refresh the gateway refuses answer signed out", async (t) => {
   const gateway = await startFakeAppsGateway(t, refusedRefresh);
   const { authToken, runtime } = await startAppsGatewayWebServer(t);
   const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);

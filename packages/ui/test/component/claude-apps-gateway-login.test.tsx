@@ -100,6 +100,52 @@ test("a cancel during a wait that then confirms with a handle signs that handle 
   assert.equal(calls.includes("confirmed"), false);
 });
 
+// On the desktop the sign-out call takes no handle and removes the stored sign-in for the address.
+test("a cancel during a wait that then confirms with no handle signs nothing out", async () => {
+  const calls: string[] = [];
+  let run: ReturnType<typeof runClaudeAppsGatewayLogin> | undefined;
+  const api = fakeApi({
+    calls,
+    waitResults: [() => {
+      run?.cancel();
+      return { confirmed: true, status: "confirmed" };
+    }]
+  });
+  run = runClaudeAppsGatewayLogin(api, "http://127.0.0.1:18080", {
+    onConfirmed: () => calls.push("confirmed"),
+    onError: (message) => calls.push(`error:${message}`),
+    onPrompt: () => undefined
+  });
+  await run.done;
+  assert.equal(calls.some((call) => call.startsWith("signOut:")), false);
+  assert.equal(calls.includes("confirmed"), false);
+});
+
+test("a sign-out that fails after a cancel reports no error", async () => {
+  const calls: string[] = [];
+  let run: ReturnType<typeof runClaudeAppsGatewayLogin> | undefined;
+  const api = fakeApi({
+    calls,
+    waitResults: [() => {
+      run?.cancel();
+      return { adminHandle: "h-1", confirmed: true, status: "confirmed" };
+    }]
+  });
+  api.signOutAppsGateway = async () => {
+    calls.push("signOut");
+    throw new Error("Could not reach the server.");
+  };
+  run = runClaudeAppsGatewayLogin(api, "http://127.0.0.1:18080", {
+    onConfirmed: () => calls.push("confirmed"),
+    onError: (message) => calls.push(`error:${message}`),
+    onPrompt: () => undefined
+  }, { inMemory: true });
+  await run.done;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.includes("signOut"), true);
+  assert.equal(calls.some((call) => call.startsWith("error:") || call === "confirmed"), false);
+});
+
 test("denied and expired end with an error message", async () => {
   for (const status of ["denied", "expired"] as const) {
     const calls: string[] = [];
