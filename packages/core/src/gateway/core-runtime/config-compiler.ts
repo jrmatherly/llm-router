@@ -200,7 +200,7 @@ function routerPluginConfig(
   }
   return {
     config: {
-      // Stored Codex and Claude Code plugins may carry tokens; the router plugin's copy of the app config must not.
+      // Stored Codex, Claude Code and Claude apps gateway plugins may carry tokens; the router plugin's copy of the app config must not.
       appConfig: {
         ...config,
         providerPlugins: withoutStoredLoginTokens(config.providerPlugins ?? []).map((plugin) => isLocalCodexOauthProviderPlugin(plugin)
