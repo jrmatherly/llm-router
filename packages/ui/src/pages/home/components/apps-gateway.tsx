@@ -47,6 +47,7 @@ export function AppsGatewayView({
   const [statuses, setStatuses] = useState<Record<string, AppsGatewayStatus>>({});
   const [view, setView] = useState<AppsGatewayViewState>({ state: "loading" });
   const [identityError, setIdentityError] = useState("");
+  const [reading, setReading] = useState(false);
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
   const login = useRef<ReturnType<typeof runClaudeAppsGatewayLogin> | undefined>(undefined);
   const statusRequest = useRef(0);
@@ -85,6 +86,7 @@ export function AppsGatewayView({
     setView((current) => (gateway ? appsGatewayViewWhileReading(current, gateway.url) : { state: "loading" }));
     setIdentityError("");
     if (!api || !gateway) return false;
+    setReading(true);
     try {
       const next = await loadAppsGatewayView(api, adminStorage(), gateway.url);
       if (request !== viewRequest.current || gateway.id !== selectedGatewayId.current) return false;
@@ -95,6 +97,8 @@ export function AppsGatewayView({
     } catch (error) {
       if (request === viewRequest.current && gateway.id === selectedGatewayId.current) setIdentityError(formatAppError(error));
       return false;
+    } finally {
+      if (request === viewRequest.current) setReading(false);
     }
   }
 
@@ -250,8 +254,8 @@ export function AppsGatewayView({
             <div className="space-y-4 rounded-lg border border-border p-3">
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1 truncate text-[13px] font-semibold">{selected.name}</div>
-                <Button onClick={checkAgain} size="sm" type="button" variant="outline">
-                  <RefreshCw className="h-3.5 w-3.5" />
+                <Button disabled={reading} onClick={checkAgain} size="sm" type="button" variant="outline">
+                  <RefreshCw className={reading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
                   Check again
                 </Button>
                 <Button disabled={busy} onClick={() => void removeGateway(selected)} size="sm" type="button" variant="outline">
