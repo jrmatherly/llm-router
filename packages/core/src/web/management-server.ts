@@ -398,12 +398,12 @@ const rpcHandlers: Record<string, RpcHandler> = {
   clearProxyNetworkCaptures: () => proxyService.clearNetworkCaptures(),
   closeBotGatewayQrWindow: (_request) => ({ closed: false }),
   createAppsGatewayCap: async (request) => {
-    const { draft, via } = request as AppsGatewayCapCreateRequest;
-    return createAppsGatewayCap(() => webAppsGatewayAdminTarget(request), draft, via);
+    const create = request as AppsGatewayCapCreateRequest | undefined;
+    return createAppsGatewayCap(() => webAppsGatewayAdminTarget(request), create?.draft, create?.via);
   },
   deleteAppsGatewayCap: async (request) => {
-    const { capId, via } = request as AppsGatewayCapDeleteRequest;
-    return deleteAppsGatewayCap(() => webAppsGatewayAdminTarget(request), capId, via);
+    const remove = request as AppsGatewayCapDeleteRequest | undefined;
+    return deleteAppsGatewayCap(() => webAppsGatewayAdminTarget(request), remove?.capId, remove?.via);
   },
   detectProviderIcon: (request) => detectProviderIcon(request as ProviderIconDetectionRequest),
   exportData: () => exportAppData(),

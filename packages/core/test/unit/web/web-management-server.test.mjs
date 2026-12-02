@@ -643,12 +643,16 @@ test("a spend read over the web with a bad period is refused for the period befo
   assert.equal(response.body.error.message, "A spend period is daily, weekly or monthly.");
 });
 
-test("a spend or audit read over the web with no request is refused as the desktop refuses it", async (t) => {
+test("an admin call over the web with no request is refused for its arguments or its gateway", async (t) => {
   const { authToken, runtime } = await startAppsGatewayWebServer(t);
   const spend = await rpcResponse(runtime.url, authToken, "getAppsGatewaySpend", []);
   assert.equal(spend.body.error.message, "A spend period is daily, weekly or monthly.");
   const audit = await rpcResponse(runtime.url, authToken, "getAppsGatewayAudit", []);
   assert.equal(audit.body.error.message, "This gateway is not listed.");
+  const create = await rpcResponse(runtime.url, authToken, "createAppsGatewayCap", []);
+  assert.equal(create.body.error.message, "A cap's amount is a whole number of cents from 0 up, or no limit.");
+  const remove = await rpcResponse(runtime.url, authToken, "deleteAppsGatewayCap", []);
+  assert.equal(remove.body.error.message, "This is not a gateway cap id.");
 });
 
 test("a key the gateway cannot be asked about is refused without the key in the error", async (t) => {

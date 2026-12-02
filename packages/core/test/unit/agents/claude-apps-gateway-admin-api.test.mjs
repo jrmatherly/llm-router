@@ -9,7 +9,7 @@ import {
   readAppsGatewaySpend
 } from "@llmr/core/agents/claude-apps-gateway/admin-api.ts";
 import { credentialEchoed, credentialInError } from "@llmr/core/agents/claude-apps-gateway/answer-shape.ts";
-import { addAppsGateway, removeAppsGateway, setAppsGatewayAdminKey } from "@llmr/core/config/config.ts";
+import { addAppsGateway, clearAppsGatewayAdminKey, removeAppsGateway, setAppsGatewayAdminKey } from "@llmr/core/config/config.ts";
 
 const bearer = "access-1";
 const storedKey = "stored-key-1";
@@ -182,6 +182,25 @@ test("a change named for the bearer after a refresh that failed rejects with tha
   const sessionError = new Error("The token route answered HTTP 503.");
   await assert.rejects(createAppsGatewayCap(asTarget({ gateway, session: undefined, sessionError }), groupDraft, "bearer"), sessionError);
   assert.equal(requests.length, 0);
+});
+
+test("a change named for the key, with no key stored and a refresh that failed, reads as signed out and sends nothing", async (t) => {
+  const { gateway, requests } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }));
+  const sessionError = new Error("The token route answered HTTP 503.");
+  assert.deepEqual(await createAppsGatewayCap(asTarget({ gateway, session: undefined, sessionError }), groupDraft, "key"), { reason: "signed-out", state: "unavailable" });
+  assert.equal(requests.length, 0);
+});
+
+test("a stored key whose secret is gone reads as a missing key ahead of a refused bearer or a failed refresh", async (t) => {
+  const lost =(gateway) => ({ ...gateway, adminKey: { access: "write", keyRef: "apps-gateway-admin-key-lost" } });
+  for (const status of [401, 403]) {
+    const byStatus = await setup(t, () => refusal(status, notAdmin));
+    assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway: lost(byStatus.gateway), session: byStatus.session })), { reason: "key-missing", state: "unavailable" }, String(status));
+  }
+  const failedRefresh = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
+  const sessionError = new Error("The token route answered HTTP 503.");
+  assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway: lost(failedRefresh.gateway), session: undefined, sessionError })), { reason: "key-missing", state: "unavailable" });
+  assert.equal(failedRefresh.requests.length, 0);
 });
 
 test("a request that fails keeps no cause", async (t) => {
@@ -501,6 +520,20 @@ test("a cost report with no admin API, or after the sign-in ended, says which, a
   assert.equal(ended.requests.some((request) => request.path === costPath), false);
 });
 
+test("a cost report whose stored key went missing after the rows says the key is missing, and the rows still show", async (t) => {
+  let gatewayId;
+  const { gateway, requests } = await setup(t, async (request) => {
+    if (request.path === effectivePath) await clearAppsGatewayAdminKey(gatewayId);
+    return routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) })(request);
+  }, { key: storedKey });
+  gatewayId = gateway.id;
+  const result = await readAppsGatewaySpend(asTarget({ gateway, session: undefined }), "monthly");
+  assert.equal(result.via, "key");
+  assert.equal(result.value.costUnavailable, "The stored admin key is missing, so the cost report was not read.");
+  assert.equal(result.value.rows.length, 2);
+  assert.equal(requests.some((request) => request.path === costPath), false);
+});
+
 test("a cost report that fails does not hide the rows", async (t) => {
   for (const costAnswer of [{ status: 500, text: "broken" }, ok({ data: "x" })]) {
     const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: costAnswer }));
@@ -609,6 +642,30 @@ test("a spend read with a period that is not one of the three never resolves its
   assert.equal(resolved, 0);
 });
 
+test("a create, a delete or an audit read with bad arguments never resolves its target", async () => {
+  let resolved = 0;
+  const target = async () => {
+    resolved += 1;
+    throw new Error("resolved");
+  };
+  await assert.rejects(createAppsGatewayCap(target, { ...groupDraft, period: "yearly" }), { message: "A cap's period is daily, weekly or monthly." });
+  await assert.rejects(createAppsGatewayCap(target, groupDraft, "cookie"), { message: "A change is made with the sign-in or the stored key." });
+  await assert.rejects(deleteAppsGatewayCap(target, "../x"), { message: "This is not a gateway cap id." });
+  await assert.rejects(readAppsGatewayAudit(target, ""), { message: "Older audit events are asked for after an event id." });
+  assert.equal(resolved, 0);
+});
+
+test("a spend read resolves its target once", async (t) => {
+  const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) }));
+  let resolved = 0;
+  const result = await readAppsGatewaySpend(async () => {
+    resolved += 1;
+    return { gateway, session };
+  }, "monthly");
+  assert.deepEqual(result.value.costByDay, [{ costUsd: 1.25, day: "2026-11-30" }]);
+  assert.equal(resolved, 1);
+});
+
 test("a 500 is thrown with the route's name and the status", async (t) => {
   const { gateway, session } = await setup(t, () => ({ status: 500, text: "broken" }));
   await assert.rejects(readAppsGatewayAudit(asTarget({ gateway, session })), /The gateway answered 500 to the audit call\./);
@@ -713,7 +770,7 @@ async function fakeGateway(t, answer) {
       query: search.slice(1)
     };
     requests.push(record);
-    const reply = answer(record) ?? { status: 404, text: "not found" };
+    const reply = (await answer(record)) ?? { status: 404, text: "not found" };
     response.writeHead(reply.status, { "content-type": reply.json === undefined ? "text/plain" : "application/json", ...reply.headers });
     response.end(reply.json === undefined ? reply.text : JSON.stringify(reply.json));
   });

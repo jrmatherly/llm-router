@@ -214,7 +214,7 @@ export function claudeAppsGatewayTokenResponse(
   };
 }
 
-// The gateway verifies the token; these claims are read unverified, only to show who is signed in and to fill the e-mail a token answer leaves out.
+// Read unverified: the gateway checks the token, and these claims only label who is signed in and fill an e-mail the token answer leaves out.
 export function claudeAppsGatewayTokenClaims(accessToken: string): { email?: string; groups: string[]; sub?: string } {
   const segment = accessToken.split(".")[1];
   const payload = segment ? parseJsonRecord(Buffer.from(segment, "base64url").toString("utf8")) : undefined;

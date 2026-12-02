@@ -118,7 +118,7 @@ async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promi
     if (gateway.adminKey && call.only !== "bearer") return unavailable("key-missing");
     if (refusal) return unavailable("not-admin", refusal.message);
     // A refresh that failed for another reason than a refusal is not a sign-out.
-    if (sessionError) throw sessionError;
+    if (sessionError && call.only !== "key") throw sessionError;
     return unavailable("signed-out");
   }
   if (gateway.adminKey?.access === "read" && call.write) return unavailable("read-only-key");
@@ -133,7 +133,7 @@ function withoutCredentials(error: unknown, secrets: Array<string | undefined>):
   if (!(error instanceof Error)) return new Error(hideCredentials(String(error), secrets, credentialInError));
   const message = hideCredentials(error.message, secrets, credentialInError);
   if (message !== error.message) Object.assign(error, { message, stack: `${error.name}: ${message}` });
-  // A cause is logged with the error and is not searched for a credential.
+  // hideCredentials does not reach a cause, which a log prints with the error, so the cause is dropped.
   return Object.assign(error, { cause: undefined });
 }
 
@@ -183,6 +183,7 @@ async function readCostByDay(
     if (result.state === "ok") return { costByDay: result.value };
     if (result.reason === "no-admin-api") return { costUnavailable: "The gateway gave no cost report." };
     if (result.reason === "signed-out") return { costUnavailable: "The sign-in ended before the cost report was read." };
+    if (result.reason === "key-missing") return { costUnavailable: "The stored admin key is missing, so the cost report was not read." };
     return { costUnavailable: result.message ? `The gateway refused the cost report. ${result.message}` : "The gateway refused the cost report." };
   } catch (error) {
     return { costUnavailable: error instanceof Error ? error.message : String(error) };
