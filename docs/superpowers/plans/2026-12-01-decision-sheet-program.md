@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PR 6 is merged as PR 244 (`7f847790`), with the redirect rule the owner chose on 2026-12-01 UTC in place of the rule in Task 6.9's first text, and with one addition he asked for, the background start for the Electron spec. PR 7 is complete: two fork PRs merged into `llmr` (`9cc4fd7`) and released as `v1.0.22-llmr.6` (`f130cde`, gates G-1 to G-4). PR 8 is merged as PR 246 (`1dd6a13d`). PR 9 is merged as PR 249 (`7cc50a60`), with the changes its "Landed" note lists. Every PR is done. Gate G-5 is done (2026-12-02 UTC, the note under it says what the run showed), and gate G-6 is left.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PR 6 is merged as PR 244 (`7f847790`), with the redirect rule the owner chose on 2026-12-01 UTC in place of the rule in Task 6.9's first text, and with one addition he asked for, the background start for the Electron spec. PR 7 is complete: two fork PRs merged into `llmr` (`9cc4fd7`) and released as `v1.0.22-llmr.6` (`f130cde`, gates G-1 to G-4). PR 8 is merged as PR 246 (`1dd6a13d`). PR 9 is merged as PR 249 (`7cc50a60`), with the changes its "Landed" note lists. Every PR is done. Gate G-5 is done (2026-12-02 UTC, the note under it says what the run showed), and gate G-6 is done: 9.4.0 was released on 2026-12-02 UTC. The plan is complete.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -1182,7 +1182,9 @@ Done 2026-12-02 UTC. The rule was added through the API on the owner's word, not
 
 ### GATE G-6: the release
 
-- [ ] `npm run release -- <version>` on his word, from a green `main`. The notes carry the release-note lines of PRs 4, 5, 6, 7 and 9, in neutral words for 6, 7 and 9.
+- [x] `npm run release -- <version>` on his word, from a green `main`. The notes carry the release-note lines of PRs 4, 5, 6, 7 and 9, in neutral words for 6, 7 and 9.
+
+Done 2026-12-02 UTC: `v9.4.0` from `da90f47d`, Release run 46792392634, Docker run 46793645251. The register's entry of the same date has the detail.
 
 ## Not in this plan
 
