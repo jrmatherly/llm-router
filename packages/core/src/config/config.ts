@@ -504,7 +504,7 @@ export async function listedAppsGateway(id: unknown): Promise<ManagedAppsGateway
   return gateway;
 }
 
-// The secrets table holds more than admin keys, so a record may only read a reference written as one.
+// The secrets table is to hold more than admin keys, so a record may only read a reference written as one.
 const appsGatewayAdminKeyRefPrefix = "apps-gateway-admin-key:";
 
 export async function setAppsGatewayAdminKey(gatewayId: string, key: string, access: AppsGatewayAdminKeyAccess): Promise<ManagedAppsGateway[]> {
@@ -573,7 +573,7 @@ async function forgetSecret(ref: string): Promise<void> {
   try {
     await deletePersistedSecret(ref);
   } catch (error) {
-    console.warn(`[config] Failed to delete the secret of a gateway admin key: ${formatError(error)}`);
+    console.warn(`[config] Failed to delete the secret ${ref} of a gateway admin key: ${formatError(error)}`);
   }
 }
 

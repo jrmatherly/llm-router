@@ -119,6 +119,7 @@ function failSecretDeletes(t) {
 function assertLoggedOnce(warnings) {
   assert.equal(warnings.length, 1, warnings.join("\n"));
   assert.match(warnings[0], /planted delete failure/);
+  assert.match(warnings[0], /the secret apps-gateway-admin-key:[0-9a-f-]{36} of/);
   assert.equal(/key-value-\d/.test(warnings[0]), false, warnings[0]);
 }
 
