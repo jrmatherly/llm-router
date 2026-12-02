@@ -199,18 +199,18 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | apps-gateway-admin-state | UI-12, UI-13, UI-14, UI-15 |
 | apps-gateway-a11y-layout | UI-17, UI-18 |
 | apps-gateway-session | GATEWAY-15 |
-| web-admin-sessions | GATEWAY-48, GATEWAY-56, GATEWAY-86, GATEWAY-88 |
 | admin-api-reads | GATEWAY-67, GATEWAY-89, GATEWAY-90, GATEWAY-91 |
 | admin-key-storage | GATEWAY-87, GATEWAY-92, GATEWAY-95, GATEWAY-96 |
-| config-load-write | GATEWAY-93, GATEWAY-97, GATEWAY-98 |
+| web-admin-sessions | GATEWAY-88, GATEWAY-99, GATEWAY-100 |
+| config-load-write | GATEWAY-93, GATEWAY-97, GATEWAY-98, GATEWAY-101 |
 | apps-gateway-page | GATEWAY-94 |
-| apps-gateway-tests | TEST-86, TEST-119, TEST-120 |
+| apps-gateway-tests | TEST-119, TEST-120, TEST-121 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
 - F-UI-15: Show the key section, or at least its remove, outside the ready gate
 - F-UI-18: Let the line wrap, or put the actor on its own line
-- F-GATEWAY-48: Normalise the address first, or catch and answer signed out
+- F-GATEWAY-88: Normalise the address first in the desktop identity read. Confirmed by a read with PR 258: the session is found by host name only, so an `http:` address reads the session saved for `https:`, and a string that is no address throws a `TypeError`. Not built: it waits on the owner's word
 - F-GATEWAY-89: Show the refresh error first, or accept as a limit
 - F-GATEWAY-90: Remove the cause from the refresh error too, or state why not
 - F-GATEWAY-92: Before phase 5, limit the delete to marked references and sweep the old ones once; decide whether a reference names its gateway
@@ -219,6 +219,9 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-GATEWAY-95: Report the failed delete to the page, or sweep unnamed secrets on a later write
 - F-GATEWAY-96: Refuse an unknown id, or state why not
 - F-GATEWAY-97: Keep the raw list on the first load, or accept as a limit
+- F-GATEWAY-99: Sign out a handle storage refuses; decide on a shorter limit for a session never used
+- F-GATEWAY-100: Check for the cancel before the save, or remove the saved session when the cancel won
+- F-GATEWAY-101: Write the row back when a load strips a token, or accept as a limit
 
 ### B8: Gateway process: start, stop, launch
 

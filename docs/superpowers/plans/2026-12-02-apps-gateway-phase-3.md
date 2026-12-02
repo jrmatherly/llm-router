@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 3 and Batch B7 Implementation Plan
 
-> **Status, 2026-12-02: PRs 1 and 2 are merged (PR 256, `4465c20b`, and PR 257, `2bd31e8e`), not released. PRs 3 to 5 are not built.** The owner accepted the four picks under "Picks, accepted by the owner" and the grouping by file, and gave the word to build, PR 1 first. GitHub had an outage that day, so PRs 1 and 2 were built locally and pushed when it cleared.
+> **Status, 2026-12-02: PRs 1, 2 and 3 are merged (PR 256, `4465c20b`, PR 257, `2bd31e8e`, and PR 258, `1f348222`), not released. PRs 4 and 5 are not built.** The owner accepted the four picks under "Picks, accepted by the owner" and the grouping by file, and gave the word to build, PR 1 first. GitHub had an outage that day, so PRs 1 and 2 were built locally and pushed when it cleared.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -146,6 +146,8 @@ Branch `fix/apps-gateway-config-store`. Closes F-GATEWAY-55, 60, 61, 66, 70, 71.
 ## PR 3: admin sessions
 
 Branch `fix/apps-gateway-admin-sessions`. Closes F-GATEWAY-48, 56 and F-TEST-86, and the token half of F-GATEWAY-15. That row stays open for its race half.
+
+> **As built, 2026-12-02.** Merged as PR 258 (`1f348222`). On the owner's word the branch also closes F-GATEWAY-86, as a fourth task: the web admin target checks the error's class itself, with three RPC tests that guard the catch and the served rethrow. No path reaches that check today, so no test fails without it (F-TEST-121). Task 3.3 renamed the helper to `withoutStoredLoginTokens`, and since the gateway config compiler calls the same helper, the strip runs there too. A load writes nothing for the strip, so the old token leaves the stored row at the next save (F-GATEWAY-101). F-GATEWAY-88 was confirmed by a read and not built: it waits on the owner's word. The reviews added F-GATEWAY-99 to 101 and F-TEST-121.
 
 ### Task 3.1: an address is checked before a handle (F-GATEWAY-48, F-GATEWAY-56)
 
@@ -351,3 +353,4 @@ Not a test in the suite. Follow the recipes in the phase 2 plan's "Build" sectio
 - A per-person page, charts, or a filter. The spec's People section is the join.
 - The seven rows the reviews of PR 1 added to B7 on 2026-12-02: F-GATEWAY-86 to F-GATEWAY-91 and F-TEST-119. B7 has 31 rows with them, and this plan fixes 24. Three are looked at when the PR that edits their file is built, and each is built there only on the owner's word: F-GATEWAY-87 with Task 2.3, and F-GATEWAY-86 and F-GATEWAY-88 with PR 3. F-GATEWAY-88 is the desktop identity path never applying the address rule, found while researching F-GATEWAY-48. Task 2.3 narrowed F-GATEWAY-87 to a store that itself fails.
 - The eight rows the reviews of PR 2 added to B7 on 2026-12-02: F-GATEWAY-92 to F-GATEWAY-98 and F-TEST-120. B7 has 39 rows with them. None is built by this plan. F-GATEWAY-92 has to be done before phase 5 stores another kind of secret.
+- The four rows the builds and reviews of PR 3 added to B7 on 2026-12-02: F-GATEWAY-99 to F-GATEWAY-101 and F-TEST-121. B7 has 43 rows with them. None is built by this plan. F-GATEWAY-86 was built with PR 3 on the owner's word, and F-GATEWAY-88 was not.
