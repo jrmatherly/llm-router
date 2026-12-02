@@ -22,6 +22,7 @@ import {
   withOpenCodePublicFreeTierTools
 } from "@llmr/core/agents/local-providers/opencode-freetier.ts";
 import { localLoginKind, localLoginRefusal } from "@llmr/core/agents/local-providers/login-origins.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 test("OpenCode free-tier session IDs embed a fresh descending timestamp", () => {
   resetOpenCodePublicFreeTierState();
@@ -165,11 +166,11 @@ test("OpenCode free-tier header application overwrites the client user agent but
 });
 
 test("OpenCode free-tier plugin detector only matches managed public imports", () => {
-  assert.equal(isOpenCodePublicFreeTierPlugin(openCodePublicFreeTierPlugin()), true);
-  assert.equal(isOpenCodePublicFreeTierPlugin({
+  assert.equal(isOpenCodePublicFreeTierPlugin(freeTier(openCodePublicFreeTierPlugin())), true);
+  assert.equal(isOpenCodePublicFreeTierPlugin(freeTier({
     key: "llmr-local-agent-opencode-public-Responses-OPENCODE-PUBLIC-FREETIER".toLowerCase(),
     providerName: "OpenCode Public"
-  }), true);
+  })), true);
   assert.equal(isOpenCodePublicFreeTierPlugin({
     key: "llmr-local-agent-grok-cli-api-grok-cli-oauth"
   }), false);
@@ -185,20 +186,21 @@ test("an OpenCode free-tier plugin is known by the suffix before its runtime tai
     "llmr-local-agent-opencode-public-opencode-public-freetier-runtime-opencode-public::openai_chat_completions",
     "llmr-local-agent-opencode-public-opencode-public-freetier-runtime-codex-api"
   ]) {
-    assert.equal(isOpenCodePublicFreeTierPlugin({ key }), true, key);
-    assert.equal(localLoginKind({ key }), undefined, key);
+    assert.equal(isOpenCodePublicFreeTierPlugin(freeTier({ key })), true, key);
+    assert.equal(localLoginKind(freeTier({ key })), undefined, key);
   }
-  for (const key of [
-    "llmr-local-agent-opencode-public-freetier-runtime-zcode-api-key",
-    "llmr-local-agent-a-opencode-public-freetier-runtime-b-zcode-api-key",
-    "llmr-local-agent-a-opencode-public-freetier-recovered-runtime-x-zcode-api-key",
-    "llmr-local-agent-a-opencode-public-freetier-runtime-b-codex-oauth",
-    "llmr-local-agent-a-opencode-public-freetier-runtime-b-opencode-go-zen-api-key",
-    "llmr-local-agent-a-opencode-public-freetier-runtime-b-codex-oauth-x",
-    "llmr-local-agent-a-opencode-public-freetier-runtime-b-zcode-api-key-x"
+  for (const [key, kind] of [
+    ["llmr-local-agent-opencode-public-freetier-runtime-zcode-api-key", "zcode"],
+    ["llmr-local-agent-a-opencode-public-freetier-runtime-b-zcode-api-key", "zcode"],
+    ["llmr-local-agent-a-opencode-public-freetier-recovered-runtime-x-zcode-api-key", "zcode"],
+    ["llmr-local-agent-a-opencode-public-freetier-runtime-b-codex-oauth", "codex"],
+    ["llmr-local-agent-a-opencode-public-freetier-runtime-b-opencode-go-zen-api-key", "opencode"],
+    ["llmr-local-agent-a-opencode-public-freetier-runtime-b-codex-oauth-x", "codex"],
+    ["llmr-local-agent-a-opencode-public-freetier-runtime-b-zcode-api-key-x", "zcode"]
   ]) {
-    assert.equal(localLoginKind({ key }), "unknown", key);
-    assert.ok(localLoginRefusal({ key }, "http://127.0.0.1:9/v1"), key);
+    const [plugin] = boundLogin({}, [{ key }], kind, "1").plugins;
+    assert.equal(localLoginKind(plugin), kind, key);
+    assert.ok(localLoginRefusal(plugin, "http://127.0.0.1:9/v1"), key);
   }
   for (const [key, kind] of [
     ["llmr-local-agent-zcode-api-zcode-api-key-runtime-opencode-public-freetier", "zcode"],
@@ -206,8 +208,9 @@ test("an OpenCode free-tier plugin is known by the suffix before its runtime tai
     ["llmr-local-agent-opencode-public-freetier-extra", "unknown"],
     ["llmr-local-agent-x-opencode-public-freetier-y", "unknown"]
   ]) {
-    assert.equal(isOpenCodePublicFreeTierPlugin({ key }), false, key);
-    assert.equal(localLoginKind({ key }), kind, key);
+    const [plugin] = boundLogin({}, [{ key }], kind).plugins;
+    assert.equal(isOpenCodePublicFreeTierPlugin(plugin), false, key);
+    assert.equal(localLoginKind(plugin), kind, key);
   }
 });
 
@@ -226,7 +229,7 @@ test("OpenCode free-tier import plugin carries a request section so the gateway 
 });
 
 test("OpenCode free-tier internal import plugin gets a key distinct from the display one", () => {
-  const internal = openCodePublicFreeTierPlugin("__LLMR_PROVIDER_INTERNAL_NAME__", "-internal");
+  const internal = freeTier(openCodePublicFreeTierPlugin("__LLMR_PROVIDER_INTERNAL_NAME__", "-internal"));
 
   assert.equal(internal.providerName, "__LLMR_PROVIDER_INTERNAL_NAME__");
   assert.notEqual(internal.key, openCodePublicFreeTierPlugin().key);
@@ -240,10 +243,10 @@ test("OpenCode free-tier hook mints headers per request without touching auth", 
   try {
     const [hook] = createGatewayPlugin({
       config: {
-        providerPlugins: [{
+        providerPlugins: [freeTier({
           key: "llmr-local-agent-opencode-public-chat-completions-opencode-public-freetier",
           providerName: "OpenCode Public (Chat Completions)"
-        }]
+        })]
       }
     }).providerHooks;
     assert.ok(hook);
@@ -306,10 +309,10 @@ test("OpenCode free-tier tools keep requests that already declare bash and read 
 test("OpenCode free-tier hook adds the required tools to the upstream body", async () => {
   const [hook] = createGatewayPlugin({
     config: {
-      providerPlugins: [{
+      providerPlugins: [freeTier({
         key: "llmr-local-agent-opencode-public-chat-completions-opencode-public-freetier",
         providerName: "OpenCode Public (Chat Completions)"
-      }]
+      })]
     }
   }).providerHooks;
 
@@ -329,11 +332,7 @@ test("OpenCode free-tier hook adds the required tools to the upstream body", asy
 
 test("core gateway config installs the runtime hook for public free-tier plugins", async () => {
   const config = createDefaultAppConfig();
-  config.providerPlugins = [{
-    key: "llmr-local-agent-opencode-public-chat-completions-opencode-public-freetier",
-    providerName: "OpenCode Public (Chat Completions)"
-  }];
-  config.Providers = [
+  const login = boundLogin(
     {
       api_base_url: "https://opencode.ai/zen/v1",
       api_key: "public",
@@ -341,8 +340,15 @@ test("core gateway config installs the runtime hook for public free-tier plugins
       models: ["big-pickle"],
       name: "OpenCode Public (Chat Completions)",
       type: "openai_chat_completions"
-    }
-  ];
+    },
+    [{
+      key: "llmr-local-agent-opencode-public-chat-completions-opencode-public-freetier",
+      providerName: "OpenCode Public (Chat Completions)"
+    }],
+    "opencode-public"
+  );
+  config.providerPlugins = login.plugins;
+  config.Providers = [login.provider];
 
   const compiled = await compileCoreGatewayConfig(
     config,
@@ -354,6 +360,10 @@ test("core gateway config installs the runtime hook for public free-tier plugins
   const freeTierHookPlugin = plugins.find((plugin) => plugin.key === "llmr-local-agent-auth-provider-hooks");
   assert.ok(freeTierHookPlugin);
 });
+
+function freeTier(plugin) {
+  return boundLogin({}, [plugin], "opencode-public").plugins[0];
+}
 
 function restoreEnv(name, value) {
   if (value === undefined) {

@@ -1,7 +1,7 @@
 import path from "node:path";
 import type {
   LocalAgentProviderCandidate,
-  LocalAgentProviderImportResult,
+  LocalAgentProviderImportTemplates,
   ProviderAccountConfig
 } from "@llmr/core/contracts/app";
 import { findProviderPresetByBaseUrl } from "@llmr/core/providers/presets/index";
@@ -89,7 +89,7 @@ export function zcodeCandidate(): LocalAgentProviderCandidate {
   return missingCandidate("zcode", "zcode-api", "ZCode API", "anthropic_messages", models, modelDisplayNames);
 }
 
-export function importZcodeProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): LocalAgentProviderImportResult {
+export function importZcodeProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): LocalAgentProviderImportTemplates {
   const configuredProvider = readZcodeConfiguredProvider();
   if (!configuredProvider) {
     throw new Error("ZCode provider API key was not found in ZCode config.");

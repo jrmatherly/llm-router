@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import type {
   LocalAgentProviderCandidate,
   LocalAgentProviderImportRequest,
   LocalAgentProviderImportResult,
+  LocalAgentProviderImportTemplates,
   LocalAgentProviderProbeRequest,
   LocalAgentProviderProbeResult
 } from "@llmr/core/contracts/app";
@@ -11,7 +13,9 @@ import { codexCandidate, importCodexProvider, probeCodexProvider } from "@llmr/c
 import { grokCandidate, importGrokProvider } from "@llmr/core/agents/local-providers/grok";
 import { importKimiProvider, kimiCandidates } from "@llmr/core/agents/local-providers/kimi";
 import { importOpenCodeProvider, opencodeCandidates } from "@llmr/core/agents/local-providers/opencode";
+import { isRecord, providerNameSlugPlaceholder } from "@llmr/core/agents/local-providers/shared";
 import { importZcodeProvider, zcodeCandidate } from "@llmr/core/agents/local-providers/zcode";
+import { localAgentPluginKeyPrefix, loginKindForSuffix } from "@llmr/core/providers/login-binding";
 
 export { ClaudeAppsGatewayAuthError, claudeAppsGatewaySessionExpired, readClaudeAppsGatewaySession, resolveClaudeAppsGatewaySession, type ClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 export { CodexRefreshAuthError, codexAccessTokenExpired, codexDefaultBaseUrl, readCodexAuth, resolveCodexAuth, type CodexTokenSet } from "@llmr/core/agents/local-providers/codex";
@@ -32,7 +36,27 @@ export function getLocalAgentProviderCandidates(): LocalAgentProviderCandidate[]
   ].filter((candidate) => candidate.status !== "missing");
 }
 
+const templateKeyPrefix = `${localAgentPluginKeyPrefix}${providerNameSlugPlaceholder}-`;
+
+// The kind is read from the template key while it still holds the name placeholder, so a provider's name cannot shape it.
 export async function importLocalAgentProvider(request: LocalAgentProviderImportRequest): Promise<LocalAgentProviderImportResult> {
+  const result = await importLocalAgentProviderTemplates(request);
+  const loginId = randomUUID();
+  return {
+    ...result,
+    loginId,
+    providerPlugins: result.providerPlugins.map((plugin) => {
+      const key = isRecord(plugin) && typeof plugin.key === "string" ? plugin.key : "";
+      const kind = key.startsWith(templateKeyPrefix) ? loginKindForSuffix(key.slice(templateKeyPrefix.length)) : undefined;
+      if (!kind) {
+        throw new Error("Local agent login template has no known kind.");
+      }
+      return { ...(plugin as Record<string, unknown>), login: { id: loginId, kind } };
+    })
+  };
+}
+
+async function importLocalAgentProviderTemplates(request: LocalAgentProviderImportRequest): Promise<LocalAgentProviderImportTemplates> {
   const candidate = getLocalAgentProviderCandidates().find((item) => item.id === request.id);
   if (!candidate) {
     throw new Error("Local agent provider was not found.");

@@ -47,7 +47,7 @@ import {
   removeLocalAgentProviderPluginsForProvider,
   setProviderPresets
 } from "@llmr/ui/pages/home/shared/index.tsx";
-import { installBrowserGlobals } from "../fixtures/index.ts";
+import { boundLogin, installBrowserGlobals } from "../fixtures/index.ts";
 import type { AddProviderDraft } from "@llmr/ui/pages/home/shared/types.ts";
 
 installBrowserGlobals();
@@ -1020,39 +1020,38 @@ test("provider connectivity API key follows selected credential mode", () => {
 });
 
 test("provider connectivity includes saved Codex OAuth plugins while editing", () => {
-  const provider = {
+  const login = boundLogin({
     api_base_url: "https://chatgpt.com/backend-api/codex",
     api_key: "llmr-local-agent-login",
     id: "codex-api",
     models: ["gpt-5.5"],
     name: "Codex API",
     type: "openai_responses" as const
-  };
-  const draft = {
-    ...createProviderDraftFromProvider(provider),
-    name: "Renamed Codex API"
-  };
-  const displayPlugin = {
+  }, [{
     codexOauth: { refreshToken: "refresh-display" },
     key: "llmr-local-agent-codex-api-codex-oauth",
     providerName: "Codex API"
-  };
-  const runtimePlugin = {
+  }, {
     codexOauth: { refreshToken: "refresh-runtime" },
     key: "llmr-local-agent-codex-api-codex-oauth-internal",
     providerName: "codex-api::openai_responses"
-  };
-  const disabledRuntimePlugin = {
+  }, {
     codexOauth: { refreshToken: "refresh-disabled" },
     enabled: false,
     key: "llmr-local-agent-codex-api-codex-oauth-disabled",
     providerName: "codex-api::openai_responses"
+  }], "codex");
+  const provider = login.provider;
+  const draft = {
+    ...createProviderDraftFromProvider(provider),
+    name: "Renamed Codex API"
   };
-  const otherPlugin = {
+  const [displayPlugin, runtimePlugin, disabledRuntimePlugin] = login.plugins;
+  const [otherPlugin] = boundLogin({}, [{
     codexOauth: { refreshToken: "refresh-other" },
     key: "llmr-local-agent-other-codex-oauth",
     providerName: "Other Codex API"
-  };
+  }], "codex", "login-2").plugins;
 
   assert.deepEqual(
     providerConnectivityProviderPlugins(draft, [displayPlugin, runtimePlugin, disabledRuntimePlugin, otherPlugin], provider),

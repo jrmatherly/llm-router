@@ -14,6 +14,7 @@ import { localAgentProviderApiKey } from "@llmr/core/agents/local-providers/shar
 import { modelRegistryForConfig, parseProviderModelSelector, providerRuntimeId } from "@llmr/core/routing/model-registry";
 import { probeGatewayProvider } from "@llmr/core/providers/probe";
 import { normalizeProviderBaseUrl } from "@llmr/core/providers/url";
+import { loginPluginsForProvider } from "@llmr/core/providers/login-binding";
 
 type ProviderModelProbe = typeof probeGatewayProvider;
 type ProviderModelCatalogSnapshot = {
@@ -447,38 +448,11 @@ const gatewayProviderProtocols = new Set<GatewayProviderProtocol>([
 ]);
 
 function providerPluginsForModelRefresh(config: AppConfig, provider: GatewayProviderConfig): unknown[] {
-  return (config.providerPlugins ?? []).filter((plugin) =>
-    providerPluginEnabled(plugin) &&
-    localAgentProviderPluginMatches(plugin, provider)
-  );
-}
-
-function localAgentProviderPluginMatches(plugin: unknown, provider: GatewayProviderConfig): boolean {
-  if (!isRecord(plugin)) {
-    return false;
-  }
-  const key = readString(plugin.key)?.toLowerCase() ?? "";
-  if (!key.startsWith("llmr-local-agent-")) {
-    return false;
-  }
-
-  const pluginProviderName = readString(plugin.providerName) || readString(plugin.provider);
-  return Boolean(pluginProviderName && providerPluginAliases(provider).has(pluginProviderName.trim().toLowerCase()));
+  return loginPluginsForProvider(config.providerPlugins, provider).filter(providerPluginEnabled);
 }
 
 function providerPluginEnabled(plugin: unknown): boolean {
   return !isRecord(plugin) || plugin.enabled !== false;
-}
-
-function providerPluginAliases(provider: GatewayProviderConfig): Set<string> {
-  const aliases = providerAliases(provider);
-  const protocols = providerModelRefreshProtocols(provider);
-  for (const alias of [...aliases]) {
-    for (const protocol of protocols) {
-      aliases.add(`${alias}::${protocol}`);
-    }
-  }
-  return aliases;
 }
 
 function localProviderModelCatalogSnapshot(provider: GatewayProviderConfig): ProviderModelCatalogSnapshot | undefined {
@@ -709,10 +683,6 @@ function replaceAt<T>(values: T[], index: number, value: T): T[] {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
-
-function readString(value: unknown): string | undefined {
-  return typeof value === "string" ? value.trim() || undefined : undefined;
 }
 
 function formatError(error: unknown): string {

@@ -3,16 +3,16 @@ import test from "node:test";
 import type { GatewayProviderProbeResult } from "@llmr/core/contracts/app.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AddProviderForm } from "@llmr/ui/pages/home/components/providers.tsx";
-import { createProviderDraft, localAgentProviderApiKey, providerConnectivityProbeAfterCheck } from "@llmr/ui/pages/home/shared/index.tsx";
+import { createProviderDraft, localAgentProviderApiKey, localCodexDefaultBaseUrl, providerConnectivityProbeAfterCheck } from "@llmr/ui/pages/home/shared/index.tsx";
+import { boundLogin } from "../fixtures/index.ts";
 
-const draft = {
+const { plugins, provider: draft } = boundLogin({
   ...createProviderDraft([]),
   apiKey: localAgentProviderApiKey,
   baseUrl: "https://codex.example.test/v1",
   modelsText: "gpt-5",
   name: "Codex"
-};
-const plugins = [{ key: "llmr-local-agent-codex-codex-oauth", providerName: "Codex" }];
+}, [{ key: "llmr-local-agent-codex-codex-oauth", providerName: "Codex" }], "codex");
 const passedProbe: GatewayProviderProbeResult = {
   models: [],
   normalizedBaseUrl: draft.baseUrl,
@@ -24,6 +24,7 @@ const render = (connectivityProbe?: GatewayProviderProbeResult, error = "") =>
       connectivityProbe={connectivityProbe}
       draft={draft}
       error={error}
+      existingProvider={{ api_base_url: draft.baseUrl, api_key: draft.apiKey, loginId: draft.loginId, models: [], name: draft.name }}
       mode="edit"
       onChange={() => undefined}
       onCheck={async () => undefined}
@@ -51,4 +52,23 @@ test("a saved local login shows grey before a check, green after a pass, amber a
   assert.notEqual(verifyStep(never), "Done");
   assert.equal(verifyStep(passed), "Done");
   assert.notEqual(verifyStep(failed), "Done");
+});
+
+test("a saved provider that holds the login key and has no bound login says to import it again", () => {
+  const copy = "This provider&#x27;s local login is not linked to it, so nothing is sent with it. Import it again from Providers, Add, Import local agent provider.";
+  const renderWith = (providerPlugins: unknown[], baseUrl = "https://elsewhere.test/v1") =>
+    renderToStaticMarkup(
+      <AddProviderForm
+        draft={{ ...draft, baseUrl, loginId: "login-1" }}
+        error=""
+        mode="edit"
+        onChange={() => undefined}
+        probeLoading={false}
+        providerPlugins={providerPlugins}
+        providers={[]}
+      />
+    );
+  assert.ok(renderWith([]).includes(copy));
+  assert.ok(!renderWith([{ key: "llmr-local-agent-codex-zcode-api-key", login: { id: "login-1", kind: "zcode" }, providerName: "Codex" }]).includes(copy));
+  assert.ok(!renderWith([], localCodexDefaultBaseUrl).includes(copy));
 });

@@ -19,6 +19,7 @@ import { latestProfileApplyFailures, rememberProfileApplyFailures } from "@llmr/
 import { openProfileFromLlmr } from "@llmr/core/profiles/launch-service.ts";
 import { applyProfileConfig, applyProfileRuntimeConfig, cleanupGeneratedBinBackups, mergeProfileStatuses, profileApplyFailure, reconcileProfileApiKeys, recoverGlobalAgentProfile, applyTakeoversAfterGatewayReplaced, restoreInactiveGlobalProfileConfigs, restoreGlobalProfileConfigsOnExit, restoreTakeoversWhenNoGatewayServes, warnProfileApplyFailures } from "@llmr/core/profiles/service.ts";
 import { assertCodexFilesParse } from "../../support/codex-toml.mjs";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 test("Grok profile source home follows profile and process environment overrides", () => {
   const previous = {
@@ -770,8 +771,9 @@ async function withClaudeLoginProfile(id, run, { beforeApply, passThrough = true
   const userSettingsFile = path.join(claudeDir, "settings.json");
   const fixture = defaultHomeClaudeFixture(id, { env: { ...claudeLoginEnv }, ...extra });
   if (passThrough) {
-    fixture.config.Providers.push({ api_base_url: "https://example.test", api_key: "llmr-local-agent-login", models: ["claude-opus-4-8"], name: "Claude Code API" });
-    fixture.config.providerPlugins = [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }];
+    const login = boundLogin({ api_base_url: "https://example.test", api_key: "llmr-local-agent-login", models: ["claude-opus-4-8"], name: "Claude Code API" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
+    fixture.config.Providers.push(login.provider);
+    fixture.config.providerPlugins = login.plugins;
   }
   const apply = async () => {
     const applied = (await applyProfileFixture(fixture.config)).clients.find((client) => client.client === "claude-code");
@@ -8471,15 +8473,16 @@ for (const agent of ["codex", "grok", "kilo", "kimi", "opencode", "pi", "workbud
     const profileId = `claude-login-${agent}-catalog`;
     const profileDir = path.join(CONFIGDIR, "profiles", profileId);
     const config = createDefaultAppConfig();
+    const login = boundLogin({ api_base_url: "https://example.test", api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }, [
+      { key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" },
+      { key: "llmr-local-agent-claude-code-api-claude-code-oauth-internal", providerName: "claude-code-api::anthropic_messages" }
+    ], "claude-code");
     config.Providers = [
-      { api_base_url: "https://example.test", api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" },
+      login.provider,
       { api_base_url: "https://example.test/other", api_key: "sk-other-key-0001", models: ["model"], name: "Other", type: "anthropic_messages" }
     ];
     config.preferredProvider = "Claude Code API";
-    config.providerPlugins = [
-      { key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" },
-      { key: "llmr-local-agent-claude-code-api-claude-code-oauth-internal", providerName: "claude-code-api::anthropic_messages" }
-    ];
+    config.providerPlugins = login.plugins;
     config.profile.enabled = true;
     config.profile.profiles = [{
       agent,

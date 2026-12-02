@@ -92,6 +92,7 @@ export type AddProviderDraft = {
   name: string;
   presetId: string;
   protocolDetectionMode: "auto" | "manual";
+  loginId?: string;
   providerPlugins: unknown[];
   providerPluginsBaseUrl?: string;
   protocol: GatewayProviderProtocol;

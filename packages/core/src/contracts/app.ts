@@ -175,6 +175,7 @@ export type GatewayProviderConfig = {
   forwardThinkingParameters?: boolean;
   icon?: string;
   id?: string;
+  loginId?: string;
   enabled?: boolean;
   autoFetchModels?: boolean;
   autoFetchKnownModels?: string[];
@@ -478,9 +479,12 @@ export type LocalAgentProviderImportRequest = {
 
 export type LocalAgentProviderImportResult = {
   candidate: LocalAgentProviderCandidate;
+  loginId: string;
   provider: ProviderDeepLinkPayload;
   providerPlugins: unknown[];
 };
+
+export type LocalAgentProviderImportTemplates = Omit<LocalAgentProviderImportResult, "loginId">;
 
 export type LocalAgentProviderProbeRequest = {
   forceRefresh?: boolean;

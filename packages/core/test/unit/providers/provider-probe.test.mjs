@@ -24,7 +24,7 @@ import {
   probeGatewayProvider,
   probeGatewayProviderCandidates
 } from "@llmr/core/providers/probe.ts";
-import { plantLocalLogins } from "../../support/local-logins.mjs";
+import { boundLogin, plantLocalLogins } from "../../support/local-logins.mjs";
 
 // Catalog assertions use the fixture catalog; the bundled models.json follows live sources.
 process.env.LLMR_MODEL_CATALOG_PATH = path.resolve("packages/core/test/fixtures/model-catalog.json");
@@ -478,12 +478,12 @@ test("connectivity probe uses the live Claude apps gateway session token", async
     candidates: [{ baseUrl: gatewayUrl, name: "Claude apps gateway", protocols: ["anthropic_messages"], source: "custom" }],
     forceRefresh: true,
     models: ["claude-sonnet-4-6"],
-    providerPlugins: [{
+    providerPlugins: boundLogin({}, [{
       auth: { headers: { authorization: "Bearer baked-expired" }, removeHeaders: ["x-api-key"], strict: true },
       claudeAppsGateway: { url: gatewayUrl },
       key: "llmr-local-agent-gw-claude-apps-gateway-oauth",
       providerName: "gw"
-    }],
+    }], "claude-apps-gateway").plugins,
     protocols: ["anthropic_messages"]
   });
 
@@ -510,12 +510,12 @@ test("a probe of a signed-out Claude apps gateway fails with the sign-in message
     candidates: [{ baseUrl: gatewayUrl, name: "Claude apps gateway", protocols: ["anthropic_messages"], source: "custom" }],
     forceRefresh: true,
     models: ["claude-sonnet-4-6"],
-    providerPlugins: [{
+    providerPlugins: boundLogin({}, [{
       auth: { headers: { authorization: "Bearer baked-expired" }, removeHeaders: ["x-api-key"], strict: true },
       claudeAppsGateway: { url: gatewayUrl },
       key: "llmr-local-agent-gw-claude-apps-gateway-oauth",
       providerName: "gw"
-    }],
+    }], "claude-apps-gateway").plugins,
     protocols: ["anthropic_messages"]
   });
 
@@ -551,12 +551,12 @@ test("a probe of a Claude apps gateway whose expired token cannot be refreshed s
     candidates: [{ baseUrl: gatewayUrl, name: "Claude apps gateway", protocols: ["anthropic_messages"], source: "custom" }],
     forceRefresh: true,
     models: ["claude-sonnet-4-6"],
-    providerPlugins: [{
+    providerPlugins: boundLogin({}, [{
       auth: { headers: { authorization: "Bearer llmr-local-agent-login" }, removeHeaders: ["x-api-key"], strict: true },
       claudeAppsGateway: { url: gatewayUrl },
       key: "llmr-local-agent-gw-claude-apps-gateway-oauth",
       providerName: "gw"
-    }],
+    }], "claude-apps-gateway").plugins,
     protocols: ["anthropic_messages"]
   });
 
@@ -591,12 +591,12 @@ test("a probe of a Claude apps gateway whose token expired with no refresh token
     candidates: [{ baseUrl: gatewayUrl, name: "Claude apps gateway", protocols: ["anthropic_messages"], source: "custom" }],
     forceRefresh: true,
     models: ["claude-sonnet-4-6"],
-    providerPlugins: [{
+    providerPlugins: boundLogin({}, [{
       auth: { headers: { authorization: "Bearer llmr-local-agent-login" }, removeHeaders: ["x-api-key"], strict: true },
       claudeAppsGateway: { url: gatewayUrl },
       key: "llmr-local-agent-gw-claude-apps-gateway-oauth",
       providerName: "gw"
-    }],
+    }], "claude-apps-gateway").plugins,
     protocols: ["anthropic_messages"]
   });
 
@@ -644,7 +644,7 @@ function codexProbe(baseUrl, providerPlugins, models = ["gpt-5-codex"]) {
   });
 }
 
-const localCodexPlugin = {
+const [localCodexPlugin] = boundLogin({}, [{
   codexOauth: {
     accessToken: "stored-plugin-token",
     refreshToken: "stored-plugin-refresh",
@@ -652,7 +652,7 @@ const localCodexPlugin = {
   },
   key: "llmr-local-agent-codex-api-codex-oauth",
   providerName: "Codex API"
-};
+}], "codex").plugins;
 
 test("connectivity probe refreshes Codex OAuth plugin auth", async (t) => {
   const codex = await useCodexLogin(t, { accountId: "acct-refreshed" });
@@ -858,14 +858,14 @@ test("connectivity probe prefers live Codex auth over saved OAuth plugin tokens"
     }],
     forceRefresh: true,
     models: ["gpt-5-codex"],
-    providerPlugins: [{
+    providerPlugins: boundLogin({}, [{
       codexOauth: {
         accessToken: savedToken,
         accountId: "acct-saved-plugin"
       },
       key: "llmr-local-agent-codex-api-codex-oauth",
       providerName: "Codex API"
-    }],
+    }], "codex").plugins,
     protocols: ["openai_responses"]
   });
 
@@ -1309,10 +1309,12 @@ function useTemporaryCodexHome(t, prefix) {
   return home;
 }
 
+const loginKinds = { "Claude apps gateway": "claude-apps-gateway", Codex: "codex", Grok: "grok", Kimi: "kimi-api-key", ZCode: "zcode" };
+
 test("Check and Refresh models send a local login's credential only to the login's own address", async (t) => {
   const own = "http://127.0.0.1:49300";
   const elsewhere = "http://127.0.0.1:49301";
-  const logins = plantLocalLogins(t, own);
+  const logins = plantLocalLogins(t, own).map((login) => ({ ...login, plugins: boundLogin({}, login.plugins, loginKinds[login.label]).plugins }));
   const calls = [];
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -1357,7 +1359,7 @@ test("Check and Refresh models do not follow a redirect from a local login's own
     res.end();
   });
 
-  for (const login of plantLocalLogins(t, own.url).filter((item) => ["Kimi", "Claude apps gateway"].includes(item.label))) {
+  for (const login of plantLocalLogins(t, own.url).filter((item) => ["Kimi", "Claude apps gateway"].includes(item.label)).map((item) => ({ ...item, plugins: boundLogin({}, item.plugins, loginKinds[item.label]).plugins }))) {
     const candidates = [{ baseUrl: login.ownBaseUrl, name: login.name, protocols: [login.protocol], source: "custom" }];
     const check = await checkGatewayProviderConnectivity({ apiKey: "llmr-local-agent-login", candidates, forceRefresh: true, models: ["m1"], protocols: [login.protocol], providerPlugins: login.plugins });
     await probeGatewayProviderCandidates({ apiKey: "llmr-local-agent-login", candidates, forceRefresh: true, mode: "models", models: [], providerPlugins: login.plugins });

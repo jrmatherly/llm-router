@@ -29,6 +29,7 @@ import { gatewayRuntimeConfigControlPath, gatewayRuntimeConfigRevision } from "@
 import { createGatewayPlugin, resetRawTraceReadyPublisherForTest, resetRefusedKeyRequestPublisherForTest } from "@llmr/core/gateway/core-runtime/router-plugin.ts";
 import { providerRuntimeId } from "@llmr/core/routing/model-registry.ts";
 import { sanitizeHeaderValue, toCoreGatewayProviders } from "@llmr/core/providers/runtime-topology.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 test("LLMR route resolver preserves the selected protocol for bare provider IDs", async (t) => {
   const chat = { type: "openai_chat_completions", baseUrl: "https://example.test/v1" };
@@ -1379,11 +1380,12 @@ function claudeLoginConfig() {
   const config = createDefaultAppConfig();
   config.APIKEY = "sk-profile-key-0001";
   config.APIKEYS = [{ createdAt: new Date(0).toISOString(), id: "profile:p1", key: "sk-profile-key-0001" }];
+  const login = boundLogin({ api_base_url: "https://example.test", api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", supportsDeferredTools: false, type: "anthropic_messages" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
   config.Providers = [
-    { api_base_url: "https://example.test", api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", supportsDeferredTools: false, type: "anthropic_messages" },
+    login.provider,
     { api_base_url: "https://example.test/other", api_key: "sk-other-key-0001", id: "other", models: ["model", "claude-opus-4-8"], name: "Other", type: "anthropic_messages" }
   ];
-  config.providerPlugins = [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }];
+  config.providerPlugins = login.plugins;
   config.profile = {
     enabled: true,
     profiles: [{ agent: "claude-code", enabled: true, env: { LLMR_CLAUDE_CODE_AUTH_MODE: "claude-login" }, id: "p1", model: "", name: "p1", scope: "global" }]

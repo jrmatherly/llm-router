@@ -6,7 +6,7 @@ import path from "node:path";
 import type {
   GatewayProviderProtocol,
   LocalAgentProviderCandidate,
-  LocalAgentProviderImportResult,
+  LocalAgentProviderImportTemplates,
   ProviderAccountConfig,
   ProviderModelMetadata
 } from "@llmr/core/contracts/app";
@@ -136,7 +136,7 @@ function kimiCandidate(configured: KimiConfiguredProvider): LocalAgentProviderCa
 export async function importKimiProvider(
   candidate: LocalAgentProviderCandidate,
   providerNames: string[]
-): Promise<LocalAgentProviderImportResult> {
+): Promise<LocalAgentProviderImportTemplates> {
   const configured = readKimiConfiguredProviders().find((item) => item.candidateId === candidate.id);
   if (!configured) {
     throw new Error("Kimi CLI provider configuration was not found.");

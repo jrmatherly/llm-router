@@ -4,9 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { localLoginRefusal } from "@llmr/core/agents/local-providers/login-origins.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
-const kimiPlugin = { auth: { headers: { authorization: "Bearer kimi-secret" } }, key: "llmr-local-agent-kimi-cli-api-kimi-cli-api-key", providerName: "Kimi CLI API" };
-const zcodePlugin = { auth: { headers: { "x-api-key": "zcode-secret" } }, key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" };
+const [kimiPlugin] = boundLogin({}, [{ auth: { headers: { authorization: "Bearer kimi-secret" } }, key: "llmr-local-agent-kimi-cli-api-kimi-cli-api-key", providerName: "Kimi CLI API" }], "kimi-api-key").plugins;
+const [zcodePlugin] = boundLogin({}, [{ auth: { headers: { "x-api-key": "zcode-secret" } }, key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" }], "zcode").plugins;
 
 function useEnvDir(t, name) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-login-origins-unit-"));
@@ -49,7 +50,7 @@ test("a login's addresses are read again once a variable its reader uses changes
     if (previous === undefined) delete process.env.GROK_CLI_CHAT_PROXY_BASE_URL;
     else process.env.GROK_CLI_CHAT_PROXY_BASE_URL = previous;
   });
-  const grokPlugin = { auth: { headers: { authorization: "Bearer grok-secret" } }, key: "llmr-local-agent-grok-cli-api-grok-cli-oauth", providerName: "Grok CLI API" };
+  const [grokPlugin] = boundLogin({}, [{ auth: { headers: { authorization: "Bearer grok-secret" } }, key: "llmr-local-agent-grok-cli-api-grok-cli-oauth", providerName: "Grok CLI API" }], "grok").plugins;
 
   process.env.GROK_CLI_CHAT_PROXY_BASE_URL = "http://127.0.0.1:49304/v1";
   assert.equal(localLoginRefusal(grokPlugin, "http://127.0.0.1:49304/v1/responses"), undefined);

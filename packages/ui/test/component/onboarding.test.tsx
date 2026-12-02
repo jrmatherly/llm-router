@@ -12,7 +12,7 @@ import {
   localAgentProviderApiKey
 } from "@llmr/ui/pages/home/shared/index.tsx";
 import { profileAgentOptions } from "@llmr/ui/pages/home/shared/options.ts";
-import { appConfigFixture } from "../fixtures/index.ts";
+import { appConfigFixture, boundLogin } from "../fixtures/index.ts";
 
 test("Onboarding provider step renders only the active provider setup section", () => {
   const config = appConfigFixture();
@@ -149,10 +149,10 @@ test("Onboarding skips credentials for a local agent import", () => {
 });
 
 test("Onboarding keeps a renamed saved login provider a local login", () => {
-  const saved = { api_base_url: "http://127.0.0.1:8799/v1", api_key: localAgentProviderApiKey, id: "stand-in-login", models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" as const };
+  const { plugins, provider: saved } = boundLogin({ api_base_url: "http://127.0.0.1:8799/v1", api_key: localAgentProviderApiKey, id: "stand-in-login", models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" as const }, [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }], "codex");
   const props = onboardingProps("provider");
   props.config.Providers = [saved];
-  props.config.providerPlugins = [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }];
+  props.config.providerPlugins = plugins;
   const html = renderToStaticMarkup(
     <OnboardingView
       {...props}

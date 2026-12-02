@@ -8,13 +8,14 @@ import { VirtualModelDialog } from "@llmr/ui/pages/home/components/virtual-model
 import { appCopy } from "@llmr/ui/pages/home/shared/i18n.tsx";
 import { createRouteModelOptions, createRoutingRuleDraft, withoutClaudeLoginProviders } from "@llmr/ui/pages/home/shared/providers.ts";
 import { createVirtualModelDraft, createVirtualModelDraftFromProfile } from "@llmr/ui/pages/home/shared/virtual-models.ts";
-import { appConfigFixture } from "../fixtures/index.ts";
+import { appConfigFixture, boundLogin } from "../fixtures/index.ts";
 
+const claudeLogin = boundLogin({ api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
 const providers: GatewayProviderConfig[] = [
-  { api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API" },
+  claudeLogin.provider,
   { models: ["first-model"], name: "Fixture" }
 ];
-const providerPlugins = [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }];
+const providerPlugins = claudeLogin.plugins;
 const warning = /This rule sends requests to a Claude Code API model, so LLMR keeps it off\./;
 
 test("the Claude login provider is not offered as a routing or virtual-model target", () => {

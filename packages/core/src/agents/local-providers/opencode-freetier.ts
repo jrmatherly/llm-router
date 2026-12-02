@@ -2,13 +2,13 @@ import { spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import {
   isRecord,
-  localAgentPluginKeySuffix,
   providerNamePlaceholder,
   providerNameSlugPlaceholder,
   readString
 } from "@llmr/core/agents/local-providers/shared";
 import { withoutLlmrSecretEnv } from "@llmr/core/mcp/child-env";
 import { commandLaunch } from "@llmr/core/platform/command-path";
+import { loginStamp } from "@llmr/core/providers/login-binding";
 
 /**
  * Free-tier client fingerprint for login-less ("public") OpenCode Zen imports.
@@ -52,11 +52,7 @@ let freetierIdLastTimestamp = 0;
 let cachedUserAgent: string | undefined;
 
 export function isOpenCodePublicFreeTierPlugin(value: unknown): boolean {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const key = readString(value.key)?.toLowerCase();
-  return Boolean(key && localAgentPluginKeySuffix(key) === OPENCODE_PUBLIC_FREETIER_PLUGIN_SUFFIX);
+  return loginStamp(value)?.kind === "opencode-public";
 }
 
 export function openCodePublicFreeTierPlugin(providerName = providerNamePlaceholder, keySuffix = ""): Record<string, unknown> {

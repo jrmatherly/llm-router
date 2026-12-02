@@ -265,3 +265,7 @@ export function planQuotaSnapshot(): ProviderAccountSnapshot {
     updatedAt: "2026-06-30T00:00:00.000Z"
   };
 }
+
+export function boundLogin<P extends object, Q extends object>(provider: P, plugins: Q[], kind: string, id = "login-1") {
+  return { plugins: plugins.map((plugin) => ({ ...plugin, login: { id, kind } })), provider: { ...provider, loginId: id } };
+}

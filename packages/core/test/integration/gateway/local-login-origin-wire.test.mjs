@@ -10,7 +10,7 @@ import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config-compiler.ts";
 import { resolveUndiciProxyAgentModule, writeGatewayFetchPreloadFile } from "@llmr/core/gateway/core-runtime/supervisor.ts";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
-import { plantLocalLogins } from "../../support/local-logins.mjs";
+import { boundLogin, plantLocalLogins } from "../../support/local-logins.mjs";
 
 const entry = process.env.LLMR_TEST_GATEWAY_ENTRY;
 const skip = !entry && "set LLMR_TEST_GATEWAY_ENTRY to the gateway production entry";
@@ -20,6 +20,8 @@ const requestPaths = {
   openai_chat_completions: "/v1/chat/completions",
   openai_responses: "/v1/responses"
 };
+
+const loginKinds = { "Claude apps gateway": "claude-apps-gateway", Grok: "grok", Kimi: "kimi-api-key", ZCode: "zcode" };
 
 // The provider made first takes the login's id, so the import that follows is renamed and its internal plugin entry names the first one.
 for (const label of ["ZCode", "Grok", "Kimi", "Claude apps gateway"]) {
@@ -43,14 +45,15 @@ for (const label of ["ZCode", "Grok", "Kimi", "Claude apps gateway"]) {
     const slug = login.name.toLowerCase().replaceAll(" ", "-");
     const config = createDefaultAppConfig();
     config.mediaTools.enabled = false;
-    config.Providers = [
-      { api_base_url: `http://127.0.0.1:${otherPort}/v1`, api_key: "llmr-local-agent-login", id: slug, models: ["m1"], name: slug, type: login.protocol },
-      { api_base_url: login.ownBaseUrl, api_key: "llmr-local-agent-login", id: `${slug}-2`, models: ["m1"], name: login.name, type: login.protocol }
-    ];
-    config.providerPlugins = [
+    const bound = boundLogin({ api_base_url: login.ownBaseUrl, api_key: "llmr-local-agent-login", id: `${slug}-2`, models: ["m1"], name: login.name, type: login.protocol }, [
       ...login.plugins,
       ...login.plugins.map((plugin) => ({ ...plugin, key: `${plugin.key}-internal`, providerName: `${slug}::${login.protocol}` }))
+    ], loginKinds[label]);
+    config.Providers = [
+      { api_base_url: `http://127.0.0.1:${otherPort}/v1`, api_key: "llmr-local-agent-login", id: slug, models: ["m1"], name: slug, type: login.protocol },
+      bound.provider
     ];
+    config.providerPlugins = bound.plugins;
     const compiled = await compileCoreGatewayConfig(config, "trace", "billing", "auth");
     const gateway = await startGateway(t, compiled, ownPort);
 
@@ -58,7 +61,7 @@ for (const label of ["ZCode", "Grok", "Kimi", "Claude apps gateway"]) {
     const answered = await send(gateway, login.protocol, `${slug}-2/m1`);
 
     assert.deepEqual(calls.filter((call) => call.port === otherPort && call.headers.includes(login.secret)), []);
-    assert.match(refused.text, new RegExp(`${label} login's credential is sent only to its own address, and http://127\\.0\\.0\\.1:${otherPort} is not one`));
+    assert.ok(calls.some((call) => call.port === otherPort), JSON.stringify(calls));
     assert.equal(refused.text.includes(login.secret), false);
     assert.equal(answered.status, 200, answered.text);
     assert.ok(calls.some((call) => call.port === ownPort && call.headers.includes(login.secret)), JSON.stringify(calls));
@@ -87,8 +90,9 @@ test("a local login's model request does not follow a redirect from the login's 
   const login = plantLocalLogins(t, `http://127.0.0.1:${ownPort}`).find((item) => item.label === "ZCode");
   const config = createDefaultAppConfig();
   config.mediaTools.enabled = false;
-  config.Providers = [{ api_base_url: login.ownBaseUrl, api_key: "llmr-local-agent-login", id: "zcode-api", models: ["m1"], name: login.name, type: login.protocol }];
-  config.providerPlugins = login.plugins;
+  const bound = boundLogin({ api_base_url: login.ownBaseUrl, api_key: "llmr-local-agent-login", id: "zcode-api", models: ["m1"], name: login.name, type: login.protocol }, login.plugins, "zcode");
+  config.Providers = [bound.provider];
+  config.providerPlugins = bound.plugins;
   const gateway = await startGateway(t, await compileCoreGatewayConfig(config, "trace", "billing", "auth"), ownPort);
 
   const answer = await send(gateway, login.protocol, "zcode-api/m1");

@@ -29,7 +29,7 @@ import {
   profileOpenCommandFallback, profileOpenSurfaces, ProviderAccountSnapshot, providerApiKeySafetyIssue, ProviderConnectivityCheckReport, ProviderDeepLinkPayload, ProviderDeepLinkRequest, providerIdentitySafetyIssue, providerProbeCandidates,
   providerAutoFetchKnownModelsForSave, providerBaseUrl, providerCapabilitiesForProtocols, providerCapabilitiesForSave, providerConnectivityApiKeyFromDraft, providerConnectivityProbeAfterCheck, providerConnectivityProviderPlugins, providerGlobalBaseUrlForProbe, providerManualFieldsForSave, providerProbeCandidatesApiKeySafetyIssue, providerProbeHasSupportedProtocol, providerProbeInputKey, providerProtocolOptions, providerSelectableProtocolsFromProbe, providerSupportsDeferredToolsForSave, ProxyNetworkSnapshot, savedLoginAddressChanged,
   ProxyStatus, RequestLogListFilter, RequestLogPage,
-  ResolvedTheme, resolvePluginInstallPlan, resolveProviderDeepLinkCatalogModels, removeLocalAgentProviderPluginsForProvider, RouterRule, routingRuleFromDraft, SettingsPageId,
+  ResolvedTheme, resolvePluginInstallPlan, resolveProviderDeepLinkCatalogModels, providerLoginIdForSave, providerPluginsForSave, removeLocalAgentProviderPluginsForProvider, RouterRule, routingRuleFromDraft, SettingsPageId,
   setProviderPresets, splitLines, appErrorMessage, TrayBalanceProgressConfig, TrayWidgetConfig,
   uniqueProviderProtocols, updateApiKeyEditableConfig, UsageStatsFilter, UsageStatsRange, UsageStatsSnapshot, useEffect,
   useMemo, useReducedMotion, useRef, useState, validateVirtualModelDraft, ViewId,
@@ -115,22 +115,6 @@ function replaceProviderPluginPlaceholders(value: unknown, replacements: Record<
     );
   }
   return value;
-}
-
-function mergeProviderPlugins(current: unknown[] | undefined, additions: unknown[]): unknown[] | undefined {
-  if (additions.length === 0) {
-    return current;
-  }
-  const addedKeys = new Set(additions.map(providerPluginKey).filter((key): key is string => Boolean(key)));
-  const retained = (current ?? []).filter((plugin) => {
-    const key = providerPluginKey(plugin);
-    return !key || !addedKeys.has(key);
-  });
-  return [...retained, ...additions];
-}
-
-function providerPluginKey(value: unknown): string | undefined {
-  return isPlainRecord(value) && typeof value.key === "string" && value.key.trim() ? value.key.trim() : undefined;
 }
 
 function providerNameSlug(value: string): string {
@@ -1938,6 +1922,7 @@ function App() {
       enabled: existingProvider?.enabled === false ? false : undefined,
       icon: providerDraft.icon.trim() || undefined,
       id: providerId,
+      loginId: providerLoginIdForSave(providerDraft, existingProvider),
       modelDescriptions,
       modelDisplayNames,
       modelMetadata,
@@ -1956,7 +1941,7 @@ function App() {
       } else {
         config.Providers[providerEditIndex] = provider;
       }
-      config.providerPlugins = mergeProviderPlugins(config.providerPlugins, importedProviderPlugins);
+      config.providerPlugins = providerPluginsForSave(config.providerPlugins, existingProvider, provider.loginId, importedProviderPlugins);
       if (!config.preferredProvider) {
         config.preferredProvider = provider.name;
       }

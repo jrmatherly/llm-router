@@ -7,6 +7,10 @@ import { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession } from "@
 // and a ZCode config at a loopback address is not read as a ZCode login.
 const zcodeBaseUrl = "https://zcode.z.ai/api/v1/zcode-plan/anthropic";
 
+export function boundLogin(provider, plugins, kind, id = "login-1") {
+  return { plugins: plugins.map((plugin) => ({ ...plugin, login: { id, kind } })), provider: { ...provider, loginId: id } };
+}
+
 export function plantLocalLogins(t, own) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "llmr-login-origins-"));
   const previous = Object.fromEntries(["CODEX_HOME", "GROK_CLI_CHAT_PROXY_BASE_URL", "GROK_HOME", "KIMI_CODE_HOME", "ZCODE_HOME"].map((name) => [name, process.env[name]]));

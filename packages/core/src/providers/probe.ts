@@ -1071,8 +1071,7 @@ async function providerProbeLiveCodexOauth(
 }
 
 function isLocalCodexOauthProviderPlugin(plugin: unknown): boolean {
-  const key = isRecord(plugin) ? readString(plugin.key)?.toLowerCase() ?? "" : "";
-  return key.startsWith("llmr-local-agent-") && key.includes("codex-oauth");
+  return localLoginKind(plugin) === "codex";
 }
 
 function isCodexProbeEndpoint(url: string): boolean {

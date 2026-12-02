@@ -8,7 +8,7 @@ import { AddProfileForm, DeleteProfileDialog, ProfileOpenDialog, ProfileView } f
 import { isClaudeLoginProvider } from "@llmr/ui/pages/home/shared/providers.ts";
 import { claudeLoginEnabled, claudeLoginModelNotice, type ClaudeLoginModelField, createProfileDraft, createProfileDraftFromProfile, isProfileDraftSubmittable, withClaudeLogin, normalizeUnknownProfileItem, profileAgentLogoUrl, profileConfigFromDraft, profileDraftWithDetectedAppPath, profileHasUsableModels, profileModelProviderOptions, profileModelProviders, profileSummaryItems } from "@llmr/ui/pages/home/shared/profiles.ts";
 import type { AddProfileDraft } from "@llmr/ui/pages/home/shared/types.ts";
-import { appConfigFixture } from "../fixtures/index.ts";
+import { appConfigFixture, boundLogin } from "../fixtures/index.ts";
 
 const profile: ProfileConfig = {
   agent: "claude-code",
@@ -956,11 +956,12 @@ const loginDraft = () => {
   const draft = createProfileDraft("claude-code");
   return { ...draft, envRows: withClaudeLogin(draft.envRows, true) };
 };
+const claudeLogin = boundLogin({ api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
 const loginProviders: GatewayProviderConfig[] = [
   { models: ["first-model"], name: "Fixture" },
-  { api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API" }
+  claudeLogin.provider
 ];
-const loginPlugins = [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }];
+const loginPlugins = claudeLogin.plugins;
 const loginForm = (draft: AddProfileDraft, providers = loginProviders, providerPlugins: unknown[] = loginPlugins) => renderToStaticMarkup(
   <AddProfileForm botConfigs={[]} draft={draft} error="" onChange={() => undefined} onCreateBot={() => undefined} providerPlugins={providerPlugins} providers={providers} />
 );

@@ -13,6 +13,7 @@ import {
   isLocalAgentOauthProviderPlugin
 } from "@llmr/core/gateway/core-runtime/local-agent-auth-provider-hook.ts";
 import { virtualApplyPatchToolName } from "@llmr/core/gateway/internal/shared.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 test("Grok local agent auth hook refreshes live login state before authenticating upstream requests", async (t) => {
   await withGrokHome(async (grokHome) => {
@@ -280,14 +281,14 @@ test("core gateway config installs the local agent dynamic auth runtime hook whe
   const config = createDefaultAppConfig();
   config.providerPlugins = [grokOauthProviderPlugin()];
   config.Providers = [
-    {
+    boundLogin({
       api_base_url: "https://cli-chat-proxy.grok.com/v1",
       api_key: "llmr-local-agent-login",
       id: "grok-cli-api",
       models: ["grok-4.5"],
       name: "Grok CLI API",
       type: "openai_responses"
-    }
+    }, [], "grok").provider
   ];
 
   const compiled = await compileCoreGatewayConfig(
@@ -318,14 +319,14 @@ test("core gateway config removes Grok unsupported Responses options through dec
     const config = createDefaultAppConfig();
     config.providerPlugins = [plugin];
     config.Providers = [
-      {
+      boundLogin({
         api_base_url: "https://cli-chat-proxy.grok.com/v1",
         api_key: "llmr-local-agent-login",
         id: "grok-cli-api",
         models: ["grok-4.5"],
         name: "Grok CLI API",
         type: "openai_responses"
-      }
+      }, [], "grok").provider
     ];
 
     const compiled = await compileCoreGatewayConfig(
@@ -456,11 +457,11 @@ test("local agent OAuth plugin detector only matches managed OAuth imports", () 
 });
 
 function codexOauthProviderPlugin() {
-  return {
+  return boundLogin({}, [{
     codexOauth: { accessToken: { from: "llmr.codexLoginIsSetByTheLiveHook" }, refreshIfMissingAccessToken: false, required: false },
     key: "llmr-local-agent-codex-api-codex-oauth",
     providerName: "Codex API"
-  };
+  }], "codex").plugins[0];
 }
 
 function codexHook() {
@@ -537,12 +538,12 @@ async function codexHookFixture(t, { onRequest } = {}) {
 }
 
 function claudeAppsGatewayProviderPlugin(gatewayUrl, providerName = "gw") {
-  return {
+  return boundLogin({}, [{
     auth: { headers: { authorization: "Bearer stale" }, removeHeaders: ["x-api-key"], strict: true },
     claudeAppsGateway: { url: gatewayUrl },
     key: `llmr-local-agent-${providerName}-claude-apps-gateway-oauth`,
     providerName
-  };
+  }], "claude-apps-gateway", `login-${providerName}`).plugins[0];
 }
 
 function writeClaudeAppsGatewaySession(t, gatewayUrl, fields) {
@@ -570,7 +571,7 @@ function jsonResponse(status, body) {
 }
 
 function grokOauthProviderPlugin() {
-  return {
+  return boundLogin({}, [{
     auth: {
       headers: {
         authorization: "Bearer imported-stale-token"
@@ -588,7 +589,7 @@ function grokOauthProviderPlugin() {
       },
       strict: true
     }
-  };
+  }], "grok").plugins[0];
 }
 
 const callerLogin = "Bearer sk-ant-oat01-FAKE";
@@ -611,7 +612,7 @@ function claudeCodeHookInput(headers) {
 }
 
 function claudeCodeOauthProviderPlugin() {
-  return {
+  return boundLogin({}, [{
     auth: {
       headers: {
         authorization: "Bearer stale-imported-access-token",
@@ -622,7 +623,7 @@ function claudeCodeOauthProviderPlugin() {
     },
     key: "llmr-local-agent-claude-code-api-claude-code-oauth",
     providerName: "Claude Code API"
-  };
+  }], "claude-code").plugins[0];
 }
 
 async function withGrokHome(run) {
@@ -656,3 +657,22 @@ function writeGrokAuth(grokHome, auth) {
     "https://auth.x.ai::test-account": auth
   }, null, 2));
 }
+
+test("a live Grok login is not added to a plugin stamped as another kind, whatever its key holds", async () => {
+  await withGrokHome(async (grokHome) => {
+    writeGrokAuth(grokHome, { expires_at: "2099-01-01T00:00:00Z", key: "live-grok-access-token", oidc_client_id: "grok-client-id", oidc_issuer: "https://auth.x.ai", refresh_token: "grok-refresh-token" });
+    const zcode = "https://zcode.z.ai/api/v1/zcode-plan/anthropic";
+    const login = boundLogin(
+      { api_base_url: zcode, api_key: "llmr-local-agent-login", id: "zcode-api", models: ["m1"], name: "ZCode API", type: "anthropic_messages" },
+      [{ auth: { headers: { "x-api-key": "zcode-key" } }, key: "llmr-local-agent-a-grok-cli-oauth-b-zcode-api-key", providerName: "ZCode API" }],
+      "zcode"
+    );
+    const config = createDefaultAppConfig();
+    config.Providers = [login.provider];
+    config.providerPlugins = login.plugins;
+
+    const compiled = await compileCoreGatewayConfig(config, "a", "b", "c");
+
+    assert.equal(JSON.stringify(compiled).includes("live-grok-access-token"), false);
+  });
+});

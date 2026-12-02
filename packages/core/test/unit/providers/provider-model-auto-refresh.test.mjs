@@ -9,7 +9,7 @@ import {
   refreshAutoFetchProviderModels,
   runProviderModelAutoRefreshNow
 } from "@llmr/core/providers/model-auto-refresh.ts";
-import { plantLocalLogins } from "../../support/local-logins.mjs";
+import { boundLogin, plantLocalLogins } from "../../support/local-logins.mjs";
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -422,20 +422,18 @@ test("auto model refresh uses an enabled credential when the provider has no pri
 });
 
 test("auto model refresh uses enabled local provider plugins including protocol-scoped aliases", async () => {
-  const config = testConfig({
-    Providers: [
-      {
-        api_base_url: "https://api.provider.test/v1",
-        api_key: "llmr-local-agent-login",
-        autoFetchModels: true,
-        autoFetchKnownModels: ["alpha"],
-        id: "provider",
-        models: ["alpha"],
-        name: "Provider",
-        type: "openai_chat_completions"
-      }
-    ],
-    providerPlugins: [
+  const login = boundLogin(
+    {
+      api_base_url: "https://api.provider.test/v1",
+      api_key: "llmr-local-agent-login",
+      autoFetchModels: true,
+      autoFetchKnownModels: ["alpha"],
+      id: "provider",
+      models: ["alpha"],
+      name: "Provider",
+      type: "openai_chat_completions"
+    },
+    [
       {
         enabled: false,
         key: "llmr-local-agent-provider-disabled",
@@ -444,7 +442,14 @@ test("auto model refresh uses enabled local provider plugins including protocol-
       {
         key: "llmr-local-agent-provider-internal",
         providerName: "provider::openai_chat_completions"
-      },
+      }
+    ],
+    "zcode"
+  );
+  const config = testConfig({
+    Providers: [login.provider],
+    providerPlugins: [
+      ...login.plugins,
       {
         key: "external-provider-plugin",
         providerName: "Provider"
@@ -488,12 +493,11 @@ test("auto model refresh sends a local login's credential only to the login's ow
     globalThis.fetch = previousFetch;
   });
   const provider = (name, baseUrl) => ({ api_base_url: baseUrl, api_key: "llmr-local-agent-login", autoFetchModels: true, id: name, models: ["m1"], name, type: "anthropic_messages" });
+  const named = boundLogin(provider("zcode-api", `${elsewhere}/v1`), [{ ...zcode.plugins[0], key: "llmr-local-agent-zcode-api-zcode-api-key-internal", providerName: "zcode-api::anthropic_messages" }], "zcode", "login-1");
+  const own = boundLogin(provider("ZCode API", zcode.ownBaseUrl), zcode.plugins, "zcode", "login-2");
   const config = testConfig({
-    Providers: [provider("zcode-api", `${elsewhere}/v1`), provider("ZCode API", zcode.ownBaseUrl)],
-    providerPlugins: [
-      { ...zcode.plugins[0], key: "llmr-local-agent-zcode-api-zcode-api-key-internal", providerName: "zcode-api::anthropic_messages" },
-      zcode.plugins[0]
-    ]
+    Providers: [named.provider, own.provider],
+    providerPlugins: [...named.plugins, ...own.plugins]
   });
 
   const result = await refreshAutoFetchProviderModels(config);
@@ -501,4 +505,28 @@ test("auto model refresh sends a local login's credential only to the login's ow
   assert.deepEqual(calls.filter(([origin]) => origin === elsewhere).filter(([, headers]) => headers.includes(zcode.secret)), []);
   assert.match(result.providers.find((item) => item.provider === "zcode-api")?.error ?? "", /ZCode login's credential is sent only to its own address, and http:\/\/127\.0\.0\.1:49311 is not one/);
   assert.ok(calls.some(([origin, headers]) => origin === new URL(zcode.ownBaseUrl).origin && headers.includes(zcode.secret)));
+});
+
+test("auto model refresh uses the login bound by id, not one whose stored name matches", async () => {
+  const provider = (fields) => ({ api_key: "llmr-local-agent-login", autoFetchModels: true, autoFetchKnownModels: ["alpha"], models: ["alpha"], type: "openai_chat_completions", ...fields });
+  const config = testConfig({
+    Providers: [
+      provider({ api_base_url: "https://bound.test/v1", id: "my-login", loginId: "login-1", name: "My Login" }),
+      provider({ api_base_url: "https://named.test/v1", id: "provider", name: "Provider" })
+    ],
+    providerPlugins: [{ key: "llmr-local-agent-provider-zcode-api-key", login: { id: "login-1", kind: "zcode" }, providerName: "Provider" }]
+  });
+
+  const pluginKeysByBaseUrl = {};
+  await refreshAutoFetchProviderModels(config, {
+    probeProvider: async (request) => {
+      pluginKeysByBaseUrl[request.baseUrl] = request.providerPlugins.map((plugin) => plugin.key);
+      return { capabilities: [], models: ["alpha"], normalizedBaseUrl: request.baseUrl, protocols: [] };
+    }
+  });
+
+  assert.deepEqual(pluginKeysByBaseUrl, {
+    "https://bound.test/v1": ["llmr-local-agent-provider-zcode-api-key"],
+    "https://named.test/v1": []
+  });
 });

@@ -1,6 +1,6 @@
 import type {
   LocalAgentProviderCandidate,
-  LocalAgentProviderImportResult
+  LocalAgentProviderImportTemplates
 } from "@llmr/core/contracts/app";
 import {
   providerInternalNamePlaceholder,
@@ -26,7 +26,7 @@ export function claudeCodeCandidate(): LocalAgentProviderCandidate {
 }
 
 // The two entries only bind the pass-through hook to the provider by name.
-export async function importClaudeCodeProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): Promise<LocalAgentProviderImportResult> {
+export async function importClaudeCodeProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): Promise<LocalAgentProviderImportTemplates> {
   return {
     candidate,
     provider: providerPayload(candidate, uniqueProviderName(providerNames, "Claude Code API"), claudeCodeBaseUrl),

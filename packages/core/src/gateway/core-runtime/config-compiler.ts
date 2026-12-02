@@ -2,6 +2,7 @@
  * Extracted from gateway/service.ts. Keep this module focused on its named gateway boundary.
  */
 import { isGatewayProviderEnabled } from "@llmr/core/contracts/app";
+import { isLocalLoginPlugin, loginPluginsForProvider, loginProviderForPlugin } from "@llmr/core/providers/login-binding";
 import type { AppConfig, GatewayProviderConfig, GatewayProviderProtocol, VirtualModelProfileConfig } from "@llmr/core/contracts/app";
 import { codexDefaultBaseUrl, kimiAccessTokenExpired, kimiIdentityHeaders, localAgentProviderApiKey, readGrokAuth, readKimiAuth, resolveGrokAuth, resolveKimiAuth } from "@llmr/core/agents/local-providers/service";
 import { codexOauthWithoutCredentials } from "@llmr/core/agents/local-providers/codex";
@@ -70,16 +71,15 @@ export async function compileCoreGatewayConfig(
     ...pluginService.getCoreProviderPlugins()
   ]);
   const configuredProviderPlugins = allConfiguredProviderPlugins.filter(providerPluginEnabled);
-  const configuredProviderPluginsWithLocalCodexFallbacks = withMissingCodexOauthProviderPlugins(
+  const recovered = withMissingCodexOauthProviderPlugins(
     configuredProviderPlugins,
     allConfiguredProviderPlugins,
     config.Providers.filter(isGatewayProviderEnabled)
   );
   const providerPluginsWithRuntimeDefaults = await withKimiOauthRuntimeDefaults(
-    await withGrokOauthRuntimeDefaults(withCodexOauthRuntimeDefaults(configuredProviderPluginsWithLocalCodexFallbacks))
+    await withGrokOauthRuntimeDefaults(withCodexOauthRuntimeDefaults(recovered.providerPlugins))
   );
-  const codexOauthProviderNames = codexOauthLocalProviderNames(providerPluginsWithRuntimeDefaults);
-  const enabledProviders = config.Providers.filter(isGatewayProviderEnabled);
+  const enabledProviders = recovered.providers;
   const providerPlugins = normalizeCoreProviderPluginNames(providerPluginsWithRuntimeDefaults, enabledProviders);
   const providerPluginsWithCapabilityAliases = withProviderCapabilityPluginAliases(providerPlugins, enabledProviders);
   const virtualModelProfiles = coreGatewayVirtualModelProfiles(config);
@@ -108,7 +108,7 @@ export async function compileCoreGatewayConfig(
   const passThroughProviderNames = claudeLoginProviderNames(config);
   const providers = [
     ...enabledProviders
-      .flatMap((provider) => toCoreGatewayProviders(withCodexOauthProviderBaseUrl(provider, codexOauthProviderNames))
+      .flatMap((provider) => toCoreGatewayProviders(withCodexOauthProviderBaseUrl(provider, providerPluginsWithRuntimeDefaults))
         .map((compiled) => passThroughProviderNames.includes(provider.name) ? { ...compiled, clientCredentialPassthrough: true } : compiled))
       .filter((provider): provider is CoreGatewayProvider => Boolean(provider)),
     ...builtinToolArtifacts.providers
@@ -275,7 +275,7 @@ function withProviderCapabilityPluginAliases(
       .filter((name): name is string => Boolean(name))
   );
   for (const plugin of providerPlugins) {
-    if (!isRecord(plugin)) {
+    if (!isRecord(plugin) || isLocalLoginPlugin(plugin)) {
       continue;
     }
     const providerName = stringValue(plugin.providerName);
@@ -315,32 +315,23 @@ function withMissingCodexOauthProviderPlugins(
   providerPlugins: unknown[],
   explicitProviderPlugins: unknown[],
   providers: GatewayProviderConfig[]
-): unknown[] {
-  const codexOauthProviderNames = codexOauthLocalProviderNames(explicitProviderPlugins);
+): { providerPlugins: unknown[]; providers: GatewayProviderConfig[] } {
   const additions: unknown[] = [];
-  for (const provider of providers) {
-    if (!isLocalCodexOauthProvider(provider)) {
-      continue;
+  const nextProviders = providers.map((provider) => {
+    if (!isLocalCodexOauthProvider(provider) || loginPluginsForProvider(explicitProviderPlugins, provider).some(isLocalCodexOauthProviderPlugin)) {
+      return provider;
     }
     const runtimeName = providerRuntimeId(provider);
-    const capabilityName = providerCapabilityInternalName(provider, "openai_responses");
-    if (
-      codexOauthProviderNames.has(provider.name) ||
-      codexOauthProviderNames.has(runtimeName) ||
-      codexOauthProviderNames.has(capabilityName)
-    ) {
-      continue;
-    }
-
-    const keyPrefix = `llmr-local-agent-${providerNameSlug(runtimeName)}`;
+    const loginId = provider.loginId ?? `recovered:${runtimeName}`;
     additions.push({
       codexOauth: codexOauthWithoutCredentials,
-      key: `${keyPrefix}-codex-oauth-recovered`,
+      key: `llmr-local-agent-${providerNameSlug(runtimeName)}-codex-oauth-recovered`,
+      login: { id: loginId, kind: "codex" },
       providerName: provider.name
     });
-  }
-
-  return additions.length > 0 ? [...providerPlugins, ...additions] : providerPlugins;
+    return { ...provider, loginId };
+  });
+  return { providerPlugins: [...providerPlugins, ...additions], providers: nextProviders };
 }
 
 function isLocalCodexOauthProvider(provider: GatewayProviderConfig): boolean {
@@ -649,32 +640,15 @@ async function withKimiOauthRuntimeDefaults(providerPlugins: unknown[]): Promise
 }
 
 
-function codexOauthLocalProviderNames(providerPlugins: unknown[]): Set<string> {
-  const names = new Set<string>();
-  for (const plugin of providerPlugins) {
-    if (!isLocalCodexOauthProviderPlugin(plugin)) {
-      continue;
-    }
-    addProviderNameVariants(names, stringValue(plugin.providerName));
-  }
-  return names;
-}
-
-
 function withCodexOauthProviderBaseUrl(
   provider: GatewayProviderConfig,
-  codexOauthProviderNames: Set<string>
+  providerPlugins: unknown[]
 ): GatewayProviderConfig {
   const protocol =
     normalizeProviderProtocol(provider.type) ??
     normalizeProviderProtocol(provider.provider) ??
     inferProtocol(provider);
-  const names = [
-    provider.name,
-    providerRuntimeId(provider),
-    providerCapabilityInternalName(provider, "openai_responses")
-  ];
-  if (!names.some((name) => codexOauthProviderNames.has(name))) {
+  if (!loginPluginsForProvider(providerPlugins, provider).some(isLocalCodexOauthProviderPlugin)) {
     return provider;
   }
 
@@ -706,11 +680,7 @@ function withCodexOauthProviderBaseUrl(
 
 
 function isLocalCodexOauthProviderPlugin(value: unknown): value is Record<string, unknown> & { codexOauth: Record<string, unknown> } {
-  if (!isRecord(value) || !isRecord(value.codexOauth)) {
-    return false;
-  }
-  const key = stringValue(value.key)?.toLowerCase() ?? "";
-  return key.startsWith("llmr-local-agent-") && key.includes("codex-oauth");
+  return isRecord(value) && isRecord(value.codexOauth) && localLoginKind(value) === "codex";
 }
 
 
@@ -718,16 +688,29 @@ function normalizeCoreProviderPluginNames(
   providerPlugins: unknown[],
   providers: GatewayProviderConfig[]
 ): unknown[] {
-  return providerPlugins.map((plugin) => {
+  const loginKeys = new Set<string>();
+  return providerPlugins.flatMap((plugin) => {
     if (!isRecord(plugin)) {
-      return plugin;
+      return [plugin];
+    }
+    if (isLocalLoginPlugin(plugin)) {
+      const provider = loginProviderForPlugin(plugin, providers);
+      const key = stringValue(plugin.key);
+      return provider && key
+        ? toCoreGatewayProviders(provider).map((runtimeProvider, index) => {
+            // Two logins can hold the same stored key, and the gateway registers a plugin by its key.
+            const compiledKey = index === 0 && !loginKeys.has(key) ? key : `${key}-runtime-${runtimeProvider.name}`;
+            loginKeys.add(compiledKey);
+            return { ...plugin, key: compiledKey, providerName: runtimeProvider.name };
+          })
+        : [];
     }
     const configuredName = stringValue(plugin.providerName);
     if (!configuredName) {
-      return plugin;
+      return [plugin];
     }
     const providerName = compiledProviderNameForPlugin(configuredName, providers);
-    return providerName === configuredName ? plugin : { ...plugin, providerName };
+    return [providerName === configuredName ? plugin : { ...plugin, providerName }];
   });
 }
 
@@ -766,20 +749,12 @@ function compiledProviderNameForPlugin(
 
 
 function isLocalGrokOauthProviderPlugin(value: unknown): value is Record<string, unknown> {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const key = stringValue(value.key)?.toLowerCase() ?? "";
-  return key.startsWith("llmr-local-agent-") && key.includes("grok-cli-oauth");
+  return isRecord(value) && localLoginKind(value) === "grok";
 }
 
 
 function isLocalKimiOauthProviderPlugin(value: unknown): value is Record<string, unknown> {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const key = stringValue(value.key)?.toLowerCase() ?? "";
-  return key.startsWith("llmr-local-agent-") && key.includes("kimi-cli-oauth");
+  return isRecord(value) && localLoginKind(value) === "kimi-oauth";
 }
 
 
@@ -794,17 +769,6 @@ function withCodexBackendRequestTransform(request: unknown): Record<string, unkn
   };
 }
 
-
-function addProviderNameVariants(names: Set<string>, providerName: string | undefined): void {
-  if (!providerName) {
-    return;
-  }
-  names.add(providerName);
-  const capabilitySeparatorIndex = providerName.indexOf("::");
-  if (capabilitySeparatorIndex > 0) {
-    names.add(providerName.slice(0, capabilitySeparatorIndex));
-  }
-}
 
 // LLMR speaks only newline JSON to user and plugin stdio servers, so this overrides any mode they
 // carry. A plugin's servers skip the config parser, and the core runtime frames a stdio server
