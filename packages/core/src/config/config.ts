@@ -371,7 +371,10 @@ export async function loadAppConfig(): Promise<AppConfig> {
     if (loadedRawConfig.source !== "sqlite" || shouldPersistApiKeys || shouldRepairProviderCapabilities || shouldRepairKnownPlugins || shouldPersistLoginBindings) {
       const sanitized = sanitizeConfigForDisk(config);
       const storedApiKeys = await replacePersistedConfigSnapshot(
-        sanitized,
+        // The revision leaves out the list and the theme, so a write of either since this load's read is kept from the stored row.
+        (current) => isObject(current)
+          ? { ...sanitized, appsGateways: storedAppsGateways(current), theme: current.theme !== undefined ? current.theme : sanitized.theme }
+          : sanitized,
         (current) => ensureGatewayApiKeys(uniqueApiKeyConfigs([...current.filter((apiKey) => !isDefaultSeedApiKey(apiKey)), ...configFileApiKeys])),
         appConfigRevision(loadedRawConfig.source === "sqlite" ? rawValue : undefined)
       );
