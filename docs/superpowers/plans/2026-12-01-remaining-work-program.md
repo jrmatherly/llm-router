@@ -266,18 +266,17 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B11: UI, data export, Windows files
 
-Two UI faults, the web export, open file handles on Windows. 8 rows: 5 small, 3 medium, 0 large.
+Two UI faults, the web export, open file handles on Windows. 7 rows: 4 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| none | UI-7, UI-16, UI-20 |
+| none | UI-7, UI-16 |
 | data-export | UI-19, DOCS-10, DOCS-11 |
 | windows-files | WIN-1, WIN-2 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
 - F-UI-19: Owner decides what the web export does
-- F-UI-20: Drop the `portal` prop so recharts places the tooltip, or place the wrapper from the tooltip's `coordinate`; one DOM-level check with it, which F-TEST-22 asks for
 
 ### B12: Tests: hangs, clocks, Windows
 

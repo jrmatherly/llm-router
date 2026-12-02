@@ -21,7 +21,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
-| B11: UI, data export, Windows files | 8 | 5 | 3 | 0 |
+| B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
 | B12: Tests: hangs, clocks, Windows | 16 | 13 | 3 | 0 |
 | B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
 | B14: Harness and CI | 13 | 11 | 2 | 0 |
@@ -30,10 +30,10 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
-| CLOSE: Close | 14 | 4 | 0 | 0 |
+| CLOSE: Close | 15 | 5 | 0 | 0 |
 | Total | 265 | | | |
 
-Rows that are work to build: 180. Rows that are not: 85.
+Rows that are work to build: 179. Rows that are not: 86.
 
 ## S0: Before the VM pass
 
@@ -268,7 +268,6 @@ Two UI faults, the web export, open file handles on Windows.
 | F-UI-7 | A long unbroken model id in a Routing page note can run past the row: the note's line has no word-break class (`components/routing.tsx` lines 45 to 47). | open | Add a word-break class | none | S |
 | F-UI-16 | `Open` on a listed gateway's row in the provider form closes the dialog and shows the Apps gateway page with no check for unsaved changes in the form. | open | Route Open through the dialog's `close` from `useDraftClose` | none | S |
 | F-UI-19 | The web export writes its file on the server host, not on the machine of the person who clicked. | open | Owner decides what the web export does | data-export | M |
-| F-UI-20 | The tooltip of the Overview charts never shows over the chart. | open | Drop the `portal` prop so recharts places the tooltip, or place the wrapper from the tooltip's `coordinate`; one DOM-level check with it, which F-TEST-22 asks for | none | S |
 | F-WIN-1 | Key and session files are protected by mode `0600` only, and Windows has no mode bits, so they rely on the folder's inherited access list. | open | Nothing planned | windows-files | M |
 | F-WIN-2 | `UsageStore` has no `close` and the web management runtime leaves `config.sqlite` open, so Windows cannot remove those folders while the process lives. | open | Add close methods and call them from the web runtime's close | windows-files | S |
 | F-DOCS-10 | The data export leaves out `request-log-bodies/`. | open | Include the folder in the export | data-export | M |
@@ -453,6 +452,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-LABEL-16 | The gateway guide says a request's headers rest in `raw-trace-spool` "for about a second". | closed by a run | Closed by a run, 2026-12-02 UTC: on a 10 s stream, three runs, the headers were written 3 to 36 ms after the stream ended and removed 51 to 311 ms later. The guide's sentence holds | forwarded-identity | S |
 | F-CODEX-4 | A strip applied twice can differ from once on a file with a value left open, 12 of 12,000 cases. | closed by a run | Closed by a run, 2026-12-02 UTC, at `8bbc8dde`: a rebuilt fuzz of 36,000 cases on three seeds, about 18,000 with a value left open, found strip twice equal to strip once in every case. PR 166's own generator was not found, so this is not the same fuzz | codex-strip-ownership | S |
 | F-CODEX-10 | A user who defines a provider under LLM Router's own id with a proper header has it taken out while the profile is on and put back at the switch-off, and nothing tells them. | fixed | Nothing | none | - |
+| F-UI-20 | The tooltip of the Overview charts never shows over the chart. | fixed | Closed by PR 254. Not released. No test covers it: F-TEST-22 | none | S |
 | F-GATEWAY-54 | A refresh token the gateway refuses is answered with 503 `temporarily_unavailable` on the harness, where the gateway's protocol reference says 401 `invalid_grant`. | moot | Move out of Decide to `limit` (or closed as decided). GATEWAY `decide` count falls to 0 | none | - |
 | F-GATEWAY-58 | The page and the guide say "A cap of $0.00 blocks every request." That is too wide. | fixed | Closed by PR 252. Not released | apps-gateway-page | S |
 | F-GATEWAY-73 | The code scanning triage of 2026-11-30 found faults that are real: one proven by a run and marked critical by the scanner (alerts 3, 4 and 5 share it), three that only the operator can reach (alerts 2, 17 and 43),... | fixed | Close at the release that ships PRs 244 to 249 | login-binding | - |
