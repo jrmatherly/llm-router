@@ -16,8 +16,8 @@ function ok<T>(value: T, via: "bearer" | "key" = "bearer"): AppsGatewaySection<T
 }
 
 const caps: AppsGatewayCap[] = [
-  { amountCents: 50000, id: "cap-a", period: "monthly", scope: { groupId: "authors", type: "group" }, updatedAt: "2026-11-30T00:00:00Z" },
-  { amountCents: null, id: "cap-b", period: "weekly", scope: { type: "user", userId: "sub-1" }, updatedAt: "2026-11-30T00:00:00Z" }
+  { amountCents: 50000, id: "cap-a", period: "monthly", scope: { groupId: "authors", type: "group" } },
+  { amountCents: null, id: "cap-b", period: "weekly", scope: { type: "user", userId: "sub-1" } }
 ];
 
 function renderCaps(section: AppsGatewaySection<{ caps: AppsGatewayCap[]; more: boolean }>, { confirmingId, form = emptyForm }: { confirmingId?: string; form?: AppsGatewayCapForm } = {}) {
@@ -188,7 +188,7 @@ test("the two period selects have names that say which period they set", () => {
 });
 
 test("a cap row's Remove, Yes and No name the cap they act on", () => {
-  const eng: AppsGatewayCap = { amountCents: 1000, id: "cap-eng", period: "monthly", scope: { groupId: "eng", type: "group" }, updatedAt: "2026-11-30T00:00:00Z" };
+  const eng: AppsGatewayCap = { amountCents: 1000, id: "cap-eng", period: "monthly", scope: { groupId: "eng", type: "group" } };
   assert.match(renderCaps(ok({ caps: [eng], more: false })), /<button[^>]*aria-label="Remove the cap for Group eng, monthly"[^>]*>Remove</);
   const confirming = renderCaps(ok({ caps: [eng], more: false }), { confirmingId: "cap-eng" });
   assert.match(confirming, /<button[^>]*aria-label="Yes, remove the cap for Group eng, monthly"[^>]*>Yes</);

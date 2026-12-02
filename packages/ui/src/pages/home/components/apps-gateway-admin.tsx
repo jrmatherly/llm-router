@@ -8,8 +8,9 @@ import {
   parseDollars, removeAppsGatewayCap
 } from "../shared/apps-gateway-admin";
 import {
-  Button, Checkbox, CircleAlert, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useRef, useState
+  Button, Checkbox, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useRef, useState
 } from "../shared/index";
+import { ErrorBox, SectionTitle } from "./apps-gateway-parts";
 
 const appsGatewayPeriodOptions = [
   { label: "Monthly", value: "monthly" },
@@ -19,19 +20,6 @@ const appsGatewayPeriodOptions = [
 const appsGatewayEmptyCapForm: AppsGatewayCapForm = { amount: "", groupId: "", noLimit: false, period: "monthly", pool: "", scope: "organization", userId: "" };
 const appsGatewayRowListClass = "divide-y divide-border/60 rounded-lg border border-border";
 const appsGatewayRowClass = "flex min-w-0 items-center gap-3 px-3 py-2";
-
-export function ErrorBox({ message }: { message: string }) {
-  return (
-    <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive" role="alert">
-      <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <span className="break-words">{message}</span>
-    </div>
-  );
-}
-
-export function SectionTitle({ children }: { children: string }) {
-  return <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{children}</div>;
-}
 
 function AppsGatewayMuted({ children }: { children: ReactNode }) {
   return <div className="break-words text-muted-foreground">{children}</div>;

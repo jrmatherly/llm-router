@@ -1,4 +1,4 @@
-import { appsGatewayCandidateListed } from "../shared/apps-gateway-admin";
+import { appsGatewayCandidateId, appsGatewayCandidateListed } from "../shared/apps-gateway-admin";
 import { ClaudeAppsGatewaySignInForm } from "./claude-apps-gateway-sign-in";
 import { useDraftClose } from "./unsaved-changes";
 import {
@@ -1659,8 +1659,7 @@ export function localAgentProviderAlreadyImported(
 function claudeAppsGatewayPluginCandidateId(plugin: unknown): string | undefined {
   const url = isPlainRecord(plugin) && isPlainRecord(plugin.claudeAppsGateway) ? plugin.claudeAppsGateway.url : undefined;
   try {
-    // Mirrors claudeAppsGatewaySlug in core, which the renderer bundle cannot import.
-    return typeof url === "string" ? `claude-apps-gateway:${new URL(url).host.toLowerCase().replace(/[^a-z0-9.-]/g, "-")}` : undefined;
+    return typeof url === "string" ? appsGatewayCandidateId(url) : undefined;
   } catch {
     return undefined;
   }

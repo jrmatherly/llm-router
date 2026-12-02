@@ -1925,7 +1925,6 @@ export type AppsGatewayCap = {
   period: AppsGatewayCapPeriod;
   pooledBudget?: { amountCents: number; paused: boolean; spentCents: number };
   scope: AppsGatewayCapScope;
-  updatedAt: string;
 };
 export type AppsGatewayCapDraft = {
   amountCents: number | null;
@@ -1952,9 +1951,9 @@ export type AppsGatewaySpend = {
 export type AppsGatewayAuditEvent = {
   action: string;
   actor: string;
-  after?: Omit<AppsGatewayCap, "updatedAt">;
+  after?: AppsGatewayCap;
   at: string;
-  before?: Omit<AppsGatewayCap, "updatedAt">;
+  before?: AppsGatewayCap;
   id: string;
   targetId: string;
 };

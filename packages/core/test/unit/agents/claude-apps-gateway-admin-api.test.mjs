@@ -289,16 +289,15 @@ test("a cap list is read into cents, scopes and pools", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
   const result = await readAppsGatewayCaps(asTarget({ gateway, session }));
   assert.equal(result.value.more, false);
-  assert.deepEqual(result.value.caps[0], { amountCents: 12345, id: "spl_a", period: "daily", scope: { type: "user", userId: "sub-1" }, updatedAt: "2026-11-30T06:20:00.000Z" });
+  assert.deepEqual(result.value.caps[0], { amountCents: 12345, id: "spl_a", period: "daily", scope: { type: "user", userId: "sub-1" } });
   assert.deepEqual(result.value.caps[1], {
     amountCents: 50000,
     id: "spl_b",
     period: "monthly",
     pooledBudget: { amountCents: 900000, paused: false, spentCents: 0 },
-    scope: { groupId: "authors", type: "group" },
-    updatedAt: "2026-11-30T06:24:54.258Z"
+    scope: { groupId: "authors", type: "group" }
   });
-  assert.deepEqual(result.value.caps[2], { amountCents: null, id: "spl_c", period: "weekly", scope: { type: "organization" }, updatedAt: "2026-11-30T06:25:00.000Z" });
+  assert.deepEqual(result.value.caps[2], { amountCents: null, id: "spl_c", period: "weekly", scope: { type: "organization" } });
   assert.equal(requests[0].method, "GET");
   assert.equal(requests[0].path, capsPath);
   assert.equal(requests[0].query, "limit=1000");

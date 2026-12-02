@@ -5,7 +5,8 @@ import {
 } from "../shared/apps-gateway";
 import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
-import { AppsGatewayAdminSections, AppsGatewayStoredKey, ErrorBox, SectionTitle } from "./apps-gateway-admin";
+import { AppsGatewayAdminSections, AppsGatewayStoredKey } from "./apps-gateway-admin";
+import { ErrorBox, SectionTitle } from "./apps-gateway-parts";
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, Field, formatAppError, Globe, Input,
   LoaderCircle, motion, Plus, RefreshCw, Trash2, useEffect, useRef, useState

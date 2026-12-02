@@ -118,10 +118,15 @@ export function appsGatewayRereadFailed(rereadHandles: Set<string>, adminHandle:
   rereadHandles.delete(adminHandle);
 }
 
+// Mirrors claudeAppsGatewaySlug in core, which the renderer bundle cannot import. Throws on a URL that does not parse.
+export function appsGatewayCandidateId(url: string): string {
+  return `claude-apps-gateway:${new URL(url).host.toLowerCase().replace(/[^a-z0-9.-]/g, "-")}`;
+}
+
 export function appsGatewayCandidateListed(candidateId: string, gateways: ManagedAppsGateway[]): boolean {
   return gateways.some((gateway) => {
     try {
-      return candidateId === `claude-apps-gateway:${new URL(gateway.url).host.toLowerCase().replace(/[^a-z0-9.-]/g, "-")}`;
+      return candidateId === appsGatewayCandidateId(gateway.url);
     } catch {
       return false;
     }

@@ -44,7 +44,7 @@ function fakeApi(overrides: Partial<AppsGatewayAdminApi> = {}) {
     },
     createAppsGatewayCap: async (input) => {
       calls.createAppsGatewayCap.push(input);
-      return { state: "ok", value: { ...input.draft, id: "cap-1", updatedAt: "2026-11-30T00:00:00Z" }, via: "bearer" };
+      return { state: "ok", value: { ...input.draft, id: "cap-1" }, via: "bearer" };
     },
     deleteAppsGatewayCap: async (input) => {
       calls.deleteAppsGatewayCap.push(input);
