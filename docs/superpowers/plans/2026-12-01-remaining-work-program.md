@@ -266,17 +266,18 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B11: UI, data export, Windows files
 
-Two UI faults, the web export, open file handles on Windows. 7 rows: 4 small, 3 medium, 0 large.
+Two UI faults, the web export, open file handles on Windows. 8 rows: 5 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| none | UI-7, UI-16 |
+| none | UI-7, UI-16, UI-20 |
 | data-export | UI-19, DOCS-10, DOCS-11 |
 | windows-files | WIN-1, WIN-2 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
 - F-UI-19: Owner decides what the web export does
+- F-UI-20: Drop the `portal` prop so recharts places the tooltip, or place the wrapper from the tooltip's `coordinate`; one DOM-level check with it, which F-TEST-22 asks for
 
 ### B12: Tests: hangs, clocks, Windows
 
@@ -394,7 +395,7 @@ Electron 46 moves the desktop app's Node to 26, tentatively on 2027-01-05 (the r
 
 Carried the same way. The procedure for every Renovate PR is in that plan under "A Renovate PR day".
 
-**Done early, 2026-12-02 UTC, on the owner's word:** all four updates of the table merged by hand as PR 252 (`1c4a41f3`), with every CI job green on its head, the Intel Mac and Windows jobs included. Left of the table: the one CDP connection by hand, the owner's. PR 253 (`ffb2df59`) carries the other lockfile updates of that day (Electron 45.5.0, openai 7.65.0, lucide-react 1.84.0, recharts 3.11.3, pm2 7.1.2, tldts 7.6.3), merged the same day with every CI job green. Not done for it: a look at the usage charts in a browser after the recharts move.
+**Done early, 2026-12-02 UTC, on the owner's word:** all four updates of the table merged by hand as PR 252 (`1c4a41f3`), with every CI job green on its head, the Intel Mac and Windows jobs included. Left of the table: the one CDP connection by hand, the owner's. PR 253 (`ffb2df59`) carries the other lockfile updates of that day (Electron 45.5.0, openai 7.65.0, lucide-react 1.84.0, recharts 3.11.3, pm2 7.1.2, tldts 7.6.3), merged the same day with every CI job green. The usage charts were looked at in a browser on 2026-12-02 UTC, built once on recharts 3.11.0 and once on 3.11.3 with the same seeded usage: the trend chart and the token mix draw alike. The look found F-UI-20, which is older than the update.
 
 | Update | The check that proves it |
 |---|---|

@@ -21,7 +21,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
-| B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
+| B11: UI, data export, Windows files | 8 | 5 | 3 | 0 |
 | B12: Tests: hangs, clocks, Windows | 16 | 13 | 3 | 0 |
 | B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
 | B14: Harness and CI | 13 | 11 | 2 | 0 |
@@ -31,9 +31,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
 | CLOSE: Close | 14 | 4 | 0 | 0 |
-| Total | 264 | | | |
+| Total | 265 | | | |
 
-Rows that are work to build: 179. Rows that are not: 85.
+Rows that are work to build: 180. Rows that are not: 85.
 
 ## S0: Before the VM pass
 
@@ -268,6 +268,7 @@ Two UI faults, the web export, open file handles on Windows.
 | F-UI-7 | A long unbroken model id in a Routing page note can run past the row: the note's line has no word-break class (`components/routing.tsx` lines 45 to 47). | open | Add a word-break class | none | S |
 | F-UI-16 | `Open` on a listed gateway's row in the provider form closes the dialog and shows the Apps gateway page with no check for unsaved changes in the form. | open | Route Open through the dialog's `close` from `useDraftClose` | none | S |
 | F-UI-19 | The web export writes its file on the server host, not on the machine of the person who clicked. | open | Owner decides what the web export does | data-export | M |
+| F-UI-20 | The tooltip of the Overview charts never shows over the chart. | open | Drop the `portal` prop so recharts places the tooltip, or place the wrapper from the tooltip's `coordinate`; one DOM-level check with it, which F-TEST-22 asks for | none | S |
 | F-WIN-1 | Key and session files are protected by mode `0600` only, and Windows has no mode bits, so they rely on the folder's inherited access list. | open | Nothing planned | windows-files | M |
 | F-WIN-2 | `UsageStore` has no `close` and the web management runtime leaves `config.sqlite` open, so Windows cannot remove those folders while the process lives. | open | Add close methods and call them from the web runtime's close | windows-files | S |
 | F-DOCS-10 | The data export leaves out `request-log-bodies/`. | open | Include the folder in the export | data-export | M |
