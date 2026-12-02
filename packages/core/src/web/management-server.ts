@@ -411,7 +411,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
   getAgentAnalysis: (filter) => getAgentAnalysis(filter as AgentAnalysisFilter | undefined),
   getAgentTracePayload: (request) => getAgentTracePayload(request as AgentAnalysisTracePayloadRequest),
   getAppInfo: () => getCliAppInfo(),
-  getAppsGatewayAudit: async (request) => readAppsGatewayAudit(() => webAppsGatewayAdminTarget(request), (request as AppsGatewayAuditRequest).afterId),
+  getAppsGatewayAudit: async (request) => readAppsGatewayAudit(() => webAppsGatewayAdminTarget(request), (request as AppsGatewayAuditRequest | undefined)?.afterId),
   getAppsGatewayCaps: async (request) => readAppsGatewayCaps(() => webAppsGatewayAdminTarget(request)),
   getAppsGatewayIdentity: async (request) => {
     const { adminHandle, url } = request as AppsGatewayIdentityRequest;
@@ -424,7 +424,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     if (sessionError) throw sessionError;
     return readAppsGatewayServed(session);
   },
-  getAppsGatewaySpend: async (request) => readAppsGatewaySpend(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest).period),
+  getAppsGatewaySpend: async (request) => readAppsGatewaySpend(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest | undefined)?.period),
   getAppsGatewayStatus: (request) => readAppsGatewayStatus((request as AppsGatewayStatusRequest).url),
   getConfig: () => loadAppConfig(),
   getGatewayStatus: () => gatewayService.getStatus(),

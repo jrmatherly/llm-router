@@ -643,6 +643,14 @@ test("a spend read over the web with a bad period is refused for the period befo
   assert.equal(response.body.error.message, "A spend period is daily, weekly or monthly.");
 });
 
+test("a spend or audit read over the web with no request is refused as the desktop refuses it", async (t) => {
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const spend = await rpcResponse(runtime.url, authToken, "getAppsGatewaySpend", []);
+  assert.equal(spend.body.error.message, "A spend period is daily, weekly or monthly.");
+  const audit = await rpcResponse(runtime.url, authToken, "getAppsGatewayAudit", []);
+  assert.equal(audit.body.error.message, "This gateway is not listed.");
+});
+
 test("a key the gateway cannot be asked about is refused without the key in the error", async (t) => {
   const { authToken, runtime } = await startAppsGatewayWebServer(t);
   const gatewayId = await listAppsGateway(t, runtime.url, authToken, `http://127.0.0.1:${await reserveLoopbackPort()}`);
