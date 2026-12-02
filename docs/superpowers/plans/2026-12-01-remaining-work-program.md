@@ -192,19 +192,19 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 24 rows: 23 small, 1 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 31 rows: 30 small, 1 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | apps-gateway-admin-state | UI-12, UI-13, UI-14, UI-15 |
 | apps-gateway-a11y-layout | UI-17, UI-18 |
 | apps-gateway-session | GATEWAY-15 |
-| web-admin-sessions | GATEWAY-48, GATEWAY-56 |
+| web-admin-sessions | GATEWAY-48, GATEWAY-56, GATEWAY-86, GATEWAY-88 |
 | none | GATEWAY-53 |
 | config-load-write | GATEWAY-55, GATEWAY-66 |
-| admin-key-storage | GATEWAY-60, GATEWAY-61, GATEWAY-69, GATEWAY-70, GATEWAY-71 |
-| admin-api-reads | GATEWAY-62, GATEWAY-63, GATEWAY-64, GATEWAY-65, GATEWAY-67, GATEWAY-68 |
-| apps-gateway-tests | TEST-86 |
+| admin-key-storage | GATEWAY-60, GATEWAY-61, GATEWAY-69, GATEWAY-70, GATEWAY-71, GATEWAY-87 |
+| admin-api-reads | GATEWAY-62, GATEWAY-63, GATEWAY-64, GATEWAY-65, GATEWAY-67, GATEWAY-68, GATEWAY-89, GATEWAY-90, GATEWAY-91 |
+| apps-gateway-tests | TEST-86, TEST-119 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
@@ -212,6 +212,8 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-UI-18: Let the line wrap, or put the actor on its own line
 - F-GATEWAY-48: Normalise the address first, or catch and answer signed out
 - F-GATEWAY-66: Include the gateway list in the revision, or have the repair write keep the stored list
+- F-GATEWAY-89: Show the refresh error first, or accept as a limit
+- F-GATEWAY-90: Remove the cause from the refresh error too, or state why not
 
 ### B8: Gateway process: start, stop, launch
 

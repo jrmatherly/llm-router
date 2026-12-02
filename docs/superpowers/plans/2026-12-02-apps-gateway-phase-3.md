@@ -346,4 +346,4 @@ Not a test in the suite. Follow the recipes in the phase 2 plan's "Build" sectio
 - The race half of F-GATEWAY-15 (Task 3.3).
 - A total across people. The list can be cut at 1,000.
 - A per-person page, charts, or a filter. The spec's People section is the join.
-- The desktop identity path never applying the address rule, found while researching F-GATEWAY-48. It needs a register row.
+- The seven rows the reviews of PR 1 added to B7 on 2026-12-02: F-GATEWAY-86 to F-GATEWAY-91 and F-TEST-119. B7 has 31 rows with them, and this plan fixes 24. Three are looked at when the PR that edits their file is built, and each is built there only on the owner's word: F-GATEWAY-87 with Task 2.3, and F-GATEWAY-86 and F-GATEWAY-88 with PR 3. F-GATEWAY-88 is the desktop identity path never applying the address rule, found while researching F-GATEWAY-48.

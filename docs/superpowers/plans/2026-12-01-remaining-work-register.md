@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 24 | 23 | 1 | 0 |
+| B7: Apps gateway admin | 31 | 30 | 1 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -31,9 +31,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
 | CLOSE: Close | 15 | 5 | 0 | 0 |
-| Total | 265 | | | |
+| Total | 272 | | | |
 
-Rows that are work to build: 179. Rows that are not: 86.
+Rows that are work to build: 186. Rows that are not: 86.
 
 ## S0: Before the VM pass
 
@@ -197,7 +197,14 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-69 | A gateway record whose `adminKey` names a secret that is not in the table reads as signed out, or as not an admin, while the page says "An admin key is stored." `readAppsGatewayAdminKey` (`config.ts`) answers no key... | open | A distinct answer for a record whose secret is gone | admin-key-storage | S |
 | F-GATEWAY-70 | Two smaller points in the key's storage (`config.ts`). | open | Log the failed delete; refuse an unknown id | admin-key-storage | S |
 | F-GATEWAY-71 | A secret's reference carries no owner. | open | Before phase 5, namespace refs | admin-key-storage | M |
+| F-GATEWAY-86 | The web target of an admin call relies on another file to tell a refused sign-in from a refresh that failed. | open | Check the error's class in the web target; test the catch and the served rethrow. Carried into PR 3 of the phase 3 plan | web-admin-sessions | S |
+| F-GATEWAY-87 | An admin call whose stored key cannot be read rejects with the store's own error. | open | Give an unreadable key its own answer. Looked at with Task 2.3 of the phase 3 plan | admin-key-storage | S |
+| F-GATEWAY-88 | The desktop identity read does not apply the gateway address rule. | open | Normalise the address first in the desktop identity read. Looked at with Task 3.1 of the phase 3 plan | web-admin-sessions | S |
+| F-GATEWAY-89 | A change that names no credential, made after a sign-in refresh failed and with a read-only key stored, is answered "read-only key", whose line tells the admin to sign in. | open | Show the refresh error first, or accept as a limit | admin-api-reads | S |
+| F-GATEWAY-90 | The refresh error an admin call throws keeps its `cause`. | open | Remove the cause from the refresh error too, or state why not | admin-api-reads | S |
+| F-GATEWAY-91 | Two answer shapes are read more loosely than their neighbours. | open | Tighten both reads | admin-api-reads | S |
 | F-TEST-86 | `claude-apps-gateway-admin-sessions.test.mjs` shares the module's map across its tests and relies on each test moving the clock a day, and its refresh test gives the fresh token a year because the refresh counts from... | open | Reset the map per test | apps-gateway-tests | S |
+| F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
 
 ## B8: Gateway process: start, stop, launch
 
