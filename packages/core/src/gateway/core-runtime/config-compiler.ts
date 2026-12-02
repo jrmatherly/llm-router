@@ -20,7 +20,7 @@ import { endpoint, gatewayFetchPreloadModule, gatewayRuntimeSupportsRouterPlugin
 import { billingUsageSyncHeader, billingUsageSyncPath, coreGatewayAuthHeader, coreGatewayAuthTokenEnv, gatewayUpstreamProxyUrlEnv } from "@llmr/core/gateway/internal/shared";
 import type { BrowserWebSearchMcpIntegration, CoreGatewayProvider } from "@llmr/core/gateway/internal/shared";
 import { uniqueStrings } from "@llmr/core/gateway/internal/collections";
-import { withoutClaudeCodeStoredLogin } from "@llmr/core/providers/oauth-plugin";
+import { withoutStoredLoginTokens } from "@llmr/core/providers/oauth-plugin";
 import { isLocalAgentOauthProviderPlugin } from "@llmr/core/gateway/core-runtime/local-agent-auth-provider-hook";
 import { llmrRouterPluginKey } from "@llmr/core/gateway/core-runtime/router-plugin-contract";
 import { isOpenCodePublicFreeTierPlugin } from "@llmr/core/agents/local-providers/opencode-freetier";
@@ -66,7 +66,7 @@ export async function compileCoreGatewayConfig(
       )
     : [];
   const pluginBillingConfig = isRecord(pluginCoreGatewayConfig.billing) ? pluginCoreGatewayConfig.billing : {};
-  const allConfiguredProviderPlugins = withoutClaudeCodeStoredLogin([
+  const allConfiguredProviderPlugins = withoutStoredLoginTokens([
     ...(config.providerPlugins ?? []),
     ...pluginService.getCoreProviderPlugins()
   ]);
@@ -203,7 +203,7 @@ function routerPluginConfig(
       // Stored Codex and Claude Code plugins may carry tokens; the router plugin's copy of the app config must not.
       appConfig: {
         ...config,
-        providerPlugins: withoutClaudeCodeStoredLogin(config.providerPlugins ?? []).map((plugin) => isLocalCodexOauthProviderPlugin(plugin)
+        providerPlugins: withoutStoredLoginTokens(config.providerPlugins ?? []).map((plugin) => isLocalCodexOauthProviderPlugin(plugin)
           ? { ...plugin, codexOauth: codexOauthWithoutCredentials }
           : plugin)
       },
