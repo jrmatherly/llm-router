@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import path from "node:path";
 import test from "node:test";
 import {
   createAppsGatewayCap,
@@ -10,6 +11,8 @@ import {
 } from "@llmr/core/agents/claude-apps-gateway/admin-api.ts";
 import { credentialEchoed, credentialInError } from "@llmr/core/agents/claude-apps-gateway/answer-shape.ts";
 import { addAppsGateway, clearAppsGatewayAdminKey, removeAppsGateway, setAppsGatewayAdminKey } from "@llmr/core/config/config.ts";
+import { APP_CONFIG_DB_FILE } from "@llmr/core/config/constants.ts";
+import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
 
 const bearer = "access-1";
 const storedKey = "stored-key-1";
@@ -192,7 +195,7 @@ test("a change named for the key, with no key stored and a refresh that failed, 
 });
 
 test("a stored key whose secret is gone reads as a missing key ahead of a refused bearer or a failed refresh", async (t) => {
-  const lost =(gateway) => ({ ...gateway, adminKey: { access: "write", keyRef: "apps-gateway-admin-key-lost" } });
+  const lost =(gateway) => ({ ...gateway, adminKey: { access: "write", keyRef: "apps-gateway-admin-key:lost" } });
   for (const status of [401, 403]) {
     const byStatus = await setup(t, () => refusal(status, notAdmin));
     assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway: lost(byStatus.gateway), session: byStatus.session })), { reason: "key-missing", state: "unavailable" }, String(status));
@@ -323,6 +326,14 @@ test("a create for a user and for the organisation sends each scope in the gatew
   await createAppsGatewayCap(asTarget({ gateway, session }), { amountCents: 0, period: "weekly", scope: { type: "organization" } });
   assert.deepEqual(JSON.parse(requests[0].body), { amount: "12345", period: "daily", scope: { type: "user", user_id: "sub-1" } });
   assert.deepEqual(JSON.parse(requests[1].body), { amount: "0", period: "weekly", scope: { type: "organization" } });
+});
+
+test("a create sends a group or user id without the spaces round it", async (t) => {
+  const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }));
+  await createAppsGatewayCap(asTarget({ gateway, session }), { ...groupDraft, scope: { groupId: " eng ", type: "group" } });
+  await createAppsGatewayCap(asTarget({ gateway, session }), { amountCents: 100, period: "daily", scope: { type: "user", userId: " sub-1 " } });
+  assert.equal(JSON.parse(requests[0].body).scope.rbac_group_id, "eng");
+  assert.equal(JSON.parse(requests[1].body).scope.user_id, "sub-1");
 });
 
 test("a cap with no limit is sent as null, never as zero", async (t) => {
@@ -625,7 +636,8 @@ test("a request that throws with the stored key or the bearer in its message doe
 
 test("a request that throws while the stored key cannot be read answers the request's own error, and so does an echo check", async (t) => {
   const thrown = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
-  const unreadable = { access: "write", keyRef: {} };
+  const unreadable = { access: "write", keyRef: "apps-gateway-admin-key:unreadable" };
+  holdSecretsTable(t);
   const error = await readAppsGatewayCaps(asTarget({ gateway: { ...thrown.gateway, adminKey: unreadable }, session: { ...thrown.session, accessToken: "access\n3" } })).then(
     () => assert.fail("the call should fail"),
     (caught) => caught
@@ -639,7 +651,7 @@ test("a request that throws while the stored key cannot be read answers the requ
 
 test("a stored key whose secret is gone reads as a missing key, and nothing is sent", async (t) => {
   const { gateway, requests } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
-  const lost = { ...gateway, adminKey: { access: "write", keyRef: "apps-gateway-admin-key-lost" } };
+  const lost = { ...gateway, adminKey: { access: "write", keyRef: "apps-gateway-admin-key:lost" } };
   assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway: lost, session: undefined })), { reason: "key-missing", state: "unavailable" });
   assert.equal(requests.length, 0);
 });
@@ -753,6 +765,17 @@ function routes(table) {
 
 function adminOnlyByKey(answer) {
   return (request) => (request.apiKey === storedKey ? answer(request) : refusal(401, notAdmin));
+}
+
+// The test's own database loses its secrets table until the test ends, so every key read throws.
+function holdSecretsTable(t) {
+  assert.ok(path.resolve(APP_CONFIG_DB_FILE).startsWith(path.resolve(process.env.LLMR_TEST_HOME)), "config DB lives in this test's home");
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  database.exec("ALTER TABLE secrets RENAME TO secrets_held");
+  t.after(() => {
+    database.exec("ALTER TABLE secrets_held RENAME TO secrets");
+    database.close();
+  });
 }
 
 async function setup(t, answer, { access = "write", key } = {}) {

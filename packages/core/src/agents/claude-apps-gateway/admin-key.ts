@@ -1,7 +1,7 @@
 import type { ManagedAppsGateway } from "@llmr/core/contracts/app";
 import { credentialEchoed, credentialInError, hideCredentials } from "@llmr/core/agents/claude-apps-gateway/answer-shape";
 import { gatewayRequest } from "@llmr/core/agents/claude-apps-gateway/session-store";
-import { loadAppConfig, setAppsGatewayAdminKey } from "@llmr/core/config/config";
+import { listedAppsGateway, setAppsGatewayAdminKey } from "@llmr/core/config/config";
 
 export async function saveAppsGatewayAdminKey(request: unknown): Promise<ManagedAppsGateway[]> {
   const record = request && typeof request === "object" ? request as Record<string, unknown> : {};
@@ -12,10 +12,7 @@ export async function saveAppsGatewayAdminKey(request: unknown): Promise<Managed
   if (access !== "read" && access !== "write") {
     throw new Error("An admin key is read or write.");
   }
-  const gateway = (await loadAppConfig()).appsGateways.find((item) => item.id === gatewayId);
-  if (!gateway) {
-    throw new Error("This gateway is not listed.");
-  }
+  const gateway = await listedAppsGateway(gatewayId);
   let reply: Awaited<ReturnType<typeof gatewayRequest>>;
   try {
     reply = await gatewayRequest(`${gateway.url}/v1/organizations/spend_limits?limit=1`, {

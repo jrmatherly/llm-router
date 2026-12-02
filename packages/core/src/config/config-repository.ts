@@ -167,15 +167,18 @@ export class ConfigRepository {
     return result;
   }
 
-  async replaceConfigSnapshot(value: unknown, updateApiKeys: (current: ApiKeyConfig[]) => ApiKeyConfig[], expectedRevision?: string): Promise<ApiKeyConfig[]> {
+  async replaceConfigSnapshot(
+    update: (current: unknown | undefined) => unknown,
+    updateApiKeys: (current: ApiKeyConfig[]) => ApiKeyConfig[],
+    expectedRevision?: string
+  ): Promise<ApiKeyConfig[]> {
     const database = await this.getDatabase();
     let result: ApiKeyConfig[] = [];
     runTransaction(database, () => {
-      if (expectedRevision !== undefined) {
-        const row = database.prepare("SELECT value_json FROM app_config WHERE key = ?").get(appConfigKey) as { value_json: string } | undefined;
-        if (appConfigRevision(row ? JSON.parse(row.value_json) : undefined) !== expectedRevision) throw new AppConfigConflictError();
-      }
-      replaceAppConfigRow(database, appConfigKey, value);
+      const row = database.prepare("SELECT value_json FROM app_config WHERE key = ?").get(appConfigKey) as { value_json: string } | undefined;
+      const stored = row ? JSON.parse(row.value_json) as unknown : undefined;
+      if (expectedRevision !== undefined && appConfigRevision(stored) !== expectedRevision) throw new AppConfigConflictError();
+      replaceAppConfigRow(database, appConfigKey, update(stored));
       const current = listApiKeys(database);
       result = uniqueApiKeyConfigs(updateApiKeys(current));
       if (JSON.stringify(result) !== JSON.stringify(current)) {
@@ -288,8 +291,12 @@ export async function updatePersistedApiKeys(update: (current: ApiKeyConfig[]) =
   return configRepository.updateApiKeys(update);
 }
 
-export async function replacePersistedConfigSnapshot(value: unknown, updateApiKeys: (current: ApiKeyConfig[]) => ApiKeyConfig[], expectedRevision?: string): Promise<ApiKeyConfig[]> {
-  return configRepository.replaceConfigSnapshot(value, updateApiKeys, expectedRevision);
+export async function replacePersistedConfigSnapshot(
+  update: (current: unknown | undefined) => unknown,
+  updateApiKeys: (current: ApiKeyConfig[]) => ApiKeyConfig[],
+  expectedRevision?: string
+): Promise<ApiKeyConfig[]> {
+  return configRepository.replaceConfigSnapshot(update, updateApiKeys, expectedRevision);
 }
 
 export async function archiveLegacyJsonConfigFiles(files: string[]): Promise<void> {

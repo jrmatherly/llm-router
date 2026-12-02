@@ -4,32 +4,115 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-// This test reads the stored list raw, so it runs in a home no other test file shares.
-test("an add and a remove keep a stored gateway entry they cannot read", async () => {
+const good = { id: "good", mode: "remote", name: "Good", url: "https://good.example.test" };
+const unreadable = { id: "later", mode: "local", name: "Later", socket: "/run/gateway.sock" };
+let config;
+let repository;
+
+// These tests read the stored list raw, so they run in a home no other test file shares.
+test.before(async () => {
   const home = mkdtempSync(path.join(process.env.LLMR_TEST_HOME || os.tmpdir(), "apps-gateways-unreadable-"));
   process.env.HOME = home;
   process.env.USERPROFILE = home;
   process.env.LLMR_INTERNAL_HOME_DIR = home;
   process.env.LLMR_INTERNAL_APP_DATA_DIR = path.join(home, "app-data");
   process.env.LLMR_INTERNAL_USER_DATA_DIR = path.join(home, "user-data");
-  const { addAppsGateway, loadAppConfig, removeAppsGateway } = await import("@llmr/core/config/config.ts");
-  const { loadPersistedAppConfig, updatePersistedAppConfig } = await import("@llmr/core/config/config-repository.ts");
+  config = await import("@llmr/core/config/config.ts");
+  repository = await import("@llmr/core/config/config-repository.ts");
   const { APP_CONFIG_DB_FILE } = await import("@llmr/core/config/constants.ts");
   assert.ok(path.resolve(APP_CONFIG_DB_FILE).startsWith(home), "config DB lives in this test's home");
+  await config.loadAppConfig();
+});
 
-  const good = { id: "good", mode: "remote", name: "Good", url: "https://good.example.test" };
-  const unreadable = { id: "later", mode: "local", name: "Later", socket: "/run/gateway.sock" };
-  await loadAppConfig();
-  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [good, unreadable] }));
-  const storedList = async () => (await loadPersistedAppConfig()).appsGateways;
+const storedList = async () => (await repository.loadPersistedAppConfig()).appsGateways;
+// A key in the stored settings makes the next load move it to the key store and write the settings back.
+const plantRepair = (appsGateways) =>
+  repository.updatePersistedAppConfig((current) => ({ ...current, APIKEY: `sk-repair-${Math.random()}`, appsGateways }));
 
-  const added = await addAppsGateway({ name: "New", url: "https://new.example.test" });
+test("an add and a remove keep a stored gateway entry they cannot read", async () => {
+  await repository.updatePersistedAppConfig((current) => ({ ...current, appsGateways: [good, unreadable] }));
+
+  const added = await config.addAppsGateway({ name: "New", url: "https://new.example.test" });
   assert.deepEqual(added.map((gateway) => gateway.id).slice(0, 1), ["good"]);
   assert.deepEqual((await storedList()).slice(0, 2), [good, unreadable]);
   assert.equal((await storedList()).length, 3);
 
-  const remaining = await removeAppsGateway("good");
+  const remaining = await config.removeAppsGateway("good");
   assert.equal(remaining.some((gateway) => gateway.id === "good"), false);
   assert.deepEqual((await storedList())[0], unreadable);
   assert.equal((await storedList()).length, 2);
 });
+
+test("a load that writes the settings back keeps a stored gateway entry it cannot read", async () => {
+  await plantRepair([good, unreadable]);
+  await config.loadAppConfig();
+  const stored = await repository.loadPersistedAppConfig();
+  assert.equal(stored.APIKEY, "");
+  assert.deepEqual(stored.appsGateways, [good, unreadable]);
+});
+
+test("an admin key saved while a load writes the settings back stays stored", { timeout: 10_000 }, async (t) => {
+  await plantRepair([good]);
+  const writeBack = holdFirstWriteBack(t);
+
+  const load = config.loadAppConfig();
+  await writeBack.reached(load);
+  let gateways;
+  try {
+    gateways = await config.setAppsGatewayAdminKey("good", "admin-secret", "read");
+  } finally {
+    writeBack.release();
+  }
+  await load;
+
+  assert.equal(writeBack.resolved(), true, "the held write-back was not written");
+  assert.equal(gateways[0].adminKey?.access, "read");
+  assert.deepEqual((await storedList())[0].adminKey, gateways[0].adminKey);
+});
+
+test("a theme saved while a load writes the settings back stays stored", { timeout: 10_000 }, async (t) => {
+  await plantRepair([good]);
+  await repository.updatePersistedAppConfig((current) => ({ ...current, theme: "light" }));
+  const writeBack = holdFirstWriteBack(t);
+
+  const load = config.loadAppConfig();
+  await writeBack.reached(load);
+  try {
+    assert.equal(await config.saveAppThemePreference("dark"), "dark");
+  } finally {
+    writeBack.release();
+  }
+  await load;
+
+  assert.equal(writeBack.resolved(), true, "the held write-back was not written");
+  assert.equal((await repository.loadPersistedAppConfig()).theme, "dark");
+});
+
+// Holding the write-back places the write between the load's read and its write on every run.
+function holdFirstWriteBack(t) {
+  const { configRepository } = repository;
+  const replaceConfigSnapshot = configRepository.replaceConfigSnapshot;
+  let reachedHold;
+  const atHold = new Promise((resolve) => { reachedHold = resolve; });
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  let held = false;
+  let resolved = false;
+  t.mock.method(configRepository, "replaceConfigSnapshot", async function (...args) {
+    if (held) return replaceConfigSnapshot.apply(this, args);
+    held = true;
+    reachedHold();
+    await released;
+    const result = await replaceConfigSnapshot.apply(this, args);
+    resolved = true;
+    return result;
+  });
+  return {
+    reached: async (load) => {
+      await Promise.race([atHold, load]);
+      assert.equal(held, true, "the load did not write the settings back");
+    },
+    release,
+    resolved: () => resolved
+  };
+}

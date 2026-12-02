@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addAppsGateway, loadAppConfig, parseAppsGateways, removeAppsGateway, saveAppConfig } from "@llmr/core/config/config.ts";
+import { loadPersistedAppConfig, updatePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
 
 test("adding a gateway leaves the config's revision as it was, and it is there after a reload with its address as an origin", async () => {
   const before = await loadAppConfig();
@@ -75,4 +76,14 @@ test("removing a gateway takes it out, and removing one that is gone changes not
 
   assert.deepEqual(await removeAppsGateway(target.id), afterRemove);
   assert.deepEqual((await loadAppConfig()).appsGateways, afterRemove);
+});
+
+test("removing a gateway by its id removes a stored entry whose id has spaces round it", async () => {
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current.appsGateways ?? []), { id: " g1 ", name: "Spaced", url: "https://spaced.example.test" }] }));
+  assert.ok((await loadAppConfig()).appsGateways.some((gateway) => gateway.id === "g1"));
+
+  const remaining = await removeAppsGateway("g1");
+
+  assert.equal(remaining.some((gateway) => gateway.id === "g1"), false);
+  assert.equal((await loadPersistedAppConfig()).appsGateways.some((gateway) => gateway.id.trim() === "g1"), false);
 });
