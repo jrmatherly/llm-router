@@ -779,7 +779,7 @@ git commit -m "feat(apps-gateway): spend, caps, audit, served to me and an admin
 - Modify: `scripts/claude-apps-gateway-dev.mjs` (`renderGatewayConfig`, the `GatewayConfigOptions` typedef, the lines `main` prints)
 - Test: `tests/architecture/claude-apps-gateway-harness.test.mjs` (modify)
 - Modify: `docker/claude-apps-gateway/README.md`, `docs/src/content/docs/en/guides/claude-apps-gateway.md`
-- Modify: `docs/superpowers/specs/2026-11-24-claude-apps-gateway-management.md` (phase 2's row), `docs/superpowers/plans/2026-11-28-post-research-program.md`, `docs/superpowers/plans/2026-11-27-open-findings.md`
+- Modify: `docs/superpowers/specs/2026-11-24-claude-apps-gateway-management.md` (phase 2's row), `docs/superpowers/plans/completed/2026-11-28-post-research-program.md`, `docs/superpowers/plans/completed/2026-11-27-open-findings.md`
 
 - [ ] **Step 1: Give the harness a read key.** In `claude-apps-gateway-harness.test.mjs`, add `adminReadKey: "c".repeat(32)` to `base` and a test that the rendered config has `read_keys` with the id `dev-read` and that key, and that a read key under 32 characters is refused as the write key is. Run `npm run test:architecture` and see it fail. Then `renderGatewayConfig` takes `adminReadKey` and writes `admin.read_keys` with one entry, id `dev-read`, beside `write_keys`. `main` makes its value as it makes the write key's and prints `admin read key (shown once): …`. Run the suite again and see it pass.
 
@@ -903,4 +903,4 @@ Also seen in the run. With a provider session stored on disk and no handle, the 
 
 The proof found five things. Three are fixed in the fix wave: Spend kept the old cap after the page's own change, check 7's line, and a model's id shown twice. Two are register rows: the audit row cut short at 390 wide (F-UI-18) and the zero cap (F-GATEWAY-58).
 
-**What is left** is in the register, [`2026-11-27-open-findings.md`](../2026-11-27-open-findings.md): rows F-GATEWAY-58 to F-GATEWAY-67, F-UI-11 to F-UI-18, F-TEST-89 to F-TEST-93 and F-DOCS-6. Four of them are questions for the owner.
+**What is left** is in the register, [`2026-11-27-open-findings.md`](2026-11-27-open-findings.md): rows F-GATEWAY-58 to F-GATEWAY-67, F-UI-11 to F-UI-18, F-TEST-89 to F-TEST-93 and F-DOCS-6. Four of them are questions for the owner.

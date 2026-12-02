@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript in `packages/core`, `packages/cli`, `packages/electron`, `packages/ui`; `node:test` with `node:assert/strict`; esbuild; Astro docs.
 
-**Spec:** `private/findings/2026-10-29-claude-design-replacement-research.md` (git-ignored, on the operator's machine). The facts an executor needs are copied into Global Constraints and Appendix B, so the plan stands on its own.
+**Spec:** `private/findings/completed/2026-10-29-claude-design-replacement-research.md` (git-ignored, on the operator's machine). The facts an executor needs are copied into Global Constraints and Appendix B, so the plan stands on its own.
 
 ## Global Constraints
 

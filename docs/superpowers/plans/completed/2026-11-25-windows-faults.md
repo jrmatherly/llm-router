@@ -4,7 +4,7 @@
 
 > **Delivery.** [`2026-11-25-delivery-order.md`](2026-11-25-delivery-order.md) has no row for this plan yet. Its decisions 1 to 8 apply. No task waits for a VM check, and tasks that share files land as one branch with one commit per task. Its question 12, how draft PR 159 lands, is not answered. The Order section below covers both answers.
 
-> **Some detail is kept out of this file.** The repository is public, and this file describes each change by what the code does. Some test inputs and background for Tasks 1 to 4 are in `private/plans/2026-11-25-windows-faults-private-detail.md`, which git ignores. Read it before you build Tasks 1 to 4. Do not copy its sentences into a commit, a PR, a test name or a release note.
+> **Some detail is kept out of this file.** The repository is public, and this file describes each change by what the code does. Some test inputs and background for Tasks 1 to 4 are in `private/plans/completed/2026-11-25-windows-faults-private-detail.md`, which git ignores. Read it before you build Tasks 1 to 4. Do not copy its sentences into a commit, a PR, a test name or a release note.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

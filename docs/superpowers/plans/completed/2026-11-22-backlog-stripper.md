@@ -44,7 +44,7 @@
 
 **Tech Stack:** TypeScript, `node:test` with `node:assert/strict`, `smol-toml` as a dev dependency in tests only (from the harness plan).
 
-**Spec:** [`docs/superpowers/research/2026-11-22-open-items-validation.md`](../../research/2026-11-22-open-items-validation.md), rows S-0 to S-15. Read the S table and X-1, X-3 and X-5 before a task.
+**Spec:** [`docs/superpowers/research/completed/2026-11-22-open-items-validation.md`](../../research/completed/2026-11-22-open-items-validation.md), rows S-0 to S-15. Read the S table and X-1, X-3 and X-5 before a task.
 
 **Runs after** [`2026-11-22-backlog-harness.md`](2026-11-22-backlog-harness.md), whose Task 3 supplies the parse helper. Task 1 is the last commit of batch 3, after harness Tasks 1 to 3. **Runs before** the restore tasks that change `packages/core/src/profiles/service.ts` ([`2026-11-22-backlog-restore.md`](2026-11-22-backlog-restore.md)). "Ground shared with the restore plan" below lists what this plan touches there.
 

@@ -12,7 +12,7 @@
 
 **Tech Stack:** TypeScript, Electron 45, React, `node:test` with `node:assert/strict`, Playwright.
 
-**Spec:** [`docs/superpowers/research/2026-11-24-decisions-vm-pass.md`](../../research/2026-11-24-decisions-vm-pass.md). Finding ids VP-3 to VP-9 come from that record. Read its section "Second research pass, 2026-11-24" before you start. Its table "Decisions for the owner, revised" is what this plan builds.
+**Spec:** [`docs/superpowers/research/completed/2026-11-24-decisions-vm-pass.md`](../../research/completed/2026-11-24-decisions-vm-pass.md). Finding ids VP-3 to VP-9 come from that record. Read its section "Second research pass, 2026-11-24" before you start. Its table "Decisions for the owner, revised" is what this plan builds.
 
 **Evidence status.** The faults were seen on the owner's VM with the released 9.0.0 app. For Tasks 1 and 2 the fault and a prototype of the fix ran against the real gateway child, as throwaway code that is not in the repo. For Task 3 the new call ran on macOS 27.2 against other apps, not against the released app. For Task 4 the rule's inputs ran through the real `shared/providers.ts` in a scratch bundle. The plan author read every file and symbol named below at `main` `f7f38103` and ran none of the new tests. The audit then ran them: with its corrections and a throwaway build of Tasks 1 to 4, `npm run typecheck`, `npm run lint`, `npm run test:architecture`, `npm run test:core`, `npm run test:ui` (308 of 308) and the end-to-end spec of Task 4 (6 of 6) passed. Where a step still rests on something only read or inferred, the step says so.
 

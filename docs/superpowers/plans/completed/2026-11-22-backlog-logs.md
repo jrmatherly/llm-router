@@ -14,7 +14,7 @@
 
 **Tech Stack:** TypeScript, Electron 45, React, Tailwind 4, `better-sqlite3`, `node:test` with `node:assert/strict`, component tests that render with `renderToStaticMarkup`.
 
-**Spec:** [`docs/superpowers/research/2026-11-22-open-items-validation.md`](../../research/2026-11-22-open-items-validation.md). Row ids L-1 to L-16 come from its group L. Read each row a task names before you start the task.
+**Spec:** [`docs/superpowers/research/completed/2026-11-22-open-items-validation.md`](../../research/completed/2026-11-22-open-items-validation.md). Row ids L-1 to L-16 come from its group L. Read each row a task names before you start the task.
 
 **Evidence status.** The research ran rows L-1, L-2, L-5, L-8, L-8b, L-9 and L-10 in the test runner. Every other row was read. No fix in this plan was prototyped, and nothing was checked in the desktop app. The plan author re-read every file, symbol and test named below at `main` `eb84a3ba`. A step that rests on something only read says so, and a number that was estimated from classes is named as an estimate. The fix round of 2026-11-24 re-read the same names at `main` `c491eb48`. Since `eb84a3ba` these PRs touched the files named here: PR 146 (the beforeAuth hook in `router-plugin.ts`), PRs 147 and 149 (`config.ts` and `App.tsx`, and in 149 the key-save handlers of `management-server.ts` and `ipc.ts`), and PRs 150, 152 and 155 (`gateway-service.ts`). None of them changed a symbol a task here names. Only line numbers moved (read). No task or part of one is already built (read).
 

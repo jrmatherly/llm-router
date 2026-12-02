@@ -6,7 +6,7 @@
 
 **Goal:** a routing rule that sends requests to the Claude login provider is switched off, and that provider is dropped from fallback chains, in core's routing compile, however the target is written and wherever the config came from. The Routing page says so under the rule and under the default chain, and the rule dialog's **Test** says so for a script.
 
-**The decided scope** (the owner's answer, second round, 2026-11-28, in [`2026-11-27-open-findings.md`](../2026-11-27-open-findings.md)): "a check in core's routing compile is its own task after PR GF2: a rule that targets the login provider is switched off and the provider is dropped from fallback chains." PR GF2 merged as PR 216 (`2db9ab9f`). The Global Constraints of [`2026-11-28-post-research-program.md`](../2026-11-28-post-research-program.md) bind this plan word for word.
+**The decided scope** (the owner's answer, second round, 2026-11-28, in [`2026-11-27-open-findings.md`](2026-11-27-open-findings.md)): "a check in core's routing compile is its own task after PR GF2: a rule that targets the login provider is switched off and the provider is dropped from fallback chains." PR GF2 merged as PR 216 (`2db9ab9f`). The Global Constraints of [`2026-11-28-post-research-program.md`](2026-11-28-post-research-program.md) bind this plan word for word.
 
 ## The owner's answers, 2026-11-29
 
