@@ -16,6 +16,10 @@ function fakeApi({ calls, waitResults }: { calls: string[]; waitResults: WaitSte
     openExternal: async (url) => {
       calls.push(`open:${url}`);
     },
+    signOutAppsGateway: async ({ adminHandle, url }) => {
+      calls.push(`signOut:${adminHandle}:${url}`);
+      return { signedOut: true };
+    },
     startClaudeAppsGatewayLogin: async ({ gatewayUrl }) => {
       calls.push(`start:${gatewayUrl}`);
       return {
@@ -74,6 +78,26 @@ test("cancel during a pending wait stops polling and cancels the session", async
   assert.equal(calls.filter((call) => call === "wait:s1").length, 1);
   assert.equal(calls.filter((call) => call === "cancel:s1").length, 1);
   assert.equal(calls.some((call) => call.startsWith("error:") || call === "confirmed"), false);
+});
+
+test("a cancel during a wait that then confirms with a handle signs that handle out", async () => {
+  const calls: string[] = [];
+  let run: ReturnType<typeof runClaudeAppsGatewayLogin> | undefined;
+  const api = fakeApi({
+    calls,
+    waitResults: [() => {
+      run?.cancel();
+      return { adminHandle: "h-1", confirmed: true, status: "confirmed" };
+    }]
+  });
+  run = runClaudeAppsGatewayLogin(api, "http://127.0.0.1:18080", {
+    onConfirmed: () => calls.push("confirmed"),
+    onError: (message) => calls.push(`error:${message}`),
+    onPrompt: () => undefined
+  }, { inMemory: true });
+  await run.done;
+  assert.equal(calls.includes("signOut:h-1:http://127.0.0.1:18080"), true);
+  assert.equal(calls.includes("confirmed"), false);
 });
 
 test("denied and expired end with an error message", async () => {

@@ -38,9 +38,10 @@ export async function resolveAppsGatewayAdminSession(
   gatewayUrl: string,
   nowMs = Date.now()
 ): Promise<ClaudeAppsGatewayAdminSession | undefined> {
+  const url = normalizeClaudeAppsGatewayUrl(gatewayUrl);
   dropStaleSessions(nowMs);
   const entry = handle ? adminSessions.get(handle) : undefined;
-  if (!handle || !entry || entry.session.gatewayUrl !== normalizeClaudeAppsGatewayUrl(gatewayUrl)) {
+  if (!handle || !entry || entry.session.gatewayUrl !== url) {
     return undefined;
   }
   if (!entry.session.refreshToken || !claudeAppsGatewaySessionExpired(entry.session, Math.floor(nowMs / 1000))) {
@@ -72,8 +73,10 @@ export async function resolveAppsGatewayAdminSession(
   return refresh;
 }
 
-export function dropAppsGatewayAdminSession(handle: string | undefined): boolean {
-  return handle ? adminSessions.delete(handle) : false;
+export function dropAppsGatewayAdminSession(handle: string | undefined, gatewayUrl: string): boolean {
+  const url = normalizeClaudeAppsGatewayUrl(gatewayUrl);
+  if (!handle || adminSessions.get(handle)?.session.gatewayUrl !== url) return false;
+  return adminSessions.delete(handle);
 }
 
 function markAdminSessionUsed(handle: string, entry: AdminSessionEntry, nowMs: number): void {

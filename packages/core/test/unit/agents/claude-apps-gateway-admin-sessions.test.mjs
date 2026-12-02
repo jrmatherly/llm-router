@@ -62,7 +62,7 @@ test("a refresh the gateway refuses drops the handle", async (t) => {
   const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
 
   assert.equal(await resolveAppsGatewayAdminSession(handle, gateway.url, now), undefined);
-  assert.equal(dropAppsGatewayAdminSession(handle), false);
+  assert.equal(dropAppsGatewayAdminSession(handle, gateway.url), false);
 });
 
 test("a refresh that keeps failing does not keep the session alive", async (t) => {
@@ -82,7 +82,7 @@ test("a refresh the gateway cannot answer for now is thrown and keeps the handle
   const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
 
   await assert.rejects(resolveAppsGatewayAdminSession(handle, gateway.url, now), /HTTP 503/);
-  assert.equal(dropAppsGatewayAdminSession(handle), true);
+  assert.equal(dropAppsGatewayAdminSession(handle, gateway.url), true);
 });
 
 test("two resolves at once of a session that needs a refresh make one call to the gateway", async (t) => {
@@ -128,7 +128,7 @@ test("a session nobody has used for an hour is gone", async () => {
   const now = nextClock();
   const handle = keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
   assert.equal(await resolveAppsGatewayAdminSession(handle, "https://a.example.test", now + appsGatewayAdminSessionIdleMs + 1), undefined);
-  assert.equal(dropAppsGatewayAdminSession(handle), false);
+  assert.equal(dropAppsGatewayAdminSession(handle, "https://a.example.test"), false);
 });
 
 test("a session in use is gone eight hours after it began", async () => {
@@ -158,10 +158,27 @@ test("the sixty-fifth session pushes out the one used longest ago, not the one k
 test("a dropped handle finds nothing, and dropping it twice says so", async () => {
   const now = nextClock();
   const handle = keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
-  assert.equal(dropAppsGatewayAdminSession(handle), true);
-  assert.equal(dropAppsGatewayAdminSession(handle), false);
-  assert.equal(dropAppsGatewayAdminSession(undefined), false);
+  assert.equal(dropAppsGatewayAdminSession(handle, "https://a.example.test"), true);
+  assert.equal(dropAppsGatewayAdminSession(handle, "https://a.example.test"), false);
+  assert.equal(dropAppsGatewayAdminSession(undefined, "https://a.example.test"), false);
   assert.equal(await resolveAppsGatewayAdminSession(handle, "https://a.example.test", now), undefined);
+});
+
+test("an address that is not allowed is refused with or without a handle", async () => {
+  const now = nextClock();
+  const handle = keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
+  await assert.rejects(resolveAppsGatewayAdminSession(handle, "http://a.example.test", now), /must use https/);
+  await assert.rejects(resolveAppsGatewayAdminSession(undefined, "http://a.example.test", now), /must use https/);
+  await assert.rejects(resolveAppsGatewayAdminSession("made-up", "http://a.example.test", now), /must use https/);
+});
+
+test("a sign-out that names another gateway's address keeps the session", async () => {
+  const now = nextClock();
+  const kept = session("https://a.example.test", now);
+  const handle = keepAppsGatewayAdminSession(kept, now);
+  assert.equal(dropAppsGatewayAdminSession(handle, "https://b.example.test"), false);
+  assert.equal(await resolveAppsGatewayAdminSession(handle, "https://a.example.test", now), kept);
+  assert.equal(dropAppsGatewayAdminSession(handle, "https://a.example.test/"), true);
 });
 
 function session(gatewayUrl, nowMs, { configDir = os.tmpdir(), ...fields } = {}) {

@@ -3,7 +3,7 @@ import { formatAppError } from "./i18n";
 
 export type ClaudeAppsGatewayLoginApi = Pick<
   NonNullable<Window["llmr"]>,
-  "cancelClaudeAppsGatewayLogin" | "openExternal" | "startClaudeAppsGatewayLogin" | "waitClaudeAppsGatewayLogin"
+  "cancelClaudeAppsGatewayLogin" | "openExternal" | "signOutAppsGateway" | "startClaudeAppsGatewayLogin" | "waitClaudeAppsGatewayLogin"
 >;
 
 export type ClaudeAppsGatewayLoginEvents = {
@@ -41,6 +41,10 @@ export function runClaudeAppsGatewayLogin(
       await api.openExternal(start.verificationUriComplete);
       while (!canceled) {
         const result = await api.waitClaudeAppsGatewayLogin({ sessionId });
+        if (canceled && result.adminHandle) {
+          // Nobody will hold this handle, so the server must not keep its session.
+          void api.signOutAppsGateway({ adminHandle: result.adminHandle, url: gatewayUrl }).catch(() => undefined);
+        }
         if (canceled || result.status === "pending") continue;
         finished = true;
         if (result.status === "confirmed") {

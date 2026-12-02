@@ -416,7 +416,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
   getAppsGatewayIdentity: async (request) => {
     const { adminHandle, url } = request as AppsGatewayIdentityRequest;
     const identity = await readAppsGatewayIdentity(await resolveAppsGatewayAdminSession(adminHandle, url));
-    if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle);
+    if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle, url);
     return identity;
   },
   getAppsGatewayServed: async (request) => {
@@ -584,7 +584,10 @@ const rpcHandlers: Record<string, RpcHandler> = {
     return true;
   },
   setProxyNetworkCaptureEnabled: (enabled) => proxyService.setNetworkCaptureEnabled(Boolean(enabled)),
-  signOutAppsGateway: (request) => ({ signedOut: dropAppsGatewayAdminSession((request as AppsGatewaySignOutRequest).adminHandle) }),
+  signOutAppsGateway: (request) => {
+    const { adminHandle, url } = request as AppsGatewaySignOutRequest;
+    return { signedOut: dropAppsGatewayAdminSession(adminHandle, url) };
+  },
   signOutClaudeAppsGateway: (request) => signOutClaudeAppsGateway(request as ClaudeAppsGatewaySignOutRequest),
   startBotGatewayQrLogin: (request) => startBotGatewayQrLogin(request as BotGatewayQrLoginStartRequest),
   startClaudeAppsGatewayLogin: (request) => startClaudeAppsGatewayLogin(request as ClaudeAppsGatewayLoginStartRequest),
