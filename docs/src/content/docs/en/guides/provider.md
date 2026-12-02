@@ -32,6 +32,8 @@ If auto-detection misses the mark, turn it off in **Advanced settings**, choose 
 
 Once credentials and models are in place, click **Check Connection**: LLMR sends a real request with the current API endpoint, key, protocol, and selected models to confirm the full path works. Output is length-limited, but it may still consume a few tokens or count toward provider-side request limits, so select only the models you need to confirm.
 
+LLMR follows a redirect only to the same scheme, host and port. If the API endpoint answers with a redirect to another address, for example from `http://` to `https://`, the check fails and names that address: set it as the API endpoint. A model request sent through the gateway follows no redirect and answers 502 with the address.
+
 Save the provider once the check passes.
 
 ## Multiple keys and usage

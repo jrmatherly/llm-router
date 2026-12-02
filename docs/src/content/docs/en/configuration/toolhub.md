@@ -103,6 +103,8 @@ Remote MCP servers need a URL. Authentication can use:
 
 If a remote server starts slowly or has long-running calls, adjust that server's **Startup timeout** or **Request timeout**.
 
+LLMR follows a redirect from a remote MCP server only to the same scheme, host and port, and a request other than a GET only on a 307 or 308. A redirect it does not follow fails with a message that names the address: if that address is the right one, set it as the URL.
+
 ### Parallel Search example
 
 [Parallel Search MCP](https://docs.parallel.ai/integrations/mcp/search-mcp) provides public web search (`web_search`) and page extraction (`web_fetch`) without a Parallel account or API key. Free access is rate limited.

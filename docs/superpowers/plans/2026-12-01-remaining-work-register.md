@@ -8,7 +8,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 
 | Batch | Rows | S | M | L |
 |---|---|---|---|---|
-| S0: Before the VM pass | 2 | 2 | 0 | 0 |
+| S0: Before the VM pass | 1 | 1 | 0 | 0 |
 | RUN: Settle by a run | 14 | 8 | 1 | 0 |
 | VM: The VM pass | 14 | 5 | 1 | 0 |
 | B1: Login and redirect leftovers | 3 | 0 | 3 | 0 |
@@ -29,7 +29,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-ZCODE: Parked: ZCode | 6 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
-| LIMIT: Stated limits | 36 | 12 | 4 | 0 |
+| LIMIT: Stated limits | 37 | 13 | 4 | 0 |
 | CLOSE: Close | 10 | 0 | 0 | 0 |
 | Total | 262 | | | |
 
@@ -42,7 +42,6 @@ Owner steps, the release and the checklist. Stage 0 of the program.
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
 | F-PRICE-40 | A Logs row written with tiers and then traced by 9.0.0 code is priced at its base price. | open (limit) | A release-notes line if downgrades are supported | none | S |
-| F-GATEWAY-82 | What the redirect rule of PR 244 leaves. | open | Guide sentence at release | redirect-followups | S |
 
 ## RUN: Settle by a run
 
@@ -439,6 +438,7 @@ No work planned. Accepted by the owner unless the row says proposed.
 | F-GATEWAY-14 | Limits of the key merge. | open | Limit as stated | key-merge | M |
 | F-GATEWAY-52 | In the web interface, Remove leaves the browser's admin handle in `sessionStorage` and the session in the server's memory. | open | Limit as stated | web-admin-sessions | S |
 | F-GATEWAY-57 | An address whose health check answers a redirect or a 404, or whose discovery document is not a gateway's, gets the Not ready badge, which reads as a gateway that is starting. | open | Limit as stated | apps-gateway-page | S |
+| F-GATEWAY-82 | What the redirect rule of PR 244 leaves. | open | The guide sentences are in `guides/provider.md` and `configuration/toolhub.md` since 2026-12-02 UTC. Left as a limit: resolve the `endpoint` event against the address reached if a user meets it | redirect-followups | S |
 | F-TEST-105 | The commit gate reads the commit's folder from the command with a pattern, and some shapes are outside it. | open | No work planned. Accepted as a limit by the owner, 2026-12-02 UTC. Confirmed by a run on 2026-12-02 UTC of the hook's folder reader alone over 14 command shapes: every shape runs the gate, and six read the session's folder or a wrong one. The Tests workflow is the check that binds a merge | commit-gate | S |
 
 ## CLOSE: Close
