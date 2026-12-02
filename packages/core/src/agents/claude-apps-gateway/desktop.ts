@@ -7,16 +7,13 @@ import {
 } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { readAppsGatewayIdentity } from "@llmr/core/agents/claude-apps-gateway/status";
 import type { AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
-import { loadAppConfig } from "@llmr/core/config/config";
+import { listedAppsGateway } from "@llmr/core/config/config";
 
 type AppsGatewayDesktopOptions = { configDir?: string };
 
 export async function desktopAppsGatewayAdminTarget(request: unknown, options: AppsGatewayDesktopOptions = {}): Promise<AppsGatewayAdminTarget> {
   const { gatewayId } = (request ?? {}) as Partial<AppsGatewayAdminRequest>;
-  const gateway = (await loadAppConfig()).appsGateways.find((item) => item.id === gatewayId);
-  if (!gateway) {
-    throw new Error("This gateway is not listed.");
-  }
+  const gateway = await listedAppsGateway(gatewayId);
   try {
     return { gateway, session: await resolveClaudeAppsGatewaySession(gateway.url, options.configDir) };
   } catch (error) {

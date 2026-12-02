@@ -486,40 +486,46 @@ export async function removeAppsGateway(id: unknown): Promise<ManagedAppsGateway
     let removedRefs: string[] = [];
     await updatePersistedAppConfig((current) => {
       const stored = storedAppsGateways(current);
-      const written = stored.filter((gateway) => !isObject(gateway) || gateway.id !== id);
+      const written = stored.filter((gateway) => !storedIdIs(gateway, id));
       removedRefs = stored.filter((gateway) => !written.includes(gateway)).flatMap(storedAdminKeyRef);
       next = parseAppsGateways(written);
       return { ...(isObject(current) ? current : {}), appsGateways: written };
     });
-    for (const ref of removedRefs) await deletePersistedSecret(ref);
+    for (const ref of removedRefs) await forgetSecret(ref);
     return next;
   });
 }
 
+export async function listedAppsGateway(id: unknown): Promise<ManagedAppsGateway> {
+  const gateway = (await loadAppConfig()).appsGateways.find((item) => storedIdIs(item, id));
+  if (!gateway) {
+    throw new Error("This gateway is not listed.");
+  }
+  return gateway;
+}
+
 export async function setAppsGatewayAdminKey(gatewayId: string, key: string, access: AppsGatewayAdminKeyAccess): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
-    if (!(await loadAppConfig()).appsGateways.some((gateway) => gateway.id === gatewayId)) {
-      throw new Error("This gateway is not listed.");
-    }
+    const gateway = await listedAppsGateway(gatewayId);
     const keyRef = randomUUID();
     await replacePersistedSecret(keyRef, key);
     let written: { next: ManagedAppsGateway[]; previousRefs: string[] };
     try {
-      written = await writeAppsGatewayAdminKey(gatewayId, { access, keyRef });
+      written = await writeAppsGatewayAdminKey(gateway.id, { access, keyRef });
     } catch (error) {
-      await deletePersistedSecret(keyRef).catch(() => undefined);
+      await forgetSecret(keyRef);
       throw error;
     }
-    for (const ref of written.previousRefs) await deletePersistedSecret(ref);
+    for (const ref of written.previousRefs) await forgetSecret(ref);
     return written.next;
   });
 }
 
 export async function clearAppsGatewayAdminKey(gatewayId: unknown): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
-    await loadAppConfig();
-    const { next, previousRefs } = await writeAppsGatewayAdminKey(gatewayId, undefined);
-    for (const ref of previousRefs) await deletePersistedSecret(ref);
+    const gateway = await listedAppsGateway(gatewayId);
+    const { next, previousRefs } = await writeAppsGatewayAdminKey(gateway.id, undefined);
+    for (const ref of previousRefs) await forgetSecret(ref);
     return next;
   });
 }
@@ -529,16 +535,16 @@ export async function readAppsGatewayAdminKey(gateway: ManagedAppsGateway): Prom
 }
 
 async function writeAppsGatewayAdminKey(
-  id: unknown,
+  id: string,
   adminKey: ManagedAppsGateway["adminKey"]
 ): Promise<{ next: ManagedAppsGateway[]; previousRefs: string[] }> {
   let next: ManagedAppsGateway[] = [];
   let previousRefs: string[] = [];
   await updatePersistedAppConfig((current) => {
     const stored = storedAppsGateways(current);
-    previousRefs = stored.filter((gateway) => isObject(gateway) && gateway.id === id).flatMap(storedAdminKeyRef);
+    previousRefs = stored.filter((gateway) => storedIdIs(gateway, id)).flatMap(storedAdminKeyRef);
     const written = stored.map((gateway) => {
-      if (!isObject(gateway) || gateway.id !== id) return gateway;
+      if (!isObject(gateway) || !storedIdIs(gateway, id)) return gateway;
       const { adminKey: _previous, ...rest } = gateway;
       return adminKey ? { ...rest, adminKey } : rest;
     });
@@ -551,6 +557,20 @@ async function writeAppsGatewayAdminKey(
 // An entry this version cannot read may come from a newer one, so every write of the list writes it back as it was.
 function storedAppsGateways(current: unknown): unknown[] {
   return isObject(current) && Array.isArray(current.appsGateways) ? current.appsGateways : [];
+}
+
+// The loader trims a stored id, so every match by id trims both sides.
+function storedIdIs(gateway: unknown, id: unknown): boolean {
+  return isObject(gateway) && typeof gateway.id === "string" && typeof id === "string" && Boolean(id.trim()) && gateway.id.trim() === id.trim();
+}
+
+// No record points at the secret any more, so a failed delete leaves an orphan to report, not a change to undo.
+async function forgetSecret(ref: string): Promise<void> {
+  try {
+    await deletePersistedSecret(ref);
+  } catch (error) {
+    console.warn(`[config] Failed to delete the secret of a gateway admin key: ${formatError(error)}`);
+  }
 }
 
 function storedAdminKeyRef(gateway: unknown): string[] {

@@ -325,6 +325,14 @@ test("a create for a user and for the organisation sends each scope in the gatew
   assert.deepEqual(JSON.parse(requests[1].body), { amount: "0", period: "weekly", scope: { type: "organization" } });
 });
 
+test("a create sends a group or user id without the spaces round it", async (t) => {
+  const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }));
+  await createAppsGatewayCap(asTarget({ gateway, session }), { ...groupDraft, scope: { groupId: " eng ", type: "group" } });
+  await createAppsGatewayCap(asTarget({ gateway, session }), { amountCents: 100, period: "daily", scope: { type: "user", userId: " sub-1 " } });
+  assert.equal(JSON.parse(requests[0].body).scope.rbac_group_id, "eng");
+  assert.equal(JSON.parse(requests[1].body).scope.user_id, "sub-1");
+});
+
 test("a cap with no limit is sent as null, never as zero", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(organizationCap) }));
   const result = await createAppsGatewayCap(asTarget({ gateway, session }), { amountCents: null, period: "weekly", scope: { type: "organization" } });

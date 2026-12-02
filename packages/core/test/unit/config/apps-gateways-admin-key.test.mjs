@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import test from "node:test";
 import {
   addAppsGateway,
@@ -9,7 +10,9 @@ import {
   removeAppsGateway,
   setAppsGatewayAdminKey
 } from "@llmr/core/config/config.ts";
-import { loadPersistedSecret } from "@llmr/core/config/config-repository.ts";
+import { loadPersistedAppConfig, loadPersistedSecret, updatePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
+import { APP_CONFIG_DB_FILE } from "@llmr/core/config/constants.ts";
+import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
 
 test("a saved key is on the record as a reference, and its value is in no config", async () => {
   const gateway = await newGateway("https://gw-1.example.test");
@@ -49,6 +52,75 @@ test("removing a gateway deletes its key's secret", async () => {
 test("a key for a gateway that is not listed is refused", async () => {
   await assert.rejects(setAppsGatewayAdminKey("missing", "key-value-1", "read"), /not listed/);
 });
+
+test("clearing the key of a gateway that is not listed is refused", async () => {
+  await assert.rejects(clearAppsGatewayAdminKey("missing"), { message: "This gateway is not listed." });
+});
+
+test("a key set by a gateway's id lands on a stored entry whose id has spaces round it", async () => {
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current.appsGateways ?? []), { id: " g1 ", name: "Spaced", url: "https://spaced.example.test" }] }));
+
+  const saved = added(await setAppsGatewayAdminKey("g1", "key-value-6", "read"), "g1");
+
+  assert.equal(saved.adminKey?.access, "read");
+  const stored = (await loadPersistedAppConfig()).appsGateways.find((gateway) => gateway.id === " g1 ");
+  assert.deepEqual(stored.adminKey, saved.adminKey);
+  assert.equal(await readAppsGatewayAdminKey(saved), "key-value-6");
+});
+
+test("a key save whose delete of the old secret fails answers the new record and logs the failure", async (t) => {
+  const gateway = await newGateway("https://gw-6.example.test");
+  const first = added(await setAppsGatewayAdminKey(gateway.id, "key-value-7", "read"), gateway.id).adminKey.keyRef;
+  const warnings = failSecretDeletes(t);
+
+  const saved = added(await setAppsGatewayAdminKey(gateway.id, "key-value-8", "write"), gateway.id).adminKey;
+
+  assert.equal(saved.access, "write");
+  assert.notEqual(saved.keyRef, first);
+  assert.deepEqual(added((await loadAppConfig()).appsGateways, gateway.id).adminKey, saved);
+  assert.equal(await loadPersistedSecret(saved.keyRef), "key-value-8");
+  assertLoggedOnce(warnings);
+});
+
+test("a key clear whose secret delete fails answers the cleared record and logs the failure", async (t) => {
+  const gateway = await newGateway("https://gw-7.example.test");
+  await setAppsGatewayAdminKey(gateway.id, "key-value-9", "read");
+  const warnings = failSecretDeletes(t);
+
+  assert.equal(added(await clearAppsGatewayAdminKey(gateway.id), gateway.id).adminKey, undefined);
+  assert.equal(added((await loadAppConfig()).appsGateways, gateway.id).adminKey, undefined);
+  assertLoggedOnce(warnings);
+});
+
+test("a remove whose secret delete fails answers the list without the gateway and logs the failure", async (t) => {
+  const gateway = await newGateway("https://gw-8.example.test");
+  await setAppsGatewayAdminKey(gateway.id, "key-value-10", "write");
+  const warnings = failSecretDeletes(t);
+
+  assert.equal(added(await removeAppsGateway(gateway.id), gateway.id), undefined);
+  assert.equal(added((await loadAppConfig()).appsGateways, gateway.id), undefined);
+  assertLoggedOnce(warnings);
+});
+
+// A trigger in the test's own database makes every secret delete throw, while inserts still work.
+function failSecretDeletes(t) {
+  assert.ok(path.resolve(APP_CONFIG_DB_FILE).startsWith(path.resolve(process.env.LLMR_TEST_HOME)), "config DB lives in this test's home");
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  database.exec("CREATE TRIGGER zz BEFORE DELETE ON secrets BEGIN SELECT RAISE(ABORT, 'planted delete failure'); END;");
+  t.after(() => {
+    database.exec("DROP TRIGGER IF EXISTS zz");
+    database.close();
+  });
+  const warnings = [];
+  t.mock.method(console, "warn", (...args) => { warnings.push(args.join(" ")); });
+  return warnings;
+}
+
+function assertLoggedOnce(warnings) {
+  assert.equal(warnings.length, 1, warnings.join("\n"));
+  assert.match(warnings[0], /planted delete failure/);
+  assert.equal(/key-value-\d/.test(warnings[0]), false, warnings[0]);
+}
 
 test("saving a key does not change the config's revision", async () => {
   const gateway = await newGateway("https://gw-5.example.test");

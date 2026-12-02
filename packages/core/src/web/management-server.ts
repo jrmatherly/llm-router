@@ -20,7 +20,7 @@ import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/a
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
-import { addAppsGateway, clearAppsGatewayAdminKey, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
+import { addAppsGateway, clearAppsGatewayAdminKey, listedAppsGateway, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
 import {
   APP_CONFIG_DB_FILE,
   APP_NAME,
@@ -620,10 +620,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
 // The web interface serves many browsers, so an admin call uses only the sign-in its own browser holds, never the sign-in stored on disk for provider traffic.
 async function webAppsGatewayAdminTarget(request: unknown): Promise<AppsGatewayAdminTarget> {
   const { adminHandle, gatewayId } = (request ?? {}) as Partial<AppsGatewayAdminRequest>;
-  const gateway = (await loadAppConfig()).appsGateways.find((item) => item.id === gatewayId);
-  if (!gateway) {
-    throw new Error("This gateway is not listed.");
-  }
+  const gateway = await listedAppsGateway(gatewayId);
   try {
     return { gateway, session: await resolveAppsGatewayAdminSession(adminHandle, gateway.url) };
   } catch (error) {

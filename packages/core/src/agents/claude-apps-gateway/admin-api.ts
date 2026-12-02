@@ -225,8 +225,8 @@ function capBody(draft: unknown): Record<string, unknown> {
 function scopeBody(scope: unknown): Record<string, string> {
   const { groupId, type, userId } = isRecord(scope) ? scope : {};
   if (type === "organization") return { type };
-  if (type === "group" && typeof groupId === "string" && groupId.trim()) return { rbac_group_id: groupId, type: "rbac_group" };
-  if (type === "user" && typeof userId === "string" && userId.trim()) return { type, user_id: userId };
+  if (type === "group" && typeof groupId === "string" && groupId.trim()) return { rbac_group_id: groupId.trim(), type: "rbac_group" };
+  if (type === "user" && typeof userId === "string" && userId.trim()) return { type, user_id: userId.trim() };
   throw new Error("A cap is for the organization, a named group or a named user.");
 }
 
