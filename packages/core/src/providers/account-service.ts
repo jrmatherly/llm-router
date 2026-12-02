@@ -24,6 +24,7 @@ import { findProviderPresetByBaseUrl, providerEndpointCanReceiveProviderApiKey }
 import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
 import { fetchWithSystemProxy } from "@llmr/core/proxy/system-proxy-fetch";
 import { normalizeProviderBaseUrl, providerUrlWithDefaultScheme } from "@llmr/core/providers/url";
+import { loginPluginsForProvider } from "@llmr/core/providers/login-binding";
 import { fetchProviderAccountWebContentJson } from "@llmr/core/providers/account-webcontent";
 import { isGatewayProviderEnabled } from "@llmr/core/contracts/app";
 import type {
@@ -1560,10 +1561,10 @@ async function localAgentProviderAccountCredential(
 type LocalAgentAccountLogin = { kind: LocalLoginKind; plugin: Record<string, unknown> };
 
 function localAgentProviderAccountLogin(config: AppConfig, provider: GatewayProviderConfig): LocalAgentAccountLogin | undefined {
-  for (const plugin of config.providerPlugins ?? []) {
-    const kind = localAgentProviderPluginMatches(plugin, provider) ? localLoginKind(plugin) : undefined;
+  for (const plugin of loginPluginsForProvider(config.providerPlugins, provider)) {
+    const kind = localLoginKind(plugin);
     if (kind && accountCredentialKinds.has(kind)) {
-      return { kind, plugin: plugin as Record<string, unknown> };
+      return { kind, plugin };
     }
   }
   if (isLocalCodexProvider(provider)) {
@@ -1597,29 +1598,6 @@ async function localAgentAccountCredential({ kind, plugin }: LocalAgentAccountLo
     default:
       return undefined;
   }
-}
-
-function localAgentProviderPluginMatches(plugin: unknown, provider: GatewayProviderConfig): plugin is Record<string, unknown> {
-  if (!isRecord(plugin)) {
-    return false;
-  }
-  const key = readString(plugin.key)?.toLowerCase() ?? "";
-  if (!key.startsWith("llmr-local-agent-")) {
-    return false;
-  }
-
-  const pluginProviderName = readString(plugin.providerName) || readString(plugin.provider);
-  if (!pluginProviderName) {
-    return false;
-  }
-
-  const providerNames = new Set([
-    provider.id,
-    provider.id && provider.type ? `${provider.id}::${provider.type}` : "",
-    provider.name,
-    provider.type ? `${provider.name}::${provider.type}` : ""
-  ].map((value) => (value ?? "").trim().toLowerCase()).filter(Boolean));
-  return providerNames.has(pluginProviderName.trim().toLowerCase());
 }
 
 function isLocalCodexProvider(provider: GatewayProviderConfig): boolean {

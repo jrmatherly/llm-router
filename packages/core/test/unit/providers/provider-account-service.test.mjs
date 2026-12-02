@@ -364,6 +364,25 @@ test("Codex local account credential matches internal provider plugin names", as
   assert.deepEqual(codex.requests, []);
 });
 
+test("account credential uses the login bound by id, not one whose stored name matches", async (t) => {
+  useTemporaryHome(t, "llmr-login-bound-account-");
+  const provider = (fields) => ({ api_base_url: zcodeDefaultBaseUrl, api_key: localAgentProviderApiKey, models: ["GLM-5.2"], type: "anthropic_messages", ...fields });
+  const config = {
+    providerPlugins: [{
+      auth: { headers: { "x-api-key": "zcode-bound-key" }, removeHeaders: ["authorization"], strict: true },
+      key: "llmr-local-agent-zcode-api-zcode-api-key",
+      login: { id: "login-1", kind: "zcode" },
+      providerName: "ZCode API"
+    }]
+  };
+
+  const bound = await localAgentProviderAccountCredentialForTest(config, provider({ id: "my-z", loginId: "login-1", name: "My Z" }));
+  const named = await localAgentProviderAccountCredentialForTest(config, provider({ id: "zcode-api", name: "ZCode API" }));
+
+  assert.equal(bound?.apiKey, "zcode-bound-key");
+  assert.equal(named, undefined);
+});
+
 test("Codex local account credential falls back to the live auth file when plugin is missing", async (t) => {
   const home = useTemporaryCodexHome(t, "llmr-codex-account-live-auth-");
   const codexHome = path.join(home, ".codex");

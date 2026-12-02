@@ -193,3 +193,18 @@ test("the compiled gateway config marks only the pass-through provider's entries
   const marked = compiled.providers.map((provider) => [provider.baseurl, provider.clientCredentialPassthrough === true]);
   assert.deepEqual(marked, [["https://example.test", true], ["https://example.test/other", false]]);
 });
+
+test("pass-through uses the login bound by id, not one whose stored name matches", () => {
+  const login = { id: "login-1", kind: "claude-code" };
+  const config = {
+    Providers: [
+      { api_base_url: "https://example.test", api_key: "llmr-local-agent-login", loginId: "login-1", models: ["claude-sonnet-5"], name: "My Claude", type: "anthropic_messages" },
+      { api_base_url: "https://example.test", api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }
+    ],
+    providerPlugins: [
+      { key: "llmr-local-agent-claude-code-api-claude-code-oauth", login, providerName: "Claude Code API" },
+      { key: "llmr-local-agent-claude-code-api-claude-code-oauth-internal", login, providerName: "claude-code-api::anthropic_messages" }
+    ]
+  };
+  assert.deepEqual(claudeLoginProviderNames(config), ["My Claude"]);
+});

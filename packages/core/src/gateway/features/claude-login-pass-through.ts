@@ -4,9 +4,10 @@ import { llmrCallerAuthorizationHeader } from "@llmr/core/gateway/core-runtime/r
 import { llmrApiKeyHeader } from "@llmr/core/gateway/internal/shared";
 import { stringValue } from "@llmr/core/gateway/internal/value";
 import { profileForApiKey } from "@llmr/core/profiles/model-allowlist";
+import { loginPluginsForProvider } from "@llmr/core/providers/login-binding";
 import { isLocalClaudeCodeOauthProviderPlugin } from "@llmr/core/providers/oauth-plugin";
 import { sanitizeHeaderValue } from "@llmr/core/providers/runtime-topology";
-import { normalizeRouteSelector, parseProviderModelSelector, providerRuntimeId } from "@llmr/core/routing/model-registry";
+import { normalizeRouteSelector, parseProviderModelSelector } from "@llmr/core/routing/model-registry";
 
 type ProviderConfig = Pick<AppConfig, "Providers" | "providerPlugins">;
 type Headers = Record<string, unknown>;
@@ -79,14 +80,10 @@ export function carriesClaudeLogin(headers: Headers | undefined): boolean {
   return Boolean(header(headers, llmrCallerAuthorizationHeader));
 }
 
-// The internal entry names its provider `<runtime id>::<protocol>`, and only that entry still matches after the provider is renamed.
 function claudeLoginProviders(config: ProviderConfig): GatewayProviderConfig[] {
-  const bound = new Set((config.providerPlugins ?? [])
-    .filter(isLocalClaudeCodeOauthProviderPlugin)
-    .map((plugin) => stringValue(plugin.providerName)?.toLowerCase().replace(/::[a-z_]+$/, "")));
   return config.Providers.filter((provider) =>
     isGatewayProviderEnabled(provider) &&
-    (bound.has(provider.name.toLowerCase()) || bound.has(providerRuntimeId(provider).toLowerCase())));
+    loginPluginsForProvider(config.providerPlugins, provider).some(isLocalClaudeCodeOauthProviderPlugin));
 }
 
 // A routed id read from a header has had its non-ASCII characters replaced.
