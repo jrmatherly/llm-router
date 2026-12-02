@@ -84,6 +84,11 @@ test("pushes to main never cancel a Tests run", () => {
   assert.match(tests, /^ {2}cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}$/m);
 });
 
+test("a push that changes only docs/superpowers starts no Tests run, and a pull request always does", () => {
+  const tests = readFileSync(".github/workflows/test.yml", "utf8");
+  assert.match(tests, /^on:\n {2}push:\n {4}branches:\n {6}- main\n {4}paths-ignore:\n {6}- "docs\/superpowers\/\*\*"\n {2}pull_request:\n {2}workflow_dispatch:\n/m);
+});
+
 test("the Docker image is smoke-tested before any push", () => {
   const smoke = jobBlocks(".github/workflows/test.yml").get("docker-smoke");
   assert.match(smoke, /LLMR_DOCKER_TEST_SKIP_BUILD: "1"/);

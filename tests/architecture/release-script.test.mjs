@@ -37,7 +37,7 @@ test("testsRunFailure accepts a completed, successful Tests run", () => {
 });
 
 test("testsRunFailure names a missing, pending or failed Tests run", () => {
-  assert.equal(testsRunFailure([]), "no Tests run for HEAD");
+  assert.equal(testsRunFailure([]), "no Tests run for HEAD. A commit that changes only docs/superpowers starts none: run `gh workflow run test.yml --ref main` and wait for it");
   assert.equal(testsRunFailure([{ conclusion: "", status: "in_progress", url: "u" }]), "Tests run for HEAD is in_progress: u");
   assert.equal(testsRunFailure([{ conclusion: "failure", status: "completed", url: "u" }]), "Tests run for HEAD concluded failure: u");
   assert.equal(testsRunFailure([{ conclusion: "cancelled", status: "completed", url: "u" }]), "Tests run for HEAD concluded cancelled: u");

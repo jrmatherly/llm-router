@@ -58,7 +58,7 @@ export function run(command, args, options = {}) {
 export function testsRunFailure(runs) {
   const [latest] = runs;
   if (!latest) {
-    return "no Tests run for HEAD";
+    return "no Tests run for HEAD. A commit that changes only docs/superpowers starts none: run `gh workflow run test.yml --ref main` and wait for it";
   }
   if (latest.status !== "completed") {
     return `Tests run for HEAD is ${latest.status}: ${latest.url}`;
