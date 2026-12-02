@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 39 | 38 | 1 | 0 |
+| B7: Apps gateway admin | 26 | 26 | 0 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -30,10 +30,10 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
-| CLOSE: Close | 15 | 5 | 0 | 0 |
+| CLOSE: Close | 28 | 17 | 1 | 0 |
 | Total | 280 | | | |
 
-Rows that are work to build: 194. Rows that are not: 86.
+Rows that are work to build: 181. Rows that are not: 99.
 
 ## S0: Before the VM pass
 
@@ -182,21 +182,8 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-UI-18 | At 390 wide an audit row with a long `oidc:` actor cuts the action off after its first letter. | open | Let the line wrap, or put the actor on its own line | apps-gateway-a11y-layout | S |
 | F-GATEWAY-15 | A gateway token in a config saved before phase 0 Task 3 stays until the provider is imported again, and a sign-out can race the gateway child's refresh. | open | Settled by a read, 2026-12-02 UTC: the saved value is never sent (`config-compiler.ts:243`, the live hook and the probe each ignore it). It stays in the saved config through a load, because the load-time binding keeps the plugin's `auth` (`login-binding.ts:93`). Strip it at load, as `config.ts:1023` does for a Claude Code login. The sign-out race is not traced | apps-gateway-session | S |
 | F-GATEWAY-48 | Over the web interface an identity call with a handle the server knows and an address that fails the address rule throws that rule's error, where an unknown or missing handle answers signed out before the address is... | open | Normalise the address first, or catch and answer signed out | web-admin-sessions | S |
-| F-GATEWAY-53 | The gateway's token response carries no e-mail, so a session LLM Router stores for provider traffic has none either: a stored sign-in through the web RPC returned no `email`, and its session file has no such key. | open | Read the claim when the token answer has no email, where sessions are stored | none | S |
-| F-GATEWAY-55 | A whole-config load parses the managed gateway list (`config.ts`, `pickConfig`), so a whole-config save may still drop a stored entry this version cannot read. | partly | Keep stored entries in the load repair write; trim on remove | config-load-write | S |
 | F-GATEWAY-56 | Web sign-out drops a handle without checking that it belongs to the address sent with it, and a sign-in confirmed while its cancel is in flight leaves a session in the server's memory with no handle in any browser,... | open | Check handle against address on sign-out; drop a kept session when the cancel wins | web-admin-sessions | S |
-| F-GATEWAY-60 | Saving, clearing or removing an admin key rejects when the delete of the old secret throws, though the record is already written (`config.ts`, `setAppsGatewayAdminKey`, `clearAppsGatewayAdminKey`, `removeAppsGateway`). | open | Catch and log the old secret's delete | admin-key-storage | S |
-| F-GATEWAY-61 | Two places check a trimmed value and use the raw one. | open | Trim on write in both | admin-key-storage | S |
-| F-GATEWAY-62 | Two answers of the admin API are read more loosely than the rest. | open | Non-negative whole cents for amounts; treat a missing `next_page` as malformed | admin-api-reads | S |
-| F-GATEWAY-63 | Two readings in Served to me. | open | Skip a bad optional field; drop inactive caps | admin-api-reads | S |
-| F-GATEWAY-64 | Three points on the error paths of the admin and served reads. | open | Guard the key read in the catch; keep the error type | admin-api-reads | S |
-| F-GATEWAY-65 | The desktop handlers of the admin calls read `request.gatewayId` with no guard, so a call with no request answers a `TypeError`'s text, where the web handlers answer "This gateway is not listed." Both paths also... | open | Guard the request; validate inputs before resolving | admin-api-reads | S |
-| F-GATEWAY-66 | A repair write in `loadAppConfig` replaces the whole config row from an earlier read, so a key saved between that read and the write could be dropped from the record, leaving its secret with no record. | open | Include the gateway list in the revision, or have the repair write keep the stored list | config-load-write | S |
 | F-GATEWAY-67 | Smaller findings of the reviews, none a fault a user meets. | open | Cleanup, no user fault | admin-api-reads | S |
-| F-GATEWAY-68 | A fault in the sign-in's refresh is thrown before the admin call runs, so a stored admin key that would answer is never tried. | open | Fall back to the stored key when the refresh fails for a non-auth reason | admin-api-reads | S |
-| F-GATEWAY-69 | A gateway record whose `adminKey` names a secret that is not in the table reads as signed out, or as not an admin, while the page says "An admin key is stored." `readAppsGatewayAdminKey` (`config.ts`) answers no key... | open | A distinct answer for a record whose secret is gone | admin-key-storage | S |
-| F-GATEWAY-70 | Two smaller points in the key's storage (`config.ts`). | open | Log the failed delete; refuse an unknown id | admin-key-storage | S |
-| F-GATEWAY-71 | A secret's reference carries no owner. | open | Before phase 5, namespace refs | admin-key-storage | M |
 | F-GATEWAY-86 | The web target of an admin call relies on another file to tell a refused sign-in from a refresh that failed. | open | Check the error's class in the web target; test the catch and the served rethrow. Carried into PR 3 of the phase 3 plan | web-admin-sessions | S |
 | F-GATEWAY-87 | An admin call whose stored key cannot be read rejects with the store's own error. | open | Give a store that fails on the key path its own answer. Narrowed by Task 2.3 of the phase 3 plan: a reference of the wrong shape now reads as no key | admin-key-storage | S |
 | F-GATEWAY-88 | The desktop identity read does not apply the gateway address rule. | open | Normalise the address first in the desktop identity read. Looked at with Task 3.1 of the phase 3 plan | web-admin-sessions | S |
@@ -468,8 +455,21 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-CODEX-4 | A strip applied twice can differ from once on a file with a value left open, 12 of 12,000 cases. | closed by a run | Closed by a run, 2026-12-02 UTC, at `8bbc8dde`: a rebuilt fuzz of 36,000 cases on three seeds, about 18,000 with a value left open, found strip twice equal to strip once in every case. PR 166's own generator was not found, so this is not the same fuzz | codex-strip-ownership | S |
 | F-CODEX-10 | A user who defines a provider under LLM Router's own id with a proper header has it taken out while the profile is on and put back at the switch-off, and nothing tells them. | fixed | Nothing | none | - |
 | F-UI-20 | The tooltip of the Overview charts never shows over the chart. | fixed | Closed by PR 254. Not released. No test covers it: F-TEST-22 | none | S |
+| F-GATEWAY-53 | The gateway's token response carries no e-mail, so a session LLM Router stores for provider traffic has none either: a stored sign-in through the web RPC returned no `email`, and its session file has no such key. | fixed | Closed by PR 256. Not released | none | S |
 | F-GATEWAY-54 | A refresh token the gateway refuses is answered with 503 `temporarily_unavailable` on the harness, where the gateway's protocol reference says 401 `invalid_grant`. | moot | Move out of Decide to `limit` (or closed as decided). GATEWAY `decide` count falls to 0 | none | - |
+| F-GATEWAY-55 | A whole-config load parses the managed gateway list (`config.ts`, `pickConfig`), so a whole-config save may still drop a stored entry this version cannot read. | fixed | Closed by PR 257. Not released | config-load-write | S |
 | F-GATEWAY-58 | The page and the guide say "A cap of $0.00 blocks every request." That is too wide. | fixed | Closed by PR 252. Not released | apps-gateway-page | S |
+| F-GATEWAY-60 | Saving, clearing or removing an admin key rejects when the delete of the old secret throws, though the record is already written (`config.ts`, `setAppsGatewayAdminKey`, `clearAppsGatewayAdminKey`, `removeAppsGateway`). | fixed | Closed by PR 257. Not released | admin-key-storage | S |
+| F-GATEWAY-61 | Two places check a trimmed value and use the raw one. | fixed | Closed by PR 257. Not released | admin-key-storage | S |
+| F-GATEWAY-62 | Two answers of the admin API are read more loosely than the rest. | fixed | Closed by PR 256. Not released | admin-api-reads | S |
+| F-GATEWAY-63 | Two readings in Served to me. | fixed | Closed by PR 256. Not released | admin-api-reads | S |
+| F-GATEWAY-64 | Three points on the error paths of the admin and served reads. | fixed | Closed by PR 256. Not released | admin-api-reads | S |
+| F-GATEWAY-65 | The desktop handlers of the admin calls read `request.gatewayId` with no guard, so a call with no request answers a `TypeError`'s text, where the web handlers answer "This gateway is not listed." Both paths also... | fixed | Closed by PR 256. Not released | admin-api-reads | S |
+| F-GATEWAY-66 | A repair write in `loadAppConfig` replaces the whole config row from an earlier read, so a key saved between that read and the write could be dropped from the record, leaving its secret with no record. | fixed | Closed by PR 257. Not released | config-load-write | S |
+| F-GATEWAY-68 | A fault in the sign-in's refresh is thrown before the admin call runs, so a stored admin key that would answer is never tried. | fixed | Closed by PR 256. Not released | admin-api-reads | S |
+| F-GATEWAY-69 | A gateway record whose `adminKey` names a secret that is not in the table reads as signed out, or as not an admin, while the page says "An admin key is stored." `readAppsGatewayAdminKey` (`config.ts`) answers no key... | fixed | Closed by PR 256. Not released | admin-key-storage | S |
+| F-GATEWAY-70 | Two smaller points in the key's storage (`config.ts`). | fixed | Closed by PR 257. Not released | admin-key-storage | S |
+| F-GATEWAY-71 | A secret's reference carries no owner. | fixed | Closed by PR 257 for the read. The delete side is F-GATEWAY-92. Not released | admin-key-storage | M |
 | F-GATEWAY-73 | The code scanning triage of 2026-11-30 found faults that are real: one proven by a run and marked critical by the scanner (alerts 3, 4 and 5 share it), three that only the operator can reach (alerts 2, 17 and 43),... | fixed | Close at the release that ships PRs 244 to 249 | login-binding | - |
 | F-GATEWAY-75 | Design C of the login binding, an option not taken: LLM Router stores no copy of a login's key or token, and builds the login's plugins at compile time from the login's files. | moot | Move to a decision note, out of the register | none | - |
 | F-GATEWAY-76 | A free-tier OpenCode provider with an unusual name can be read as another kind of OpenCode login, and its check is then refused. | fixed | Close at release | login-binding | - |

@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 3 and Batch B7 Implementation Plan
 
-> **Status, 2026-12-02: building.** The owner accepted the four picks under "Picks, accepted by the owner" and the grouping by file, and gave the word to build, PR 1 first. GitHub had an outage that day, so each PR is built on its own local branch and pushed when the outage clears.
+> **Status, 2026-12-02: PRs 1 and 2 are merged (PR 256, `4465c20b`, and PR 257, `2bd31e8e`), not released. PRs 3 to 5 are not built.** The owner accepted the four picks under "Picks, accepted by the owner" and the grouping by file, and gave the word to build, PR 1 first. GitHub had an outage that day, so PRs 1 and 2 were built locally and pushed when it cleared.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
