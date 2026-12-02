@@ -72,6 +72,18 @@ test("expired sessions refresh and persist the new tokens", async (t) => {
   assert.equal(readClaudeAppsGatewaySession(gateway.url, configDir)?.accessToken, "new");
 });
 
+test("F-GATEWAY-53 a token answer with no email takes the session's e-mail from the access token's claims", async (t) => {
+  const configDir = tempConfigDir(t);
+  const accessToken = `h.${Buffer.from(JSON.stringify({ email: "a@example.test", sub: "u-1" })).toString("base64url")}.s`;
+  const gateway = await fakeGateway(t, async (_request, response) => {
+    json(response, 200, { access_token: accessToken, expires_in: 3600, token_type: "Bearer" });
+  });
+  persistClaudeAppsGatewaySession(session(configDir, gateway.url, { accessToken: "stale", expiresAt: 1, refreshToken: "old" }));
+
+  const resolved = await resolveClaudeAppsGatewaySession(gateway.url, configDir);
+  assert.equal(resolved?.email, "a@example.test");
+});
+
 test("a refresh that cannot be saved is kept in memory, so a rotated refresh token is not lost", async (t) => {
   const configDir = tempConfigDir(t);
   let tokenCalls = 0;
