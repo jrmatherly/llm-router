@@ -61,9 +61,11 @@ test("a Claude login draft is told apart from other local-login drafts", () => {
   const { plugins: saved, provider: marked } = boundLogin({ ...createProviderDraft([]), apiKey: localAgentProviderApiKey, name: "Claude Code API" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
   const [template] = boundLogin({}, [{ key: "llmr-local-agent-__LLMR_PROVIDER_NAME_SLUG__-claude-code-oauth", providerName: "__LLMR_PROVIDER_NAME__" }], "claude-code").plugins;
   assert.equal(isClaudeLoginProviderDraft({ ...marked, providerPlugins: [template] }, []), true);
-  assert.equal(isClaudeLoginProviderDraft(marked, saved), true);
-  assert.equal(isClaudeLoginProviderDraft(marked, [{ key: "llmr-local-agent-codex-codex-oauth", providerName: "Claude Code API" }]), false);
-  assert.equal(isClaudeLoginProviderDraft({ ...marked, apiKey: "sk-test" }, saved), false);
+  const existing = { api_key: localAgentProviderApiKey, loginId: marked.loginId, models: [], name: "Claude Code API" };
+  assert.equal(isClaudeLoginProviderDraft(marked, saved, existing), true);
+  assert.equal(isClaudeLoginProviderDraft(marked, saved), false);
+  assert.equal(isClaudeLoginProviderDraft(marked, boundLogin({}, [{ key: "llmr-local-agent-codex-codex-oauth", providerName: "Claude Code API" }], "codex").plugins, existing), false);
+  assert.equal(isClaudeLoginProviderDraft({ ...marked, apiKey: "sk-test" }, saved, existing), false);
 });
 
 test("the saved login is used only while the draft keeps the saved address", () => {
@@ -90,8 +92,8 @@ test("a renamed draft does not borrow another provider's login", () => {
   assert.deepEqual(providerConnectivityProviderPlugins(renamed, plugins, saved), []);
   assert.equal(savedLoginAddressChanged({ ...renamed, baseUrl: "https://moved.example.test/v1" }, plugins, saved), false);
   const added = { ...createProviderDraft([]), apiKey: localAgentProviderApiKey, baseUrl: "https://typed.example.test/v1", name: "Codex" };
-  assert.equal(isLocalAgentLoginDraft(added, plugins), true);
-  assert.deepEqual(providerConnectivityProviderPlugins(added, plugins), plugins);
+  assert.equal(isLocalAgentLoginDraft(added, plugins), false);
+  assert.deepEqual(providerConnectivityProviderPlugins(added, plugins), []);
 });
 
 test("an import draft keeps its login to the address the import gave", () => {
