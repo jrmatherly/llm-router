@@ -41,7 +41,7 @@ None of these is a question. Each was carried from the old register's standing t
 | Item | Decided | Where it was recorded |
 |---|---|---|
 | The VM pass comes before remediation | 2026-11-25. On 2026-12-01 he chose "Keep VM pass first" when the consolidation session asked | [`completed/2026-11-25-delivery-order.md`](completed/2026-11-25-delivery-order.md), decisions 1 and 2. The 2026-12-01 answer is in that session only |
-| ZCode work | Deferred, 2026-11-27 | Old register, the F-RESTORE-1 line of the owner's answers, and the finish plan |
+| ZCode | Remove it and retire its parked rows, 2026-12-02 UTC, in a session of its own that plans the removal first. Until then no ZCode row is built. This replaces the deferral of 2026-11-27 | His answer to the lead, in that session only |
 | GATE C-3, the count | A count first, on real traffic. Parked: no machine has usage | Old register, standing table |
 | Apps gateway phases 3 to 7 | Go, 2026-12-02 UTC: the next priority after the package updates of PR 252, and before the VM pass. Phase 3's plan is the first step | His answer to the lead, in that session only |
 | F-GATEWAY-58 | Yes, 2026-11-30. The small page and docs PR is not built | Old register, standing table |
@@ -359,7 +359,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 | Item | Rows | What starts it |
 |---|---|---|
-| ZCode | F-RESTORE-1, 6, 8, 34, 40, 42, and N-1 below | The owner's word that ZCode work resumes. F-RESTORE-47, 48 and 49 need a run or a ZCode install first |
+| ZCode | F-RESTORE-1, 6, 8, 34, 40, 42, and N-1 below | Nothing. The owner decided on 2026-12-02 UTC to remove ZCode, so these rows and F-RESTORE-47, 48 and 49 are retired by the removal's PR, not built. The removal has no plan yet |
 | The C-3 count | F-PRICE-12, F-PRICE-33 | A machine with real usage. The corrected query is in [`../research/completed/2026-11-30-open-items-research.md`](../research/completed/2026-11-30-open-items-research.md), section 8.1 |
 | Codex desktop identity | Upstream review row 27 | A live check with a Codex desktop build, then his decision |
 
