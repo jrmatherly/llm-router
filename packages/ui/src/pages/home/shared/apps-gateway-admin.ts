@@ -70,6 +70,7 @@ export function appsGatewayUnavailableLine(reason: AppsGatewayAdminUnavailable, 
   if (reason === "not-admin") return message ? `The gateway does not treat you as an admin. ${message}` : "The gateway does not treat you as an admin.";
   if (reason === "read-only-key" && message) return `The stored key is read-only. Sign in as an admin to change caps. ${message}`;
   return {
+    "key-missing": "The stored admin key is missing. Remove it and add it again.",
     "no-admin-api": "This gateway has no admin API.",
     "read-only-key": "The stored key is read-only. Sign in as an admin to change caps.",
     "signed-out": "Sign in to this gateway, or store an admin key, to see this."

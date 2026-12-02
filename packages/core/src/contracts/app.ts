@@ -1959,7 +1959,7 @@ export type AppsGatewayAuditEvent = {
   targetId: string;
 };
 export type AppsGatewayAudit = { events: AppsGatewayAuditEvent[]; more: boolean };
-export type AppsGatewayAdminUnavailable = "key-refused" | "no-admin-api" | "not-admin" | "read-only-key" | "signed-out";
+export type AppsGatewayAdminUnavailable = "key-missing" | "key-refused" | "no-admin-api" | "not-admin" | "read-only-key" | "signed-out";
 export type AppsGatewayAdminVia = "bearer" | "key";
 export type AppsGatewayAdminResult<T> =
   | { state: "ok"; value: T; via: AppsGatewayAdminVia }

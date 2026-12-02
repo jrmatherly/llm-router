@@ -76,6 +76,15 @@ test("a refresh that keeps failing does not keep the session alive", async (t) =
   assert.equal(gateway.requests.length, requestsBefore);
 });
 
+test("a refresh the gateway cannot answer for now is thrown and keeps the handle", async (t) => {
+  const now = nextClock();
+  const gateway = await fakeGateway(t, (_request, response) => json(response, 503, { error: "temporarily_unavailable" }));
+  const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
+
+  await assert.rejects(resolveAppsGatewayAdminSession(handle, gateway.url, now), /HTTP 503/);
+  assert.equal(dropAppsGatewayAdminSession(handle), true);
+});
+
 test("two resolves at once of a session that needs a refresh make one call to the gateway", async (t) => {
   const now = nextClock();
   const gateway = await fakeGateway(t, (_request, response) => {

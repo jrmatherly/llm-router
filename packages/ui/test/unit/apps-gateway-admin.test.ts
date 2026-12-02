@@ -148,6 +148,10 @@ test("a refused stored key is told apart from a person who is not an admin", () 
   assert.equal(appsGatewayUnavailableLine("not-admin", "no"), "The gateway does not treat you as an admin. no");
 });
 
+test("a stored key whose secret is gone says to add it again", () => {
+  assert.equal(appsGatewayUnavailableLine("key-missing"), "The stored admin key is missing. Remove it and add it again.");
+});
+
 test("adding a cap sends cents with the credential the caps section showed, and reloads caps, audit and spend", async () => {
   const { api, calls } = fakeApi();
   const result = await addAppsGatewayCap(api, request, { ...form, amount: "500", groupId: "authors", period: "monthly", scope: "group" }, { period: "weekly", via: "key" });

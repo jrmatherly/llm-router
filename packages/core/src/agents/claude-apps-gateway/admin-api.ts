@@ -17,7 +17,7 @@ import { readAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/st
 import { isRecord, readString } from "@llmr/core/agents/local-providers/shared";
 import { readAppsGatewayAdminKey } from "@llmr/core/config/config";
 
-export type AppsGatewayAdminTarget = { gateway: ManagedAppsGateway; session: ClaudeAppsGatewayAdminSession | undefined };
+export type AppsGatewayAdminTarget = { gateway: ManagedAppsGateway; session: ClaudeAppsGatewayAdminSession | undefined; sessionError?: Error };
 
 type AdminCall = {
   body?: unknown;
@@ -35,22 +35,22 @@ const costReportVersion = [2, 1, 317];
 const dayMs = 86_400_000;
 const largeAnswerBytes = 2 * 1024 * 1024;
 
-export async function readAppsGatewayCaps(target: AppsGatewayAdminTarget): Promise<AppsGatewayAdminResult<{ caps: AppsGatewayCap[]; more: boolean }>> {
+export async function readAppsGatewayCaps(target: () => Promise<AppsGatewayAdminTarget>): Promise<AppsGatewayAdminResult<{ caps: AppsGatewayCap[]; more: boolean }>> {
   const call: AdminCall = { label: "caps list", maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}?limit=1000`, write: false };
-  return readAnswer(target, call, (payload) => ({ caps: list(payload.data).map(readStampedCap), more: bool(payload.has_more) }));
+  return readAnswer(await target(), call, (payload) => ({ caps: list(payload.data).map(readStampedCap), more: bool(payload.has_more) }));
 }
 
-export async function createAppsGatewayCap(target: AppsGatewayAdminTarget, draft: unknown, via?: unknown): Promise<AppsGatewayAdminResult<AppsGatewayCap>> {
-  const body = capBody(draft);
-  return readAnswer(target, { body, label: "cap create", method: "POST", only: namedVia(via), path: capsPath, write: true }, readStampedCap);
+export async function createAppsGatewayCap(target: () => Promise<AppsGatewayAdminTarget>, draft: unknown, via?: unknown): Promise<AppsGatewayAdminResult<AppsGatewayCap>> {
+  const call: AdminCall = { body: capBody(draft), label: "cap create", method: "POST", only: namedVia(via), path: capsPath, write: true };
+  return readAnswer(await target(), call, readStampedCap);
 }
 
-export async function deleteAppsGatewayCap(target: AppsGatewayAdminTarget, capId: unknown, via?: unknown): Promise<AppsGatewayAdminResult<{ deleted: true }>> {
+export async function deleteAppsGatewayCap(target: () => Promise<AppsGatewayAdminTarget>, capId: unknown, via?: unknown): Promise<AppsGatewayAdminResult<{ deleted: true }>> {
   if (typeof capId !== "string" || !/^spl_[A-Za-z0-9]+$/.test(capId)) {
     throw new Error("This is not a gateway cap id.");
   }
   const call: AdminCall = { label: "cap delete", method: "DELETE", only: namedVia(via), path: `${capsPath}/${capId}`, write: true };
-  const result = await adminCall(target, call);
+  const result = await adminCall(await target(), call);
   if (result.state !== "ok") return result;
   const reply = result.value;
   // not_found_error means the cap was already gone.
@@ -58,35 +58,37 @@ export async function deleteAppsGatewayCap(target: AppsGatewayAdminTarget, capId
   return { state: "ok", value: gone ? { deleted: true } : readReply(call.label, reply, () => ({ deleted: true as const })), via: result.via };
 }
 
-export async function readAppsGatewaySpend(target: AppsGatewayAdminTarget, period: unknown, nowMs = Date.now()): Promise<AppsGatewayAdminResult<AppsGatewaySpend>> {
+export async function readAppsGatewaySpend(target: () => Promise<AppsGatewayAdminTarget>, period: unknown, nowMs = Date.now()): Promise<AppsGatewayAdminResult<AppsGatewaySpend>> {
   if (!isPeriod(period)) {
     throw new Error("A spend period is daily, weekly or monthly.");
   }
   const query = new URLSearchParams({ "period[]": period, sort: "spend_desc", limit: "200" });
   const call: AdminCall = { label: "spend", maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}/effective?${query}`, write: false };
+  const resolved = await target();
   const [spend, version] = await Promise.all([
-    readAnswer(target, call, (payload) => ({ more: payload.next_page != null, rows: list(payload.data).map(readSpendRow) })),
-    readAppsGatewayVersion(target.gateway.url)
+    readAnswer(resolved, call, (payload) => ({ more: "next_page" in payload ? payload.next_page !== null : malformed(), rows: list(payload.data).map(readSpendRow) })),
+    readAppsGatewayVersion(resolved.gateway.url)
   ]);
   if (spend.state !== "ok") return spend;
-  const cost = await readCostByDay(target, spend.via, version, nowMs);
+  const cost = await readCostByDay(resolved, spend.via, version, nowMs);
   return { state: "ok", value: { ...cost, more: spend.value.more, period, rows: spend.value.rows }, via: spend.via };
 }
 
-export async function readAppsGatewayAudit(target: AppsGatewayAdminTarget, afterId?: unknown): Promise<AppsGatewayAdminResult<AppsGatewayAudit>> {
+export async function readAppsGatewayAudit(target: () => Promise<AppsGatewayAdminTarget>, afterId?: unknown): Promise<AppsGatewayAdminResult<AppsGatewayAudit>> {
   if (afterId !== undefined && (typeof afterId !== "string" || !afterId)) {
     throw new Error("Older audit events are asked for after an event id.");
   }
   const query = new URLSearchParams({ limit: "100", ...(afterId ? { after_id: afterId } : {}) });
   const call: AdminCall = { label: "audit", maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}/audit?${query}`, write: false };
-  return readAnswer(target, call, (payload) => ({ events: list(payload.data).map(readAuditEvent), more: bool(payload.has_more) }));
+  return readAnswer(await target(), call, (payload) => ({ events: list(payload.data).map(readAuditEvent), more: bool(payload.has_more) }));
 }
 
 async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promise<AppsGatewayAdminResult<AdminReply>> {
-  const { gateway, session } = target;
+  const { gateway, session, sessionError } = target;
   let storedKey: Promise<string | undefined> | undefined;
   const readKey = () => (storedKey ??= readAppsGatewayAdminKey(gateway));
-  const secrets = async () => [session?.accessToken, await readKey()];
+  // A key that cannot be read must not replace the error being reported, and the bearer is still hidden.
+  const secrets = async () => [session?.accessToken, await readKey().catch(() => undefined)];
   const send = async (headers: Record<string, string>): Promise<AdminReply> => {
     let answer: Awaited<ReturnType<typeof gatewayRequest>>;
     try {
@@ -97,8 +99,7 @@ async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promi
       }, call.label, { maxBytes: call.maxBytes ?? 65536, redirect: "manual", timeoutMs: 5000 });
     } catch (error) {
       // fetch names a header value it refuses, such as a credential with a line break.
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(hideCredentials(message, await secrets(), credentialInError));
+      throw withoutCredentials(error, await secrets());
     }
     const { payload, response } = answer;
     const message = readString(isRecord(payload?.error) ? payload.error.message : undefined);
@@ -113,13 +114,27 @@ async function adminCall(target: AppsGatewayAdminTarget, call: AdminCall): Promi
     refusal = reply;
   }
   const key = call.only === "bearer" ? undefined : await readKey();
-  if (!key) return refusal ? unavailable("not-admin", refusal.message) : unavailable("signed-out");
+  if (!key) {
+    if (gateway.adminKey && call.only !== "bearer") return unavailable("key-missing");
+    if (refusal) return unavailable("not-admin", refusal.message);
+    // A refresh that failed for another reason than a refusal is not a sign-out.
+    if (sessionError && call.only !== "key") throw sessionError;
+    return unavailable("signed-out");
+  }
   if (gateway.adminKey?.access === "read" && call.write) return unavailable("read-only-key");
   const reply = await send({ "x-api-key": key });
   // The gateway answers a write with a read key 403 and keeps serving that key's reads.
   if (reply.status === 403 && call.write) return unavailable("read-only-key", reply.message);
   if (reply.status === 401 || reply.status === 403) return unavailable("key-refused", reply.message);
   return answered(reply, "key");
+}
+
+function withoutCredentials(error: unknown, secrets: Array<string | undefined>): Error {
+  if (!(error instanceof Error)) return new Error(hideCredentials(String(error), secrets, credentialInError));
+  const message = hideCredentials(error.message, secrets, credentialInError);
+  if (message !== error.message) Object.assign(error, { message, stack: `${error.name}: ${message}` });
+  // hideCredentials does not reach a cause, which a log prints with the error, so the cause is dropped.
+  return Object.assign(error, { cause: undefined });
 }
 
 function namedVia(via: unknown): AppsGatewayAdminVia | undefined {
@@ -168,6 +183,7 @@ async function readCostByDay(
     if (result.state === "ok") return { costByDay: result.value };
     if (result.reason === "no-admin-api") return { costUnavailable: "The gateway gave no cost report." };
     if (result.reason === "signed-out") return { costUnavailable: "The sign-in ended before the cost report was read." };
+    if (result.reason === "key-missing") return { costUnavailable: "The stored admin key is missing, so the cost report was not read." };
     return { costUnavailable: result.message ? `The gateway refused the cost report. ${result.message}` : "The gateway refused the cost report." };
   } catch (error) {
     return { costUnavailable: error instanceof Error ? error.message : String(error) };
@@ -278,7 +294,7 @@ function readCostDay(value: unknown): { costUsd: number; day: string } {
 }
 
 function cents(value: unknown): number {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (wholeCents(value)) return value;
   return typeof value === "string" && /^\d+$/.test(value) ? Number(value) : malformed();
 }
 
