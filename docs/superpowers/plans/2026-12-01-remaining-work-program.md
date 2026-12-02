@@ -368,7 +368,8 @@ Picks to research before this batch's plan is written (research first, then one 
 Nothing to build. Each line says what would reopen it.
 
 - F-TEST-112, F-TEST-113 and Dependabot alerts 144, 151, 154: an upstream release that fixes them.
-- F-TEST-49, F-TEST-54, F-TEST-65: the next occurrence, which should now name itself.
+- F-TEST-49: the Intel Mac job hung again with no log (run 46801881292) and is out of the required list since 2026-12-02 UTC. A runner image newer than `20260824.0517.1` and 50 first attempts with no hang put it back.
+- F-TEST-54, F-TEST-65: the next occurrence, which should now name itself.
 - F-PRICE-37: the next study of the price catalogs.
 - F-GATEWAY-24: a person reads each fork release. A standing habit, not a build.
 - The upstream review: its watermark is 2026-11-16. Whether upstream has released since is settled by `/upstream-review`.
