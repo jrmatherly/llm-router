@@ -62,7 +62,8 @@ export function withUniqueLoginIds<T extends Pick<GatewayProviderConfig, "loginI
 
 type LegacyProvider = Pick<GatewayProviderConfig, "api_key" | "apiKey" | "apikey" | "id" | "loginId" | "name" | "type">;
 
-// A config written before the id matched by name. An unbound login is left as it is and tried again at the next load.
+// A config written before the id matched by name, and an older version drops a provider's id on save. A login no
+// provider carries is matched by name once more, only to a provider that has no login yet, and tried again at the next load.
 export function migrateLoginBindings<T extends LegacyProvider>(
   providers: T[],
   providerPlugins: unknown[],
@@ -70,8 +71,10 @@ export function migrateLoginBindings<T extends LegacyProvider>(
   ownsAddress: (plugin: Record<string, unknown>, kind: string, provider: T) => boolean
 ): { providerPlugins: unknown[]; providers: T[] } {
   const nextProviders = [...providers];
+  const boundHere = new Set<string>();
   const nextPlugins = providerPlugins.map((plugin) => {
-    if (!isRecord(plugin) || !isLocalLoginPlugin(plugin) || loginStamp(plugin)) {
+    const stamp = loginStamp(plugin);
+    if (!isRecord(plugin) || !isLocalLoginPlugin(plugin) || (stamp && nextProviders.some((provider) => provider.loginId === stamp.id))) {
       return plugin;
     }
     const kind = legacyLoginKind(plugin.key as string);
@@ -79,16 +82,26 @@ export function migrateLoginBindings<T extends LegacyProvider>(
     const loginKey = kind === "opencode-public" ? "public" : localAgentLoginApiKey;
     const matches = nextProviders
       .map((provider, index) => ({ index, provider }))
-      .filter(({ provider }) => (provider.api_key ?? provider.apiKey ?? provider.apikey) === loginKey && legacyNames(provider).has(name));
+      .filter(({ provider }) => (!provider.loginId || boundHere.has(provider.loginId)) && (provider.api_key ?? provider.apiKey ?? provider.apikey) === loginKey && legacyNames(provider).has(name));
     if (!kind || !name || matches.length !== 1 || !ownsAddress(plugin, kind, matches[0].provider)) {
       return plugin;
     }
     const { index, provider } = matches[0];
-    const id = provider.loginId ?? newId();
+    const id = provider.loginId ?? stamp?.id ?? newId();
+    boundHere.add(id);
     nextProviders[index] = { ...provider, loginId: id };
     return { ...plugin, login: { id, kind } };
   });
   return { providerPlugins: nextPlugins, providers: nextProviders };
+}
+
+export function unboundLoginPluginsForProvider(providerPlugins: unknown[] | undefined, provider: LegacyProvider | undefined): Record<string, unknown>[] {
+  if (!provider || provider.loginId || (provider.api_key ?? provider.apiKey ?? provider.apikey) !== localAgentLoginApiKey) {
+    return [];
+  }
+  const names = legacyNames(provider);
+  return (providerPlugins ?? []).filter((plugin): plugin is Record<string, unknown> =>
+    isRecord(plugin) && isLocalLoginPlugin(plugin) && !loginStamp(plugin) && typeof plugin.providerName === "string" && names.has(plugin.providerName.trim().toLowerCase()));
 }
 
 function legacyNames(provider: LegacyProvider): Set<string> {

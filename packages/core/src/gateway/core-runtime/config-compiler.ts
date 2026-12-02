@@ -688,6 +688,7 @@ function normalizeCoreProviderPluginNames(
   providerPlugins: unknown[],
   providers: GatewayProviderConfig[]
 ): unknown[] {
+  const loginKeys = new Set<string>();
   return providerPlugins.flatMap((plugin) => {
     if (!isRecord(plugin)) {
       return [plugin];
@@ -696,11 +697,12 @@ function normalizeCoreProviderPluginNames(
       const provider = loginProviderForPlugin(plugin, providers);
       const key = stringValue(plugin.key);
       return provider && key
-        ? toCoreGatewayProviders(provider).map((runtimeProvider, index) => ({
-            ...plugin,
-            key: index === 0 ? key : `${key}-runtime-${runtimeProvider.name}`,
-            providerName: runtimeProvider.name
-          }))
+        ? toCoreGatewayProviders(provider).map((runtimeProvider, index) => {
+            // Two logins can hold the same stored key, and the gateway registers a plugin by its key.
+            const compiledKey = index === 0 && !loginKeys.has(key) ? key : `${key}-runtime-${runtimeProvider.name}`;
+            loginKeys.add(compiledKey);
+            return { ...plugin, key: compiledKey, providerName: runtimeProvider.name };
+          })
         : [];
     }
     const configuredName = stringValue(plugin.providerName);

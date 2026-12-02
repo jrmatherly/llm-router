@@ -11,7 +11,8 @@ import { replacePersistedAppConfig } from "@llmr/core/config/config-repository.t
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { parseProviderDeepLinkPayload } from "@llmr/core/contracts/deep-link.ts";
 import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config-compiler.ts";
-import { loginPluginsForProvider, migrateLoginBindings, withUniqueLoginIds } from "@llmr/core/providers/login-binding.ts";
+import { claudeLoginProviderNames } from "@llmr/core/gateway/features/claude-login-pass-through.ts";
+import { loginKindForSuffix, loginPluginsForProvider, migrateLoginBindings, withUniqueLoginIds } from "@llmr/core/providers/login-binding.ts";
 
 const sentinel = "llmr-local-agent-login";
 const zai = "https://zcode.z.ai/api/v1/zcode-plan/anthropic";
@@ -239,4 +240,108 @@ test("a plugin's kind is read from its stamp, never from its key", async () => {
   const [login] = compiled.providerPlugins.filter((item) => item.key.startsWith("llmr-local-agent-"));
   assert.deepEqual(login.codexOauth, { stamped: "zcode" });
   assert.equal(login.request, undefined);
+});
+
+test("a stored provider that keeps its address in baseUrl is bound at its first load", async (t) => {
+  writeZcodeConfig(zcodeHome(t));
+  await replacePersistedAppConfig(storedZcodeConfig({ api_base_url: undefined, baseUrl: zai }));
+  const loaded = await loadAppConfig();
+  assert.match(loaded.Providers[0].loginId ?? "", /^[0-9a-f-]{36}$/);
+  assert.deepEqual(loaded.providerPlugins.map((plugin) => plugin.login?.kind), ["zcode", "zcode"]);
+});
+
+test("a stamped plugin whose id no provider carries is bound again by the same rule, with its id", () => {
+  const providers = [provider({ id: "zcode-api", name: "ZCode API" })];
+  const stamped = storedPlugins({ id: "login-1", kind: "zcode" });
+  assert.deepEqual(migrateLoginBindings(providers, stamped, () => "new-1", () => false), { providerPlugins: stamped, providers });
+  const bound = migrateLoginBindings(providers, stamped, () => "new-1", () => true);
+  assert.equal(bound.providers[0].loginId, "login-1");
+  assert.deepEqual(bound.providerPlugins, stamped);
+  const typed = [provider({ api_key: "typed", id: "zcode-api", name: "ZCode API" })];
+  assert.deepEqual(migrateLoginBindings(typed, stamped, () => "new-1", () => true), { providerPlugins: stamped, providers: typed });
+});
+
+test("two logins whose stored keys match compile to plugins with different keys", async () => {
+  const compiled = await compileCoreGatewayConfig({
+    ...createDefaultAppConfig(),
+    Providers: [provider({ id: "zcode-api", loginId: "login-1", name: "My Z" }), provider({ id: "zcode-api-2", loginId: "login-2", name: "ZCode API" })],
+    providerPlugins: [...storedPlugins({ id: "login-1", kind: "zcode" }), ...storedPlugins({ id: "login-2", kind: "zcode" })]
+  }, "a", "b", "c");
+  const logins = compiled.providerPlugins.filter((plugin) => plugin.key.startsWith("llmr-local-agent-"));
+  assert.deepEqual(logins.map((plugin) => plugin.providerName), ["zcode-api", "zcode-api", "zcode-api-2", "zcode-api-2"]);
+  assert.equal(new Set(logins.map((plugin) => plugin.key)).size, 4);
+});
+
+test("a login bound at a load keeps its id at the next load without a save", async (t) => {
+  writeZcodeConfig(zcodeHome(t));
+  await loadAppConfig();
+  await replacePersistedAppConfig({ ...(await loadAppConfig()), ...storedZcodeConfig() });
+  const first = await loadAppConfig();
+  assert.match(first.Providers[0].loginId ?? "", /^[0-9a-f-]{36}$/);
+  assert.equal((await loadAppConfig()).Providers[0].loginId, first.Providers[0].loginId);
+});
+
+test("a login left over from a removed provider is not bound to a provider that already has a login", () => {
+  const providers = [provider({ id: "zcode-api-2", loginId: "login-2", name: "ZCode API" })];
+  const plugins = [...storedPlugins(), ...storedPlugins({ id: "login-2", kind: "zcode" })];
+  assert.deepEqual(migrateLoginBindings(providers, plugins, () => "new-1", () => true), { providerPlugins: plugins, providers });
+});
+
+test("each importer's template suffix has a kind, and an unknown one has none", () => {
+  const protocols = ["anthropic-messages", "gemini-generate-content", "gemini-interactions", "openai-chat-completions", "openai-responses"];
+  const kinds = {
+    "claude-apps-gateway-oauth": "claude-apps-gateway",
+    "claude-code-oauth": "claude-code",
+    "codex-oauth": "codex",
+    "grok-cli-oauth": "grok",
+    "kimi-cli-api-key": "kimi-api-key",
+    "kimi-cli-oauth": "kimi-oauth",
+    "opencode-public-freetier": "opencode-public",
+    "zcode-api-key": "zcode",
+    ...Object.fromEntries(protocols.flatMap((protocol) => [[`opencode-${protocol}-api-key`, "opencode"], [`opencode-go-${protocol}-api-key`, "opencode"]]))
+  };
+  for (const [suffix, kind] of Object.entries(kinds)) {
+    assert.equal(loginKindForSuffix(suffix), kind, suffix);
+    assert.equal(loginKindForSuffix(`${suffix}-internal`), kind, suffix);
+  }
+  for (const suffix of ["", "__proto__", "x-zcode-api-key", "opencode-zen-api-key", "codex-oauth-x"]) {
+    assert.equal(loginKindForSuffix(suffix), undefined, suffix);
+  }
+});
+
+test("a stored free-tier provider is bound at its first load", async () => {
+  await replacePersistedAppConfig({
+    ...createDefaultAppConfig(),
+    Providers: [{ api_base_url: "https://opencode.ai/zen/v1", api_key: "public", id: "opencode-public", models: ["big-pickle"], name: "OpenCode Public", type: "openai_chat_completions" }],
+    providerPlugins: [{ key: "llmr-local-agent-opencode-public-opencode-public-freetier", providerName: "OpenCode Public" }]
+  });
+  const loaded = await loadAppConfig();
+  assert.ok(loaded.Providers[0].loginId);
+  assert.deepEqual(loaded.providerPlugins.map((plugin) => plugin.login), [{ id: loaded.Providers[0].loginId, kind: "opencode-public" }]);
+});
+
+test("a login id that two stored providers carry is cleared from both at load", async () => {
+  await replacePersistedAppConfig({
+    ...createDefaultAppConfig(),
+    Providers: [provider({ id: "a", loginId: "login-1", name: "A" }), provider({ id: "b", loginId: "login-1", name: "B" })],
+    providerPlugins: storedPlugins({ id: "login-1", kind: "zcode" })
+  });
+  const loaded = await loadAppConfig();
+  assert.deepEqual(loaded.Providers.map((item) => item.loginId), [undefined, undefined]);
+  assert.deepEqual(loaded.providerPlugins.map((plugin) => plugin.login?.id), ["login-1", "login-1"]);
+});
+
+test("a provider named like the bound provider's runtime id takes none of the login's plugins", async () => {
+  const targets = await compiledLoginTargets([
+    provider({ id: "zcode-api-2", loginId: "login-1", name: "ZCode API" }),
+    provider({ api_base_url: elsewhere, api_key: "typed", id: "other", name: "zcode-api-2" })
+  ], storedPlugins({ id: "login-1", kind: "zcode" }));
+  assert.deepEqual(targets, ["zcode-api-2", "zcode-api-2"]);
+});
+
+test("a plugin stamped as another kind is not a Claude login, whatever its key ends with", () => {
+  const Providers = [provider({ id: "zcode-api", loginId: "login-1", name: "ZCode API" })];
+  const providerPlugins = [{ key: "llmr-local-agent-zcode-api-claude-code-oauth", login: { id: "login-1", kind: "zcode" }, providerName: "ZCode API" }];
+  assert.deepEqual(claudeLoginProviderNames({ Providers, providerPlugins }), []);
+  assert.deepEqual(claudeLoginProviderNames({ Providers, providerPlugins: [{ ...providerPlugins[0], login: { id: "login-1", kind: "claude-code" } }] }), ["ZCode API"]);
 });

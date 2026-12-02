@@ -44,7 +44,7 @@ import {
 import {
   primaryProviderPresetEndpoint as primaryProviderPresetEndpointFromPreset
 } from "@llmr/core/providers/presets/utils";
-import { loginPluginsForProvider, loginStamp } from "@llmr/core/providers/login-binding";
+import { loginPluginsForProvider, loginStamp, unboundLoginPluginsForProvider } from "@llmr/core/providers/login-binding";
 import { newApiSubscriptionSelfConnectorConfig, newApiUserSelfConnectorConfig } from "@llmr/core/providers/new-api";
 import { isLocalClaudeCodeOauthProviderPlugin } from "@llmr/core/providers/oauth-plugin";
 import { normalizeProviderBaseUrl, providerUrlWithDefaultScheme } from "@llmr/core/providers/url";
@@ -933,7 +933,7 @@ export function removeLocalAgentProviderPluginsForProvider(
   current: unknown[] | undefined,
   provider: GatewayProviderConfig | undefined
 ): unknown[] | undefined {
-  const removed = new Set<unknown>(loginPluginsForProvider(current, provider));
+  const removed = new Set<unknown>([...loginPluginsForProvider(current, provider), ...unboundLoginPluginsForProvider(current, provider)]);
   return removed.size > 0 ? (current ?? []).filter((plugin) => !removed.has(plugin)) : current;
 }
 

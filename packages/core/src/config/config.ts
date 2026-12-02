@@ -366,7 +366,9 @@ export async function loadAppConfig(): Promise<AppConfig> {
     const shouldPersistApiKeys = loadedApiKeys.length === 0 || hasConfigFileApiKeys(rawValue) || configFileApiKeys.length > 0;
     const shouldRepairProviderCapabilities = hasUnsupportedNvidiaCapabilities(value.Providers);
     const shouldRepairKnownPlugins = pluginMigration.changed;
-    if (loadedRawConfig.source !== "sqlite" || shouldPersistApiKeys || shouldRepairProviderCapabilities || shouldRepairKnownPlugins) {
+    const storedLoginIds = new Set((Array.isArray(value.Providers) ? value.Providers : []).map((provider) => provider?.loginId));
+    const shouldPersistLoginBindings = providers.some((provider) => provider.loginId && !storedLoginIds.has(provider.loginId));
+    if (loadedRawConfig.source !== "sqlite" || shouldPersistApiKeys || shouldRepairProviderCapabilities || shouldRepairKnownPlugins || shouldPersistLoginBindings) {
       const sanitized = sanitizeConfigForDisk(config);
       const storedApiKeys = await replacePersistedConfigSnapshot(
         sanitized,
@@ -1022,7 +1024,7 @@ function pickConfig(value: Partial<AppConfig>): LoadedAppConfig {
   }
   if (config.Providers && config.providerPlugins) {
     const bound = migrateLoginBindings(config.Providers, config.providerPlugins, randomUUID, (plugin, kind, provider) =>
-      kind === "opencode-public" || localLoginRefusal(plugin, provider.api_base_url ?? "", kind as LocalLoginKind) === undefined);
+      kind === "opencode-public" || localLoginRefusal(plugin, providerBaseUrl(provider), kind as LocalLoginKind) === undefined);
     config.Providers = bound.providers;
     config.providerPlugins = bound.providerPlugins;
   }

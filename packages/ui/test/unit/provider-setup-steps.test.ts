@@ -19,6 +19,8 @@ import {
   providerPluginsForSave,
   providerSetupStepIds,
   providerSetupStepsForDraft,
+  loginNeedsImport,
+  removeLocalAgentProviderPluginsForProvider,
   savedLoginAddressChanged,
   savedLoginAddressChangedMessage
 } from "@llmr/ui/pages/home/shared/providers";
@@ -163,4 +165,29 @@ test("two logins keep their own plugins after a merge", () => {
   assert.deepEqual(mergeProviderPlugins(first, second), [...first, ...second]);
   assert.deepEqual(mergeProviderPlugins([...first, ...second], [login("login-1")]), [first[1], ...second, login("login-1")]);
   assert.deepEqual(mergeProviderPlugins([{ key: "other", value: 1 }], [{ key: "other", value: 2 }]), [{ key: "other", value: 2 }]);
+});
+
+test("removing a provider whose login was never bound removes the unstamped plugins its name reaches", () => {
+  const unbound = { api_base_url: "https://elsewhere.test/v1", api_key: localAgentProviderApiKey, id: "zcode-api", models: ["m"], name: "ZCode API", type: "anthropic_messages" as const };
+  const kept = [
+    ...boundLogin({}, [{ key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" }], "zcode", "login-2").plugins,
+    { key: "llmr-local-agent-other-zcode-api-key", providerName: "Other" },
+    { key: "not-a-login", providerName: "ZCode API" }
+  ];
+  const plugins = [
+    { auth: { headers: { "x-api-key": "stand-in" } }, key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" },
+    { key: "llmr-local-agent-zcode-api-zcode-api-key-internal", providerName: "zcode-api::anthropic_messages" },
+    ...kept
+  ];
+  assert.deepEqual(removeLocalAgentProviderPluginsForProvider(plugins, unbound), kept);
+  assert.deepEqual(removeLocalAgentProviderPluginsForProvider(plugins, { ...unbound, api_key: "sk-typed" }), plugins);
+});
+
+test("the import again line is for a provider that holds the login key, has nothing just imported and no bound login", () => {
+  const draft = { apiKey: localAgentProviderApiKey, baseUrl: "https://elsewhere.test/v1", loginId: "login-1", providerPlugins: [] as unknown[] };
+  const bound = boundLogin({}, [{ key: "llmr-local-agent-x-zcode-api-key" }], "zcode").plugins;
+  assert.equal(loginNeedsImport(draft, []), true);
+  assert.equal(loginNeedsImport(draft, bound), false);
+  assert.equal(loginNeedsImport({ ...draft, apiKey: "sk-stand-in-0001" }, []), false);
+  assert.equal(loginNeedsImport({ ...draft, providerPlugins: bound }, []), false);
 });
