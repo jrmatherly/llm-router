@@ -48,10 +48,6 @@ const priceSourceLabels: Record<PriceSourceStatus["source"], string> = {
   openrouter: "OpenRouter"
 };
 
-function chartTooltipPortal(): HTMLElement | null {
-  return typeof document === "undefined" ? null : document.body;
-}
-
 export function OverviewView({
   onConfigureProviderAccounts,
   onWidgetsChange,
@@ -1457,7 +1453,7 @@ function UsageTrendWidget({
               <XAxis axisLine={false} dataKey="label" hide={dimensions.height <= 1} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickLine={false} />
               <YAxis axisLine={false} hide={dimensions.width <= 1} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={formatAxisNumber} tickLine={false} yAxisId="tokens" />
               <YAxis axisLine={false} hide orientation="right" yAxisId="requests" />
-              <Tooltip content={<UsageTooltip />} portal={chartTooltipPortal()} />
+              <Tooltip content={<UsageTooltip />} />
               {variant === "composed" ? (
                 <>
                   <Area dataKey="totalTokens" fill="#007aff" fillOpacity={0.12} name="Total tokens" stroke="#007aff" strokeWidth={2.25} type="monotone" yAxisId="tokens" />
@@ -1772,7 +1768,7 @@ function TokenMixOverviewWidget({
               <ChartFrame fill>
                 {({ height, width }) => (
                   <PieChart height={height} width={width}>
-                    <Tooltip content={<TokenTooltip />} portal={chartTooltipPortal()} />
+                    <Tooltip content={<TokenTooltip />} />
                     <Pie
                       cx="50%"
                       cy="50%"
@@ -1802,7 +1798,7 @@ function TokenMixOverviewWidget({
                 <CartesianGrid stroke="var(--overview-chart-grid)" strokeDasharray="2 5" horizontal={false} />
                 <XAxis axisLine={false} hide={dimensions.height <= 1} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={formatAxisNumber} tickLine={false} type="number" />
                 <YAxis axisLine={false} dataKey="name" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickLine={false} type="category" width={dimensions.width <= 1 ? 42 : 52} />
-                <Tooltip content={<TokenTooltip />} portal={chartTooltipPortal()} />
+                <Tooltip content={<TokenTooltip />} />
                 <Bar dataKey="value" radius={[0, 4, 4, 0]}>
                   {tokenMix.map((item) => (
                     <Cell fill={item.color} key={item.name} />
@@ -1854,7 +1850,7 @@ function ModelDistributionOverviewWidget({
               <ChartFrame fill>
                 {({ height, width }) => (
                   <PieChart height={height} width={width}>
-                    <Tooltip content={<TokenTooltip />} portal={chartTooltipPortal()} />
+                    <Tooltip content={<TokenTooltip />} />
                     <Pie
                       cx="50%"
                       cy="50%"
@@ -1883,7 +1879,7 @@ function ModelDistributionOverviewWidget({
               <CartesianGrid stroke="var(--overview-chart-grid)" strokeDasharray="2 5" horizontal={false} />
                 <XAxis axisLine={false} hide={dimensions.height <= 1} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={formatAxisNumber} tickLine={false} type="number" />
                 <YAxis axisLine={false} dataKey="name" tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickLine={false} type="category" width={dimensions.width <= 1 ? 58 : 88} />
-                <Tooltip content={<TokenTooltip />} portal={chartTooltipPortal()} />
+                <Tooltip content={<TokenTooltip />} />
                 <Bar dataKey="value" radius={[0, 4, 4, 0]}>
                   {modelRows.map((item) => (
                     <Cell fill={item.color} key={item.name} />
