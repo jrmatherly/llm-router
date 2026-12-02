@@ -51,29 +51,33 @@ test("a load that writes the settings back keeps a stored gateway entry it canno
   assert.deepEqual(stored.appsGateways, [good, unreadable]);
 });
 
-test("an admin key saved while a load writes the settings back stays stored", async (t) => {
+test("an admin key saved while a load writes the settings back stays stored", { timeout: 10_000 }, async (t) => {
   await plantRepair([good]);
   const { configRepository } = repository;
-  const listApiKeys = configRepository.listApiKeys;
+  const replaceConfigSnapshot = configRepository.replaceConfigSnapshot;
   let reachedHold;
   const atHold = new Promise((resolve) => { reachedHold = resolve; });
   let releaseHold;
   const released = new Promise((resolve) => { releaseHold = resolve; });
   let held = false;
-  // The load reads the API keys between its read of the settings and its write back, so holding that read places the key save in between on every run.
-  t.mock.method(configRepository, "listApiKeys", async function () {
+  // Holding the write-back itself places the key save between the load's read and its write on every run.
+  t.mock.method(configRepository, "replaceConfigSnapshot", async function (...args) {
     if (!held) {
       held = true;
       reachedHold();
       await released;
     }
-    return listApiKeys.call(this);
+    return replaceConfigSnapshot.apply(this, args);
   });
 
   const load = config.loadAppConfig();
   await atHold;
-  const gateways = await config.setAppsGatewayAdminKey("good", "admin-secret", "read");
-  releaseHold();
+  let gateways;
+  try {
+    gateways = await config.setAppsGatewayAdminKey("good", "admin-secret", "read");
+  } finally {
+    releaseHold();
+  }
   await load;
 
   assert.equal(gateways[0].adminKey?.access, "read");
