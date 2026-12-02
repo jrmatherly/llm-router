@@ -14,39 +14,32 @@ import {
 import { claudeAppsGatewaySessionFile } from "@llmr/core/agents/claude-apps-gateway/session-store.ts";
 
 const day = 24 * 60 * 60 * 1000;
-let clock = Date.now();
 
-// Each test starts a day after the last, so the sessions an earlier test kept have gone idle by then.
-function nextClock() {
-  clock += day;
-  return clock;
-}
-
-test("a kept session is found by its handle and its gateway's address", async () => {
-  const now = nextClock();
+test("a kept session is found by its handle and its gateway's address", async (t) => {
+  const now = Date.now();
   const kept = session("https://a.example.test", now);
-  const handle = keepAppsGatewayAdminSession(kept, now);
+  const handle = keep(t, kept, now);
   assert.equal(await resolveAppsGatewayAdminSession(handle, "https://a.example.test/", now), kept);
 });
 
-test("a handle from one gateway finds nothing at another address", async () => {
-  const now = nextClock();
-  const handle = keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
+test("a handle from one gateway finds nothing at another address", async (t) => {
+  const now = Date.now();
+  const handle = keep(t, session("https://a.example.test", now), now);
   assert.equal(await resolveAppsGatewayAdminSession(handle, "https://b.example.test", now), undefined);
 });
 
-test("an unknown handle and a missing handle find nothing", async () => {
-  const now = nextClock();
-  keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
+test("an unknown handle and a missing handle find nothing", async (t) => {
+  const now = Date.now();
+  keep(t, session("https://a.example.test", now), now);
   assert.equal(await resolveAppsGatewayAdminSession("made-up", "https://a.example.test", now), undefined);
   assert.equal(await resolveAppsGatewayAdminSession(undefined, "https://a.example.test", now), undefined);
 });
 
 test("an expired session is refreshed in memory, and nothing is written to the config directory", async (t) => {
-  const now = nextClock();
+  const now = Date.now();
   const configDir = tempConfigDir(t);
   const gateway = await fakeGateway(t, (_request, response) => json(response, 200, { access_token: "fresh", expires_in: 3600, refresh_token: "r2" }));
-  const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { configDir, expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
+  const handle = keep(t, session(gateway.url, now, { configDir, expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
 
   const refreshed = await resolveAppsGatewayAdminSession(handle, gateway.url, now);
 
@@ -57,18 +50,18 @@ test("an expired session is refreshed in memory, and nothing is written to the c
 });
 
 test("a refresh the gateway refuses drops the handle", async (t) => {
-  const now = nextClock();
+  const now = Date.now();
   const gateway = await fakeGateway(t, (_request, response) => json(response, 401, { error: "invalid_grant" }));
-  const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
+  const handle = keep(t, session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
 
   assert.equal(await resolveAppsGatewayAdminSession(handle, gateway.url, now), undefined);
   assert.equal(dropAppsGatewayAdminSession(handle, gateway.url), false);
 });
 
 test("a refresh that keeps failing does not keep the session alive", async (t) => {
-  const now = nextClock();
+  const now = Date.now();
   const gateway = await fakeGateway(t, (_request, response) => json(response, 500, { error: "server_error" }));
-  const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
+  const handle = keep(t, session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
 
   await assert.rejects(resolveAppsGatewayAdminSession(handle, gateway.url, now + 50 * 60 * 1000));
   const requestsBefore = gateway.requests.length;
@@ -77,20 +70,20 @@ test("a refresh that keeps failing does not keep the session alive", async (t) =
 });
 
 test("a refresh the gateway cannot answer for now is thrown and keeps the handle", async (t) => {
-  const now = nextClock();
+  const now = Date.now();
   const gateway = await fakeGateway(t, (_request, response) => json(response, 503, { error: "temporarily_unavailable" }));
-  const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
+  const handle = keep(t, session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
 
   await assert.rejects(resolveAppsGatewayAdminSession(handle, gateway.url, now), /HTTP 503/);
   assert.equal(dropAppsGatewayAdminSession(handle, gateway.url), true);
 });
 
 test("two resolves at once of a session that needs a refresh make one call to the gateway", async (t) => {
-  const now = nextClock();
+  const now = Date.now();
   const gateway = await fakeGateway(t, (_request, response) => {
     setTimeout(() => json(response, 200, { access_token: "fresh", expires_in: 3600, refresh_token: "r2" }), 50);
   });
-  const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
+  const handle = keep(t, session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
 
   const [first, second] = await Promise.all([
     resolveAppsGatewayAdminSession(handle, gateway.url, now),
@@ -103,14 +96,13 @@ test("two resolves at once of a session that needs a refresh make one call to th
 });
 
 test("a refreshed session is kept on its handle, so the next load does not refresh again", async (t) => {
-  const now = nextClock();
+  const now = Date.now();
   const gateway = await fakeGateway(t, (_request, response) => json(response, 200, {
     access_token: "fresh",
-    // The fresh token's expiry counts from the real clock, which this file's clock runs days ahead of.
-    expires_in: 365 * day / 1000,
+    expires_in: 3600,
     refresh_token: "r2"
   }));
-  const handle = keepAppsGatewayAdminSession(session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
+  const handle = keep(t, session(gateway.url, now, { expiresAt: Math.floor(now / 1000) - 10, refreshToken: "r1" }), now);
 
   await resolveAppsGatewayAdminSession(handle, gateway.url, now);
   const again = await resolveAppsGatewayAdminSession(handle, gateway.url, now);
@@ -124,16 +116,16 @@ test("the limits are one hour idle and eight hours in all", () => {
   assert.equal(appsGatewayAdminSessionMaxMs, 28_800_000);
 });
 
-test("a session nobody has used for an hour is gone", async () => {
-  const now = nextClock();
-  const handle = keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
+test("a session nobody has used for an hour is gone", async (t) => {
+  const now = Date.now();
+  const handle = keep(t, session("https://a.example.test", now), now);
   assert.equal(await resolveAppsGatewayAdminSession(handle, "https://a.example.test", now + appsGatewayAdminSessionIdleMs + 1), undefined);
   assert.equal(dropAppsGatewayAdminSession(handle, "https://a.example.test"), false);
 });
 
-test("a session in use is gone eight hours after it began", async () => {
-  const now = nextClock();
-  const handle = keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
+test("a session in use is gone eight hours after it began", async (t) => {
+  const now = Date.now();
+  const handle = keep(t, session("https://a.example.test", now), now);
   const halfHour = 30 * 60 * 1000;
   for (let elapsed = halfHour; elapsed <= appsGatewayAdminSessionMaxMs; elapsed += halfHour) {
     assert.ok(await resolveAppsGatewayAdminSession(handle, "https://a.example.test", now + elapsed), `found ${elapsed / halfHour} half hours in`);
@@ -141,45 +133,51 @@ test("a session in use is gone eight hours after it began", async () => {
   assert.equal(await resolveAppsGatewayAdminSession(handle, "https://a.example.test", now + appsGatewayAdminSessionMaxMs + 1), undefined);
 });
 
-test("the sixty-fifth session pushes out the one used longest ago, not the one kept first", async () => {
-  const now = nextClock();
+test("the sixty-fifth session pushes out the one used longest ago, not the one kept first", async (t) => {
+  const now = Date.now();
   const handles = [];
   for (let index = 0; index < 64; index += 1) {
-    handles.push(keepAppsGatewayAdminSession(session("https://a.example.test", now), now + index));
+    handles.push(keep(t, session("https://a.example.test", now), now + index));
   }
   assert.ok(await resolveAppsGatewayAdminSession(handles[0], "https://a.example.test", now + 64));
-  keepAppsGatewayAdminSession(session("https://a.example.test", now), now + 65);
+  keep(t, session("https://a.example.test", now), now + 65);
 
   assert.ok(await resolveAppsGatewayAdminSession(handles[0], "https://a.example.test", now + 66));
   assert.equal(await resolveAppsGatewayAdminSession(handles[1], "https://a.example.test", now + 66), undefined);
   assert.ok(await resolveAppsGatewayAdminSession(handles[2], "https://a.example.test", now + 66));
 });
 
-test("a dropped handle finds nothing, and dropping it twice says so", async () => {
-  const now = nextClock();
-  const handle = keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
+test("a dropped handle finds nothing, and dropping it twice says so", async (t) => {
+  const now = Date.now();
+  const handle = keep(t, session("https://a.example.test", now), now);
   assert.equal(dropAppsGatewayAdminSession(handle, "https://a.example.test"), true);
   assert.equal(dropAppsGatewayAdminSession(handle, "https://a.example.test"), false);
   assert.equal(dropAppsGatewayAdminSession(undefined, "https://a.example.test"), false);
   assert.equal(await resolveAppsGatewayAdminSession(handle, "https://a.example.test", now), undefined);
 });
 
-test("an address that is not allowed is refused with or without a handle", async () => {
-  const now = nextClock();
-  const handle = keepAppsGatewayAdminSession(session("https://a.example.test", now), now);
+test("an address that is not allowed is refused with or without a handle", async (t) => {
+  const now = Date.now();
+  const handle = keep(t, session("https://a.example.test", now), now);
   await assert.rejects(resolveAppsGatewayAdminSession(handle, "http://a.example.test", now), /must use https/);
   await assert.rejects(resolveAppsGatewayAdminSession(undefined, "http://a.example.test", now), /must use https/);
   await assert.rejects(resolveAppsGatewayAdminSession("made-up", "http://a.example.test", now), /must use https/);
 });
 
-test("a sign-out that names another gateway's address keeps the session", async () => {
-  const now = nextClock();
+test("a sign-out that names another gateway's address keeps the session", async (t) => {
+  const now = Date.now();
   const kept = session("https://a.example.test", now);
-  const handle = keepAppsGatewayAdminSession(kept, now);
+  const handle = keep(t, kept, now);
   assert.equal(dropAppsGatewayAdminSession(handle, "https://b.example.test"), false);
   assert.equal(await resolveAppsGatewayAdminSession(handle, "https://a.example.test", now), kept);
   assert.equal(dropAppsGatewayAdminSession(handle, "https://a.example.test/"), true);
 });
+
+function keep(t, kept, nowMs) {
+  const handle = keepAppsGatewayAdminSession(kept, nowMs);
+  t.after(() => dropAppsGatewayAdminSession(handle, kept.gatewayUrl));
+  return handle;
+}
 
 function session(gatewayUrl, nowMs, { configDir = os.tmpdir(), ...fields } = {}) {
   return {
