@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 3 and Batch B7 Implementation Plan
 
-> **Status, 2026-12-02: written, not built.** Building needs the owner's word, and so do the four picks under "Picks waiting on the owner".
+> **Status, 2026-12-02: building.** The owner accepted the four picks under "Picks, accepted by the owner" and the grouping by file, and gave the word to build, PR 1 first. GitHub had an outage that day, so each PR is built on its own local branch and pushed when the outage clears.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -18,7 +18,7 @@
 
 **Audit, 2026-12-02.** A reviewer on another model checked the draft against the code and ran throwaway tests for Tasks 1.1, 1.2, 1.3, 2.1, 2.2, 3.1 and 3.3. It found 7 wrong, 12 unclear and 12 minor points, and all are applied here. The failing tests of those seven tasks fail today for the reason each task states, except where a step says "guard". It tried to overturn the four picks and none fell. Not run by the audit: a browser, the UI tests, typecheck, a full suite.
 
-**Grouping.** The index groups B7 by subject and asks for one PR per group. This plan groups by file instead, so that no two PRs edit the same function: F-GATEWAY-69 sits with the admin API reads, and F-GATEWAY-67 is spread over PRs 2 and 4. That is a deviation for the owner to accept or refuse with the picks.
+**Grouping.** The index groups B7 by subject and asks for one PR per group. This plan groups by file instead, so that no two PRs edit the same function: F-GATEWAY-69 sits with the admin API reads, and F-GATEWAY-67 is spread over PRs 2 and 4. The owner accepted that deviation on 2026-12-02.
 
 ## Facts this plan rests on
 
@@ -33,11 +33,11 @@
 | `usage_events` has `forwarded_user_id` and `forwarded_user_email`, written only for a request made with a key marked as a trusted forwarder. | `usage/store.ts`, `gateway/http/io.ts` (`forwardedIdentity`), read 2026-12-02. |
 | A usage row does not record which gateway forwarded it. | `usage/store.ts`, the insert, read 2026-12-02. |
 
-## Picks waiting on the owner
+## Picks, accepted by the owner
 
-The index asks for research first and then one question. Each row was reproduced by a run and both options were tried. The tasks below are written for the recommended option. A different answer changes only the task named.
+The index asks for research first and then one question. Each row was reproduced by a run and both options were tried. The owner accepted all four recommended options on 2026-12-02, and the tasks below are written for them.
 
-| Row | Recommended | Evidence | Task |
+| Row | Accepted | Evidence | Task |
 |---|---|---|---|
 | F-GATEWAY-66 | The repair write keeps the stored gateway list. | A key record written within a few microtasks of a load that repairs was dropped, and its secret orphaned (run twice: delays 0 to 4 in one run, 0 to 7 in the other). The parsed list also drops a stored entry this version cannot read (run). Putting the list in the revision broke three tests, one of them "a whole-config save from before a gateway was added keeps the gateway". Keeping the stored list passed the probe at every delay, 90 of 90 config tests and 54 of 54 web server tests. | 2.1 |
 | F-GATEWAY-48 | Normalise the address first. | A known handle with a bad address throws; an unknown handle answers undefined (run). The page never sends one. Catching it would show a bad request as a sign-in that ended. | 3.1 |
