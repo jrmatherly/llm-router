@@ -9,7 +9,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | Batch | Rows | S | M | L |
 |---|---|---|---|---|
 | S0: Before the VM pass | 1 | 1 | 0 | 0 |
-| RUN: Settle by a run | 3 | 2 | 0 | 0 |
+| RUN: Settle by a run | 2 | 1 | 0 | 0 |
 | VM: The VM pass | 14 | 5 | 1 | 0 |
 | B1: Login and redirect leftovers | 3 | 0 | 3 | 0 |
 | B2: The price rule | 8 | 6 | 2 | 0 |
@@ -22,7 +22,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
 | B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
-| B12: Tests: hangs, clocks, Windows | 15 | 12 | 3 | 0 |
+| B12: Tests: hangs, clocks, Windows | 16 | 13 | 3 | 0 |
 | B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
 | B14: Harness and CI | 13 | 11 | 2 | 0 |
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
@@ -33,7 +33,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | CLOSE: Close | 13 | 3 | 0 | 0 |
 | Total | 264 | | | |
 
-Rows that are work to build: 179. Rows that are not: 85.
+Rows that are work to build: 180. Rows that are not: 84.
 
 ## S0: Before the VM pass
 
@@ -51,7 +51,6 @@ Rows a read could not settle. Each names its run. Once settled a row closes or j
 |---|---|---|---|---|---|
 | F-CODEX-16 | Nothing shows what Workbuddy reads: `llm-router.config.toml`, a `[profiles.llm-router]` table in `config.toml`, or neither. | unknown | A run with Workbuddy. Not on this machine: `command -v workbuddy` found nothing, 2026-12-02 UTC | none | - |
 | F-TEST-18 | The first Docker harness run of PR 174 exited 1 after a Ctrl-C although it cleaned up in full. | unknown | Narrowed by a run with a stub child, 2026-12-02 UTC: the script exits 0 when the child dies by the signal and with the child's code when it exits by a code (`claude-apps-gateway-dev.mjs:220`), and cleanup was full both times. Left: how the real `claude gateway` exits on an interrupt, which needs a run of that binary | docker-harness | S |
-| F-TEST-118 | Two tests of `stdio-discovery.test.mjs`, `a timeout reports what the server wrote to stderr` and `a server that exits before its handshake reports the exit code`, failed once on the Intel Mac job of the Tests... | unknown | Give the two cases a start-up bound a slow runner meets, or have the child signal that it is up before the clock starts | wall-clock-bounds | S |
 
 ## VM: The VM pass
 
@@ -296,6 +295,7 @@ Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup.
 | F-TEST-104 | `virtual model with an internal tool rejects safeguards before any upstream call` (`credential-and-model-routing.test.mjs`) failed once on the Windows job of the Tests workflow, at `main` `eee049a3`, a commit that... | open | `maxRetries`, or leave to the test home | windows-cleanup | S |
 | F-TEST-114 | `recent issues: production HTTP, tool replay, logs and usage SQLite` (`recent-issues-wire.test.mjs`) failed once on the Windows job of the Tests workflow, on PR 249's head `7f708576` (run 46783718478, first attempt):... | open | Late, not lost (read, 2026-12-02 UTC): the cleanup that printed `EPERM` runs only after a commit is acknowledged (`request-log-runtime.ts:806`), so the first row was committed, most likely during teardown after the 10 s wait gave up. Make the wait follow the commit | windows-cleanup | S |
 | F-TEST-116 | `route scripts expose HTTP request options and response metadata` (`route-script-runtime.test.mjs`) failed once on the Intel Mac job of the Tests workflow, on the release commit `da90f47d` (run 46792391992, first... | open | Read, 2026-12-02 UTC: the test gives the script 500 ms (`route-script-runtime.test.mjs:31`) and the worker's deadline starts when the request arrives (`route-script-worker.ts:44`), so the first run of a fresh worker pays its first context and first `fetch` inside it. Give this test `timeoutMs: 5000`, as two tests of the same file do. Not reproduced | wall-clock-bounds | S |
+| F-TEST-118 | Two tests of `stdio-discovery.test.mjs`, `a timeout reports what the server wrote to stderr` and `a server that exits before its handshake reports the exit code`, failed once on the Intel Mac job of the Tests... | open | Give the two cases a start-up bound a slow runner meets, or have the child signal that it is up before the clock starts | wall-clock-bounds | S |
 
 ## B13: Tests: coverage gaps
 

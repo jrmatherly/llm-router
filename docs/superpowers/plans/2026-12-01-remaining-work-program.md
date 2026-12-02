@@ -281,11 +281,11 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B12: Tests: hangs, clocks, Windows
 
-Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 15 rows: 12 small, 3 medium, 0 large.
+Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 16 rows: 13 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| wall-clock-bounds | TEST-8, TEST-69, TEST-116 |
+| wall-clock-bounds | TEST-8, TEST-69, TEST-116, TEST-118 |
 | windows-test-env | TEST-55, TEST-59 |
 | test-order | TEST-58 |
 | hang-candidates | TEST-74, TEST-75, TEST-76, TEST-80, TEST-81 |
@@ -295,6 +295,7 @@ Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 15
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
 - F-TEST-104: `maxRetries`, or leave to the test home
+- F-TEST-118: Give the two cases a start-up bound a slow runner meets, or have the child signal that it is up before the clock starts
 
 ### B13: Tests: coverage gaps
 
