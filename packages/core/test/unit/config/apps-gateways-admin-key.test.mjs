@@ -10,7 +10,7 @@ import {
   removeAppsGateway,
   setAppsGatewayAdminKey
 } from "@llmr/core/config/config.ts";
-import { loadPersistedAppConfig, loadPersistedSecret, updatePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
+import { loadPersistedAppConfig, loadPersistedSecret, replacePersistedSecret, updatePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
 import { APP_CONFIG_DB_FILE } from "@llmr/core/config/constants.ts";
 import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
 
@@ -127,6 +127,19 @@ test("saving a key does not change the config's revision", async () => {
   const before = (await loadAppConfig()).configRevision;
   await setAppsGatewayAdminKey(gateway.id, "key-value-5", "read");
   assert.equal((await loadAppConfig()).configRevision, before);
+});
+
+test("a saved key's reference names it as a gateway admin key", async () => {
+  const gateway = await newGateway("https://gw-9.example.test");
+  const saved = added(await setAppsGatewayAdminKey(gateway.id, "key-value-11", "read"), gateway.id);
+  assert.match(saved.adminKey.keyRef, /^apps-gateway-admin-key:[0-9a-f-]{36}$/);
+});
+
+test("a record whose reference does not name a gateway admin key reads no key, though a secret is stored under it", async () => {
+  await replacePersistedSecret("another-secret", "other-value");
+  const gateway = { adminKey: { access: "write", keyRef: "another-secret" }, id: "g", name: "G", url: "https://gw-10.example.test" };
+  assert.equal(await loadPersistedSecret("another-secret"), "other-value");
+  assert.equal(await readAppsGatewayAdminKey(gateway), undefined);
 });
 
 test("a record whose key has an unknown access is read without the key", () => {

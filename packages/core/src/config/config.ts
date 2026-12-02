@@ -504,10 +504,13 @@ export async function listedAppsGateway(id: unknown): Promise<ManagedAppsGateway
   return gateway;
 }
 
+// The secrets table holds more than admin keys, so a record may only read a reference written as one.
+const appsGatewayAdminKeyRefPrefix = "apps-gateway-admin-key:";
+
 export async function setAppsGatewayAdminKey(gatewayId: string, key: string, access: AppsGatewayAdminKeyAccess): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
     const gateway = await listedAppsGateway(gatewayId);
-    const keyRef = randomUUID();
+    const keyRef = `${appsGatewayAdminKeyRefPrefix}${randomUUID()}`;
     await replacePersistedSecret(keyRef, key);
     let written: { next: ManagedAppsGateway[]; previousRefs: string[] };
     try {
@@ -531,7 +534,8 @@ export async function clearAppsGatewayAdminKey(gatewayId: unknown): Promise<Mana
 }
 
 export async function readAppsGatewayAdminKey(gateway: ManagedAppsGateway): Promise<string | undefined> {
-  return gateway.adminKey ? loadPersistedSecret(gateway.adminKey.keyRef) : undefined;
+  const keyRef = gateway.adminKey?.keyRef;
+  return typeof keyRef === "string" && keyRef.startsWith(appsGatewayAdminKeyRefPrefix) ? loadPersistedSecret(keyRef) : undefined;
 }
 
 async function writeAppsGatewayAdminKey(

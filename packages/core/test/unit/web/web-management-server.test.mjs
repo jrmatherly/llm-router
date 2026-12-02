@@ -606,7 +606,7 @@ test("the record's key reference comes back from the web RPC as it is stored", a
   const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
   const saved = await rpc(runtime.url, authToken, "setAppsGatewayAdminKey", [{ access: "write", gatewayId, key: "key-value-2" }]);
   const stored = (await loadAppConfig()).appsGateways.find((item) => item.id === gatewayId).adminKey;
-  assert.match(stored.keyRef, /^[0-9a-f-]{36}$/);
+  assert.match(stored.keyRef, /^apps-gateway-admin-key:[0-9a-f-]{36}$/);
   assert.deepEqual(saved.value.find((item) => item.id === gatewayId).adminKey, stored);
   const cleared = await rpc(runtime.url, authToken, "clearAppsGatewayAdminKey", [gatewayId]);
   assert.equal(cleared.value.find((item) => item.id === gatewayId).adminKey, undefined);
