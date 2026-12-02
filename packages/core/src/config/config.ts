@@ -31,7 +31,7 @@ import { providerRuntimeId } from "@llmr/core/routing/model-registry";
 import { reconcileProfileModelSelections } from "@llmr/core/profiles/model-selection";
 import { findProviderPresetByBaseUrl, primaryProviderPresetEndpoint, providerApiKeySafetyIssue, providerEndpointCanReceiveProviderApiKey } from "@llmr/core/providers/presets/index";
 import { migrateLoginBindings, withUniqueLoginIds } from "@llmr/core/providers/login-binding";
-import { withoutClaudeCodeStoredLogin } from "@llmr/core/providers/oauth-plugin";
+import { withoutStoredLoginTokens } from "@llmr/core/providers/oauth-plugin";
 import type {
   AppConfig,
   AppsGatewayAdminKeyAccess,
@@ -1052,7 +1052,7 @@ function pickConfig(value: Partial<AppConfig>): LoadedAppConfig {
     config.Providers = providers;
   }
   if (Array.isArray((value as Record<string, unknown>).providerPlugins)) {
-    config.providerPlugins = withoutClaudeCodeStoredLogin((value as Record<string, unknown>).providerPlugins as unknown[]);
+    config.providerPlugins = withoutStoredLoginTokens((value as Record<string, unknown>).providerPlugins as unknown[]);
   }
   if (config.Providers && config.providerPlugins) {
     const bound = migrateLoginBindings(config.Providers, config.providerPlugins, randomUUID, (plugin, kind, provider) =>

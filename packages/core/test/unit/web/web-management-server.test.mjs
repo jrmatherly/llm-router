@@ -706,6 +706,52 @@ test("a cap change over the web is made only with the credential the page named"
   assert.equal(gateway.requests.filter((item) => item.path.startsWith("/v1/organizations/spend_limits")).length, 0);
 });
 
+// An access token inside the 60-second expiry skew makes every call refresh first.
+const failingRefresh = { refresh: { body: { error: "temporarily_unavailable" }, status: 503 }, tokenExpiresIn: 30 };
+const refusedRefresh = { refresh: { body: { error: "invalid_grant" }, status: 400 }, tokenExpiresIn: 30 };
+
+test("an admin read over the web whose refresh fails, not refused, reports the failure and not a sign-out", async (t) => {
+  const gateway = await startFakeAppsGateway(t, failingRefresh);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const adminHandle = await webSignInKept(t, runtime.url, authToken, gateway.url);
+  for (const [method, request] of [["getAppsGatewayCaps", { adminHandle, gatewayId }], ["getAppsGatewaySpend", { adminHandle, gatewayId, period: "monthly" }]]) {
+    const response = await rpcResponse(runtime.url, authToken, method, [request]);
+    assert.equal(response.status, 500, method);
+    assert.match(response.body.error.message, /token refresh returned HTTP 503/, method);
+  }
+});
+
+test("the served read over the web whose refresh fails, not refused, reports the failure and not a sign-out", async (t) => {
+  const gateway = await startFakeAppsGateway(t, failingRefresh);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const adminHandle = await webSignInKept(t, runtime.url, authToken, gateway.url);
+  const response = await rpcResponse(runtime.url, authToken, "getAppsGatewayServed", [{ adminHandle, gatewayId }]);
+  assert.equal(response.status, 500);
+  assert.match(response.body.error.message, /token refresh returned HTTP 503/);
+});
+
+test("an admin read and the served read over the web whose refresh the gateway refuses answer signed out", async (t) => {
+  const gateway = await startFakeAppsGateway(t, refusedRefresh);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  const adminHandle = await webSignInKept(t, runtime.url, authToken, gateway.url);
+  assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayCaps", [{ adminHandle, gatewayId }])).value, { reason: "signed-out", state: "unavailable" });
+  assert.equal(gateway.requests.filter((request) => request.path === "/oauth/token").length, 2);
+  // The refusal dropped that handle, so the served read signs in again to meet a refusal of its own.
+  const servedHandle = await webSignInKept(t, runtime.url, authToken, gateway.url);
+  assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayServed", [{ adminHandle: servedHandle, gatewayId }])).value, { state: "signed-out" });
+  assert.equal(gateway.requests.filter((request) => request.path === "/oauth/token").length, 4);
+});
+
+async function webSignInKept(t, baseUrl, authToken, gatewayUrl) {
+  const { dropAppsGatewayAdminSession } = await import("@llmr/core/agents/claude-apps-gateway/admin-sessions.ts");
+  const adminHandle = await webSignIn(baseUrl, authToken, gatewayUrl);
+  t.after(() => dropAppsGatewayAdminSession(adminHandle, gatewayUrl));
+  return adminHandle;
+}
+
 async function startAppsGatewayWebServer(t) {
   const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
   const authToken = "test-web-auth-token";
@@ -742,11 +788,14 @@ function storedAppsGatewaySession(gatewayUrl, sourceFile) {
   };
 }
 
-async function startFakeAppsGateway(t, { adminStatus = 200, settingsStatus = 404 } = {}) {
+async function startFakeAppsGateway(t, { adminStatus = 200, refresh, settingsStatus = 404, tokenExpiresIn = 3600 } = {}) {
   const requests = [];
   const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
   const server = createServer((request, response) => {
-    request.resume();
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
     request.on("end", () => {
       const url = `http://127.0.0.1:${server.address().port}`;
       const pathname = new URL(request.url || "/", url).pathname;
@@ -759,8 +808,10 @@ async function startFakeAppsGateway(t, { adminStatus = 200, settingsStatus = 404
         sendJson(response, 200, { gateway_protocol_version: 1, grant_types_supported: [deviceGrant, "refresh_token"] });
       } else if (pathname === "/oauth/device_authorization") {
         sendJson(response, 200, { device_code: "dc-1", expires_in: 600, interval: 1, user_code: "ABCD-EFGH", verification_uri: `${url}/device` });
+      } else if (pathname === "/oauth/token" && refresh && new URLSearchParams(body).get("grant_type") === "refresh_token") {
+        sendJson(response, refresh.status, refresh.body);
       } else if (pathname === "/oauth/token") {
-        sendJson(response, 200, { access_token: "web-token", expires_in: 3600, refresh_token: "web-refresh", token_type: "Bearer" });
+        sendJson(response, 200, { access_token: "web-token", expires_in: tokenExpiresIn, refresh_token: "web-refresh", token_type: "Bearer" });
       } else if (pathname === "/v1/organizations/spend_limits") {
         sendJson(response, adminStatus, adminStatus === 200 ? { data: [], has_more: false } : { error: "missing or invalid admin credentials" });
       } else if (pathname === "/managed/settings") {

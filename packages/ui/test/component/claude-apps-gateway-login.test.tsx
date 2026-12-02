@@ -16,6 +16,10 @@ function fakeApi({ calls, waitResults }: { calls: string[]; waitResults: WaitSte
     openExternal: async (url) => {
       calls.push(`open:${url}`);
     },
+    signOutAppsGateway: async ({ adminHandle, url }) => {
+      calls.push(`signOut:${adminHandle}:${url}`);
+      return { signedOut: true };
+    },
     startClaudeAppsGatewayLogin: async ({ gatewayUrl }) => {
       calls.push(`start:${gatewayUrl}`);
       return {
@@ -73,6 +77,72 @@ test("cancel during a pending wait stops polling and cancels the session", async
   assert.equal(calls.at(-1), "cancel:s1");
   assert.equal(calls.filter((call) => call === "wait:s1").length, 1);
   assert.equal(calls.filter((call) => call === "cancel:s1").length, 1);
+  assert.equal(calls.some((call) => call.startsWith("error:") || call === "confirmed"), false);
+});
+
+test("a cancel during a wait that then confirms with a handle signs that handle out", async () => {
+  const calls: string[] = [];
+  let run: ReturnType<typeof runClaudeAppsGatewayLogin> | undefined;
+  const api = fakeApi({
+    calls,
+    waitResults: [() => {
+      run?.cancel();
+      return { adminHandle: "h-1", confirmed: true, status: "confirmed" };
+    }]
+  });
+  run = runClaudeAppsGatewayLogin(api, "http://127.0.0.1:18080", {
+    onConfirmed: () => calls.push("confirmed"),
+    onError: (message) => calls.push(`error:${message}`),
+    onPrompt: () => undefined
+  }, { inMemory: true });
+  await run.done;
+  assert.equal(calls.includes("signOut:h-1:http://127.0.0.1:18080"), true);
+  assert.equal(calls.includes("confirmed"), false);
+});
+
+// On the desktop the sign-out call takes no handle and removes the stored sign-in for the address.
+test("a cancel during a wait that then confirms with no handle signs nothing out", async () => {
+  const calls: string[] = [];
+  let run: ReturnType<typeof runClaudeAppsGatewayLogin> | undefined;
+  const api = fakeApi({
+    calls,
+    waitResults: [() => {
+      run?.cancel();
+      return { confirmed: true, status: "confirmed" };
+    }]
+  });
+  run = runClaudeAppsGatewayLogin(api, "http://127.0.0.1:18080", {
+    onConfirmed: () => calls.push("confirmed"),
+    onError: (message) => calls.push(`error:${message}`),
+    onPrompt: () => undefined
+  });
+  await run.done;
+  assert.equal(calls.some((call) => call.startsWith("signOut:")), false);
+  assert.equal(calls.includes("confirmed"), false);
+});
+
+test("a sign-out that fails after a cancel reports no error", async () => {
+  const calls: string[] = [];
+  let run: ReturnType<typeof runClaudeAppsGatewayLogin> | undefined;
+  const api = fakeApi({
+    calls,
+    waitResults: [() => {
+      run?.cancel();
+      return { adminHandle: "h-1", confirmed: true, status: "confirmed" };
+    }]
+  });
+  api.signOutAppsGateway = async () => {
+    calls.push("signOut");
+    throw new Error("Could not reach the server.");
+  };
+  run = runClaudeAppsGatewayLogin(api, "http://127.0.0.1:18080", {
+    onConfirmed: () => calls.push("confirmed"),
+    onError: (message) => calls.push(`error:${message}`),
+    onPrompt: () => undefined
+  }, { inMemory: true });
+  await run.done;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.includes("signOut"), true);
   assert.equal(calls.some((call) => call.startsWith("error:") || call === "confirmed"), false);
 });
 

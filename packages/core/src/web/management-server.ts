@@ -18,6 +18,7 @@ import { readAppsGatewayIdentity, readAppsGatewayStatus } from "@llmr/core/agent
 import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readAppsGatewayCaps, readAppsGatewaySpend, type AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
+import { ClaudeAppsGatewayAuthError } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
 import { addAppsGateway, clearAppsGatewayAdminKey, listedAppsGateway, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
@@ -416,7 +417,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
   getAppsGatewayIdentity: async (request) => {
     const { adminHandle, url } = request as AppsGatewayIdentityRequest;
     const identity = await readAppsGatewayIdentity(await resolveAppsGatewayAdminSession(adminHandle, url));
-    if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle);
+    if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle, url);
     return identity;
   },
   getAppsGatewayServed: async (request) => {
@@ -584,7 +585,10 @@ const rpcHandlers: Record<string, RpcHandler> = {
     return true;
   },
   setProxyNetworkCaptureEnabled: (enabled) => proxyService.setNetworkCaptureEnabled(Boolean(enabled)),
-  signOutAppsGateway: (request) => ({ signedOut: dropAppsGatewayAdminSession((request as AppsGatewaySignOutRequest).adminHandle) }),
+  signOutAppsGateway: (request) => {
+    const { adminHandle, url } = request as AppsGatewaySignOutRequest;
+    return { signedOut: dropAppsGatewayAdminSession(adminHandle, url) };
+  },
   signOutClaudeAppsGateway: (request) => signOutClaudeAppsGateway(request as ClaudeAppsGatewaySignOutRequest),
   startBotGatewayQrLogin: (request) => startBotGatewayQrLogin(request as BotGatewayQrLoginStartRequest),
   startClaudeAppsGatewayLogin: (request) => startClaudeAppsGatewayLogin(request as ClaudeAppsGatewayLoginStartRequest),
@@ -624,6 +628,7 @@ async function webAppsGatewayAdminTarget(request: unknown): Promise<AppsGatewayA
   try {
     return { gateway, session: await resolveAppsGatewayAdminSession(adminHandle, gateway.url) };
   } catch (error) {
+    if (error instanceof ClaudeAppsGatewayAuthError) return { gateway, session: undefined };
     return { gateway, session: undefined, sessionError: error instanceof Error ? error : new Error(String(error)) };
   }
 }
