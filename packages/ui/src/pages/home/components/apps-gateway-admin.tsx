@@ -353,12 +353,13 @@ export function AdminKeySection({ access, busy, draft, error, gateway, onAccessC
   );
 }
 
-export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onChangeKey, onSignInEnded, web }: {
+export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onChangeKey, onSignInEnded, reads, web }: {
   adminHandle: string | undefined;
   gateway: ManagedAppsGateway;
   identity: AppsGatewayIdentity | undefined;
   onChangeKey: (write: () => Promise<ManagedAppsGateway[]>) => Promise<string | undefined>;
   onSignInEnded: () => void;
+  reads: number;
   web: boolean;
 }) {
   const [period, setPeriod] = useState<AppsGatewayCapPeriod>("monthly");
@@ -398,7 +399,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     set(value);
   }
 
-  // Each re-read of the view gives a new identity, so it reloads the sections without remounting them.
+  // `reads` counts the view's loaded answers, so a re-read reloads the sections without remounting them.
   useEffect(() => {
     const api = window.llmr;
     if (!api) return;
@@ -406,13 +407,15 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     setCaps({ state: "loading" });
     setAudit({ state: "loading" });
     setServed({ state: "loading" });
+    setCapError("");
+    setAuditError("");
     void loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)).then(keep(() => live, gates.caps, setCaps));
     void loadAppsGatewaySection(() => api.getAppsGatewayAudit(request)).then(keep(() => live, gates.audit, setAudit));
     void loadAppsGatewaySection(() => api.getAppsGatewayServed(request)).then(keep(() => live, gates.served, setServed));
     return () => {
       live = false;
     };
-  }, [loadKey, identity]);
+  }, [loadKey, reads]);
 
   useEffect(() => {
     const api = window.llmr;
@@ -423,7 +426,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     return () => {
       live = false;
     };
-  }, [loadKey, identity, period]);
+  }, [loadKey, reads, period]);
 
   const shown = { period, ...(caps.state === "loaded" && caps.result.state === "ok" ? { via: caps.result.via } : {}) };
 

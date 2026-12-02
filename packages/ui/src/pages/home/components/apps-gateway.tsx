@@ -48,6 +48,7 @@ export function AppsGatewayView({
   const [view, setView] = useState<AppsGatewayViewState>({ state: "loading" });
   const [identityError, setIdentityError] = useState("");
   const [reading, setReading] = useState(false);
+  const [viewReads, setViewReads] = useState(0);
   const [keyBusy, setKeyBusy] = useState(false);
   const [keyError, setKeyError] = useState("");
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
@@ -93,6 +94,7 @@ export function AppsGatewayView({
       const next = await loadAppsGatewayView(api, adminStorage(), gateway.url);
       if (request !== viewRequest.current || gateway.id !== selectedGatewayId.current) return false;
       setView(next);
+      setViewReads((count) => count + 1);
       if (next.state === "loaded" && next.identityError) setIdentityError(next.identityError);
       if (next.state === "loaded") setStatuses((current) => ({ ...current, [gateway.id]: next.status }));
       return next.state === "loaded" && next.identity !== undefined;
@@ -312,6 +314,7 @@ export function AppsGatewayView({
                   gateway={selected}
                   identity={view.identity}
                   onChangeKey={onChangeKey}
+                  reads={viewReads}
                   onSignInEnded={() => {
                     if (!adminHandle || !appsGatewaySignInEndedRereads(signInEndedRereads.current, adminHandle)) return;
                     void readView(selected).then((loaded) => {
