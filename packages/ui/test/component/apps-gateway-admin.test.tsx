@@ -163,8 +163,8 @@ test("each cap row shows who it is for, its period and its amount, and no amount
   assert.doesNotMatch(html, /\$0\.00/);
 });
 
-test("a cap of zero in the form warns that it blocks every request", () => {
-  assert.match(renderCaps(ok({ caps: [], more: false }), { form: { ...emptyForm, amount: "0" } }), /A cap of \$0\.00 blocks every request\./);
+test("a cap of zero in the form warns that it blocks the people it applies to, and that a narrower cap counts instead", () => {
+  assert.match(renderCaps(ok({ caps: [], more: false }), { form: { ...emptyForm, amount: "0" } }), /A cap of \$0\.00 blocks every request from the people it applies to\. A narrower cap that covers a person counts instead\./);
   assert.doesNotMatch(renderCaps(ok({ caps: [], more: false }), { form: { ...emptyForm, amount: "5" } }), /blocks every request/);
   assert.doesNotMatch(renderCaps(ok({ caps: [], more: false }), { form: { ...emptyForm, amount: "0", noLimit: true } }), /blocks every request/);
 });
