@@ -190,7 +190,7 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
                 <Checkbox checked={form.noLimit} onCheckedChange={(noLimit) => onFormChange({ noLimit })} />
                 No limit
               </Label>
-              {!form.noLimit && parseDollars(form.amount.trim()) === 0 ? <div>A cap of $0.00 blocks every request.</div> : null}
+              {!form.noLimit && parseDollars(form.amount.trim()) === 0 ? <div>A cap of $0.00 blocks every request from the people it applies to. A narrower cap that covers a person counts instead.</div> : null}
               <Button disabled={busy} onClick={onAdd} size="sm" type="button">
                 {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
                 Add cap
