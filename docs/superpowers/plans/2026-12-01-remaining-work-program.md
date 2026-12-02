@@ -51,6 +51,7 @@ None of these is a question. Each was carried from the old register's standing t
 | F-LABEL-8, the key-name half | Keep, GATE D-1, 2026-11-28 | Post-research plan, status paragraphs |
 | The match between a login and its provider | Design A, built as PR 249 | Decision-sheet plan, PR 9 |
 | Redirects of LLM Router's own requests | Same origin only | PR 244, PR 247 |
+| F-PRICE-16 and F-TEST-105 | Accepted as limits, 2026-12-02 UTC, after a read of the first and a run for the second | Their rows, and his answer to the lead in that session |
 | Auto-fix on a PR | No, 2026-12-02 UTC. A CI fix is pushed on his word, not by the app's standing permission | His answer to the lead, in that session only |
 
 ## Stage 0: before the pass

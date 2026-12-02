@@ -404,7 +404,7 @@ No work planned. Accepted by the owner unless the row says proposed.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-PRICE-16 | A price update is sent for a request with no Logs row and parks for 5 minutes. | open | Proposed limit, not yet accepted by the owner. Confirmed by a read on 2026-12-02 UTC: the parked row is one per request id, is taken when its Logs row arrives and is deleted after 5 minutes, and nothing is shown or logged. The post-research plan had it as "not worth fixing" | price-small | S |
+| F-PRICE-16 | A price update is sent for a request with no Logs row and parks for 5 minutes. | open | No work planned. Accepted as a limit by the owner, 2026-12-02 UTC. Confirmed by a read on 2026-12-02 UTC: the parked row is one per request id, is taken when its Logs row arrives and is deleted after 5 minutes, and nothing is shown or logged. The post-research plan had it as "not worth fixing" | price-small | S |
 | F-PRICE-31 | A partial user price is ignored whole, and the request takes the catalog price with its tiers. | open (decided limit) | Nothing; limit as decided (C-4) | none | - |
 | F-PRICE-35 | Not priced at all, by the pricing plan. | open (limit) | Nothing; the C3.4 docs line has landed | none | - |
 | F-PRICE-39 | A base entry's cache price of 0 replaces nothing a tier can restore: the ten tiers F-PRICE-28 named sit on base entries that also list 0. | open (decided limit) | Nothing | none | - |
@@ -439,7 +439,7 @@ No work planned. Accepted by the owner unless the row says proposed.
 | F-GATEWAY-14 | Limits of the key merge. | open | Limit as stated | key-merge | M |
 | F-GATEWAY-52 | In the web interface, Remove leaves the browser's admin handle in `sessionStorage` and the session in the server's memory. | open | Limit as stated | web-admin-sessions | S |
 | F-GATEWAY-57 | An address whose health check answers a redirect or a 404, or whose discovery document is not a gateway's, gets the Not ready badge, which reads as a gateway that is starting. | open | Limit as stated | apps-gateway-page | S |
-| F-TEST-105 | The commit gate reads the commit's folder from the command with a pattern, and some shapes are outside it. | open | Proposed limit, not yet accepted by the owner. Confirmed by a run on 2026-12-02 UTC of the hook's folder reader alone over 14 command shapes: every shape runs the gate, and six read the session's folder or a wrong one. Or read `--work-tree`. The Tests workflow is the check that binds a merge | commit-gate | S |
+| F-TEST-105 | The commit gate reads the commit's folder from the command with a pattern, and some shapes are outside it. | open | No work planned. Accepted as a limit by the owner, 2026-12-02 UTC. Confirmed by a run on 2026-12-02 UTC of the hook's folder reader alone over 14 command shapes: every shape runs the gate, and six read the session's folder or a wrong one. The Tests workflow is the check that binds a merge | commit-gate | S |
 
 ## CLOSE: Close
 
