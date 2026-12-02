@@ -11,23 +11,25 @@ import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config
 import { claudeLoginCarriedValue, claudeLoginPassThroughTarget, claudeLoginProviderNames, claudeLoginRoutedProvider, withoutClaudeLoginProviders } from "@llmr/core/gateway/features/claude-login-pass-through.ts";
 import { createGatewayModelsResponse } from "@llmr/core/gateway/features/model-discovery.ts";
 import { sanitizeHeaderValue } from "@llmr/core/providers/runtime-topology.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 const apiKey = { createdAt: new Date(0).toISOString(), id: "profile:p1", key: "sk-profile-key-0001" };
 
 function passThroughConfig() {
+  const login = boundLogin({ api_base_url: "https://example.test", api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }, [
+    { key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" },
+    { key: "llmr-local-agent-claude-code-api-claude-code-oauth-internal", providerName: "claude-code-api::anthropic_messages" }
+  ], "claude-code");
   return {
     Providers: [
-      { api_base_url: "https://example.test", api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" },
+      login.provider,
       { api_base_url: "https://example.test/other", api_key: "sk-other-key-0001", models: ["model"], name: "Other", type: "anthropic_messages" }
     ],
     profile: {
       enabled: true,
       profiles: [{ agent: "claude-code", enabled: true, env: { LLMR_CLAUDE_CODE_AUTH_MODE: "claude-login" }, id: "p1", model: "", name: "p1", scope: "global" }]
     },
-    providerPlugins: [
-      { key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" },
-      { key: "llmr-local-agent-claude-code-api-claude-code-oauth-internal", providerName: "claude-code-api::anthropic_messages" }
-    ]
+    providerPlugins: login.plugins
   };
 }
 
@@ -113,7 +115,7 @@ test("the internal plugin entry alone still finds the pass-through provider", ()
 test("a provider whose name has a non-ASCII character is found from its sanitized routed id", () => {
   const config = passThroughConfig();
   config.Providers[0].name = "Claude Côde API";
-  config.providerPlugins = [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Côde API" }];
+  config.providerPlugins = boundLogin({}, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Côde API" }], "claude-code").plugins;
   const routed = sanitizeHeaderValue("Claude Côde API/claude-opus-4-8");
   assert.notEqual(routed, "Claude Côde API/claude-opus-4-8");
   const found = claudeLoginRoutedProvider(config, { "x-llmr-caller-authorization": "none" }, routed);

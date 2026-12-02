@@ -14,6 +14,7 @@ import {
   fallbackRetryDelayAfterStatusForTest,
   prepareGatewayUpstreamAttemptForTest
 } from "@llmr/core/gateway/service.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 function createRouterPlugin(options = {}) {
   const agent = options.agent ?? "claude-code";
@@ -1016,12 +1017,13 @@ test("Grok internal title requests use the gateway default when the profile mode
 });
 
 test("Grok internal title requests skip the Claude login provider when the profile model is unset", async () => {
+  const claudeLogin = boundLogin({ api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
   const plugin = createRouterPlugin({
     agent: "grok",
     profileModel: "",
-    providerPlugins: [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }],
+    providerPlugins: claudeLogin.plugins,
     providers: [
-      { api_key: "llmr-local-agent-login", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" },
+      claudeLogin.provider,
       { models: ["claude-sonnet"], name: "Provider", type: "anthropic_messages" }
     ]
   });
@@ -3127,11 +3129,12 @@ test("built-in Claude Code subagent route ignores tags outside the first two mes
 });
 
 test("a request that carries the Claude login is routed to the pass-through provider with its body untouched", async () => {
+  const claudeLogin = boundLogin({ models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
   const plugin = createRouterPlugin({
-    providerPlugins: [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }],
+    providerPlugins: claudeLogin.plugins,
     providers: [
       { models: ["claude-sonnet", "claude-opus"], name: "Provider", type: "anthropic_messages" },
-      { models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }
+      claudeLogin.provider
     ],
     toolHub: {
       enabled: true,
@@ -3175,15 +3178,16 @@ test("a request that carries the Claude login is routed to the pass-through prov
 });
 
 test("the front door names no other provider for a carried request whose model another provider lists", () => {
+  const claudeLogin = boundLogin({ api_base_url: "https://example.test", api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
   const attempt = prepareGatewayUpstreamAttemptForTest({
     body: { messages: [], model: "claude-opus-4-8" },
     config: {
       Providers: [
-        { api_base_url: "https://example.test", api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" },
+        claudeLogin.provider,
         { api_base_url: "https://example.test/other", capabilities: [{ baseUrl: "https://example.test/other", type: "anthropic_messages" }], credentials: [{ apiKey: "sk-other-key-0001", id: "first" }], id: "other", models: ["claude-opus-4-8"], name: "Other", type: "anthropic_messages" }
       ],
       Router: { fallback: { mode: "off", models: [], retryCount: 1 } },
-      providerPlugins: [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }],
+      providerPlugins: claudeLogin.plugins,
       virtualModelProfiles: []
     },
     fallback: claudeLoginRouteFallback,

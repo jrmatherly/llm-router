@@ -7,6 +7,7 @@ import { codexDefaultBaseUrl } from "@llmr/core/agents/local-providers/service.t
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config-compiler.ts";
 import { prepareGatewayUpstreamAttemptForTest } from "@llmr/core/gateway/upstream/executor.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 test("provider plugins use compiled runtime and capability identities", async () => {
   const unchangedPlugin = { key: "unscoped-plugin" };
@@ -68,22 +69,25 @@ test("provider plugins use compiled runtime and capability identities", async ()
 
 test("Codex OAuth plugins retain the default base URL after runtime identity normalization", async () => {
   const config = createDefaultAppConfig();
-  config.providerPlugins = [
-    {
-      codexOauth: {},
-      key: "llmr-local-agent-codex-api-codex-oauth",
-      providerName: "Codex API"
-    }
-  ];
-  config.Providers = [
+  const login = boundLogin(
     {
       api_base_url: "https://configured.example.test/v1",
       id: "codex-api",
       models: ["gpt-5-codex"],
       name: "Codex API",
       type: "openai_responses"
-    }
-  ];
+    },
+    [
+      {
+        codexOauth: {},
+        key: "llmr-local-agent-codex-api-codex-oauth",
+        providerName: "Codex API"
+      }
+    ],
+    "codex"
+  );
+  config.providerPlugins = login.plugins;
+  config.Providers = [login.provider];
 
   const compiled = await compileCoreGatewayConfig(
     config,
@@ -110,7 +114,14 @@ test("Codex OAuth plugins imported with tokens reach the gateway without them", 
   }));
 
   const config = createDefaultAppConfig();
-  config.providerPlugins = [{
+  const login = boundLogin({
+    api_base_url: codexDefaultBaseUrl,
+    api_key: "llmr-local-agent-login",
+    id: "codex-api",
+    models: ["gpt-5.5"],
+    name: "Codex API",
+    type: "openai_responses"
+  }, [{
     auth: { headers: { "X-OpenAI-Fedramp": "true" } },
     codexOauth: {
       accessToken: "access-imported",
@@ -121,15 +132,9 @@ test("Codex OAuth plugins imported with tokens reach the gateway without them", 
     },
     key: "llmr-local-agent-codex-api-codex-oauth",
     providerName: "Codex API"
-  }];
-  config.Providers = [{
-    api_base_url: codexDefaultBaseUrl,
-    api_key: "llmr-local-agent-login",
-    id: "codex-api",
-    models: ["gpt-5.5"],
-    name: "Codex API",
-    type: "openai_responses"
-  }];
+  }], "codex");
+  config.providerPlugins = login.plugins;
+  config.Providers = [login.provider];
 
   const compiled = await compileCoreGatewayConfig(
     config,
@@ -198,15 +203,7 @@ test("Codex local provider fallback respects disabled OAuth plugins", async (t) 
   }));
 
   const config = createDefaultAppConfig();
-  config.providerPlugins = [{
-    codexOauth: {
-      refreshToken: "refresh-disabled"
-    },
-    enabled: false,
-    key: "llmr-local-agent-codex-api-codex-oauth",
-    providerName: "Codex API"
-  }];
-  config.Providers = [
+  const login = boundLogin(
     {
       api_base_url: codexDefaultBaseUrl,
       api_key: "llmr-local-agent-login",
@@ -214,8 +211,19 @@ test("Codex local provider fallback respects disabled OAuth plugins", async (t) 
       models: ["gpt-5.5"],
       name: "Codex API",
       type: "openai_responses"
-    }
-  ];
+    },
+    [{
+      codexOauth: {
+        refreshToken: "refresh-disabled"
+      },
+      enabled: false,
+      key: "llmr-local-agent-codex-api-codex-oauth",
+      providerName: "Codex API"
+    }],
+    "codex"
+  );
+  config.providerPlugins = login.plugins;
+  config.Providers = [login.provider];
 
   const compiled = await compileCoreGatewayConfig(
     config,

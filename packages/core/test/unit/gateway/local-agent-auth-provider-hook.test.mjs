@@ -13,6 +13,7 @@ import {
   isLocalAgentOauthProviderPlugin
 } from "@llmr/core/gateway/core-runtime/local-agent-auth-provider-hook.ts";
 import { virtualApplyPatchToolName } from "@llmr/core/gateway/internal/shared.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 test("Grok local agent auth hook refreshes live login state before authenticating upstream requests", async (t) => {
   await withGrokHome(async (grokHome) => {
@@ -280,14 +281,14 @@ test("core gateway config installs the local agent dynamic auth runtime hook whe
   const config = createDefaultAppConfig();
   config.providerPlugins = [grokOauthProviderPlugin()];
   config.Providers = [
-    {
+    boundLogin({
       api_base_url: "https://cli-chat-proxy.grok.com/v1",
       api_key: "llmr-local-agent-login",
       id: "grok-cli-api",
       models: ["grok-4.5"],
       name: "Grok CLI API",
       type: "openai_responses"
-    }
+    }, [], "grok").provider
   ];
 
   const compiled = await compileCoreGatewayConfig(
@@ -318,14 +319,14 @@ test("core gateway config removes Grok unsupported Responses options through dec
     const config = createDefaultAppConfig();
     config.providerPlugins = [plugin];
     config.Providers = [
-      {
+      boundLogin({
         api_base_url: "https://cli-chat-proxy.grok.com/v1",
         api_key: "llmr-local-agent-login",
         id: "grok-cli-api",
         models: ["grok-4.5"],
         name: "Grok CLI API",
         type: "openai_responses"
-      }
+      }, [], "grok").provider
     ];
 
     const compiled = await compileCoreGatewayConfig(
@@ -456,11 +457,11 @@ test("local agent OAuth plugin detector only matches managed OAuth imports", () 
 });
 
 function codexOauthProviderPlugin() {
-  return {
+  return boundLogin({}, [{
     codexOauth: { accessToken: { from: "llmr.codexLoginIsSetByTheLiveHook" }, refreshIfMissingAccessToken: false, required: false },
     key: "llmr-local-agent-codex-api-codex-oauth",
     providerName: "Codex API"
-  };
+  }], "codex").plugins[0];
 }
 
 function codexHook() {
@@ -537,12 +538,12 @@ async function codexHookFixture(t, { onRequest } = {}) {
 }
 
 function claudeAppsGatewayProviderPlugin(gatewayUrl, providerName = "gw") {
-  return {
+  return boundLogin({}, [{
     auth: { headers: { authorization: "Bearer stale" }, removeHeaders: ["x-api-key"], strict: true },
     claudeAppsGateway: { url: gatewayUrl },
     key: `llmr-local-agent-${providerName}-claude-apps-gateway-oauth`,
     providerName
-  };
+  }], "claude-apps-gateway", `login-${providerName}`).plugins[0];
 }
 
 function writeClaudeAppsGatewaySession(t, gatewayUrl, fields) {
@@ -570,7 +571,7 @@ function jsonResponse(status, body) {
 }
 
 function grokOauthProviderPlugin() {
-  return {
+  return boundLogin({}, [{
     auth: {
       headers: {
         authorization: "Bearer imported-stale-token"
@@ -588,7 +589,7 @@ function grokOauthProviderPlugin() {
       },
       strict: true
     }
-  };
+  }], "grok").plugins[0];
 }
 
 const callerLogin = "Bearer sk-ant-oat01-FAKE";
@@ -611,7 +612,7 @@ function claudeCodeHookInput(headers) {
 }
 
 function claudeCodeOauthProviderPlugin() {
-  return {
+  return boundLogin({}, [{
     auth: {
       headers: {
         authorization: "Bearer stale-imported-access-token",
@@ -622,7 +623,7 @@ function claudeCodeOauthProviderPlugin() {
     },
     key: "llmr-local-agent-claude-code-api-claude-code-oauth",
     providerName: "Claude Code API"
-  };
+  }], "claude-code").plugins[0];
 }
 
 async function withGrokHome(run) {

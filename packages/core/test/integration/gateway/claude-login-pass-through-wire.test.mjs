@@ -12,6 +12,7 @@ import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config
 import { claudeLoginMissingMessage } from "@llmr/core/gateway/features/claude-login-pass-through.ts";
 import { closeRequestLogRuntime, flushRequestLogRuntime, getRequestLogs, requestLogRuntime } from "@llmr/core/observability/request-log-store.ts";
 import { pluginService } from "@llmr/core/plugins/service.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { withEnv } from "../../support/with-env.mjs";
 
@@ -152,11 +153,12 @@ setGlobalDispatcher(new ToStub());
   const corePort = layout === "single" ? publicPort : await reserveLoopbackPort();
   const config = createDefaultAppConfig();
   const createdAt = new Date(0).toISOString();
+  const claudeLogin = boundLogin({ api_base_url: "https://api.anthropic.com", api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }, [{ auth: { headers: { authorization: `Bearer ${storedToken}` }, removeHeaders: ["x-api-key"], strict: true }, key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
   config.Providers = [
     { api_base_url: stubUrl, api_key: "test-provider-secret", id: "provider", models: ["native"], name: "Provider", type: "anthropic_messages" },
-    { api_base_url: "https://api.anthropic.com", api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }
+    claudeLogin.provider
   ];
-  config.providerPlugins = [{ auth: { headers: { authorization: `Bearer ${storedToken}` }, removeHeaders: ["x-api-key"], strict: true }, key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }];
+  config.providerPlugins = claudeLogin.plugins;
   config.APIKEY = key;
   config.APIKEYS = [
     { createdAt, id: "good", key },

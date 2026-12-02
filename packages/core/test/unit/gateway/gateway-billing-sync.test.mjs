@@ -4,6 +4,7 @@ import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
 import { compileCoreGatewayConfig } from "@llmr/core/gateway/core-runtime/config-compiler.ts";
 import { rawTraceSyncHeader, rawTraceSyncPath } from "@llmr/core/gateway/internal/shared.ts";
 import { publicGatewayAuthTokens } from "@llmr/core/gateway/core-runtime/supervisor.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 test("core gateway disables the full-trace billing webhook without disabling raw-trace observability", async () => {
   const config = createDefaultAppConfig();
@@ -91,7 +92,7 @@ test("an expired API key is not handed to the gateway child, the primary key inc
 
 test("Codex OAuth providers remove unsupported Responses request fields", async () => {
   const config = createDefaultAppConfig();
-  config.providerPlugins = [{
+  const login = boundLogin({ api_base_url: "https://chatgpt.com/backend-api/codex", api_key: "llmr-local-agent-login", models: ["gpt-5.5"], name: "Codex API", type: "openai_responses" }, [{
     codexOauth: {},
     enabled: true,
     key: "llmr-local-agent-codex-oauth-test",
@@ -99,7 +100,9 @@ test("Codex OAuth providers remove unsupported Responses request fields", async 
     request: {
       bodyRemove: ["custom-field"]
     }
-  }];
+  }], "codex");
+  config.Providers = [login.provider];
+  config.providerPlugins = login.plugins;
 
   const compiled = await compileCoreGatewayConfig(
     config,

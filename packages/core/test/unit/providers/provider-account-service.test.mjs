@@ -21,7 +21,7 @@ import {
   grokProviderAccountConfig
 } from "@llmr/core/agents/local-providers/grok.ts";
 import { findProviderPreset } from "@llmr/core/providers/presets/index.ts";
-import { plantLocalLogins } from "../../support/local-logins.mjs";
+import { boundLogin, plantLocalLogins } from "../../support/local-logins.mjs";
 
 const localAgentProviderApiKey = "llmr-local-agent-login";
 const codexDefaultBaseUrl = "https://chatgpt.com/backend-api/codex";
@@ -487,19 +487,20 @@ test("a local login's credential goes only to the login's own address, whatever 
   const elsewhere = "https://usage.example";
   const usage = (endpoint) => ({ connectors: [{ auth: "provider-api-key", endpoint, mapping: { meters: [{ id: "balance", kind: "balance", label: "Balance", remaining: "remaining", unit: "USD" }] }, method: "GET", type: "http-json" }], enabled: true });
   const provider = (name, type, baseUrl, account) => ({ account, api_base_url: baseUrl, api_key: localAgentProviderApiKey, id: name.toLowerCase().replaceAll(" ", "-"), models: ["m1"], name, type });
-  const plugins = [
-    { codexOauth: {}, key: "llmr-local-agent-codex-api-codex-oauth-internal", providerName: "codex-api::openai_responses" },
+  const codexLogin = (linked) => boundLogin(linked, [{ codexOauth: {}, key: "llmr-local-agent-codex-api-codex-oauth-internal", providerName: "codex-api::openai_responses" }], "codex", "codex-login");
+  const zcodeLogin = (linked) => boundLogin(linked, [
     { auth: { headers: { "x-api-key": "zcode-live-key" }, removeHeaders: ["authorization"], strict: true }, key: "llmr-local-agent-zcode-api-zcode-api-key-internal", providerName: "zcode-api::anthropic_messages" },
-    { auth: { headers: { "x-api-key": "zcode-live-key" }, removeHeaders: ["authorization"], strict: true }, key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" },
-    { auth: { headers: { authorization: "Bearer grok-plugin-token" }, removeHeaders: ["x-api-key"], strict: true }, key: "llmr-local-agent-grok-cli-api-grok-cli-oauth", providerName: "Grok CLI API" }
-  ];
+    { auth: { headers: { "x-api-key": "zcode-live-key" }, removeHeaders: ["authorization"], strict: true }, key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" }
+  ], "zcode", "zcode-login");
+  const grokLogin = (linked) => boundLogin(linked, [{ auth: { headers: { authorization: "Bearer grok-plugin-token" }, removeHeaders: ["x-api-key"], strict: true }, key: "llmr-local-agent-grok-cli-api-grok-cli-oauth", providerName: "Grok CLI API" }], "grok", "grok-login");
+  const plugins = [...codexLogin({}).plugins, ...zcodeLogin({}).plugins, ...grokLogin({}).plugins];
   const cases = [
-    [provider("codex-api", "openai_responses", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`)), "Codex"],
-    [provider("codex-api", "openai_responses", `${elsewhere}/v1`, { connectors: [{ endpoint: "/v1/usage", type: "standard" }], enabled: true }), "Codex"],
-    [provider("zcode-api", "anthropic_messages", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`)), "ZCode"],
+    [codexLogin(provider("codex-api", "openai_responses", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`))).provider, "Codex"],
+    [codexLogin(provider("codex-api", "openai_responses", `${elsewhere}/v1`, { connectors: [{ endpoint: "/v1/usage", type: "standard" }], enabled: true })).provider, "Codex"],
+    [zcodeLogin(provider("zcode-api", "anthropic_messages", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`))).provider, "ZCode"],
     // The imported login was renamed, and its plugin still names the old display name.
-    [provider("ZCode API", "anthropic_messages", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`)), "ZCode"],
-    [provider("Grok CLI API", "openai_responses", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`)), "Grok"]
+    [zcodeLogin(provider("ZCode API", "anthropic_messages", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`))).provider, "ZCode"],
+    [grokLogin(provider("Grok CLI API", "openai_responses", `${elsewhere}/v1`, usage(`${elsewhere}/v1/usage`))).provider, "Grok"]
   ];
 
   for (const [linked, label] of cases) {
@@ -513,9 +514,9 @@ test("a local login's credential goes only to the login's own address, whatever 
 
   calls.length = 0;
   await saveProvidersAndPlugins(t, [
-    { ...provider("codex-api", "openai_responses", codexDefaultBaseUrl, usage("https://chatgpt.com/backend-api/wham/usage")) },
-    { ...provider("ZCode API", "anthropic_messages", zcodeDefaultBaseUrl, usage("https://zcode.z.ai/usage")) },
-    { ...provider("Grok CLI API", "openai_responses", grokDefaultBaseUrl, usage(grokDefaultBillingEndpoint)) }
+    codexLogin(provider("codex-api", "openai_responses", codexDefaultBaseUrl, usage("https://chatgpt.com/backend-api/wham/usage"))).provider,
+    zcodeLogin(provider("ZCode API", "anthropic_messages", zcodeDefaultBaseUrl, usage("https://zcode.z.ai/usage"))).provider,
+    grokLogin(provider("Grok CLI API", "openai_responses", grokDefaultBaseUrl, usage(grokDefaultBillingEndpoint))).provider
   ], plugins);
   for (const name of ["codex-api", "ZCode API", "Grok CLI API"]) {
     await getProviderAccountSnapshots(name, { forceRefresh: true });
@@ -631,13 +632,9 @@ test("Codex reset credits send only a Codex login's token to the Codex address",
   writeZcodeCliConfig(home, "zcode-plugin-key", zcodeDefaultBaseUrl);
   const calls = stubAccountFetch(t);
   const resetAccount = { connectors: [{ auth: "provider-api-key", endpoint: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", mapping: { meters: [] }, method: "GET", type: "http-json" }], enabled: true };
-  await saveProvidersAndPlugins(t, [
-    { account: resetAccount, api_base_url: codexDefaultBaseUrl, api_key: localAgentProviderApiKey, id: "zcode-api", models: ["m1"], name: "ZCode API", type: "anthropic_messages" },
-    { account: resetAccount, api_base_url: codexDefaultBaseUrl, api_key: localAgentProviderApiKey, id: "codex-api", models: ["gpt-5.5"], name: "Codex API", type: "openai_responses" }
-  ], [
-    { auth: { headers: { "x-api-key": "zcode-plugin-key" }, strict: true }, key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" },
-    { codexOauth: {}, key: "llmr-local-agent-codex-api-codex-oauth", providerName: "Codex API" }
-  ]);
+  const zcode = boundLogin({ account: resetAccount, api_base_url: codexDefaultBaseUrl, api_key: localAgentProviderApiKey, id: "zcode-api", models: ["m1"], name: "ZCode API", type: "anthropic_messages" }, [{ auth: { headers: { "x-api-key": "zcode-plugin-key" }, strict: true }, key: "llmr-local-agent-zcode-api-zcode-api-key", providerName: "ZCode API" }], "zcode", "zcode-login");
+  const codex = boundLogin({ account: resetAccount, api_base_url: codexDefaultBaseUrl, api_key: localAgentProviderApiKey, id: "codex-api", models: ["gpt-5.5"], name: "Codex API", type: "openai_responses" }, [{ codexOauth: {}, key: "llmr-local-agent-codex-api-codex-oauth", providerName: "Codex API" }], "codex", "codex-login");
+  await saveProvidersAndPlugins(t, [zcode.provider, codex.provider], [...zcode.plugins, ...codex.plugins]);
 
   await assert.rejects(resetCodexRateLimitCredit({ creditId: "credit-1", provider: "ZCode API" }), /ZCode login's credential is sent only to its own address, and https:\/\/chatgpt\.com is not one/);
   assert.deepEqual(calls, []);
@@ -662,25 +659,24 @@ test("Kimi local account credential carries its API key and CLI identity", async
     else process.env.KIMI_CODE_VERSION = previousVersion;
   });
 
-  const credential = await localAgentProviderAccountCredentialForTest({
-    providerPlugins: [
-      {
-        auth: {
-          headers: { authorization: "Bearer kimi-plugin-key" },
-          strict: true
-        },
-        key: "llmr-local-agent-kimi-api-kimi-cli-api-key-internal",
-        providerName: "kimi-api::openai_chat_completions"
-      }
-    ]
-  }, {
+  const kimi = boundLogin({
     api_base_url: "https://api.kimi.com/coding/v1",
     api_key: localAgentProviderApiKey,
     id: "kimi-api",
     models: ["k3"],
     name: "Renamed Kimi API",
     type: "openai_chat_completions"
-  });
+  }, [
+    {
+      auth: {
+        headers: { authorization: "Bearer kimi-plugin-key" },
+        strict: true
+      },
+      key: "llmr-local-agent-kimi-api-kimi-cli-api-key-internal",
+      providerName: "kimi-api::openai_chat_completions"
+    }
+  ], "kimi-api-key");
+  const credential = await localAgentProviderAccountCredentialForTest({ providerPlugins: kimi.plugins }, kimi.provider);
 
   assert.equal(credential?.apiKey, "kimi-plugin-key");
   assert.equal(credential?.headers?.["User-Agent"], "kimi-code-cli/0.27.0-test");
@@ -690,28 +686,27 @@ test("Kimi local account credential carries its API key and CLI identity", async
 });
 
 test("ZCode local account credential matches internal provider plugin names", async () => {
-  const credential = await localAgentProviderAccountCredentialForTest({
-    providerPlugins: [
-      {
-        auth: {
-          headers: {
-            "x-api-key": "zcode-plugin-key"
-          },
-          removeHeaders: ["authorization"],
-          strict: true
-        },
-        key: "llmr-local-agent-zcode-api-zcode-api-key-internal",
-        providerName: "zcode-api::anthropic_messages"
-      }
-    ]
-  }, {
+  const zcode = boundLogin({
     api_base_url: zcodeDefaultBaseUrl,
     api_key: localAgentProviderApiKey,
     id: "zcode-api",
     models: ["GLM-5.2"],
     name: "Renamed ZCode API",
     type: "anthropic_messages"
-  });
+  }, [
+    {
+      auth: {
+        headers: {
+          "x-api-key": "zcode-plugin-key"
+        },
+        removeHeaders: ["authorization"],
+        strict: true
+      },
+      key: "llmr-local-agent-zcode-api-zcode-api-key-internal",
+      providerName: "zcode-api::anthropic_messages"
+    }
+  ], "zcode");
+  const credential = await localAgentProviderAccountCredentialForTest({ providerPlugins: zcode.plugins }, zcode.provider);
 
   assert.equal(credential?.apiKey, "zcode-plugin-key");
 });
@@ -762,50 +757,48 @@ test("ZCode local account credential falls back to the live config when plugin i
 });
 
 test("OpenCode local account credential reuses the imported plugin key", async () => {
-  const bearer = await localAgentProviderAccountCredentialForTest({
-    providerPlugins: [
-      {
-        auth: {
-          headers: { authorization: "Bearer opencode-go-key" },
-          removeHeaders: ["x-api-key"],
-          strict: true
-        },
-        key: "llmr-local-agent-opencode-go-chat-completions-opencode-go-openai-chat-completions-api-key",
-        providerName: "OpenCode Go (Chat Completions)"
-      }
-    ]
-  }, {
+  const bearerLogin = boundLogin({
     api_base_url: "https://opencode.ai/zen/go/v1",
     api_key: localAgentProviderApiKey,
     id: "opencode-go-api-openai-chat-completions",
     models: ["kimi-k2.7-code"],
     name: "OpenCode Go (Chat Completions)",
     type: "openai_chat_completions"
-  });
+  }, [
+    {
+      auth: {
+        headers: { authorization: "Bearer opencode-go-key" },
+        removeHeaders: ["x-api-key"],
+        strict: true
+      },
+      key: "llmr-local-agent-opencode-go-chat-completions-opencode-go-openai-chat-completions-api-key",
+      providerName: "OpenCode Go (Chat Completions)"
+    }
+  ], "opencode");
+  const bearer = await localAgentProviderAccountCredentialForTest({ providerPlugins: bearerLogin.plugins }, bearerLogin.provider);
 
   assert.equal(bearer?.apiKey, "opencode-go-key");
   assert.equal(bearer?.headers?.authorization, undefined);
 
-  const anthropic = await localAgentProviderAccountCredentialForTest({
-    providerPlugins: [
-      {
-        auth: {
-          headers: { "x-api-key": "opencode-go-anthropic-key" },
-          removeHeaders: ["authorization"],
-          strict: true
-        },
-        key: "llmr-local-agent-opencode-go-anthropic-messages-opencode-go-anthropic-messages-api-key",
-        providerName: "opencode-go-api-anthropic-messages::anthropic_messages"
-      }
-    ]
-  }, {
+  const anthropicLogin = boundLogin({
     api_base_url: "https://opencode.ai/zen/go/v1",
     api_key: localAgentProviderApiKey,
     id: "opencode-go-api-anthropic-messages",
     models: ["minimax-m3"],
     name: "Renamed OpenCode Go",
     type: "anthropic_messages"
-  });
+  }, [
+    {
+      auth: {
+        headers: { "x-api-key": "opencode-go-anthropic-key" },
+        removeHeaders: ["authorization"],
+        strict: true
+      },
+      key: "llmr-local-agent-opencode-go-anthropic-messages-opencode-go-anthropic-messages-api-key",
+      providerName: "opencode-go-api-anthropic-messages::anthropic_messages"
+    }
+  ], "opencode");
+  const anthropic = await localAgentProviderAccountCredentialForTest({ providerPlugins: anthropicLogin.plugins }, anthropicLogin.provider);
 
   assert.equal(anthropic?.apiKey, "opencode-go-anthropic-key");
   assert.equal(anthropic?.headers?.["x-api-key"], undefined);

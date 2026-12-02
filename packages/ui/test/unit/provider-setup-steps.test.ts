@@ -22,9 +22,9 @@ import {
   savedLoginAddressChanged,
   savedLoginAddressChangedMessage
 } from "@llmr/ui/pages/home/shared/providers";
+import { boundLogin } from "../fixtures/index.ts";
 
-const loginPlugins = [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }];
-const savedLogin = { api_base_url: "http://127.0.0.1:8799/v1", api_key: localAgentProviderApiKey, id: "stand-in-login", models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" as const };
+const { plugins: loginPlugins, provider: savedLogin } = boundLogin({ api_base_url: "http://127.0.0.1:8799/v1", api_key: localAgentProviderApiKey, id: "stand-in-login", models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" as const }, [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }], "codex");
 
 test("the placeholder key is recognized in a single key and in a pool", () => {
   assert.equal(hasLocalAgentLoginKey({ ...createProviderDraft([]), apiKey: localAgentProviderApiKey }), true);
@@ -58,9 +58,8 @@ test("api key and empty drafts keep all four steps", () => {
 });
 
 test("a Claude login draft is told apart from other local-login drafts", () => {
-  const marked = { ...createProviderDraft([]), apiKey: localAgentProviderApiKey, name: "Claude Code API" };
-  const template = { key: "llmr-local-agent-__LLMR_PROVIDER_NAME_SLUG__-claude-code-oauth", providerName: "__LLMR_PROVIDER_NAME__" };
-  const saved = [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }];
+  const { plugins: saved, provider: marked } = boundLogin({ ...createProviderDraft([]), apiKey: localAgentProviderApiKey, name: "Claude Code API" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
+  const [template] = boundLogin({}, [{ key: "llmr-local-agent-__LLMR_PROVIDER_NAME_SLUG__-claude-code-oauth", providerName: "__LLMR_PROVIDER_NAME__" }], "claude-code").plugins;
   assert.equal(isClaudeLoginProviderDraft({ ...marked, providerPlugins: [template] }, []), true);
   assert.equal(isClaudeLoginProviderDraft(marked, saved), true);
   assert.equal(isClaudeLoginProviderDraft(marked, [{ key: "llmr-local-agent-codex-codex-oauth", providerName: "Claude Code API" }]), false);
@@ -68,8 +67,7 @@ test("a Claude login draft is told apart from other local-login drafts", () => {
 });
 
 test("the saved login is used only while the draft keeps the saved address", () => {
-  const saved = { api_base_url: "http://127.0.0.1:8799/v1", api_key: localAgentProviderApiKey, id: "stand-in-login", models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" as const };
-  const plugins = [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }];
+  const { plugins, provider: saved } = boundLogin({ api_base_url: "http://127.0.0.1:8799/v1", api_key: localAgentProviderApiKey, id: "stand-in-login", models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" as const }, [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }], "codex");
   const draft = createProviderDraftFromProvider(saved);
   const moved = { ...draft, baseUrl: "http://127.0.0.1:8800/v1" };
   assert.equal(savedLoginAddressChanged(draft, plugins, saved), false);
@@ -86,7 +84,7 @@ test("the saved login is used only while the draft keeps the saved address", () 
 
 test("a renamed draft does not borrow another provider's login", () => {
   const saved = { api_base_url: "https://typed.example.test/v1", api_key: localAgentProviderApiKey, id: "typed", models: ["typed-model"], name: "Typed", type: "openai_chat_completions" as const };
-  const plugins = [{ key: "llmr-local-agent-codex-codex-oauth", providerName: "Codex" }];
+  const plugins = boundLogin({}, [{ key: "llmr-local-agent-codex-codex-oauth", providerName: "Codex" }], "codex").plugins;
   const renamed = { ...createProviderDraftFromProvider(saved), name: "Codex" };
   assert.equal(isLocalAgentLoginDraft(renamed, plugins, saved), false);
   assert.deepEqual(providerConnectivityProviderPlugins(renamed, plugins, saved), []);

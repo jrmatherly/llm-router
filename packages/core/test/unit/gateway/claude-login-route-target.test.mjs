@@ -6,16 +6,18 @@ import test from "node:test";
 import { gatewayService } from "@llmr/core/gateway/application/gateway-service.ts";
 import { LLMRouterPlugin } from "@llmr/core/gateway/llm-router-plugin.ts";
 import { RouteScriptRuntime } from "@llmr/core/routing/route-script-runtime.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 
 const loginTarget = "Claude Code API/claude-sonnet-5";
 const chain = (...models) => ({ mode: "model-chain", models, retryCount: 0 });
 
 function loginConfig(edit) {
+  const login = boundLogin({ api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code");
   const config = {
     CUSTOM_ROUTER_PATH: "",
     Providers: [
       { id: "provider", models: ["native", "spare"], name: "Provider", type: "anthropic_messages" },
-      { api_key: "llmr-local-agent-login", id: "claude-code-api", models: ["claude-sonnet-5"], name: "Claude Code API", type: "anthropic_messages" }
+      login.provider
     ],
     Router: {
       builtInRules: { "claude-code": { enabled: false }, codex: { enabled: false } },
@@ -23,7 +25,7 @@ function loginConfig(edit) {
       rules: []
     },
     profile: { enabled: false, profiles: [] },
-    providerPlugins: [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }],
+    providerPlugins: login.plugins,
     virtualModelProfiles: []
   };
   edit?.(config);

@@ -4,15 +4,15 @@ import type { GatewayProviderProbeResult } from "@llmr/core/contracts/app.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AddProviderForm } from "@llmr/ui/pages/home/components/providers.tsx";
 import { createProviderDraft, localAgentProviderApiKey, localCodexDefaultBaseUrl, providerConnectivityProbeAfterCheck } from "@llmr/ui/pages/home/shared/index.tsx";
+import { boundLogin } from "../fixtures/index.ts";
 
-const draft = {
+const { plugins, provider: draft } = boundLogin({
   ...createProviderDraft([]),
   apiKey: localAgentProviderApiKey,
   baseUrl: "https://codex.example.test/v1",
   modelsText: "gpt-5",
   name: "Codex"
-};
-const plugins = [{ key: "llmr-local-agent-codex-codex-oauth", providerName: "Codex" }];
+}, [{ key: "llmr-local-agent-codex-codex-oauth", providerName: "Codex" }], "codex");
 const passedProbe: GatewayProviderProbeResult = {
   models: [],
   normalizedBaseUrl: draft.baseUrl,
@@ -24,6 +24,7 @@ const render = (connectivityProbe?: GatewayProviderProbeResult, error = "") =>
       connectivityProbe={connectivityProbe}
       draft={draft}
       error={error}
+      existingProvider={{ api_base_url: draft.baseUrl, api_key: draft.apiKey, loginId: draft.loginId, models: [], name: draft.name }}
       mode="edit"
       onChange={() => undefined}
       onCheck={async () => undefined}

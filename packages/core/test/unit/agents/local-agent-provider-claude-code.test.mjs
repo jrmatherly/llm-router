@@ -7,6 +7,7 @@ import test from "node:test";
 import { claudeCodeCandidate, importClaudeCodeProvider } from "@llmr/core/agents/local-providers/claude-code.ts";
 import { closeRequestLogRuntime, flushRequestLogRuntime, getRequestLogs, requestLogRuntime } from "@llmr/core/observability/request-log-store.ts";
 import { checkGatewayProviderConnectivity, probeGatewayProvider } from "@llmr/core/providers/probe.ts";
+import { boundLogin } from "../../support/local-logins.mjs";
 import { withEnv } from "../../support/with-env.mjs";
 
 const skip = process.platform === "win32";
@@ -63,7 +64,7 @@ test("probing the Claude Code provider sends no request", { skip }, async (t) =>
     forceRefresh: true,
     mode: "models",
     models: ["claude-sonnet-5"],
-    providerPlugins: [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }],
+    providerPlugins: boundLogin({}, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code").plugins,
     protocols: ["anthropic_messages"]
   });
   assert.equal(requests, 0);
@@ -86,7 +87,7 @@ test("a connectivity check of the Claude Code provider records no request-log ro
     candidates: [{ baseUrl: `http://127.0.0.1:${stub.address().port}`, name: "Claude Code API", protocols: ["anthropic_messages"], source: "custom" }],
     forceRefresh: true,
     models: ["claude-sonnet-5"],
-    providerPlugins: [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }],
+    providerPlugins: boundLogin({}, [{ key: "llmr-local-agent-claude-code-api-claude-code-oauth", providerName: "Claude Code API" }], "claude-code").plugins,
     protocols: ["anthropic_messages"]
   }, { requestLog: { enabled: true } });
   const rows = async () => {
