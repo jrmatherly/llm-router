@@ -386,6 +386,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     set(value);
   }
 
+  // Each re-read of the view gives a new identity, so it reloads the sections without remounting them.
   useEffect(() => {
     const api = window.llmr;
     if (!api) return;
@@ -399,7 +400,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     return () => {
       live = false;
     };
-  }, [loadKey]);
+  }, [loadKey, identity]);
 
   useEffect(() => {
     const api = window.llmr;
@@ -410,7 +411,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     return () => {
       live = false;
     };
-  }, [loadKey, period]);
+  }, [loadKey, identity, period]);
 
   const shown = { period, ...(caps.state === "loaded" && caps.result.state === "ok" ? { via: caps.result.via } : {}) };
 

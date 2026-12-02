@@ -9,6 +9,7 @@ import {
   appsGatewayAdminLine,
   appsGatewayBadge,
   appsGatewayDraftError,
+  appsGatewayViewWhileReading,
   loadAppsGatewayView,
   readAppsGatewayAdminHandle,
   writeAppsGatewayAdminHandle,
@@ -108,8 +109,15 @@ test("an identity call that fails still gives a loaded view, with the error and 
     }
   };
   const view = await loadAppsGatewayView(api, storage, gatewayUrl);
-  assert.deepEqual(view, { identityError: "identity read failed", signInEnded: false, state: "loaded", status: ready, web: true });
+  assert.deepEqual(view, { identityError: "identity read failed", signInEnded: false, state: "loaded", status: ready, url: gatewayUrl, web: true });
   assert.equal(storage.values.get(key), "h-1");
+});
+
+test("F-UI-14 a re-read keeps the view loaded for the same address, and shows loading for another", async () => {
+  const loaded = await loadAppsGatewayView(fakeApi({ calls: [], desktop: true }), undefined, gatewayUrl);
+  assert.equal(appsGatewayViewWhileReading(loaded, gatewayUrl), loaded);
+  assert.deepEqual(appsGatewayViewWhileReading(loaded, "https://gw.example.test"), { state: "loading" });
+  assert.deepEqual(appsGatewayViewWhileReading({ state: "loading" }, gatewayUrl), { state: "loading" });
 });
 
 test("an identity error from the desktop app loses Electron's remote-method wrapper", async () => {
@@ -224,7 +232,7 @@ function renderSignedIn({ identity, loginPrompt, signInEnded = false, status = r
       loginPrompt={loginPrompt}
       onSignIn={() => undefined}
       onSignOut={async () => undefined}
-      view={{ identity, signInEnded, state: "loaded", status, web }}
+      view={{ identity, signInEnded, state: "loaded", status, url: gatewayUrl, web }}
     />
   );
 }

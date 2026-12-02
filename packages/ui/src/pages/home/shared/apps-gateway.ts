@@ -8,7 +8,11 @@ export type AppsGatewayApi = Pick<
 
 export type AppsGatewayViewState =
   | { state: "loading" }
-  | { identity?: AppsGatewayIdentity; identityError?: string; signInEnded: boolean; state: "loaded"; status: AppsGatewayStatus; web: boolean };
+  | { identity?: AppsGatewayIdentity; identityError?: string; signInEnded: boolean; state: "loaded"; status: AppsGatewayStatus; url: string; web: boolean };
+
+export function appsGatewayViewWhileReading(current: AppsGatewayViewState, url: string): AppsGatewayViewState {
+  return current.state === "loaded" && current.url === url ? current : { state: "loading" };
+}
 
 export function appsGatewayAdminHandleKey(url: string): string {
   return `llmr.appsGatewayAdminHandle:${url}`;
@@ -38,18 +42,18 @@ export async function loadAppsGatewayView(
 ): Promise<AppsGatewayViewState> {
   const web = !(await api.getAppInfo()).desktop;
   const status = await api.getAppsGatewayStatus({ url });
-  if (status.state !== "ready") return { signInEnded: false, state: "loaded", status, web };
+  if (status.state !== "ready") return { signInEnded: false, state: "loaded", status, url, web };
   const adminHandle = web ? readAppsGatewayAdminHandle(storage, url) : undefined;
   let identity: AppsGatewayIdentity;
   try {
     identity = await api.getAppsGatewayIdentity({ adminHandle, url });
   } catch (error) {
-    return { identityError: formatAppError(error), signInEnded: false, state: "loaded", status, web };
+    return { identityError: formatAppError(error), signInEnded: false, state: "loaded", status, url, web };
   }
   const handleForgotten = Boolean(adminHandle) && identity.state === "signed-out";
   if (handleForgotten) writeAppsGatewayAdminHandle(storage, url, undefined);
   const rejected = identity.state === "signed-out" && identity.rejected === true;
-  return { identity, signInEnded: handleForgotten || rejected, state: "loaded", status, web };
+  return { identity, signInEnded: handleForgotten || rejected, state: "loaded", status, url, web };
 }
 
 export function appsGatewayDraftError(gateways: ManagedAppsGateway[], draft: { name: string; url: string }): string | undefined {

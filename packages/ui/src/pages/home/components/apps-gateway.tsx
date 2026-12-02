@@ -1,6 +1,6 @@
 import type { AppConfig, AppsGatewayStatus, ClaudeAppsGatewayLoginStartResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import {
-  appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, type AppsGatewayViewState, loadAppsGatewayView,
+  appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, appsGatewayViewWhileReading, type AppsGatewayViewState, loadAppsGatewayView,
   readAppsGatewayAdminHandle, writeAppsGatewayAdminHandle
 } from "../shared/apps-gateway";
 import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
@@ -82,7 +82,8 @@ export function AppsGatewayView({
     // A call for a gateway no longer selected would blank the selected one's view and drop its answer.
     if (gateway && gateway.id !== selectedGatewayId.current) return false;
     const request = ++viewRequest.current;
-    setView({ state: "loading" });
+    // Keeping a loaded view keeps its sections mounted, so a re-read leaves what the admin typed.
+    setView((current) => (gateway ? appsGatewayViewWhileReading(current, gateway.url) : { state: "loading" }));
     setIdentityError("");
     if (!api || !gateway) return false;
     try {
@@ -275,11 +276,11 @@ export function AppsGatewayView({
                   </>
                 ) : null}
               </div>
-              {viewReady || (view.state === "loading" && identityError) ? (
+              {viewReady || identityError ? (
                 <div className="space-y-2 text-[12px]">
                   <SectionTitle>Signed in</SectionTitle>
                   {identityError ? <ErrorBox message={identityError} /> : null}
-                  {view.state === "loaded" ? <SignedIn gateway={selected} loginPrompt={loginPrompt} onSignIn={signIn} onSignOut={signOut} view={view} /> : null}
+                  {view.state === "loaded" && view.status.state === "ready" ? <SignedIn gateway={selected} loginPrompt={loginPrompt} onSignIn={signIn} onSignOut={signOut} view={view} /> : null}
                 </div>
               ) : null}
               {view.state === "loaded" && view.status.state === "ready" ? (
