@@ -9,7 +9,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | Batch | Rows | S | M | L |
 |---|---|---|---|---|
 | S0: Before the VM pass | 1 | 1 | 0 | 0 |
-| RUN: Settle by a run | 2 | 1 | 0 | 0 |
+| RUN: Settle by a run | 3 | 2 | 0 | 0 |
 | VM: The VM pass | 14 | 5 | 1 | 0 |
 | B1: Login and redirect leftovers | 3 | 0 | 3 | 0 |
 | B2: The price rule | 8 | 6 | 2 | 0 |
@@ -31,9 +31,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
 | CLOSE: Close | 13 | 3 | 0 | 0 |
-| Total | 263 | | | |
+| Total | 264 | | | |
 
-Rows that are work to build: 179. Rows that are not: 84.
+Rows that are work to build: 179. Rows that are not: 85.
 
 ## S0: Before the VM pass
 
@@ -51,6 +51,7 @@ Rows a read could not settle. Each names its run. Once settled a row closes or j
 |---|---|---|---|---|---|
 | F-CODEX-16 | Nothing shows what Workbuddy reads: `llm-router.config.toml`, a `[profiles.llm-router]` table in `config.toml`, or neither. | unknown | A run with Workbuddy. Not on this machine: `command -v workbuddy` found nothing, 2026-12-02 UTC | none | - |
 | F-TEST-18 | The first Docker harness run of PR 174 exited 1 after a Ctrl-C although it cleaned up in full. | unknown | Narrowed by a run with a stub child, 2026-12-02 UTC: the script exits 0 when the child dies by the signal and with the child's code when it exits by a code (`claude-apps-gateway-dev.mjs:220`), and cleanup was full both times. Left: how the real `claude gateway` exits on an interrupt, which needs a run of that binary | docker-harness | S |
+| F-TEST-118 | Two tests of `stdio-discovery.test.mjs`, `a timeout reports what the server wrote to stderr` and `a server that exits before its handshake reports the exit code`, failed once on the Intel Mac job of the Tests... | unknown | Give the two cases a start-up bound a slow runner meets, or have the child signal that it is up before the clock starts | wall-clock-bounds | S |
 
 ## VM: The VM pass
 
