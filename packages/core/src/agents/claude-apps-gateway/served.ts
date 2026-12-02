@@ -54,7 +54,7 @@ function readJson<T>(answer: Answer, label: string, parse: (payload: Record<stri
 function readModels(payload: Record<string, unknown>): Exclude<SignedIn["models"], { error: string }> {
   return list(payload.data).map((value) => {
     const model = record(value);
-    const maxInputTokens = model.max_input_tokens === undefined ? undefined : count(model.max_input_tokens);
+    const maxInputTokens = typeof model.max_input_tokens === "number" ? model.max_input_tokens : undefined;
     return { displayName: text(model.display_name), id: text(model.id), ...(maxInputTokens === undefined ? {} : { maxInputTokens }) };
   });
 }
@@ -63,7 +63,7 @@ function readUsage(payload: Record<string, unknown>): Exclude<SignedIn["usage"],
   const extra = record(payload.extra_usage);
   const caps = list(payload.limits)
     .map(record)
-    .filter((limit) => limit.kind === "spend")
+    .filter((limit) => limit.kind === "spend" && limit.is_active !== false)
     .map((limit) => ({ percent: count(limit.percent), period: text(limit.group), resetsAt: text(limit.resets_at) }));
   return { caps, monthlyLimitCents: extra.monthly_limit === null ? null : count(extra.monthly_limit), usedCents: count(extra.used_credits) };
 }

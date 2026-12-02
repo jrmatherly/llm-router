@@ -381,6 +381,19 @@ test("a spend that is not a decimal of at most three places, and a cap amount th
   await assert.rejects(readAppsGatewayCaps({ gateway: byPool.gateway, session: byPool.session }), /could not read/);
 });
 
+test("a cap amount sent as a negative number or a fraction is a fault", async (t) => {
+  for (const amount of [-5, 1.5]) {
+    const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok({ ...capList, data: [{ ...userCap, amount }] }) }));
+    await assert.rejects(readAppsGatewayCaps({ gateway, session }), /could not read/, String(amount));
+  }
+});
+
+test("a spend answer with no next_page is a fault", async (t) => {
+  const { next_page: _nextPage, ...withoutNextPage } = effectiveRows;
+  const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(withoutNextPage), [`GET ${costPath}`]: ok(costReport) }));
+  await assert.rejects(readAppsGatewaySpend({ gateway, session }, "monthly"), /could not read/);
+});
+
 test("a spend period that is not one of the three is refused before any call", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows) }));
   await assert.rejects(readAppsGatewaySpend({ gateway, session }, "yearly"));

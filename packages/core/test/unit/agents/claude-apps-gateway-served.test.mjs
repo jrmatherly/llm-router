@@ -89,6 +89,20 @@ test("an answer that is not the route's shape is an error, not an empty list", a
   assert.equal(typeof served.usage.error, "string");
 });
 
+test("a model with a null max_input_tokens keeps the model list, without a limit", async (t) => {
+  const models = { data: [{ ...modelList.data[1], max_input_tokens: null }] };
+  const { session } = await setup(t, routes({ ...measured, [`GET ${modelsPath}`]: ok(models) }));
+  const served = await readAppsGatewayServed(session);
+  assert.deepEqual(served.models, [{ displayName: "claude-sonnet-5-5", id: "claude-sonnet-5-5" }]);
+});
+
+test("a usage limit that is not active is not shown", async (t) => {
+  const usage = { ...cappedUsage, limits: [{ ...cappedUsage.limits[0], is_active: false }] };
+  const { session } = await setup(t, routes({ ...measured, [`GET ${usagePath}`]: ok(usage) }));
+  const served = await readAppsGatewayServed(session);
+  assert.deepEqual(served.usage, { caps: [], monthlyLimitCents: 50000, usedCents: 0 });
+});
+
 test("a bearer every route refuses reads as signed out", async (t) => {
   const { session } = await setup(t, () => ({ json: { error: { message: "invalid token", type: "authentication_error" }, type: "error" }, status: 401 }));
   assert.deepEqual(await readAppsGatewayServed(session), { state: "signed-out" });

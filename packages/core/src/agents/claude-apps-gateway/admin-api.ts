@@ -65,7 +65,7 @@ export async function readAppsGatewaySpend(target: AppsGatewayAdminTarget, perio
   const query = new URLSearchParams({ "period[]": period, sort: "spend_desc", limit: "200" });
   const call: AdminCall = { label: "spend", maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}/effective?${query}`, write: false };
   const [spend, version] = await Promise.all([
-    readAnswer(target, call, (payload) => ({ more: payload.next_page != null, rows: list(payload.data).map(readSpendRow) })),
+    readAnswer(target, call, (payload) => ({ more: "next_page" in payload ? payload.next_page !== null : malformed(), rows: list(payload.data).map(readSpendRow) })),
     readAppsGatewayVersion(target.gateway.url)
   ]);
   if (spend.state !== "ok") return spend;
@@ -278,7 +278,7 @@ function readCostDay(value: unknown): { costUsd: number; day: string } {
 }
 
 function cents(value: unknown): number {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (wholeCents(value)) return value;
   return typeof value === "string" && /^\d+$/.test(value) ? Number(value) : malformed();
 }
 
