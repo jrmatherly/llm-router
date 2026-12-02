@@ -66,7 +66,7 @@ export function SpendSection({ onPeriodChange, period, section, who }: {
     <div className="space-y-2 text-[12px]">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1"><SectionTitle>Spend</SectionTitle></div>
-        <Select aria-label="Period" className="h-7 w-[120px] text-[12px]" onValueChange={(value) => onPeriodChange(value as AppsGatewayCapPeriod)} options={appsGatewayPeriodOptions} value={period} />
+        <Select aria-label="Spend period" className="h-7 w-[120px] text-[12px]" onValueChange={(value) => onPeriodChange(value as AppsGatewayCapPeriod)} options={appsGatewayPeriodOptions} value={period} />
       </div>
       <AppsGatewayAdminBody section={section} who={who}>
         {(spend) => (
@@ -132,27 +132,30 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
           <>
             {caps.length === 0 ? <AppsGatewayMuted>No caps yet.</AppsGatewayMuted> : (
               <div className={appsGatewayRowListClass}>
-                {caps.map((cap) => (
-                  <div className={appsGatewayRowClass} key={cap.id}>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-semibold">{appsGatewayScopeLabel(cap.scope)}</div>
-                      <div className="text-muted-foreground">
-                        {appsGatewayPeriodOptions.find((option) => option.value === cap.period)?.label}
-                        {cap.pooledBudget ? `, pool ${formatCents(cap.pooledBudget.spentCents)} of ${formatCents(cap.pooledBudget.amountCents)}${cap.pooledBudget.paused ? " (paused)" : ""}` : ""}
+                {caps.map((cap) => {
+                  const capName = `the cap for ${appsGatewayScopeLabel(cap.scope)}, ${cap.period}`;
+                  return (
+                    <div className={appsGatewayRowClass} key={cap.id}>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-semibold">{appsGatewayScopeLabel(cap.scope)}</div>
+                        <div className="text-muted-foreground">
+                          {appsGatewayPeriodOptions.find((option) => option.value === cap.period)?.label}
+                          {cap.pooledBudget ? `, pool ${formatCents(cap.pooledBudget.spentCents)} of ${formatCents(cap.pooledBudget.amountCents)}${cap.pooledBudget.paused ? " (paused)" : ""}` : ""}
+                        </div>
                       </div>
+                      <div>{formatCents(cap.amountCents)}</div>
+                      {confirmingId === cap.id ? (
+                        <div className="flex items-center gap-2">
+                          <span>Remove this cap?</span>
+                          <Button aria-label={`Yes, remove ${capName}`} disabled={busy} onClick={() => onRemove(cap.id)} size="sm" type="button" variant="outline">Yes</Button>
+                          <Button aria-label={`No, keep ${capName}`} onClick={() => onConfirm(undefined)} size="sm" type="button" variant="outline">No</Button>
+                        </div>
+                      ) : (
+                        <Button aria-label={`Remove ${capName}`} disabled={busy} onClick={() => onConfirm(cap.id)} size="sm" type="button" variant="outline">Remove</Button>
+                      )}
                     </div>
-                    <div>{formatCents(cap.amountCents)}</div>
-                    {confirmingId === cap.id ? (
-                      <div className="flex items-center gap-2">
-                        <span>Remove this cap?</span>
-                        <Button disabled={busy} onClick={() => onRemove(cap.id)} size="sm" type="button" variant="outline">Yes</Button>
-                        <Button onClick={() => onConfirm(undefined)} size="sm" type="button" variant="outline">No</Button>
-                      </div>
-                    ) : (
-                      <Button disabled={busy} onClick={() => onConfirm(cap.id)} size="sm" type="button" variant="outline">Remove</Button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
             <div className="space-y-2 rounded-lg border border-border bg-background p-3">
@@ -176,7 +179,7 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
                   </Field>
                 ) : null}
                 <Field label="Period">
-                  <Select aria-label="Period" onValueChange={(value) => onFormChange({ period: value as AppsGatewayCapPeriod })} options={appsGatewayPeriodOptions} value={form.period} />
+                  <Select aria-label="Cap period" onValueChange={(value) => onFormChange({ period: value as AppsGatewayCapPeriod })} options={appsGatewayPeriodOptions} value={form.period} />
                 </Field>
                 <Field label="Amount in dollars">
                   <Input aria-label="Amount" disabled={form.noLimit} inputMode="decimal" onChange={(event) => onFormChange({ amount: event.target.value })} placeholder="25.00" value={form.amount} />
@@ -191,7 +194,7 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
                 <Checkbox checked={form.noLimit} onCheckedChange={(noLimit) => onFormChange({ noLimit })} />
                 No limit
               </Label>
-              {!form.noLimit && parseDollars(form.amount.trim()) === 0 ? <div>A cap of $0.00 blocks every request from the people it applies to. A narrower cap that covers a person counts instead.</div> : null}
+              <div role="status">{!form.noLimit && parseDollars(form.amount.trim()) === 0 ? "A cap of $0.00 blocks every request from the people it applies to. A narrower cap that covers a person counts instead." : null}</div>
               <Button disabled={busy} onClick={onAdd} size="sm" type="button">
                 {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
                 Add cap
@@ -223,7 +226,7 @@ export function AuditSection({ error = "", loadingOlder, onOlder, section, who }
                 {audit.events.map((event) => (
                   <div className={appsGatewayRowClass} key={event.id}>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate"><span className="font-semibold">{event.actor}</span> {event.action} <span className="font-mono">{event.targetId}</span></div>
+                      <div className="break-words"><span className="font-semibold">{event.actor}</span> {event.action} <span className="font-mono">{event.targetId}</span></div>
                       <div className="text-muted-foreground">
                         {new Date(event.at).toLocaleString()}
                         {event.before ? ` from ${formatCents(event.before.amountCents)}` : ""}

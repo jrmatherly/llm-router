@@ -173,11 +173,40 @@ test("a cap whose Remove was pressed asks in its row", () => {
   const html = renderCaps(ok({ caps, more: false }), { confirmingId: "cap-b" });
   assert.equal(html.match(/Remove this cap\?/g)?.length, 1);
   const rowB = html.slice(html.indexOf("User sub-1"));
-  assert.match(rowB, /Remove this cap\?(?:(?!User|Group).)*>Yes<(?:(?!User|Group).)*>No</);
+  assert.match(rowB, /Remove this cap\?(?:(?!>User|>Group).)*>Yes<(?:(?!>User|>Group).)*>No</);
   const rowA = html.slice(html.indexOf("Group authors"), html.indexOf("User sub-1"));
   assert.doesNotMatch(rowA, /Remove this cap\?/);
   assert.match(rowA, />Remove</);
   assert.doesNotMatch(renderCaps(ok({ caps, more: false })), /Remove this cap\?/);
+});
+
+test("the two period selects have names that say which period they set", () => {
+  assert.match(renderSpend(ok<AppsGatewaySpend>({ more: false, period: "monthly", rows: [] })), /<select[^>]*aria-label="Spend period"/);
+  const form = renderCaps(ok({ caps: [], more: false }));
+  assert.match(form, /<select[^>]*aria-label="Cap period"/);
+  assert.doesNotMatch(form, /aria-label="Period"/);
+});
+
+test("a cap row's Remove, Yes and No name the cap they act on", () => {
+  const eng: AppsGatewayCap = { amountCents: 1000, id: "cap-eng", period: "monthly", scope: { groupId: "eng", type: "group" }, updatedAt: "2026-11-30T00:00:00Z" };
+  assert.match(renderCaps(ok({ caps: [eng], more: false })), /<button[^>]*aria-label="Remove the cap for Group eng, monthly"[^>]*>Remove</);
+  const confirming = renderCaps(ok({ caps: [eng], more: false }), { confirmingId: "cap-eng" });
+  assert.match(confirming, /<button[^>]*aria-label="Yes, remove the cap for Group eng, monthly"[^>]*>Yes</);
+  assert.match(confirming, /<button[^>]*aria-label="No, keep the cap for Group eng, monthly"[^>]*>No</);
+});
+
+test("the cap form holds a status region before the $0.00 warning appears, and the warning goes in it", () => {
+  assert.match(renderCaps(ok({ caps: [], more: false }), { form: { ...emptyForm, amount: "5" } }), /<div role="status"><\/div>/);
+  assert.match(renderCaps(ok({ caps: [], more: false }), { form: { ...emptyForm, amount: "0" } }), /<div role="status">A cap of \$0\.00 blocks every request/);
+});
+
+test("a long audit line wraps instead of being cut", () => {
+  const actor = `oidc:${"a".repeat(65)}`;
+  const html = renderAudit(ok({ events: [{ action: "cap.update", actor, at: "2026-11-30T00:00:00Z", id: "e-1", targetId: "cap-a" }], more: false }));
+  const line = html.match(/<div class="([^"]*)"><span class="font-semibold">oidc:/);
+  assert.ok(line, "audit line not found");
+  assert.match(line[1], /\bbreak-words\b/);
+  assert.doesNotMatch(line[1], /\btruncate\b/);
 });
 
 test("audit shows who did what, and offers older events only when there are more", () => {
