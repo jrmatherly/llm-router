@@ -92,7 +92,7 @@ export function appsGatewaySignInEnded(adminHandle: string | undefined, result: 
   return Boolean(adminHandle) && (result.state === "signed-out" || (result.state === "unavailable" && result.reason === "signed-out"));
 }
 
-// The identity read can still say signed-in after the served read says signed-out, so each handle re-reads the view once, not in a loop.
+// The identity read can still say signed-in after the served read says signed-out, so a handle whose re-read loaded is not re-read again.
 export function appsGatewaySignInEndedRereads(rereadHandles: Set<string>, adminHandle: string | undefined): boolean {
   if (!adminHandle || rereadHandles.has(adminHandle)) return false;
   rereadHandles.add(adminHandle);

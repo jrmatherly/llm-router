@@ -459,7 +459,8 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     setOlderBusy(true);
     try {
       const older = await loadOlderAppsGatewayAudit(api, request, shown.value);
-      show(gates.audit, started, { result: { ...shown, value: older }, state: "loaded" as const }, setAudit);
+      // Not a newer load: a cap write that began before this answer must still show its audit.
+      if (appsGatewayShowable(gates.audit, started, older)) setAudit({ result: { ...shown, value: older }, state: "loaded" });
       setAuditError("");
     } catch (error) {
       setAuditError(formatAppError(error));

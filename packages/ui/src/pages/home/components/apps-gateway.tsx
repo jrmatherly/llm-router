@@ -76,7 +76,6 @@ export function AppsGatewayView({
     setPageError(failure);
   }
 
-  // Answers whether the view it set carries an identity.
   async function readView(gateway: ManagedAppsGateway | undefined): Promise<boolean> {
     const api = window.llmr;
     // A call for a gateway no longer selected would blank the selected one's view and drop its answer.
