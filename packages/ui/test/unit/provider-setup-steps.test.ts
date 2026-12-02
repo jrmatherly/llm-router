@@ -13,6 +13,7 @@ import {
   isLocalAgentLoginDraft,
   localAgentProviderApiKey,
   loginAddressChangedMessage,
+  mergeProviderPlugins,
   providerConnectivityProviderPlugins,
   providerLoginIdForSave,
   providerPluginsForSave,
@@ -153,4 +154,13 @@ test("a draft made from a provider link carries no login id", () => {
   assert.equal(draft.loginId, undefined);
   assert.deepEqual(draft.providerPlugins, []);
   assert.equal(providerLoginIdForSave(draft, undefined), undefined);
+});
+
+test("two logins keep their own plugins after a merge", () => {
+  const login = (id: string, suffix = "") => ({ key: `llmr-local-agent-z-api-zcode-api-key${suffix}`, login: { id, kind: "zcode" }, providerName: id });
+  const first = [login("login-1"), login("login-1", "-internal")];
+  const second = [login("login-2"), login("login-2", "-internal")];
+  assert.deepEqual(mergeProviderPlugins(first, second), [...first, ...second]);
+  assert.deepEqual(mergeProviderPlugins([...first, ...second], [login("login-1")]), [first[1], ...second, login("login-1")]);
+  assert.deepEqual(mergeProviderPlugins([{ key: "other", value: 1 }], [{ key: "other", value: 2 }]), [{ key: "other", value: 2 }]);
 });

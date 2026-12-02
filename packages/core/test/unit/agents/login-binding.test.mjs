@@ -232,3 +232,11 @@ test("a provider that takes a renamed login's old name takes none of its plugins
 test("a login's plugins with no provider carrying their id are left out", async () => {
   assert.deepEqual(await compiledLoginTargets([provider({ id: "zcode-api", name: "ZCode API" })], storedPlugins({ id: "login-1", kind: "zcode" })), []);
 });
+
+test("a plugin's kind is read from its stamp, never from its key", async () => {
+  const plugin = { auth, codexOauth: { stamped: "zcode" }, key: "llmr-local-agent-a-codex-oauth-b-zcode-api-key", login: { id: "login-1", kind: "zcode" }, providerName: "ZCode API" };
+  const compiled = await compileCoreGatewayConfig({ ...createDefaultAppConfig(), Providers: [provider({ id: "zcode-api", loginId: "login-1", name: "ZCode API" })], providerPlugins: [plugin] }, "a", "b", "c");
+  const [login] = compiled.providerPlugins.filter((item) => item.key.startsWith("llmr-local-agent-"));
+  assert.deepEqual(login.codexOauth, { stamped: "zcode" });
+  assert.equal(login.request, undefined);
+});

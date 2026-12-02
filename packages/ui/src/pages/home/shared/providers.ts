@@ -44,7 +44,7 @@ import {
 import {
   primaryProviderPresetEndpoint as primaryProviderPresetEndpointFromPreset
 } from "@llmr/core/providers/presets/utils";
-import { loginPluginsForProvider } from "@llmr/core/providers/login-binding";
+import { loginPluginsForProvider, loginStamp } from "@llmr/core/providers/login-binding";
 import { newApiSubscriptionSelfConnectorConfig, newApiUserSelfConnectorConfig } from "@llmr/core/providers/new-api";
 import { isLocalClaudeCodeOauthProviderPlugin } from "@llmr/core/providers/oauth-plugin";
 import { normalizeProviderBaseUrl, providerUrlWithDefaultScheme } from "@llmr/core/providers/url";
@@ -899,10 +899,10 @@ export function mergeProviderPlugins(current: unknown[] | undefined, additions: 
   if (additions.length === 0) {
     return current;
   }
-  const addedKeys = new Set(additions.map(providerPluginKey).filter((key): key is string => Boolean(key)));
   const retained = (current ?? []).filter((plugin) => {
     const key = providerPluginKey(plugin);
-    return !key || !addedKeys.has(key);
+    const id = loginStamp(plugin)?.id;
+    return !key || !additions.some((added) => providerPluginKey(added) === key && (!id || loginStamp(added)?.id === id));
   });
   return [...retained, ...additions];
 }

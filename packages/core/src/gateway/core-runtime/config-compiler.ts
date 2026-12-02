@@ -680,11 +680,7 @@ function withCodexOauthProviderBaseUrl(
 
 
 function isLocalCodexOauthProviderPlugin(value: unknown): value is Record<string, unknown> & { codexOauth: Record<string, unknown> } {
-  if (!isRecord(value) || !isRecord(value.codexOauth)) {
-    return false;
-  }
-  const key = stringValue(value.key)?.toLowerCase() ?? "";
-  return key.startsWith("llmr-local-agent-") && key.includes("codex-oauth");
+  return isRecord(value) && isRecord(value.codexOauth) && localLoginKind(value) === "codex";
 }
 
 
@@ -751,20 +747,12 @@ function compiledProviderNameForPlugin(
 
 
 function isLocalGrokOauthProviderPlugin(value: unknown): value is Record<string, unknown> {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const key = stringValue(value.key)?.toLowerCase() ?? "";
-  return key.startsWith("llmr-local-agent-") && key.includes("grok-cli-oauth");
+  return isRecord(value) && localLoginKind(value) === "grok";
 }
 
 
 function isLocalKimiOauthProviderPlugin(value: unknown): value is Record<string, unknown> {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const key = stringValue(value.key)?.toLowerCase() ?? "";
-  return key.startsWith("llmr-local-agent-") && key.includes("kimi-cli-oauth");
+  return isRecord(value) && localLoginKind(value) === "kimi-oauth";
 }
 
 
