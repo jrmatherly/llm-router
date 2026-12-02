@@ -53,33 +53,66 @@ test("a load that writes the settings back keeps a stored gateway entry it canno
 
 test("an admin key saved while a load writes the settings back stays stored", { timeout: 10_000 }, async (t) => {
   await plantRepair([good]);
-  const { configRepository } = repository;
-  const replaceConfigSnapshot = configRepository.replaceConfigSnapshot;
-  let reachedHold;
-  const atHold = new Promise((resolve) => { reachedHold = resolve; });
-  let releaseHold;
-  const released = new Promise((resolve) => { releaseHold = resolve; });
-  let held = false;
-  // Holding the write-back places the key save between the load's read and its write on every run.
-  t.mock.method(configRepository, "replaceConfigSnapshot", async function (...args) {
-    if (!held) {
-      held = true;
-      reachedHold();
-      await released;
-    }
-    return replaceConfigSnapshot.apply(this, args);
-  });
+  const writeBack = holdFirstWriteBack(t);
 
   const load = config.loadAppConfig();
-  await atHold;
+  await writeBack.reached(load);
   let gateways;
   try {
     gateways = await config.setAppsGatewayAdminKey("good", "admin-secret", "read");
   } finally {
-    releaseHold();
+    writeBack.release();
   }
   await load;
 
+  assert.equal(writeBack.resolved(), true, "the held write-back was not written");
   assert.equal(gateways[0].adminKey?.access, "read");
   assert.deepEqual((await storedList())[0].adminKey, gateways[0].adminKey);
 });
+
+test("a theme saved while a load writes the settings back stays stored", { timeout: 10_000 }, async (t) => {
+  await plantRepair([good]);
+  await repository.updatePersistedAppConfig((current) => ({ ...current, theme: "light" }));
+  const writeBack = holdFirstWriteBack(t);
+
+  const load = config.loadAppConfig();
+  await writeBack.reached(load);
+  try {
+    assert.equal(await config.saveAppThemePreference("dark"), "dark");
+  } finally {
+    writeBack.release();
+  }
+  await load;
+
+  assert.equal(writeBack.resolved(), true, "the held write-back was not written");
+  assert.equal((await repository.loadPersistedAppConfig()).theme, "dark");
+});
+
+// Holding the write-back places the write between the load's read and its write on every run.
+function holdFirstWriteBack(t) {
+  const { configRepository } = repository;
+  const replaceConfigSnapshot = configRepository.replaceConfigSnapshot;
+  let reachedHold;
+  const atHold = new Promise((resolve) => { reachedHold = resolve; });
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  let held = false;
+  let resolved = false;
+  t.mock.method(configRepository, "replaceConfigSnapshot", async function (...args) {
+    if (held) return replaceConfigSnapshot.apply(this, args);
+    held = true;
+    reachedHold();
+    await released;
+    const result = await replaceConfigSnapshot.apply(this, args);
+    resolved = true;
+    return result;
+  });
+  return {
+    reached: async (load) => {
+      await Promise.race([atHold, load]);
+      assert.equal(held, true, "the load did not write the settings back");
+    },
+    release,
+    resolved: () => resolved
+  };
+}

@@ -79,27 +79,27 @@ test("a key save whose delete of the old secret fails answers the new record and
   assert.notEqual(saved.keyRef, first);
   assert.deepEqual(added((await loadAppConfig()).appsGateways, gateway.id).adminKey, saved);
   assert.equal(await loadPersistedSecret(saved.keyRef), "key-value-8");
-  assertLoggedOnce(warnings);
+  assertLoggedOnce(warnings, first);
 });
 
 test("a key clear whose secret delete fails answers the cleared record and logs the failure", async (t) => {
   const gateway = await newGateway("https://gw-7.example.test");
-  await setAppsGatewayAdminKey(gateway.id, "key-value-9", "read");
+  const ref = added(await setAppsGatewayAdminKey(gateway.id, "key-value-9", "read"), gateway.id).adminKey.keyRef;
   const warnings = failSecretDeletes(t);
 
   assert.equal(added(await clearAppsGatewayAdminKey(gateway.id), gateway.id).adminKey, undefined);
   assert.equal(added((await loadAppConfig()).appsGateways, gateway.id).adminKey, undefined);
-  assertLoggedOnce(warnings);
+  assertLoggedOnce(warnings, ref);
 });
 
 test("a remove whose secret delete fails answers the list without the gateway and logs the failure", async (t) => {
   const gateway = await newGateway("https://gw-8.example.test");
-  await setAppsGatewayAdminKey(gateway.id, "key-value-10", "write");
+  const ref = added(await setAppsGatewayAdminKey(gateway.id, "key-value-10", "write"), gateway.id).adminKey.keyRef;
   const warnings = failSecretDeletes(t);
 
   assert.equal(added(await removeAppsGateway(gateway.id), gateway.id), undefined);
   assert.equal(added((await loadAppConfig()).appsGateways, gateway.id), undefined);
-  assertLoggedOnce(warnings);
+  assertLoggedOnce(warnings, ref);
 });
 
 test("a key save or clear while the config cannot be read is refused with the load error", async (t) => {
@@ -136,10 +136,10 @@ function failSecretDeletes(t) {
   return warnings;
 }
 
-function assertLoggedOnce(warnings) {
+function assertLoggedOnce(warnings, expectedRef) {
   assert.equal(warnings.length, 1, warnings.join("\n"));
   assert.match(warnings[0], /planted delete failure/);
-  assert.match(warnings[0], /the secret apps-gateway-admin-key:[0-9a-f-]{36} of/);
+  assert.ok(warnings[0].includes(expectedRef), warnings[0]);
   assert.equal(/key-value-\d/.test(warnings[0]), false, warnings[0]);
 }
 
