@@ -636,6 +636,13 @@ test("an admin call for a gateway that is not listed is refused", async (t) => {
   assert.equal(response.body.error.message, "This gateway is not listed.");
 });
 
+test("a spend read over the web with a bad period is refused for the period before its gateway is looked up", async (t) => {
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const response = await rpcResponse(runtime.url, authToken, "getAppsGatewaySpend", [{ gatewayId: "not-listed", period: "yearly" }]);
+  assert.equal(response.status, 500);
+  assert.equal(response.body.error.message, "A spend period is daily, weekly or monthly.");
+});
+
 test("a key the gateway cannot be asked about is refused without the key in the error", async (t) => {
   const { authToken, runtime } = await startAppsGatewayWebServer(t);
   const gatewayId = await listAppsGateway(t, runtime.url, authToken, `http://127.0.0.1:${await reserveLoopbackPort()}`);

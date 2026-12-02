@@ -399,11 +399,11 @@ const rpcHandlers: Record<string, RpcHandler> = {
   closeBotGatewayQrWindow: (_request) => ({ closed: false }),
   createAppsGatewayCap: async (request) => {
     const { draft, via } = request as AppsGatewayCapCreateRequest;
-    return createAppsGatewayCap(await webAppsGatewayAdminTarget(request), draft, via);
+    return createAppsGatewayCap(() => webAppsGatewayAdminTarget(request), draft, via);
   },
   deleteAppsGatewayCap: async (request) => {
     const { capId, via } = request as AppsGatewayCapDeleteRequest;
-    return deleteAppsGatewayCap(await webAppsGatewayAdminTarget(request), capId, via);
+    return deleteAppsGatewayCap(() => webAppsGatewayAdminTarget(request), capId, via);
   },
   detectProviderIcon: (request) => detectProviderIcon(request as ProviderIconDetectionRequest),
   exportData: () => exportAppData(),
@@ -411,16 +411,20 @@ const rpcHandlers: Record<string, RpcHandler> = {
   getAgentAnalysis: (filter) => getAgentAnalysis(filter as AgentAnalysisFilter | undefined),
   getAgentTracePayload: (request) => getAgentTracePayload(request as AgentAnalysisTracePayloadRequest),
   getAppInfo: () => getCliAppInfo(),
-  getAppsGatewayAudit: async (request) => readAppsGatewayAudit(await webAppsGatewayAdminTarget(request), (request as AppsGatewayAuditRequest).afterId),
-  getAppsGatewayCaps: async (request) => readAppsGatewayCaps(await webAppsGatewayAdminTarget(request)),
+  getAppsGatewayAudit: async (request) => readAppsGatewayAudit(() => webAppsGatewayAdminTarget(request), (request as AppsGatewayAuditRequest).afterId),
+  getAppsGatewayCaps: async (request) => readAppsGatewayCaps(() => webAppsGatewayAdminTarget(request)),
   getAppsGatewayIdentity: async (request) => {
     const { adminHandle, url } = request as AppsGatewayIdentityRequest;
     const identity = await readAppsGatewayIdentity(await resolveAppsGatewayAdminSession(adminHandle, url));
     if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle);
     return identity;
   },
-  getAppsGatewayServed: async (request) => readAppsGatewayServed((await webAppsGatewayAdminTarget(request)).session),
-  getAppsGatewaySpend: async (request) => readAppsGatewaySpend(await webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest).period),
+  getAppsGatewayServed: async (request) => {
+    const { session, sessionError } = await webAppsGatewayAdminTarget(request);
+    if (sessionError) throw sessionError;
+    return readAppsGatewayServed(session);
+  },
+  getAppsGatewaySpend: async (request) => readAppsGatewaySpend(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest).period),
   getAppsGatewayStatus: (request) => readAppsGatewayStatus((request as AppsGatewayStatusRequest).url),
   getConfig: () => loadAppConfig(),
   getGatewayStatus: () => gatewayService.getStatus(),
@@ -620,7 +624,11 @@ async function webAppsGatewayAdminTarget(request: unknown): Promise<AppsGatewayA
   if (!gateway) {
     throw new Error("This gateway is not listed.");
   }
-  return { gateway, session: await resolveAppsGatewayAdminSession(adminHandle, gateway.url) };
+  try {
+    return { gateway, session: await resolveAppsGatewayAdminSession(adminHandle, gateway.url) };
+  } catch (error) {
+    return { gateway, session: undefined, sessionError: error instanceof Error ? error : new Error(String(error)) };
+  }
 }
 
 async function startConfiguredServices(reason: string): Promise<void> {

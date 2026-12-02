@@ -1,4 +1,4 @@
-import type { AppsGatewayIdentity, ClaudeAppsGatewayLoginStartRequest } from "@llmr/core/contracts/app";
+import type { AppsGatewayAdminRequest, AppsGatewayIdentity, ClaudeAppsGatewayLoginStartRequest } from "@llmr/core/contracts/app";
 import {
   ClaudeAppsGatewayAuthError,
   readClaudeAppsGatewaySession,
@@ -11,7 +11,8 @@ import { loadAppConfig } from "@llmr/core/config/config";
 
 type AppsGatewayDesktopOptions = { configDir?: string };
 
-export async function desktopAppsGatewayAdminTarget(gatewayId: unknown, options: AppsGatewayDesktopOptions = {}): Promise<AppsGatewayAdminTarget> {
+export async function desktopAppsGatewayAdminTarget(request: unknown, options: AppsGatewayDesktopOptions = {}): Promise<AppsGatewayAdminTarget> {
+  const { gatewayId } = (request ?? {}) as Partial<AppsGatewayAdminRequest>;
   const gateway = (await loadAppConfig()).appsGateways.find((item) => item.id === gatewayId);
   if (!gateway) {
     throw new Error("This gateway is not listed.");
@@ -20,7 +21,7 @@ export async function desktopAppsGatewayAdminTarget(gatewayId: unknown, options:
     return { gateway, session: await resolveClaudeAppsGatewaySession(gateway.url, options.configDir) };
   } catch (error) {
     if (error instanceof ClaudeAppsGatewayAuthError) return { gateway, session: undefined };
-    throw error;
+    return { gateway, session: undefined, sessionError: error instanceof Error ? error : new Error(String(error)) };
   }
 }
 

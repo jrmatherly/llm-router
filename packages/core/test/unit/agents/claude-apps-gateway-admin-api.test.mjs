@@ -8,6 +8,7 @@ import {
   readAppsGatewayCaps,
   readAppsGatewaySpend
 } from "@llmr/core/agents/claude-apps-gateway/admin-api.ts";
+import { credentialEchoed, credentialInError } from "@llmr/core/agents/claude-apps-gateway/answer-shape.ts";
 import { addAppsGateway, removeAppsGateway, setAppsGatewayAdminKey } from "@llmr/core/config/config.ts";
 
 const bearer = "access-1";
@@ -103,7 +104,7 @@ const costReport = {
 
 test("a signed-in admin's bearer carries the call, and the answer says so", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }), { key: storedKey });
-  const result = await readAppsGatewayCaps({ gateway, session });
+  const result = await readAppsGatewayCaps(asTarget({ gateway, session }));
   assert.equal(result.state, "ok");
   assert.equal(result.via, "bearer");
   assert.equal(requests.length, 1);
@@ -113,7 +114,7 @@ test("a signed-in admin's bearer carries the call, and the answer says so", asyn
 
 test("with nobody signed in, the stored key carries the call", async (t) => {
   const { gateway, requests } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }), { key: storedKey });
-  const result = await readAppsGatewayCaps({ gateway, session: undefined });
+  const result = await readAppsGatewayCaps(asTarget({ gateway, session: undefined }));
   assert.equal(result.state, "ok");
   assert.equal(result.via, "key");
   assert.equal(requests.length, 1);
@@ -123,7 +124,7 @@ test("with nobody signed in, the stored key carries the call", async (t) => {
 
 test("a bearer the gateway answers with 401 falls back to the stored key", async (t) => {
   const { gateway, requests, session } = await setup(t, adminOnlyByKey(routes({ [`GET ${capsPath}`]: ok(capList) })), { key: storedKey });
-  const result = await readAppsGatewayCaps({ gateway, session });
+  const result = await readAppsGatewayCaps(asTarget({ gateway, session }));
   assert.equal(result.state, "ok");
   assert.equal(result.via, "key");
   assert.equal(requests.length, 2);
@@ -134,33 +135,33 @@ test("a bearer the gateway answers with 401 falls back to the stored key", async
 
 test("a bearer the gateway answers with 401 and no stored key reads as not an admin, in the gateway's words", async (t) => {
   const { gateway, session } = await setup(t, adminOnlyByKey(routes({ [`GET ${capsPath}`]: ok(capList) })));
-  assert.deepEqual(await readAppsGatewayCaps({ gateway, session }), { message: notAdmin, reason: "not-admin", state: "unavailable" });
+  assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway, session })), { message: notAdmin, reason: "not-admin", state: "unavailable" });
 });
 
 test("a key the gateway refuses reads as a refused key, in the gateway's words", async (t) => {
   const { gateway } = await setup(t, () => refusal(401, notAdmin), { key: storedKey });
-  assert.deepEqual(await readAppsGatewayCaps({ gateway, session: undefined }), { message: notAdmin, reason: "key-refused", state: "unavailable" });
+  assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway, session: undefined })), { message: notAdmin, reason: "key-refused", state: "unavailable" });
 });
 
 test("a write the gateway refuses the stored key with 403 reads as a read-only key in the gateway's words, after a refused bearer too", async (t) => {
   const message = "requires write:spend_limits";
   const { gateway, requests, session } = await setup(t, () => refusal(403, message, "permission_error"), { key: storedKey });
-  assert.deepEqual(await createAppsGatewayCap({ gateway, session: undefined }, groupDraft), { message, reason: "read-only-key", state: "unavailable" });
-  assert.deepEqual(await deleteAppsGatewayCap({ gateway, session }, "spl_a"), { message, reason: "read-only-key", state: "unavailable" });
+  assert.deepEqual(await createAppsGatewayCap(asTarget({ gateway, session: undefined }), groupDraft), { message, reason: "read-only-key", state: "unavailable" });
+  assert.deepEqual(await deleteAppsGatewayCap(asTarget({ gateway, session }), "spl_a"), { message, reason: "read-only-key", state: "unavailable" });
   assert.deepEqual(requests.map((request) => request.apiKey ?? request.authorization), [storedKey, `Bearer ${bearer}`, storedKey]);
 });
 
 test("a write the gateway answers the stored key with 401, and a read it refuses with 403, read as a refused key", async (t) => {
   const write = await setup(t, () => refusal(401, notAdmin), { key: storedKey });
-  assert.deepEqual(await createAppsGatewayCap({ gateway: write.gateway, session: undefined }, groupDraft), { message: notAdmin, reason: "key-refused", state: "unavailable" });
+  assert.deepEqual(await createAppsGatewayCap(asTarget({ gateway: write.gateway, session: undefined }), groupDraft), { message: notAdmin, reason: "key-refused", state: "unavailable" });
   const read = await setup(t, () => refusal(403, "forbidden", "permission_error"), { key: storedKey });
-  assert.deepEqual(await readAppsGatewayCaps({ gateway: read.gateway, session: undefined }), { message: "forbidden", reason: "key-refused", state: "unavailable" });
+  assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway: read.gateway, session: undefined })), { message: "forbidden", reason: "key-refused", state: "unavailable" });
 });
 
 test("a bearer answered 500 or 429 is not retried with the stored key", async (t) => {
   for (const status of [500, 429]) {
     const { gateway, requests, session } = await setup(t, (request) => (request.apiKey ? ok(capList) : { status, text: "busy" }), { key: storedKey });
-    await assert.rejects(readAppsGatewayCaps({ gateway, session }), new RegExp(`The gateway answered ${status} to the caps list call\\.`));
+    await assert.rejects(readAppsGatewayCaps(asTarget({ gateway, session })), new RegExp(`The gateway answered ${status} to the caps list call\\.`));
     assert.equal(requests.length, 1, String(status));
     assert.equal(requests[0].apiKey, undefined);
   }
@@ -171,21 +172,21 @@ test("a change named for the bearer, with no usable session, sends nothing with 
     key: storedKey
   });
   const ended = { ...session, expiresAt: Math.floor(Date.now() / 1000) - 10 };
-  assert.deepEqual(await createAppsGatewayCap({ gateway, session: undefined }, groupDraft, "bearer"), { reason: "signed-out", state: "unavailable" });
-  assert.deepEqual(await deleteAppsGatewayCap({ gateway, session: ended }, "spl_a", "bearer"), { reason: "signed-out", state: "unavailable" });
+  assert.deepEqual(await createAppsGatewayCap(asTarget({ gateway, session: undefined }), groupDraft, "bearer"), { reason: "signed-out", state: "unavailable" });
+  assert.deepEqual(await deleteAppsGatewayCap(asTarget({ gateway, session: ended }), "spl_a", "bearer"), { reason: "signed-out", state: "unavailable" });
   assert.equal(requests.length, 0);
 });
 
 test("a change named for the bearer that the gateway refuses is not sent with the stored key", async (t) => {
   const { gateway, requests, session } = await setup(t, adminOnlyByKey(routes({ [`POST ${capsPath}`]: ok(groupCap) })), { key: storedKey });
-  assert.deepEqual(await createAppsGatewayCap({ gateway, session }, groupDraft, "bearer"), { message: notAdmin, reason: "not-admin", state: "unavailable" });
+  assert.deepEqual(await createAppsGatewayCap(asTarget({ gateway, session }), groupDraft, "bearer"), { message: notAdmin, reason: "not-admin", state: "unavailable" });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].apiKey, undefined);
 });
 
 test("a change named for the key is sent with the key while someone is signed in", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }), { key: storedKey });
-  assert.equal((await createAppsGatewayCap({ gateway, session }, groupDraft, "key")).via, "key");
+  assert.equal((await createAppsGatewayCap(asTarget({ gateway, session }), groupDraft, "key")).via, "key");
   assert.equal(requests.length, 1);
   assert.equal(requests[0].apiKey, storedKey);
   assert.equal(requests[0].authorization, undefined);
@@ -193,47 +194,47 @@ test("a change named for the key is sent with the key while someone is signed in
 
 test("a change that names a credential neither bearer nor key is refused before any call", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }), { key: storedKey });
-  await assert.rejects(createAppsGatewayCap({ gateway, session }, groupDraft, "cookie"));
-  await assert.rejects(deleteAppsGatewayCap({ gateway, session }, "spl_a", "cookie"));
+  await assert.rejects(createAppsGatewayCap(asTarget({ gateway, session }), groupDraft, "cookie"));
+  await assert.rejects(deleteAppsGatewayCap(asTarget({ gateway, session }), "spl_a", "cookie"));
   assert.equal(requests.length, 0);
 });
 
 test("nobody signed in and no key reads as signed out, and nothing is sent", async (t) => {
   const { gateway, requests } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
-  assert.deepEqual(await readAppsGatewayCaps({ gateway, session: undefined }), { reason: "signed-out", state: "unavailable" });
+  assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway, session: undefined })), { reason: "signed-out", state: "unavailable" });
   assert.equal(requests.length, 0);
 });
 
 test("a session past its end with no refresh token is not used", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
   const ended = { ...session, expiresAt: Math.floor(Date.now() / 1000) - 10 };
-  assert.deepEqual(await readAppsGatewayCaps({ gateway, session: ended }), { reason: "signed-out", state: "unavailable" });
+  assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway, session: ended })), { reason: "signed-out", state: "unavailable" });
   assert.equal(requests.length, 0);
 });
 
 test("a 404 with no error envelope reads as no admin API", async (t) => {
   for (const options of [{}, { key: storedKey }]) {
     const { gateway, session } = await setup(t, () => undefined, options);
-    assert.deepEqual(await readAppsGatewayCaps({ gateway, session: options.key ? undefined : session }), { reason: "no-admin-api", state: "unavailable" });
+    assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway, session: options.key ? undefined : session })), { reason: "no-admin-api", state: "unavailable" });
   }
 });
 
 test("a write with only a read key is refused before any call", async (t) => {
   const { gateway: readKeyGateway, requests } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }), { access: "read", key: storedKey });
-  assert.equal((await createAppsGatewayCap({ gateway: readKeyGateway, session: undefined }, groupDraft)).reason, "read-only-key");
-  assert.equal((await deleteAppsGatewayCap({ gateway: readKeyGateway, session: undefined }, "spl_a")).reason, "read-only-key");
+  assert.equal((await createAppsGatewayCap(asTarget({ gateway: readKeyGateway, session: undefined }), groupDraft)).reason, "read-only-key");
+  assert.equal((await deleteAppsGatewayCap(asTarget({ gateway: readKeyGateway, session: undefined }), "spl_a")).reason, "read-only-key");
   assert.equal(requests.length, 0);
 });
 
 test("a read with only a read key is sent with the key", async (t) => {
   const { gateway, requests } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }), { access: "read", key: storedKey });
-  assert.equal((await readAppsGatewayCaps({ gateway, session: undefined })).via, "key");
+  assert.equal((await readAppsGatewayCaps(asTarget({ gateway, session: undefined }))).via, "key");
   assert.equal(requests[0].apiKey, storedKey);
 });
 
 test("a write by a person who is not an admin, with a read key stored, sends the bearer once and never the key", async (t) => {
   const { gateway, requests, session } = await setup(t, () => refusal(403, "not an admin"), { access: "read", key: storedKey });
-  assert.deepEqual(await createAppsGatewayCap({ gateway, session }, groupDraft), { reason: "read-only-key", state: "unavailable" });
+  assert.deepEqual(await createAppsGatewayCap(asTarget({ gateway, session }), groupDraft), { reason: "read-only-key", state: "unavailable" });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].authorization, `Bearer ${bearer}`);
   assert.equal(requests[0].apiKey, undefined);
@@ -241,7 +242,7 @@ test("a write by a person who is not an admin, with a read key stored, sends the
 
 test("a cap list is read into cents, scopes and pools", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
-  const result = await readAppsGatewayCaps({ gateway, session });
+  const result = await readAppsGatewayCaps(asTarget({ gateway, session }));
   assert.equal(result.value.more, false);
   assert.deepEqual(result.value.caps[0], { amountCents: 12345, id: "spl_a", period: "daily", scope: { type: "user", userId: "sub-1" }, updatedAt: "2026-11-30T06:20:00.000Z" });
   assert.deepEqual(result.value.caps[1], {
@@ -260,12 +261,12 @@ test("a cap list is read into cents, scopes and pools", async (t) => {
 
 test("a cap list the gateway says goes on says it was cut", async (t) => {
   const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok({ ...capList, has_more: true }) }));
-  assert.equal((await readAppsGatewayCaps({ gateway, session })).value.more, true);
+  assert.equal((await readAppsGatewayCaps(asTarget({ gateway, session }))).value.more, true);
 });
 
 test("a create sends the gateway's body and reads the cap back", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }));
-  const result = await createAppsGatewayCap({ gateway, session }, groupDraft);
+  const result = await createAppsGatewayCap(asTarget({ gateway, session }), groupDraft);
   assert.equal(requests[0].method, "POST");
   assert.equal(requests[0].path, capsPath);
   assert.deepEqual(JSON.parse(requests[0].body), { amount: "50000", period: "monthly", pooled_budget: { amount: "900000" }, scope: { rbac_group_id: "authors", type: "rbac_group" } });
@@ -276,22 +277,22 @@ test("a create sends the gateway's body and reads the cap back", async (t) => {
 
 test("a create for a user and for the organisation sends each scope in the gateway's words", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(userCap) }));
-  await createAppsGatewayCap({ gateway, session }, { amountCents: 12345, period: "daily", scope: { type: "user", userId: "sub-1" } });
-  await createAppsGatewayCap({ gateway, session }, { amountCents: 0, period: "weekly", scope: { type: "organization" } });
+  await createAppsGatewayCap(asTarget({ gateway, session }), { amountCents: 12345, period: "daily", scope: { type: "user", userId: "sub-1" } });
+  await createAppsGatewayCap(asTarget({ gateway, session }), { amountCents: 0, period: "weekly", scope: { type: "organization" } });
   assert.deepEqual(JSON.parse(requests[0].body), { amount: "12345", period: "daily", scope: { type: "user", user_id: "sub-1" } });
   assert.deepEqual(JSON.parse(requests[1].body), { amount: "0", period: "weekly", scope: { type: "organization" } });
 });
 
 test("a cap with no limit is sent as null, never as zero", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(organizationCap) }));
-  const result = await createAppsGatewayCap({ gateway, session }, { amountCents: null, period: "weekly", scope: { type: "organization" } });
+  const result = await createAppsGatewayCap(asTarget({ gateway, session }), { amountCents: null, period: "weekly", scope: { type: "organization" } });
   assert.equal(JSON.parse(requests[0].body).amount, null);
   assert.equal(result.value.amountCents, null);
 });
 
 test("a draft with a fraction of a cent, a negative amount, an unknown period, an empty group or a pool on a user's cap is refused before any call", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`POST ${capsPath}`]: ok(groupCap) }));
-  const target = { gateway, session };
+  const target = asTarget({ gateway, session });
   const drafts = [
     { ...groupDraft, amountCents: 12.5 },
     { ...groupDraft, amountCents: -1 },
@@ -315,7 +316,7 @@ test("a draft with a fraction of a cent, a negative amount, an unknown period, a
 test("the gateway's refusal of a create is thrown with its message", async (t) => {
   const message = "Pooled budget fields can only be set on a group-level limit";
   const { gateway, session } = await setup(t, () => refusal(400, message, "invalid_request_error"));
-  await assert.rejects(createAppsGatewayCap({ gateway, session }, groupDraft), /Pooled budget fields can only be set on a group-level limit/);
+  await assert.rejects(createAppsGatewayCap(asTarget({ gateway, session }), groupDraft), /Pooled budget fields can only be set on a group-level limit/);
 });
 
 test("a delete answers deleted, and a cap already gone answers the same", async (t) => {
@@ -325,22 +326,22 @@ test("a delete answers deleted, and a cap already gone answers the same", async 
     deletes += 1;
     return deletes === 1 ? ok({ id: "spl_a", type: "spend_limit_deleted" }) : refusal(404, "spend limit not found", "not_found_error");
   });
-  assert.deepEqual(await deleteAppsGatewayCap({ gateway, session }, "spl_a"), { state: "ok", value: { deleted: true }, via: "bearer" });
-  assert.deepEqual(await deleteAppsGatewayCap({ gateway, session }, "spl_a"), { state: "ok", value: { deleted: true }, via: "bearer" });
+  assert.deepEqual(await deleteAppsGatewayCap(asTarget({ gateway, session }), "spl_a"), { state: "ok", value: { deleted: true }, via: "bearer" });
+  assert.deepEqual(await deleteAppsGatewayCap(asTarget({ gateway, session }), "spl_a"), { state: "ok", value: { deleted: true }, via: "bearer" });
   assert.equal(requests.length, 2);
 });
 
 test("a cap id that is not the gateway's kind is refused before any call", async (t) => {
   const { gateway, requests, session } = await setup(t, () => ok({ id: "spl_a", type: "spend_limit_deleted" }));
   for (const capId of ["../x", "", "spl_", "spl_a/b", 7, undefined]) {
-    await assert.rejects(deleteAppsGatewayCap({ gateway, session }, capId), Error, String(capId));
+    await assert.rejects(deleteAppsGatewayCap(asTarget({ gateway, session }), capId), Error, String(capId));
   }
   assert.equal(requests.length, 0);
 });
 
 test("spend rows are read with the cap, its source and the spend, and a person with no cap has a null cap", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) }));
-  const result = await readAppsGatewaySpend({ gateway, session }, "monthly", Date.parse("2026-11-30T06:00:00Z"));
+  const result = await readAppsGatewaySpend(asTarget({ gateway, session }), "monthly", Date.parse("2026-11-30T06:00:00Z"));
   assert.equal(result.state, "ok");
   assert.equal(result.value.period, "monthly");
   assert.equal(result.value.more, false);
@@ -363,51 +364,51 @@ test("spend with fractions of a cent is read as it was sent, on a person's row a
   const row = { ...effectiveRows.data[0], period_to_date_spend: "12050.5" };
   const pooled = { ...groupCap, pooled_budget: { ...groupCap.pooled_budget, period_to_date_spend: "12050.5" } };
   const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok({ ...capList, data: [pooled] }), [`GET ${effectivePath}`]: ok({ ...effectiveRows, data: [row] }), [`GET ${costPath}`]: ok(costReport) }));
-  assert.equal((await readAppsGatewaySpend({ gateway, session }, "monthly")).value.rows[0].spentCents, 12050.5);
-  assert.equal((await readAppsGatewayCaps({ gateway, session })).value.caps[0].pooledBudget.spentCents, 12050.5);
+  assert.equal((await readAppsGatewaySpend(asTarget({ gateway, session }), "monthly")).value.rows[0].spentCents, 12050.5);
+  assert.equal((await readAppsGatewayCaps(asTarget({ gateway, session }))).value.caps[0].pooledBudget.spentCents, 12050.5);
 });
 
 test("a spend that is not a decimal of at most three places, and a cap amount that is not whole cents, are faults", async (t) => {
   for (const spent of ["12050.5555", "-1", "1e3", "", "12050."]) {
     const row = { ...effectiveRows.data[0], period_to_date_spend: spent };
     const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok({ ...effectiveRows, data: [row] }) }));
-    await assert.rejects(readAppsGatewaySpend({ gateway, session }, "monthly"), /could not read/, spent);
+    await assert.rejects(readAppsGatewaySpend(asTarget({ gateway, session }), "monthly"), /could not read/, spent);
   }
   const fractionalAmount = { ...effectiveRows.data[0], amount: "12.5", period_to_date_spend: "12050.5" };
   const byRow = await setup(t, routes({ [`GET ${effectivePath}`]: ok({ ...effectiveRows, data: [fractionalAmount] }) }));
-  await assert.rejects(readAppsGatewaySpend({ gateway: byRow.gateway, session: byRow.session }, "monthly"), /could not read/);
+  await assert.rejects(readAppsGatewaySpend(asTarget({ gateway: byRow.gateway, session: byRow.session }), "monthly"), /could not read/);
   const fractionalPool = { ...groupCap, pooled_budget: { ...groupCap.pooled_budget, amount: "12.5" } };
   const byPool = await setup(t, routes({ [`GET ${capsPath}`]: ok({ ...capList, data: [fractionalPool] }) }));
-  await assert.rejects(readAppsGatewayCaps({ gateway: byPool.gateway, session: byPool.session }), /could not read/);
+  await assert.rejects(readAppsGatewayCaps(asTarget({ gateway: byPool.gateway, session: byPool.session })), /could not read/);
 });
 
 test("a cap amount sent as a negative number or a fraction is a fault", async (t) => {
   for (const amount of [-5, 1.5]) {
     const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok({ ...capList, data: [{ ...userCap, amount }] }) }));
-    await assert.rejects(readAppsGatewayCaps({ gateway, session }), /could not read/, String(amount));
+    await assert.rejects(readAppsGatewayCaps(asTarget({ gateway, session })), /could not read/, String(amount));
   }
 });
 
 test("a spend answer with no next_page is a fault", async (t) => {
   const { next_page: _nextPage, ...withoutNextPage } = effectiveRows;
   const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(withoutNextPage), [`GET ${costPath}`]: ok(costReport) }));
-  await assert.rejects(readAppsGatewaySpend({ gateway, session }, "monthly"), /could not read/);
+  await assert.rejects(readAppsGatewaySpend(asTarget({ gateway, session }), "monthly"), /could not read/);
 });
 
 test("a spend period that is not one of the three is refused before any call", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows) }));
-  await assert.rejects(readAppsGatewaySpend({ gateway, session }, "yearly"));
+  await assert.rejects(readAppsGatewaySpend(asTarget({ gateway, session }), "yearly"));
   assert.equal(requests.length, 0);
 });
 
 test("a longer list of spenders says it was cut", async (t) => {
   const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok({ ...effectiveRows, next_page: "abc" }), [`GET ${costPath}`]: ok(costReport) }));
-  assert.equal((await readAppsGatewaySpend({ gateway, session }, "monthly")).value.more, true);
+  assert.equal((await readAppsGatewaySpend(asTarget({ gateway, session }), "monthly")).value.more, true);
 });
 
 test("the cost report covers the 31 days that end tomorrow, by day", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) }));
-  const result = await readAppsGatewaySpend({ gateway, session }, "daily", Date.parse("2026-11-30T06:00:00Z"));
+  const result = await readAppsGatewaySpend(asTarget({ gateway, session }), "daily", Date.parse("2026-11-30T06:00:00Z"));
   const cost = requests.find((r) => r.path.endsWith("/analytics/cost"));
   assert.equal(cost.query, "starting_at=2026-10-31T00%3A00%3A00Z&ending_at=2026-12-01T00%3A00%3A00Z&time_bucket_width=1d");
   assert.equal(cost.authorization, `Bearer ${bearer}`);
@@ -419,7 +420,7 @@ test("the cost report is asked with the credential that answered the rows", asyn
   const { gateway, requests, session } = await setup(t, adminOnlyByKey(routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) })), {
     key: storedKey
   });
-  const result = await readAppsGatewaySpend({ gateway, session }, "monthly", Date.parse("2026-11-30T06:00:00Z"));
+  const result = await readAppsGatewaySpend(asTarget({ gateway, session }), "monthly", Date.parse("2026-11-30T06:00:00Z"));
   assert.equal(result.via, "key");
   const cost = requests.filter((r) => r.path === costPath);
   assert.equal(cost.length, 1);
@@ -430,7 +431,7 @@ test("the cost report is asked with the credential that answered the rows", asyn
 
 test("a gateway older than 2.1.317 is not asked for the cost report", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ "GET /": landing("2.1.316"), [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) }));
-  const result = await readAppsGatewaySpend({ gateway, session }, "monthly");
+  const result = await readAppsGatewaySpend(asTarget({ gateway, session }), "monthly");
   assert.equal(requests.some((r) => r.path === costPath), false);
   assert.match(result.value.costUnavailable, /2\.1\.317/);
   assert.equal(result.value.costByDay, undefined);
@@ -440,14 +441,14 @@ test("a gateway older than 2.1.317 is not asked for the cost report", async (t) 
 test("a gateway at 2.1.317 or later is asked for the cost report", async (t) => {
   for (const version of ["2.1.317", "2.2.0", "3.0.1"]) {
     const { gateway, session } = await setup(t, routes({ "GET /": landing(version), [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) }));
-    assert.deepEqual((await readAppsGatewaySpend({ gateway, session }, "monthly")).value.costByDay, [{ costUsd: 1.25, day: "2026-11-30" }], version);
+    assert.deepEqual((await readAppsGatewaySpend(asTarget({ gateway, session }), "monthly")).value.costByDay, [{ costUsd: 1.25, day: "2026-11-30" }], version);
   }
 });
 
 test("a gateway whose version cannot be read is asked, and a 404 reads as no cost report", async (t) => {
   for (const costAnswer of [undefined, refusal(404, "not found", "not_found_error")]) {
     const { gateway, requests, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: costAnswer }));
-    const result = await readAppsGatewaySpend({ gateway, session }, "monthly");
+    const result = await readAppsGatewaySpend(asTarget({ gateway, session }), "monthly");
     assert.equal(requests.some((r) => r.path === costPath), true);
     assert.equal(result.state, "ok");
     assert.equal(typeof result.value.costUnavailable, "string");
@@ -458,18 +459,18 @@ test("a gateway whose version cannot be read is asked, and a 404 reads as no cos
 
 test("a cost report the gateway refuses says so in its words, and the rows still show", async (t) => {
   const byBearer = await setup(t, (request) => (request.path === costPath ? refusal(403, "no cost access", "permission_error") : routes({ [`GET ${effectivePath}`]: ok(effectiveRows) })(request)));
-  const refusedBearer = await readAppsGatewaySpend({ gateway: byBearer.gateway, session: byBearer.session }, "monthly");
+  const refusedBearer = await readAppsGatewaySpend(asTarget({ gateway: byBearer.gateway, session: byBearer.session }), "monthly");
   assert.equal(refusedBearer.value.costUnavailable, "The gateway refused the cost report. no cost access");
   assert.equal(refusedBearer.value.rows.length, 2);
   const byKey = await setup(t, (request) => (request.path === costPath ? refusal(401, notAdmin) : routes({ [`GET ${effectivePath}`]: ok(effectiveRows) })(request)), { key: storedKey });
-  const refusedKey = await readAppsGatewaySpend({ gateway: byKey.gateway, session: undefined }, "monthly");
+  const refusedKey = await readAppsGatewaySpend(asTarget({ gateway: byKey.gateway, session: undefined }), "monthly");
   assert.equal(refusedKey.value.costUnavailable, `The gateway refused the cost report. ${notAdmin}`);
   assert.equal(refusedKey.value.rows.length, 2);
 });
 
 test("a cost report with no admin API, or after the sign-in ended, says which, and the rows still show", async (t) => {
   const noApi = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows) }));
-  const missing = await readAppsGatewaySpend({ gateway: noApi.gateway, session: noApi.session }, "monthly");
+  const missing = await readAppsGatewaySpend(asTarget({ gateway: noApi.gateway, session: noApi.session }), "monthly");
   assert.equal(missing.value.costUnavailable, "The gateway gave no cost report.");
   assert.equal(missing.value.rows.length, 2);
   let ending;
@@ -478,7 +479,7 @@ test("a cost report with no admin API, or after the sign-in ended, says which, a
     return routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) })(request);
   });
   ending = { ...ended.session };
-  const signedOut = await readAppsGatewaySpend({ gateway: ended.gateway, session: ending }, "monthly");
+  const signedOut = await readAppsGatewaySpend(asTarget({ gateway: ended.gateway, session: ending }), "monthly");
   assert.equal(signedOut.value.costUnavailable, "The sign-in ended before the cost report was read.");
   assert.equal(signedOut.value.rows.length, 2);
   assert.equal(ended.requests.some((request) => request.path === costPath), false);
@@ -487,7 +488,7 @@ test("a cost report with no admin API, or after the sign-in ended, says which, a
 test("a cost report that fails does not hide the rows", async (t) => {
   for (const costAnswer of [{ status: 500, text: "broken" }, ok({ data: "x" })]) {
     const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: costAnswer }));
-    const result = await readAppsGatewaySpend({ gateway, session }, "monthly");
+    const result = await readAppsGatewaySpend(asTarget({ gateway, session }), "monthly");
     assert.equal(result.state, "ok");
     assert.equal(typeof result.value.costUnavailable, "string");
     assert.equal(result.value.rows.length, 2);
@@ -496,7 +497,7 @@ test("a cost report that fails does not hide the rows", async (t) => {
 
 test("audit events are read newest first with their before and after", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${auditPath}`]: ok(auditEvents) }));
-  const result = await readAppsGatewayAudit({ gateway, session });
+  const result = await readAppsGatewayAudit(asTarget({ gateway, session }));
   assert.deepEqual(result.value.events[0], {
     action: "spend_limit.delete",
     actor: "oidc:sub-1",
@@ -522,14 +523,14 @@ test("a page of 100 audit events larger than 64 KiB is read whole", async (t) =>
   const page = { data: events, has_more: true };
   assert.ok(JSON.stringify(page).length > 65536);
   const { gateway, session } = await setup(t, routes({ [`GET ${auditPath}`]: ok(page) }));
-  const result = await readAppsGatewayAudit({ gateway, session });
+  const result = await readAppsGatewayAudit(asTarget({ gateway, session }));
   assert.equal(result.state, "ok");
   assert.equal(result.value.events.length, 100);
 });
 
 test("older audit events are asked for after an id", async (t) => {
   const { gateway, requests, session } = await setup(t, routes({ [`GET ${auditPath}`]: ok({ data: [], has_more: false }) }));
-  const result = await readAppsGatewayAudit({ gateway, session }, "5");
+  const result = await readAppsGatewayAudit(asTarget({ gateway, session }), "5");
   assert.deepEqual(result.value, { events: [], more: false });
   assert.equal(requests[0].query, "limit=100&after_id=5");
 });
@@ -537,7 +538,7 @@ test("older audit events are asked for after an id", async (t) => {
 test("an answer that is not the route's JSON is thrown, not read as an empty list", async (t) => {
   for (const answer of [{ status: 200, text: "<html>" }, ok({ data: "x" }), ok({ data: [{ ...userCap, amount: "12.5" }], has_more: false })]) {
     const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: answer }));
-    await assert.rejects(readAppsGatewayCaps({ gateway, session }), /could not read/);
+    await assert.rejects(readAppsGatewayCaps(asTarget({ gateway, session })), /could not read/);
   }
 });
 
@@ -546,30 +547,61 @@ test("a cap list larger than its read cap is thrown as a fault, not read as an e
   const page = { ...capList, data };
   assert.ok(JSON.stringify(page).length > 2 * 1024 * 1024);
   const { gateway, session } = await setup(t, routes({ [`GET ${capsPath}`]: ok(page) }));
-  await assert.rejects(readAppsGatewayCaps({ gateway, session }), /could not read/);
+  await assert.rejects(readAppsGatewayCaps(asTarget({ gateway, session })), /could not read/);
 });
 
 test("a request that throws with the stored key or the bearer in its message does not pass either on", async (t) => {
   const badKey = "stored\nkey-2";
   const byKey = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }), { key: badKey });
-  const keyMessage = await rejectionMessage(readAppsGatewayCaps({ gateway: byKey.gateway, session: undefined }));
+  const keyMessage = await rejectionMessage(readAppsGatewayCaps(asTarget({ gateway: byKey.gateway, session: undefined })));
   assert.equal(keyMessage.includes(badKey), false, keyMessage);
   const byBearer = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
   const badBearer = "access\n2";
-  const bearerMessage = await rejectionMessage(readAppsGatewayCaps({ gateway: byBearer.gateway, session: { ...byBearer.session, accessToken: badBearer } }));
+  const bearerMessage = await rejectionMessage(readAppsGatewayCaps(asTarget({ gateway: byBearer.gateway, session: { ...byBearer.session, accessToken: badBearer } })));
   assert.equal(bearerMessage.includes(badBearer), false, bearerMessage);
   assert.equal(byKey.requests.length + byBearer.requests.length, 0);
 });
 
+test("a request that throws while the stored key cannot be read answers the request's own error, and so does an echo check", async (t) => {
+  const thrown = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
+  const unreadable = { access: "write", keyRef: {} };
+  const error = await readAppsGatewayCaps(asTarget({ gateway: { ...thrown.gateway, adminKey: unreadable }, session: { ...thrown.session, accessToken: "access\n3" } })).then(
+    () => assert.fail("the call should fail"),
+    (caught) => caught
+  );
+  assert.equal(error.constructor, TypeError);
+  assert.equal(error.message, credentialInError);
+  assert.equal(error.stack.includes("access\n3"), false);
+  const echoed = await setup(t, (request) => refusal(400, `rejected ${request.authorization}`, "invalid_request_error"));
+  await assert.rejects(createAppsGatewayCap(asTarget({ gateway: { ...echoed.gateway, adminKey: unreadable }, session: echoed.session }), groupDraft), { message: credentialEchoed });
+});
+
+test("a stored key whose secret is gone reads as a missing key, and nothing is sent", async (t) => {
+  const { gateway, requests } = await setup(t, routes({ [`GET ${capsPath}`]: ok(capList) }));
+  const lost = { ...gateway, adminKey: { access: "write", keyRef: "apps-gateway-admin-key-lost" } };
+  assert.deepEqual(await readAppsGatewayCaps(asTarget({ gateway: lost, session: undefined })), { reason: "key-missing", state: "unavailable" });
+  assert.equal(requests.length, 0);
+});
+
+test("a spend read with a period that is not one of the three never resolves its target", async () => {
+  let resolved = 0;
+  const target = async () => {
+    resolved += 1;
+    throw new Error("resolved");
+  };
+  await assert.rejects(readAppsGatewaySpend(target, "yearly"), { message: "A spend period is daily, weekly or monthly." });
+  assert.equal(resolved, 0);
+});
+
 test("a 500 is thrown with the route's name and the status", async (t) => {
   const { gateway, session } = await setup(t, () => ({ status: 500, text: "broken" }));
-  await assert.rejects(readAppsGatewayAudit({ gateway, session }), /The gateway answered 500 to the audit call\./);
+  await assert.rejects(readAppsGatewayAudit(asTarget({ gateway, session })), /The gateway answered 500 to the audit call\./);
 });
 
 test("a redirect is not followed", async (t) => {
   const other = await fakeGateway(t, () => ok(capList));
   const { gateway, session } = await setup(t, (request) => ({ headers: { location: `${other.url}${request.path}?${request.query}` }, status: 302, text: "" }));
-  await assert.rejects(readAppsGatewayCaps({ gateway, session }), /302/);
+  await assert.rejects(readAppsGatewayCaps(asTarget({ gateway, session })), /302/);
   assert.equal(other.requests.length, 0);
 });
 
@@ -577,26 +609,26 @@ test("no error carries the bearer or the key", async (t) => {
   const echo = (request) => `rejected ${request.authorization ?? ""} ${request.apiKey ?? ""}`;
   const messages = [];
   const bearerOnly = await setup(t, (request) => refusal(400, echo(request), "invalid_request_error"));
-  messages.push(await rejectionMessage(createAppsGatewayCap({ gateway: bearerOnly.gateway, session: bearerOnly.session }, groupDraft)));
+  messages.push(await rejectionMessage(createAppsGatewayCap(asTarget({ gateway: bearerOnly.gateway, session: bearerOnly.session }), groupDraft)));
   const knowsTheKey = await setup(t, () => refusal(400, `the key ${storedKey} cannot do this`, "invalid_request_error"), { key: storedKey });
-  messages.push(await rejectionMessage(createAppsGatewayCap({ gateway: knowsTheKey.gateway, session: knowsTheKey.session }, groupDraft)));
+  messages.push(await rejectionMessage(createAppsGatewayCap(asTarget({ gateway: knowsTheKey.gateway, session: knowsTheKey.session }), groupDraft)));
   const keyOnly = await setup(t, (request) => refusal(400, echo(request), "invalid_request_error"), { key: storedKey });
-  messages.push(await rejectionMessage(createAppsGatewayCap({ gateway: keyOnly.gateway, session: undefined }, groupDraft)));
+  messages.push(await rejectionMessage(createAppsGatewayCap(asTarget({ gateway: keyOnly.gateway, session: undefined }), groupDraft)));
   const refused = await setup(t, (request) => refusal(401, echo(request)), { key: storedKey });
-  messages.push((await readAppsGatewayCaps({ gateway: refused.gateway, session: refused.session })).message);
+  messages.push((await readAppsGatewayCaps(asTarget({ gateway: refused.gateway, session: refused.session }))).message);
   const refusedBearer = await setup(t, (request) => refusal(401, echo(request)));
-  messages.push((await readAppsGatewayCaps({ gateway: refusedBearer.gateway, session: refusedBearer.session })).message);
+  messages.push((await readAppsGatewayCaps(asTarget({ gateway: refusedBearer.gateway, session: refusedBearer.session }))).message);
   const broken = await setup(t, () => ({ status: 500, text: `${bearer} ${storedKey}` }), { key: storedKey });
-  messages.push(await rejectionMessage(readAppsGatewayAudit({ gateway: broken.gateway, session: undefined })));
+  messages.push(await rejectionMessage(readAppsGatewayAudit(asTarget({ gateway: broken.gateway, session: undefined }))));
   const costEchoes = (secret) => (request) => (request.path === costPath ? refusal(400, `known: ${secret}`, "invalid_request_error") : undefined);
   const rowsByBearer = await setup(t, (request) => costEchoes(storedKey)(request) ?? routes({ [`GET ${effectivePath}`]: ok(effectiveRows) })(request), {
     key: storedKey
   });
-  const byBearer = await readAppsGatewaySpend({ gateway: rowsByBearer.gateway, session: rowsByBearer.session }, "monthly");
+  const byBearer = await readAppsGatewaySpend(asTarget({ gateway: rowsByBearer.gateway, session: rowsByBearer.session }), "monthly");
   assert.equal(byBearer.via, "bearer");
   messages.push(byBearer.value.costUnavailable);
   const rowsByKey = await setup(t, (request) => costEchoes(bearer)(request) ?? adminOnlyByKey(routes({ [`GET ${effectivePath}`]: ok(effectiveRows) }))(request), { key: storedKey });
-  const byKey = await readAppsGatewaySpend({ gateway: rowsByKey.gateway, session: rowsByKey.session }, "monthly");
+  const byKey = await readAppsGatewaySpend(asTarget({ gateway: rowsByKey.gateway, session: rowsByKey.session }), "monthly");
   assert.equal(byKey.via, "key");
   messages.push(byKey.value.costUnavailable);
   assert.equal(messages.length, 8);
@@ -606,6 +638,10 @@ test("no error carries the bearer or the key", async (t) => {
     assert.equal(message.includes(storedKey), false, message);
   }
 });
+
+function asTarget(target) {
+  return async () => target;
+}
 
 async function rejectionMessage(promise) {
   return promise.then(

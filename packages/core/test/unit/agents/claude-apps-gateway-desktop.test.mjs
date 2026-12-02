@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { readAppsGatewayCaps } from "@llmr/core/agents/claude-apps-gateway/admin-api.ts";
 import {
   desktopAppsGatewayAdminTarget,
   desktopAppsGatewayLoginStartRequest,
@@ -12,7 +13,7 @@ import {
 } from "@llmr/core/agents/claude-apps-gateway/desktop.ts";
 import { startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLoginSession } from "@llmr/core/agents/claude-apps-gateway/device-login-service.ts";
 import { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store.ts";
-import { addAppsGateway, removeAppsGateway } from "@llmr/core/config/config.ts";
+import { addAppsGateway, removeAppsGateway, setAppsGatewayAdminKey } from "@llmr/core/config/config.ts";
 
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -72,7 +73,7 @@ test("the desktop app's admin call carries the stored session", async (t) => {
     sourceFile: claudeAppsGatewaySessionFile(gateway.url, configDir)
   });
 
-  const target = await desktopAppsGatewayAdminTarget(gatewayId, { configDir });
+  const target = await desktopAppsGatewayAdminTarget({ gatewayId }, { configDir });
 
   assert.equal(target.gateway.id, gatewayId);
   assert.equal(target.session.accessToken, "stored-desktop-token");
@@ -84,14 +85,33 @@ test("a stored session the gateway will not refresh reads as no session", async 
   const gatewayId = await listGateway(t, gateway.url);
   storeExpiredSession(gateway.url, configDir);
 
-  const target = await desktopAppsGatewayAdminTarget(gatewayId, { configDir });
+  const target = await desktopAppsGatewayAdminTarget({ gatewayId }, { configDir });
 
   assert.equal(target.gateway.id, gatewayId);
   assert.equal(target.session, undefined);
 });
 
 test("a desktop admin call for a gateway that is not listed is refused", async () => {
-  await assert.rejects(desktopAppsGatewayAdminTarget("not-listed"), { message: "This gateway is not listed." });
+  await assert.rejects(desktopAppsGatewayAdminTarget({ gatewayId: "not-listed" }), { message: "This gateway is not listed." });
+});
+
+test("a desktop admin call with no request is refused as not listed", async () => {
+  await assert.rejects(desktopAppsGatewayAdminTarget(undefined), { message: "This gateway is not listed." });
+});
+
+test("a refresh the gateway cannot answer for now leaves a stored key to read the caps, and with no key the refresh error is thrown", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t, () => [503, { error: "temporarily_unavailable" }]);
+  const gatewayId = await listGateway(t, gateway.url);
+  storeExpiredSession(gateway.url, configDir);
+
+  await assert.rejects(readAppsGatewayCaps(() => desktopAppsGatewayAdminTarget({ gatewayId }, { configDir })), /HTTP 503/);
+
+  await setAppsGatewayAdminKey(gatewayId, "stored-key-1", "read");
+  const result = await readAppsGatewayCaps(() => desktopAppsGatewayAdminTarget({ gatewayId }, { configDir }));
+  assert.equal(result.state, "ok");
+  assert.equal(result.via, "key");
+  assert.deepEqual(gateway.capsKeys, ["stored-key-1"]);
 });
 
 async function listGateway(t, url) {
@@ -118,10 +138,15 @@ function tempConfigDir(t) {
 }
 
 async function fakeGateway(t, token) {
+  const capsKeys = [];
   const server = createServer((request, response) => {
     request.resume();
     request.on("end", () => {
       const url = `http://127.0.0.1:${server.address().port}`;
+      if (request.url?.startsWith("/v1/organizations/spend_limits?") && request.headers["x-api-key"]) {
+        capsKeys.push(request.headers["x-api-key"]);
+        return json(response, 200, { data: [], has_more: false });
+      }
       if (request.url === "/.well-known/oauth-authorization-server") {
         return json(response, 200, { grant_types_supported: [deviceGrant, "refresh_token"], issuer: url });
       }
@@ -137,7 +162,7 @@ async function fakeGateway(t, token) {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  return { url: `http://127.0.0.1:${server.address().port}` };
+  return { capsKeys, url: `http://127.0.0.1:${server.address().port}` };
 }
 
 function json(response, status, body) {
