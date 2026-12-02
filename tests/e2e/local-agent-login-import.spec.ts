@@ -18,11 +18,13 @@ const candidate = {
 
 const oauthPlugin = {
   key: "llmr-local-agent-__LLMR_PROVIDER_NAME_SLUG__-claude-code-oauth",
+  login: { id: "login-1", kind: "claude-code" },
   providerName: "__LLMR_PROVIDER_NAME__"
 };
 
 const importResult = {
   candidate,
+  loginId: "login-1",
   provider: {
     apiKey: localAgentProviderApiKey,
     baseUrl: "https://api.anthropic.com",
@@ -46,6 +48,7 @@ const probeResult = {
   }
 };
 
+const standInLoginPlugins = [{ key: "llmr-local-agent-stand-in-login-codex-oauth", login: { id: "login-1", kind: "codex" }, providerName: "Stand-in login" }];
 const standInIcon = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E";
 
 let runtime: CliWebRuntime | undefined;
@@ -104,12 +107,12 @@ test("onboarding keeps a saved local login provider a login after a rename", asy
   const current = requireRuntime();
   await page.goto(`${current.baseUrl}/#llmr_web_token=${encodeURIComponent(current.token)}`);
   await waitForBridge(page);
-  await page.evaluate(async ({ apiKey, icon }) => {
+  await page.evaluate(async ({ apiKey, icon, plugins }) => {
     const config = await window.llmr!.getConfig();
-    config.Providers = [{ api_base_url: "http://127.0.0.1:9/v1", api_key: apiKey, icon, models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" }];
-    config.providerPlugins = [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }];
+    config.Providers = [{ api_base_url: "http://127.0.0.1:9/v1", api_key: apiKey, icon, loginId: "login-1", models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" }];
+    config.providerPlugins = plugins;
     await window.llmr!.saveConfig(config);
-  }, { apiKey: localAgentProviderApiKey, icon: standInIcon });
+  }, { apiKey: localAgentProviderApiKey, icon: standInIcon, plugins: standInLoginPlugins });
   await page.reload();
   await waitForBridge(page);
   const back = page.getByRole("button", { name: "Back", exact: true });
@@ -196,11 +199,12 @@ test("editing an imported provider shows the local login notice instead of the m
     config.Providers = [{
       api_base_url: "https://api.anthropic.com",
       api_key: apiKey,
+      loginId: "login-1",
       models: ["claude-sonnet-5"],
       name,
       type: "anthropic_messages"
     }];
-    config.providerPlugins = [{ key: "llmr-local-agent-stand-in-codex-oauth", providerName: name }];
+    config.providerPlugins = [{ key: "llmr-local-agent-stand-in-codex-oauth", login: { id: "login-1", kind: "codex" }, providerName: name }];
     await window.llmr!.saveConfig(config);
     await window.llmr!.setOnboardingFinished?.();
   }, { apiKey: localAgentProviderApiKey, name: providerName });
@@ -242,7 +246,7 @@ test("the edit dialog sends no probe for a saved local login provider", async ({
   const probeRequests: Array<{ apiKey?: string; providerPlugins?: unknown[] }> = [];
   await mockLocalAgentRpc(page, probeRequests);
   await answerIconRpc(page);
-  const dialog = await openSavedProviderEditDialog(page, requireRuntime(), "Stand-in login", localAgentProviderApiKey, [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }]);
+  const dialog = await openSavedProviderEditDialog(page, requireRuntime(), "Stand-in login", localAgentProviderApiKey, standInLoginPlugins);
   await expect(dialog.getByText("Signed in with your local agent")).toBeVisible();
   await expect(dialog.getByText("LLMR has not asked this provider which protocols it supports.")).toBeVisible();
   await page.waitForTimeout(1000);
@@ -277,13 +281,13 @@ test("Refresh and Check send nothing while a saved local login provider's addres
   });
   await page.goto(`${current.baseUrl}/#llmr_web_token=${encodeURIComponent(current.token)}`);
   await waitForBridge(page);
-  await page.evaluate(async ({ apiKey, icon }) => {
+  await page.evaluate(async ({ apiKey, icon, plugins }) => {
     const config = await window.llmr!.getConfig();
-    config.Providers = [{ api_base_url: "http://127.0.0.1:9/v1", api_key: apiKey, icon, models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" }];
-    config.providerPlugins = [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }];
+    config.Providers = [{ api_base_url: "http://127.0.0.1:9/v1", api_key: apiKey, icon, loginId: "login-1", models: ["stand-in-model"], name: "Stand-in login", type: "openai_chat_completions" }];
+    config.providerPlugins = plugins;
     await window.llmr!.saveConfig(config);
     await window.llmr!.setOnboardingFinished?.();
-  }, { apiKey: localAgentProviderApiKey, icon: standInIcon });
+  }, { apiKey: localAgentProviderApiKey, icon: standInIcon, plugins: standInLoginPlugins });
   await page.reload();
   await waitForBridge(page);
   await page.getByRole("button", { name: "Providers", exact: true }).click();
@@ -310,9 +314,10 @@ test("the add provider dialog still probes an imported login that brings its own
   const current = requireRuntime();
   const probeRequests: Array<{ apiKey?: string; providerPlugins?: unknown[] }> = [];
   const grokCandidate = { ...candidate, detail: "Uses the Grok CLI login.", id: "grok", kind: "grok", models: ["grok-stand-in"], name: "Grok", protocol: "openai_chat_completions" };
-  const grokPlugin = { key: "llmr-local-agent-__LLMR_PROVIDER_NAME_SLUG__-grok-oauth", providerName: "__LLMR_PROVIDER_NAME__" };
+  const grokPlugin = { key: "llmr-local-agent-__LLMR_PROVIDER_NAME_SLUG__-grok-oauth", login: { id: "login-1", kind: "grok" }, providerName: "__LLMR_PROVIDER_NAME__" };
   await mockLocalAgentRpc(page, probeRequests, {
     candidate: grokCandidate,
+    loginId: "login-1",
     provider: { apiKey: localAgentProviderApiKey, baseUrl: "https://cli-chat-proxy.grok.com/v1", models: grokCandidate.models, name: "Grok", protocol: grokCandidate.protocol },
     providerPlugins: [grokPlugin]
   });
@@ -341,7 +346,7 @@ async function openSavedProviderEditDialog(page: Page, current: CliWebRuntime, n
     config.providerPlugins = plugins;
     await window.llmr!.saveConfig(config);
     await window.llmr!.setOnboardingFinished?.();
-  }, { plugins: providerPlugins, provider: { api_base_url: "http://127.0.0.1:9/v1", api_key: apiKey, icon: standInIcon, models: ["stand-in-model"], name, type: "openai_chat_completions" } });
+  }, { plugins: providerPlugins, provider: { api_base_url: "http://127.0.0.1:9/v1", api_key: apiKey, icon: standInIcon, loginId: providerPlugins.length > 0 ? "login-1" : undefined, models: ["stand-in-model"], name, type: "openai_chat_completions" } });
   await page.reload();
   await waitForBridge(page);
   await page.getByRole("button", { name: "Providers", exact: true }).click();

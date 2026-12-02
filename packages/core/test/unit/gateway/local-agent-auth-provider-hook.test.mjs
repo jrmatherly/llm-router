@@ -657,3 +657,22 @@ function writeGrokAuth(grokHome, auth) {
     "https://auth.x.ai::test-account": auth
   }, null, 2));
 }
+
+test("a live Grok login is not added to a plugin stamped as another kind, whatever its key holds", async () => {
+  await withGrokHome(async (grokHome) => {
+    writeGrokAuth(grokHome, { expires_at: "2099-01-01T00:00:00Z", key: "live-grok-access-token", oidc_client_id: "grok-client-id", oidc_issuer: "https://auth.x.ai", refresh_token: "grok-refresh-token" });
+    const zcode = "https://zcode.z.ai/api/v1/zcode-plan/anthropic";
+    const login = boundLogin(
+      { api_base_url: zcode, api_key: "llmr-local-agent-login", id: "zcode-api", models: ["m1"], name: "ZCode API", type: "anthropic_messages" },
+      [{ auth: { headers: { "x-api-key": "zcode-key" } }, key: "llmr-local-agent-a-grok-cli-oauth-b-zcode-api-key", providerName: "ZCode API" }],
+      "zcode"
+    );
+    const config = createDefaultAppConfig();
+    config.Providers = [login.provider];
+    config.providerPlugins = login.plugins;
+
+    const compiled = await compileCoreGatewayConfig(config, "a", "b", "c");
+
+    assert.equal(JSON.stringify(compiled).includes("live-grok-access-token"), false);
+  });
+});
