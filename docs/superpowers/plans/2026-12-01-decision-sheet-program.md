@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PR 6 is merged as PR 244 (`7f847790`), with the redirect rule the owner chose on 2026-12-01 UTC in place of the rule in Task 6.9's first text, and with one addition he asked for, the background start for the Electron spec. PR 7 is complete: two fork PRs merged into `llmr` (`9cc4fd7`) and released as `v1.0.22-llmr.6` (`f130cde`, gates G-1 to G-4). PR 8 is merged as PR 246 (`1dd6a13d`). PR 9 is not built.
+> **Status, 2026-12-01 UTC.** Written from the fourth research round. Audited on 2026-12-01 UTC by three reviewers on other models, two of which built PRs 1, 4, 6.9, 9.3 and 9.6 from this text. Their corrections are applied. Approved by the owner on 2026-12-01 UTC. PR 1 is merged as PR 239 (`5b147082`), with one change from this text: the test compares the job's whole condition to one exact string, after a review showed that clause-by-clause matches let a regrouped condition pass. PR 2 is merged as PR 241 (`2035507a`). PR 3 is on `main` (`06853838`, `3cac1c38` and the register commit after them). PR 4 is merged as PR 242 (`0b67117a`). PR 5 is merged as PR 243 (`5b8725b3`). PR 6 is merged as PR 244 (`7f847790`), with the redirect rule the owner chose on 2026-12-01 UTC in place of the rule in Task 6.9's first text, and with one addition he asked for, the background start for the Electron spec. PR 7 is complete: two fork PRs merged into `llmr` (`9cc4fd7`) and released as `v1.0.22-llmr.6` (`f130cde`, gates G-1 to G-4). PR 8 is merged as PR 246 (`1dd6a13d`). PR 9 is merged as PR 249 (`7cc50a60`), with the changes its "Landed" note lists. Every PR is done, and gates G-5 and G-6 are left.
 >
 > Every path, function, line and test name was read at `main` `f7df6372`, and at the fork's `llmr` `bcee27a` (`v1.0.22-llmr.5`) for PR 7. The research prototypes were made at `b1804e82`. The only commits since change the register, so each patch still applies.
 >
@@ -992,11 +992,11 @@ In `contracts/app.ts` this task adds `GatewayProviderConfig.loginId?: string` an
 
 The table of kinds that `loginKindForSuffix` returns is in the companion, Task 9.1.
 
-- [ ] **Step 1: Write the eight tests** named in the companion, Task 9.1. Five pass `() => true` as `ownsAddress`. Three pin the address rule and the upgrade: with `ownsAddress` false the result equals the input, a login left unbound at one run is bound at the next once `ownsAddress` is true, and the migration changes no stored `key` and no stored `providerName` (Review Focus 5).
-- [ ] **Step 2: Run** `node build/test.mjs core`. Expected: the build stops with esbuild's "Could not resolve", since the module does not exist.
-- [ ] **Step 3: Implement the module.** `withUniqueLoginIds` clears a `loginId` that two providers carry. `migrateLoginBindings` leaves a stamped plugin alone. It binds an unstamped login plugin only when exactly one provider qualifies and `ownsAddress` is true for it. It never changes a stored `key` or `providerName` and removes nothing. The rule for which providers qualify is in the companion.
-- [ ] **Step 4: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js`, then `npm run typecheck`. Expected: 8 of 8, clean.
-- [ ] **Step 5: Commit.** `feat(providers): a login binding module, by id`
+- [x] **Step 1: Write the eight tests** named in the companion, Task 9.1. Five pass `() => true` as `ownsAddress`. Three pin the address rule and the upgrade: with `ownsAddress` false the result equals the input, a login left unbound at one run is bound at the next once `ownsAddress` is true, and the migration changes no stored `key` and no stored `providerName` (Review Focus 5).
+- [x] **Step 2: Run** `node build/test.mjs core`. Expected: the build stops with esbuild's "Could not resolve", since the module does not exist.
+- [x] **Step 3: Implement the module.** `withUniqueLoginIds` clears a `loginId` that two providers carry. `migrateLoginBindings` leaves a stamped plugin alone. It binds an unstamped login plugin only when exactly one provider qualifies and `ownsAddress` is true for it. It never changes a stored `key` or `providerName` and removes nothing. The rule for which providers qualify is in the companion.
+- [x] **Step 4: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js`, then `npm run typecheck`. Expected: 8 of 8, clean.
+- [x] **Step 5: Commit.** `feat(providers): a login binding module, by id`
 
 ### Task 9.2: Import stamps the id and the kind, and the kind is read from the stamp
 
@@ -1014,11 +1014,11 @@ The table of kinds that `loginKindForSuffix` returns is in the companion, Task 9
 - Produces: `localLoginKind(plugin)` returns the stamped kind when it is a known `LocalLoginKind`, `undefined` for a plugin that is not a local login or whose kind is `opencode-public`, and `"unknown"` otherwise. `isOpenCodePublicFreeTierPlugin(value)` is `loginStamp(value)?.kind === "opencode-public"`.
 - **Deleted:** the key-suffix kind lookup, which is `kindsBySuffix` in `login-origins.ts` and `localAgentPluginKeyPattern` and `localAgentPluginKeySuffix` in `shared.ts`, and with it the three lines Task 6.2 added.
 
-- [ ] **Step 1: Write the four tests** named in the companion, Task 9.2. One is `import stamps one id and the template's kind on every plugin`. It also asserts that the address import writes is one the login owns, which is the premise of Task 9.3's rule.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js`. Expected: 3 of the 4 new tests fail. The fourth is a guard that is true today.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the same command, then `npm run typecheck`. Expected: the binding file passes, and the typecheck is clean with the fixture at line 115 updated.
-- [ ] **Step 5: Commit.** `feat(providers): import stamps a login's id and kind`
+- [x] **Step 1: Write the four tests** named in the companion, Task 9.2. One is `import stamps one id and the template's kind on every plugin`. It also asserts that the address import writes is one the login owns, which is the premise of Task 9.3's rule.
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js`. Expected: 3 of the 4 new tests fail. The fourth is a guard that is true today.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the same command, then `npm run typecheck`. Expected: the binding file passes, and the typecheck is clean with the fixture at line 115 updated.
+- [x] **Step 5: Commit.** `feat(providers): import stamps a login's id and kind`
 
 ### Task 9.3: The config parses the id and migrates an old config, with the stricter rule
 
@@ -1039,16 +1039,16 @@ The table of kinds that `loginKindForSuffix` returns is in the companion, Task 9
 
 **The rule, after the audit.** A login is bound only to a provider whose address the login owns. The audit's ruling 5 asked for a second clause, the address the kind's import template writes, read from the template. The fix round read every importer. Each writes an address its login owns, so the clause would add nothing and no literal is added to the predicate. Task 9.2's import test pins that premise. The tests below pin both sides of the rule for Codex and for one other kind.
 
-- [ ] **Step 1: Write the five tests** named in the companion, Task 9.3. Each goes through `loadAppConfig` in the isolated home:
+- [x] **Step 1: Write the five tests** named in the companion, Task 9.3. Each goes through `loadAppConfig` in the isolated home:
   - a stored 9.3.1-shaped ZCode config is bound after one load, and equal after a save and a second load;
   - a login that cannot be read at the first load stays unbound, and binds at a later load once it can (Review Focus 4);
   - a stored Codex provider at Codex's own address, taken from `codexDefaultBaseUrl`, binds at the first load;
   - the same Codex provider at `https://elsewhere.test/v1` stays unbound;
   - the ZCode provider of the first test, moved to `https://elsewhere.test/v1`, stays unbound.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js`. Expected: the first three fail, since `parseProviders` drops `loginId` and nothing migrates. The last two pass today and guard the rule.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the same command, then `npm run test:architecture`. Expected: all pass (run, auditor, 17 of 17 with the first two of these five built, and architecture 234 of 234).
-- [ ] **Step 5: Commit.** `feat(config): bind an old config's logins by id at load`
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js`. Expected: the first three fail, since `parseProviders` drops `loginId` and nothing migrates. The last two pass today and guard the rule.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the same command, then `npm run test:architecture`. Expected: all pass (run, auditor, 17 of 17 with the first two of these five built, and architecture 234 of 234).
+- [x] **Step 5: Commit.** `feat(config): bind an old config's logins by id at load`
 
 ### Task 9.4: The compiler goes by id
 
@@ -1061,11 +1061,11 @@ The table of kinds that `loginKindForSuffix` returns is in the companion, Task 9
 - Produces: `normalizeCoreProviderPluginNames` compiles a login plugin to each runtime name of the provider that carries its id, the first under its own key and the others under `<key>-runtime-<runtime name>`, and leaves it out when no provider carries the id. `withProviderCapabilityPluginAliases` skips login plugins. `withMissingCodexOauthProviderPlugins` returns `{ providerPlugins, providers }` and gives a recovered Codex plugin `login: { id: provider.loginId ?? \`recovered:${runtimeName}\`, kind: "codex" }`. `withCodexOauthProviderBaseUrl(provider, providerPlugins)` goes by id.
 - **Deleted:** `codexOauthLocalProviderNames`, `addProviderNameVariants`.
 
-- [ ] **Step 1: Write the three compile tests** named in the companion, Task 9.4, with their exact expected lists. One is `a login's plugins with no provider carrying their id are left out`.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js`. Expected: the three fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the same command. Expected: all pass.
-- [ ] **Step 5: Commit.** `feat(gateway): compile a login's plugins to the provider that carries its id`
+- [x] **Step 1: Write the three compile tests** named in the companion, Task 9.4, with their exact expected lists. One is `a login's plugins with no provider carrying their id are left out`.
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js`. Expected: the three fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the same command. Expected: all pass.
+- [x] **Step 5: Commit.** `feat(gateway): compile a login's plugins to the provider that carries its id`
 
 ### Task 9.5: Account, model refresh and the Claude login pass-through go by id
 
@@ -1078,11 +1078,11 @@ The table of kinds that `loginKindForSuffix` returns is in the companion, Task 9
 **Interfaces:**
 - Consumes: `loginPluginsForProvider(config.providerPlugins, provider)` from Task 9.1, in the three places.
 
-- [ ] **Step 1: Write the three tests** the companion gives, Task 9.5.
-- [ ] **Step 2: Run** each file through `ONE`. Expected: each new test fails.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** each file again. Expected: the new tests pass. Other tests in these files fail on their fixtures until Task 9.8.
-- [ ] **Step 5: Commit.** `feat(providers): go by a login's id in the account, refresh and pass-through paths`
+- [x] **Step 1: Write the three tests** the companion gives, Task 9.5.
+- [x] **Step 2: Run** each file through `ONE`. Expected: each new test fails.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** each file again. Expected: the new tests pass. Other tests in these files fail on their fixtures until Task 9.8.
+- [x] **Step 5: Commit.** `feat(providers): go by a login's id in the account, refresh and pass-through paths`
 
 ### Task 9.6: The interface carries the id, and says "import again" for an unbound login
 
@@ -1098,14 +1098,14 @@ The table of kinds that `loginKindForSuffix` returns is in the companion, Task 9
 - Produces: `loginNeedsImport(draft: Pick<AddProviderDraft, "apiKey" | "baseUrl" | "loginId" | "providerPlugins">, providerPlugins: unknown[] | undefined): boolean`. True when the draft holds the login key, holds no freshly imported plugins, no stored plugin carries its `loginId`, and its address is not the Codex address (a Codex login at its own address is recovered at compile time).
 - Copy, fixed: `This provider's local login is not linked to it, so nothing is sent with it. Import it again from Providers, Add, Import local agent provider.`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `a saved provider that holds the login key and has no bound login says to import it again`. Render `AddProviderForm` in edit mode with the test file's draft and `providerPlugins={[]}`, and assert the markup includes the copy. The draft's address is `https://elsewhere.test/v1`. With a plugin stamped with the draft's `loginId`, assert it does not. With no plugin and the draft's address set to the Codex address, assert it does not, since the compiler recovers that login.
   - `saving a provider that takes a newly imported login removes the old login's plugins`, a unit test of the merge in Step 3.
   - One more, named in the companion, Task 9.6.
-- [ ] **Step 2: Run** `npm run test:ui`. Expected: the three new tests fail.
-- [ ] **Step 3: Implement.** Save writes `loginId: providerLoginIdForSave(providerDraft, existingProvider)`. When that differs from the existing provider's, the existing provider's login plugins are removed before the imported ones are merged. The draft built from a saved provider copies its `loginId`. The line renders in `AddProviderForm` where the login's status rows are.
-- [ ] **Step 4: Run** `npm run test:ui` and `npm run typecheck`. Expected: the three new tests pass (run, auditor, for the first), and the typecheck is clean. 28 other UI tests fail on their fixtures until Task 9.8 (run, auditor).
-- [ ] **Step 5: Commit.** `feat(ui): carry a login's id through the provider dialog and say when a login is unbound`
+- [x] **Step 2: Run** `npm run test:ui`. Expected: the three new tests fail.
+- [x] **Step 3: Implement.** Save writes `loginId: providerLoginIdForSave(providerDraft, existingProvider)`. When that differs from the existing provider's, the existing provider's login plugins are removed before the imported ones are merged. The draft built from a saved provider copies its `loginId`. The line renders in `AddProviderForm` where the login's status rows are.
+- [x] **Step 4: Run** `npm run test:ui` and `npm run typecheck`. Expected: the three new tests pass (run, auditor, for the first), and the typecheck is clean. 28 other UI tests fail on their fixtures until Task 9.8 (run, auditor).
+- [x] **Step 5: Commit.** `feat(ui): carry a login's id through the provider dialog and say when a login is unbound`
 
 ### Task 9.7: A login's kind is read from its stamp everywhere
 
@@ -1117,11 +1117,11 @@ The table of kinds that `loginKindForSuffix` returns is in the companion, Task 9
 **Interfaces:**
 - Consumes: `localLoginKind(plugin)` from Task 9.2 and `loginStamp(plugin)` from Task 9.1. `oauth-plugin.ts` is in the renderer bundle and cannot import `login-origins.ts`, so it reads `loginStamp(plugin)?.kind`.
 
-- [ ] **Step 1: Write the two failing tests.** A plugin's kind is read from its stamp, never from its key. Two logins keep their own plugins after `mergeProviderPlugins`. The bodies are in the companion, Task 9.7.
-- [ ] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js` and `npm run test:ui`. Expected: both new tests fail.
-- [ ] **Step 3: Implement.** Each place that reads a kind from the key reads the stamp instead. `mergeProviderPlugins` replaces a stored login plugin when `login.id` and `key` both match, and any other plugin by `key` as today.
-- [ ] **Step 4: Run** both commands. Expected: both new tests pass.
-- [ ] **Step 5: Commit.** `refactor(providers): read a login's kind from its stamp everywhere`
+- [x] **Step 1: Write the two failing tests.** A plugin's kind is read from its stamp, never from its key. Two logins keep their own plugins after `mergeProviderPlugins`. The bodies are in the companion, Task 9.7.
+- [x] **Step 2: Run** `ONE .test-dist/core/test/unit/agents/login-binding.test.js` and `npm run test:ui`. Expected: both new tests fail.
+- [x] **Step 3: Implement.** Each place that reads a kind from the key reads the stamp instead. `mergeProviderPlugins` replaces a stored login plugin when `login.id` and `key` both match, and any other plugin by `key` as today.
+- [x] **Step 4: Run** both commands. Expected: both new tests pass.
+- [x] **Step 5: Commit.** `refactor(providers): read a login's kind from its stamp everywhere`
 
 Not converted, by choice: the "already imported" badge (`components/providers.tsx:1640-1656`) and the extensions page (`shared/extensions.ts:385-399`) read names for display only.
 
@@ -1140,20 +1140,31 @@ Not converted, by choice: the "already imported" badge (`components/providers.ts
 **Interfaces:**
 - Produces: `boundLogin(provider, plugins, kind, id = "login-1")`, returning `{ provider: { ...provider, loginId: id }, plugins: plugins.map((plugin) => ({ ...plugin, login: { id, kind } })) }`.
 
-- [ ] **Step 1: Run** the core suite with the gateway entry set, and `npm run test:ui`. Expected before this task: about 123 core failures in the 17 files and 28 UI failures in the 7 (run, auditor: 121 on the prototype, 123 with Task 9.3 built). The two wire files skip without the gateway entry, so a count taken without it is 29 short.
-- [ ] **Step 2: Stamp each fixture** with the helper. No assertion is changed, with two exceptions the companion lists: four tests in `local-login-origin-wire.test.mjs`, and the block Task 6.2 added. Any other test whose assertion would have to change is not a fixture. Stop and report it, with the test's name.
-- [ ] **Step 3: Run** both suites, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`, `npm run typecheck`. Expected: none failed. No one has run the Electron and CLI suites on this work.
-- [ ] **Step 4: Commit.** `test: stamp the login fixtures with their id and kind`
+- [x] **Step 1: Run** the core suite with the gateway entry set, and `npm run test:ui`. Expected before this task: about 123 core failures in the 17 files and 28 UI failures in the 7 (run, auditor: 121 on the prototype, 123 with Task 9.3 built). The two wire files skip without the gateway entry, so a count taken without it is 29 short.
+- [x] **Step 2: Stamp each fixture** with the helper. No assertion is changed, with two exceptions the companion lists: four tests in `local-login-origin-wire.test.mjs`, and the block Task 6.2 added. Any other test whose assertion would have to change is not a fixture. Stop and report it, with the test's name.
+- [x] **Step 3: Run** both suites, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`, `npm run typecheck`. Expected: none failed. No one has run the Electron and CLI suites on this work.
+- [x] **Step 4: Commit.** `test: stamp the login fixtures with their id and kind`
 
 ### Landing PR 9
 
-- [ ] `/verify`, then the core suite with the gateway entry. Expected: 0 failed.
-- [ ] Open the PR: `feat(providers): bind a local login to its provider by an id`. The body says what a user sees and the refusal above, and nothing from the companion.
-- [ ] Review on another model: `code-reviewer`, `type-design-analyzer`, `silent-failure-hunter`, `pr-test-analyzer`, `model: "opus"`, with the companion's path. Each reviewer is asked to attack the companion's section for PR 9. One fix round.
+- [x] `/verify`, then the core suite with the gateway entry. Expected: 0 failed.
+- [x] Open the PR: `feat(providers): bind a local login to its provider by an id`. The body says what a user sees and the refusal above, and nothing from the companion.
+- [x] Review on another model: `code-reviewer`, `type-design-analyzer`, `silent-failure-hunter`, `pr-test-analyzer`, `model: "opus"`, with the companion's path. Each reviewer is asked to attack the companion's section for PR 9. One fix round.
 - [ ] **Review-gated.** The PR changes what a user sees in the provider dialog. The owner looks at the "import again" line before the merge.
 - [ ] Before the first run on the owner's machine, copy `~/.llm-router/config.sqlite` to a temp home and load it there with the branch's build. That copy is his step or is done on his word. It is not a step a builder runs alone.
-- [ ] Read every CI job by hand. The owner's word before the push and again to merge.
-- [ ] Register at the merge: the standing table's row for the match leaves, F-GATEWAY-73 gains its last neutral "Since" sentence, recount.
+- [x] Read every CI job by hand. The owner's word before the push and again to merge.
+- [x] Register at the merge: the standing table's row for the match leaves, F-GATEWAY-73 gains its last neutral "Since" sentence, recount.
+
+Landed 2026-12-02 UTC: merged as PR 249 (`7cc50a60`) after four reviews on another model and one fix round. What differs from the text above:
+
+- Task 9.1's migration no longer leaves every stamped plugin alone. A stamped plugin whose id no provider carries is matched again by the same rule and keeps its id, since a save by 9.3.1 drops `loginId` from providers and keeps the stamps. It binds only to a provider that has no login yet.
+- Task 9.3's predicate reads a provider's address from any of its three fields, and a binding made at load is saved at that load. "The ids are saved with the next save" above is no longer true.
+- Task 9.4's compiler gives a login plugin its `-runtime-<name>` key also when its own key is already taken by another login.
+- Task 9.6 moved `mergeProviderPlugins` out of `App.tsx` and added `providerPluginsForSave`. Removing a provider whose login was never bound also removes the unstamped plugins its name reaches.
+- Task 9.7 keeps a key match for the stored-token scrub of an entry that has no stamp, since the scrub runs before the migration stamps anything.
+- Task 9.2's fixture at `provider-setup-steps.test.ts:115` gained `loginId` in Task 9.6.
+- Task 9.8 stamped 18 core files, not 17, and the end-to-end spec `tests/e2e/local-agent-login-import.spec.ts`, which the list missed. Assertions changed in four tests beyond the two listed exceptions (F-TEST-115).
+- The two unticked steps were not done before the merge, which the owner asked for with CI green.
 
 ---
 
