@@ -2,7 +2,7 @@ import { appsGatewayCandidateListed } from "../shared/apps-gateway-admin";
 import { ClaudeAppsGatewaySignInForm } from "./claude-apps-gateway-sign-in";
 import { useDraftClose } from "./unsaved-changes";
 import {
-  AddProviderDraft, importedLoginDraftFields, isClaudeLoginProviderDraft, isLocalAgentLoginDraft, localAgentProviderApiKey, openExternalUrl, type ProviderSetupStepId, providerSetupStepsForDraft, savedLoginAddressChanged, AnimatedDisclosure, AnimatedIconSwap, AnimatedListItem, AnimatedPopover, AnimatePresence, AppConfig, Badge,
+  AddProviderDraft, importedLoginDraftFields, isClaudeLoginProviderDraft, isLocalAgentLoginDraft, localAgentProviderApiKey, loginNeedsImport, openExternalUrl, type ProviderSetupStepId, providerSetupStepsForDraft, savedLoginAddressChanged, AnimatedDisclosure, AnimatedIconSwap, AnimatedListItem, AnimatedPopover, AnimatePresence, AppConfig, Badge,
   Box, Braces, Button, Card, CardContent, CardHeader, CardTitle,
   Check, Checkbox, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, cn,
   compareProviderAccountSnapshots, copyTextToClipboard, createDefaultProviderAccountDraft, createModelCatalogItems, createProviderAccountDraftFromConfig, createProviderCredentialDraft,
@@ -2503,6 +2503,11 @@ export function AddProviderForm({
               probe={probe}
               probeLoading={probeLoading}
             />
+            {mode === "edit" && loginNeedsImport(draft, providerPlugins) ? (
+              <p className="sm:col-span-2 text-[12px] leading-5 text-amber-700 dark:text-amber-300">
+                This provider's local login is not linked to it, so nothing is sent with it. Import it again from Providers, Add, Import local agent provider.
+              </p>
+            ) : null}
 
             <div className="sm:col-span-2">
               <button

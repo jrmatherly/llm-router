@@ -3,7 +3,7 @@ import test from "node:test";
 import type { GatewayProviderProbeResult } from "@llmr/core/contracts/app.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AddProviderForm } from "@llmr/ui/pages/home/components/providers.tsx";
-import { createProviderDraft, localAgentProviderApiKey, providerConnectivityProbeAfterCheck } from "@llmr/ui/pages/home/shared/index.tsx";
+import { createProviderDraft, localAgentProviderApiKey, localCodexDefaultBaseUrl, providerConnectivityProbeAfterCheck } from "@llmr/ui/pages/home/shared/index.tsx";
 
 const draft = {
   ...createProviderDraft([]),
@@ -51,4 +51,23 @@ test("a saved local login shows grey before a check, green after a pass, amber a
   assert.notEqual(verifyStep(never), "Done");
   assert.equal(verifyStep(passed), "Done");
   assert.notEqual(verifyStep(failed), "Done");
+});
+
+test("a saved provider that holds the login key and has no bound login says to import it again", () => {
+  const copy = "This provider&#x27;s local login is not linked to it, so nothing is sent with it. Import it again from Providers, Add, Import local agent provider.";
+  const renderWith = (providerPlugins: unknown[], baseUrl = "https://elsewhere.test/v1") =>
+    renderToStaticMarkup(
+      <AddProviderForm
+        draft={{ ...draft, baseUrl, loginId: "login-1" }}
+        error=""
+        mode="edit"
+        onChange={() => undefined}
+        probeLoading={false}
+        providerPlugins={providerPlugins}
+        providers={[]}
+      />
+    );
+  assert.ok(renderWith([]).includes(copy));
+  assert.ok(!renderWith([{ key: "llmr-local-agent-codex-zcode-api-key", login: { id: "login-1", kind: "zcode" }, providerName: "Codex" }]).includes(copy));
+  assert.ok(!renderWith([], localCodexDefaultBaseUrl).includes(copy));
 });

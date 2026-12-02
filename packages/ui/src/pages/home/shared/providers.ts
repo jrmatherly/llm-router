@@ -44,6 +44,7 @@ import {
 import {
   primaryProviderPresetEndpoint as primaryProviderPresetEndpointFromPreset
 } from "@llmr/core/providers/presets/utils";
+import { loginPluginsForProvider } from "@llmr/core/providers/login-binding";
 import { newApiSubscriptionSelfConnectorConfig, newApiUserSelfConnectorConfig } from "@llmr/core/providers/new-api";
 import { isLocalClaudeCodeOauthProviderPlugin } from "@llmr/core/providers/oauth-plugin";
 import { normalizeProviderBaseUrl, providerUrlWithDefaultScheme } from "@llmr/core/providers/url";
@@ -93,6 +94,14 @@ export function isLocalCodexProviderDraft(draft: AddProviderDraft): boolean {
     draft.apiKey.trim() === localAgentProviderApiKey &&
     normalizeProviderBaseUrl(draft.baseUrl) === normalizeProviderBaseUrl(localCodexDefaultBaseUrl)
   );
+}
+
+// Codex is left out: the compiler recovers a Codex login at Codex's own address.
+export function loginNeedsImport(draft: Pick<AddProviderDraft, "apiKey" | "baseUrl" | "loginId" | "providerPlugins">, providerPlugins: unknown[] | undefined): boolean {
+  return draft.apiKey.trim() === localAgentProviderApiKey &&
+    draft.providerPlugins.length === 0 &&
+    loginPluginsForProvider(providerPlugins, draft).length === 0 &&
+    normalizeProviderBaseUrl(draft.baseUrl) !== normalizeProviderBaseUrl(localCodexDefaultBaseUrl);
 }
 
 export function isLocalAgentLoginDraft(draft: AddProviderDraft, providerPlugins: unknown[] | undefined, existingProvider?: GatewayProviderConfig): boolean {
@@ -824,6 +833,7 @@ export function createProviderDraftFromProvider(provider: GatewayProviderConfig)
     extraBodyText: providerExtraJsonDraftText(provider.extraBody),
     extraHeadersText: providerExtraJsonDraftText(provider.extraHeaders),
     icon: provider.icon ?? "",
+    loginId: provider.loginId,
     modelDescriptions: modelDescriptionsForModels(provider.modelDescriptions, provider.models),
     modelDisplayNames: modelDisplayNamesForModels(
       mergeModelDisplayNames(providerPresetModelDisplayNames(preset), provider.modelDisplayNames),
@@ -855,11 +865,7 @@ export function providerConnectivityProviderPlugins(
     return [];
   }
 
-  const names = localAgentProviderPluginNamesForDraft(draft, existingProvider);
-  return (providerPlugins ?? []).filter((plugin) =>
-    providerPluginEnabled(plugin) &&
-    localAgentProviderPluginMatchesNames(plugin, names)
-  );
+  return loginPluginsForProvider(providerPlugins, existingProvider).filter(providerPluginEnabled);
 }
 
 export const savedLoginAddressChangedMessage = "Save the new address to check it with your local login.";
@@ -869,8 +875,40 @@ export function loginAddressChangedMessage(draft: AddProviderDraft): string {
   return draft.providerPlugins.length > 0 ? importedLoginAddressChangedMessage : savedLoginAddressChangedMessage;
 }
 
-export function importedLoginDraftFields(result: { provider: { baseUrl: string }; providerPlugins: unknown[] }): Pick<AddProviderDraft, "baseUrl" | "providerPlugins" | "providerPluginsBaseUrl"> {
-  return { baseUrl: result.provider.baseUrl, providerPlugins: result.providerPlugins, providerPluginsBaseUrl: result.provider.baseUrl };
+export function importedLoginDraftFields(result: { loginId: string; provider: { baseUrl: string }; providerPlugins: unknown[] }): Pick<AddProviderDraft, "baseUrl" | "loginId" | "providerPlugins" | "providerPluginsBaseUrl"> {
+  return { baseUrl: result.provider.baseUrl, loginId: result.loginId, providerPlugins: result.providerPlugins, providerPluginsBaseUrl: result.provider.baseUrl };
+}
+
+export function providerLoginIdForSave(draft: AddProviderDraft, existingProvider: GatewayProviderConfig | undefined): string | undefined {
+  return draft.providerPlugins.length > 0 ? draft.loginId : existingProvider?.loginId;
+}
+
+export function providerPluginsForSave(
+  current: unknown[] | undefined,
+  existingProvider: GatewayProviderConfig | undefined,
+  loginId: string | undefined,
+  imported: unknown[]
+): unknown[] | undefined {
+  return mergeProviderPlugins(
+    loginId === existingProvider?.loginId ? current : removeLocalAgentProviderPluginsForProvider(current, existingProvider),
+    imported
+  );
+}
+
+export function mergeProviderPlugins(current: unknown[] | undefined, additions: unknown[]): unknown[] | undefined {
+  if (additions.length === 0) {
+    return current;
+  }
+  const addedKeys = new Set(additions.map(providerPluginKey).filter((key): key is string => Boolean(key)));
+  const retained = (current ?? []).filter((plugin) => {
+    const key = providerPluginKey(plugin);
+    return !key || !addedKeys.has(key);
+  });
+  return [...retained, ...additions];
+}
+
+function providerPluginKey(value: unknown): string | undefined {
+  return isPlainRecord(value) && typeof value.key === "string" && value.key.trim() ? value.key.trim() : undefined;
 }
 
 export function savedLoginAddressChanged(draft: AddProviderDraft, providerPlugins: unknown[] | undefined, existingProvider?: GatewayProviderConfig): boolean {
@@ -895,95 +933,16 @@ export function removeLocalAgentProviderPluginsForProvider(
   current: unknown[] | undefined,
   provider: GatewayProviderConfig | undefined
 ): unknown[] | undefined {
-  if (!provider || providerApiKey(provider) !== localAgentProviderApiKey) {
-    return current;
-  }
-
-  const names = localAgentProviderPluginNamesForProvider(provider);
-  return (current ?? []).filter((plugin) => !localAgentProviderPluginMatchesNames(plugin, names));
-}
-
-function localAgentProviderPluginNamesForDraft(
-  draft: AddProviderDraft,
-  existingProvider: GatewayProviderConfig | undefined
-): Set<string> {
-  if (!existingProvider) {
-    return providerPluginMatchNames([draft.name], draft.protocol);
-  }
-  const existingProviderIdOrName = existingProvider.id || existingProvider.name;
-  return providerPluginMatchNames([
-    existingProvider.name,
-    existingProvider.id,
-    existingProviderIdOrName ? providerNameSlug(existingProviderIdOrName) : undefined
-  ], draft.protocol);
-}
-
-function localAgentProviderPluginNamesForProvider(provider: GatewayProviderConfig): Set<string> {
-  const protocol = toProviderProtocol(provider.type) ?? toProviderProtocol(provider.provider);
-  const providerIdOrName = provider.id || provider.name;
-  return providerPluginMatchNames([
-    provider.name,
-    provider.id,
-    providerIdOrName ? providerNameSlug(providerIdOrName) : undefined
-  ], protocol);
-}
-
-function providerPluginMatchNames(
-  names: Array<string | undefined>,
-  protocol: GatewayProviderProtocol | undefined
-): Set<string> {
-  const values = new Set<string>();
-  for (const name of names) {
-    const normalized = normalizeProviderPluginName(name);
-    if (!normalized) {
-      continue;
-    }
-    values.add(normalized);
-    if (protocol) {
-      values.add(normalizeProviderPluginName(`${normalized}::${protocol}`) || "");
-    }
-  }
-  values.delete("");
-  return values;
-}
-
-function localAgentProviderPluginMatchesNames(plugin: unknown, names: Set<string>): boolean {
-  if (!isPlainRecord(plugin)) {
-    return false;
-  }
-  const key = typeof plugin.key === "string" ? plugin.key.trim().toLowerCase() : "";
-  if (!key.startsWith("llmr-local-agent-")) {
-    return false;
-  }
-  const pluginProviderName = typeof plugin.providerName === "string"
-    ? plugin.providerName
-    : typeof plugin.provider === "string"
-      ? plugin.provider
-      : "";
-  const normalizedProviderName = normalizeProviderPluginName(pluginProviderName);
-  return Boolean(normalizedProviderName && names.has(normalizedProviderName));
+  const removed = new Set<unknown>(loginPluginsForProvider(current, provider));
+  return removed.size > 0 ? (current ?? []).filter((plugin) => !removed.has(plugin)) : current;
 }
 
 function providerPluginEnabled(plugin: unknown): boolean {
   return !isPlainRecord(plugin) || plugin.enabled !== false;
 }
 
-function normalizeProviderPluginName(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed.toLowerCase() : undefined;
-}
-
-// Core's rule in gateway/features/claude-login-pass-through.ts, which cannot go into the browser bundle. For a provider with no id, core also matches its hashed runtime id and this matches the name only.
 export function isClaudeLoginProvider(provider: GatewayProviderConfig, providerPlugins: unknown[] | undefined): boolean {
-  if (!isGatewayProviderEnabled(provider)) {
-    return false;
-  }
-  const slug = provider.id ? providerNameSlug(provider.id) : undefined;
-  const id = slug && ["openai", "anthropic", "claude", "gemini", "google"].includes(slug) ? `provider-${slug}` : slug;
-  return (providerPlugins ?? []).some((plugin) => {
-    const bound = isLocalClaudeCodeOauthProviderPlugin(plugin) ? stringValue(plugin.providerName)?.toLowerCase().replace(/::[a-z_]+$/, "") : undefined;
-    return Boolean(bound) && (bound === provider.name.toLowerCase() || bound === id);
-  });
+  return isGatewayProviderEnabled(provider) && loginPluginsForProvider(providerPlugins, provider).some(isLocalClaudeCodeOauthProviderPlugin);
 }
 
 export function withoutClaudeLoginProviders(providers: GatewayProviderConfig[], providerPlugins: unknown[] | undefined): GatewayProviderConfig[] {

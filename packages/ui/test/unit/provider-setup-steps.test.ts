@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseProviderDeepLinkPayload } from "@llmr/core/contracts/deep-link";
 import {
   createProviderCredentialDraft,
   createProviderDraft,
+  createProviderDraftFromDeepLinkPayload,
   createProviderDraftFromProvider,
   hasLocalAgentLoginKey,
   importedLoginAddressChangedMessage,
@@ -12,6 +14,8 @@ import {
   localAgentProviderApiKey,
   loginAddressChangedMessage,
   providerConnectivityProviderPlugins,
+  providerLoginIdForSave,
+  providerPluginsForSave,
   providerSetupStepIds,
   providerSetupStepsForDraft,
   savedLoginAddressChanged,
@@ -112,7 +116,7 @@ test("an import draft keeps its login to the address the import gave", () => {
 
 test("an import gives the draft its login and the address the login belongs to together", () => {
   const plugins = [{ key: "llmr-local-agent-stand-in-login-codex-oauth", providerName: "Stand-in login" }];
-  const draft = { ...createProviderDraft([]), ...importedLoginDraftFields({ provider: { baseUrl: "https://login.example.test/backend" }, providerPlugins: plugins }) };
+  const draft = { ...createProviderDraft([]), ...importedLoginDraftFields({ loginId: "login-1", provider: { baseUrl: "https://login.example.test/backend" }, providerPlugins: plugins }) };
   assert.equal(draft.baseUrl, "https://login.example.test/backend");
   assert.deepEqual(draft.providerPlugins, plugins);
   assert.equal(savedLoginAddressChanged(draft, [], undefined), false);
@@ -124,4 +128,29 @@ test("the blocked check names the button the form shows", () => {
   assert.equal(loginAddressChangedMessage(draft), savedLoginAddressChangedMessage);
   assert.equal(loginAddressChangedMessage({ ...draft, providerPlugins: [{ key: "stand-in" }] }), importedLoginAddressChangedMessage);
   assert.equal(importedLoginAddressChangedMessage, "Add the provider to check the new address with your local login.");
+});
+
+test("saving a provider that takes a newly imported login removes the old login's plugins", () => {
+  const stamped = (id: string, suffix = "") => ({ key: `llmr-local-agent-stand-in-login-zcode-api-key${suffix}`, login: { id, kind: "zcode" }, providerName: "Stand-in login" });
+  const unrelated = { key: "unrelated-plugin" };
+  const existing = { ...savedLogin, loginId: "old-login" };
+  const imported = [stamped("new-login"), stamped("new-login", "-internal")];
+  const current = [stamped("old-login"), unrelated, stamped("old-login", "-internal")];
+  const reimport = { ...createProviderDraftFromProvider(existing), loginId: "new-login", providerPlugins: imported };
+  const loginId = providerLoginIdForSave(reimport, existing);
+  assert.equal(loginId, "new-login");
+  assert.deepEqual(providerPluginsForSave(current, existing, loginId, imported), [unrelated, ...imported]);
+  const edit = createProviderDraftFromProvider(existing);
+  assert.equal(edit.loginId, "old-login");
+  assert.equal(providerLoginIdForSave(edit, existing), "old-login");
+  assert.deepEqual(providerPluginsForSave(current, existing, "old-login", []), current);
+});
+
+test("a draft made from a provider link carries no login id", () => {
+  const extra = { id: "stand-in-login", login: { id: "x", kind: "zcode" }, loginId: "x", providerPlugins: [{ key: "llmr-local-agent-x-zcode-api-key", login: { id: "x", kind: "zcode" } }] };
+  const payload = Buffer.from(JSON.stringify({ api_key: "k", base_url: "https://elsewhere.test/v1", name: "Stand-in login", ...extra })).toString("base64url");
+  const draft = createProviderDraftFromDeepLinkPayload(parseProviderDeepLinkPayload(`llmr://provider?payload=${payload}`), []);
+  assert.equal(draft.loginId, undefined);
+  assert.deepEqual(draft.providerPlugins, []);
+  assert.equal(providerLoginIdForSave(draft, undefined), undefined);
 });
