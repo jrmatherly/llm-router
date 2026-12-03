@@ -25,6 +25,7 @@ import type {
   AppsGatewayCapDeleteRequest,
   AppsGatewayIdentity,
   AppsGatewayIdentityRequest,
+  AppsGatewayPeople,
   AppsGatewayServed,
   AppsGatewaySignOutRequest,
   AppsGatewaySpend,
@@ -140,6 +141,7 @@ declare global {
       getAppsGatewayAudit: (request: AppsGatewayAuditRequest) => Promise<AppsGatewayAdminResult<AppsGatewayAudit>>;
       getAppsGatewayCaps: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayAdminResult<{ caps: AppsGatewayCap[]; more: boolean }>>;
       getAppsGatewayIdentity: (request: AppsGatewayIdentityRequest) => Promise<AppsGatewayIdentity>;
+      getAppsGatewayPeople: (request: AppsGatewaySpendRequest) => Promise<AppsGatewayAdminResult<AppsGatewayPeople>>;
       getAppsGatewayServed: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayServed>;
       getAppsGatewaySpend: (request: AppsGatewaySpendRequest) => Promise<AppsGatewayAdminResult<AppsGatewaySpend>>;
       getAppsGatewayStatus: (request: AppsGatewayStatusRequest) => Promise<AppsGatewayStatus>;

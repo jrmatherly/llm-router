@@ -17,6 +17,7 @@ import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAp
 import { readAppsGatewayIdentity, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readAppsGatewayCaps, readAppsGatewaySpend, type AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
+import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import { ClaudeAppsGatewayAuthError } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
@@ -420,6 +421,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle, url);
     return identity;
   },
+  getAppsGatewayPeople: async (request) => readAppsGatewayPeople(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest | undefined)?.period),
   getAppsGatewayServed: async (request) => {
     const { session, sessionError } = await webAppsGatewayAdminTarget(request);
     if (sessionError) throw sessionError;

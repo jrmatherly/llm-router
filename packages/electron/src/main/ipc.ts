@@ -13,6 +13,7 @@ import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAp
 import { desktopAppsGatewayAdminTarget, desktopAppsGatewayLoginStartRequest, readDesktopAppsGatewayIdentity, signOutDesktopAppsGateway } from "@llmr/core/agents/claude-apps-gateway/desktop";
 import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readAppsGatewayCaps, readAppsGatewaySpend } from "@llmr/core/agents/claude-apps-gateway/admin-api";
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
+import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import { readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import { closeBotGatewayQrWindow, openBotGatewayQrWindow } from "./bot-gateway-qr-window-service";
@@ -305,6 +306,9 @@ handle(IPC_CHANNELS.appDeleteAppsGatewayCap, async (_event, request: Partial<App
 });
 handle(IPC_CHANNELS.appGetAppsGatewaySpend, async (_event, request: Partial<AppsGatewaySpendRequest> | undefined) => {
   return readAppsGatewaySpend(() => desktopAppsGatewayAdminTarget(request), request?.period);
+});
+handle(IPC_CHANNELS.appGetAppsGatewayPeople, async (_event, request: Partial<AppsGatewaySpendRequest> | undefined) => {
+  return readAppsGatewayPeople(() => desktopAppsGatewayAdminTarget(request), request?.period);
 });
 handle(IPC_CHANNELS.appGetAppsGatewayAudit, async (_event, request: Partial<AppsGatewayAuditRequest> | undefined) => {
   return readAppsGatewayAudit(() => desktopAppsGatewayAdminTarget(request), request?.afterId);
