@@ -311,6 +311,17 @@ test("an issuer that is neither https nor loopback is a problem line, and a loop
   assert.deepEqual(loopback.problems, []);
 });
 
+test("a Postgres address the gateway could not read is a problem line, and a percent-encoded password is not", { skip }, async () => {
+  for (const postgresUrl of ["postgres://gw:p#w@127.0.0.1:5432/db", "postgres://gw:p/w@127.0.0.1:5432/db", "https://127.0.0.1:5432/db", "not an address"]) {
+    const checked = await core.checkOwnedAppsGatewayDraft(await draft({ postgresUrl }));
+    assert.ok(checked.problems.some((line) => /Postgres address/.test(line) && !line.includes("p#w")), `${postgresUrl}: ${checked.problems.join("\n")}`);
+    assert.equal(checked.check, undefined, postgresUrl);
+  }
+
+  const encoded = await core.checkOwnedAppsGatewayDraft(await draft({ postgresUrl: "postgres://gw:p%23w@127.0.0.1:5432/db" }));
+  assert.deepEqual(encoded.problems, []);
+});
+
 test("a second owned gateway on the first one's port is a problem line", { skip }, async (t) => {
   cleanUp(t);
   const first = await draft();

@@ -43,6 +43,10 @@ function readDraft(input: unknown): { draft?: OwnedAppsGatewayDraft; problems: s
   const clientSecret = read("clientSecret", "The client secret", false);
   const postgresUrl = read("postgresUrl", "The Postgres address", false);
   if (issuer && !issuerAllowed(issuer)) problems.push("The issuer must be an https address, or an http address on this machine.");
+  // The gateway's own config check passes such an address, and the gateway then exits at every start.
+  if (postgresUrl.trim() && !postgresUrlReadable(postgresUrl.trim())) {
+    problems.push("The Postgres address must read postgres://user:password@host/database. Write a / ? # or % in the password percent-encoded, a # as %23.");
+  }
   const { port } = record;
   if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) problems.push("The port must be a whole number from 1 to 65535.");
   const groups = record.adminGroups;
@@ -67,6 +71,12 @@ function issuerAllowed(issuer: string): boolean {
   if (!URL.canParse(issuer)) return false;
   const url = new URL(issuer);
   return url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHostname(url.hostname));
+}
+
+function postgresUrlReadable(address: string): boolean {
+  if (!URL.canParse(address)) return false;
+  const url = new URL(address);
+  return (url.protocol === "postgres:" || url.protocol === "postgresql:") && Boolean(url.hostname);
 }
 
 function draftDocument(draft: OwnedAppsGatewayDraft, id: string): AppsGatewayDocument {

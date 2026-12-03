@@ -82,7 +82,7 @@ export function OwnedAppsGatewayFields({ busy, check, error, form, onChange, onC
       {result?.problems.map((problem) => <ErrorBox key={problem} message={problem} />)}
       {result ? ownedAppsGatewayCheckLines(result).map((line) => <AppsGatewayMuted key={line}>{line}</AppsGatewayMuted>) : null}
       {result?.check ? (
-        <pre aria-label="Check output" className="max-h-60 overflow-auto rounded-lg border border-border bg-muted/30 p-2 font-mono text-[11px]" role="region" tabIndex={0}>{result.check.output}</pre>
+        <pre aria-label="Check output" className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-muted/30 p-2 font-mono text-[11px]" role="region" tabIndex={0}>{result.check.output}</pre>
       ) : null}
       {error ? <ErrorBox message={error} /> : null}
     </div>
