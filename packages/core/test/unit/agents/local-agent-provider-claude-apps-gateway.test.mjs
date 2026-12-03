@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import os from "node:os";
@@ -11,6 +12,8 @@ import {
   signOutClaudeAppsGateway
 } from "@llmr/core/agents/local-providers/claude-apps-gateway.ts";
 import { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store.ts";
+import { appsGatewaySecretRef, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts";
+import { addAppsGateway, addOwnedAppsGateway, appsGatewayStateDir, removeAppsGateway } from "@llmr/core/config/config.ts";
 
 test("no sessions means no candidates", (t) => {
   assert.deepEqual(claudeAppsGatewayCandidates(tempConfigDir(t)), []);
@@ -116,6 +119,105 @@ test("sign-out by candidate id removes that gateway's session and leaves another
   assert.deepEqual(claudeAppsGatewayCandidates(configDir).map((candidate) => candidate.id), ["claude-apps-gateway:b.example.com-8443"]);
   assert.deepEqual(await signOutClaudeAppsGateway({ candidateId: "claude-apps-gateway:a.example.com" }, configDir), { signedOut: false });
 });
+
+test("an owned gateway that forwards to this LLM Router is not imported as its provider", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t);
+  await listOwnedGateway(t, gateway.url, { kind: "llmr" });
+  persistClaudeAppsGatewaySession(session(configDir, gateway.url, { accessToken: "session-access-token-7f3a" }));
+
+  const [candidate] = claudeAppsGatewayCandidates(configDir);
+  await assert.rejects(importClaudeAppsGatewayProvider(candidate, [], configDir), {
+    message: "This gateway sends its requests to this LLM Router, so it cannot also be one of its providers."
+  });
+});
+
+for (const host of ["localhost", "[::1]"]) {
+  test(`a session stored under ${host} on an owned gateway's port is not imported as its provider`, async (t) => {
+    const configDir = tempConfigDir(t);
+    const gateway = await fakeGateway(t);
+    await listOwnedGateway(t, gateway.url, { kind: "llmr" });
+    persistClaudeAppsGatewaySession(session(configDir, `http://${host}:${gateway.port}`, { accessToken: "session-access-token-7f3a" }));
+
+    const [candidate] = claudeAppsGatewayCandidates(configDir);
+    await assert.rejects(importClaudeAppsGatewayProvider(candidate, [], configDir), {
+      message: "This gateway sends its requests to this LLM Router, so it cannot also be one of its providers."
+    });
+  });
+}
+
+test("a session on another port of this machine than an owned gateway's imports as a provider", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t);
+  const other = await fakeGateway(t);
+  await listOwnedGateway(t, other.url, { kind: "llmr" });
+  persistClaudeAppsGatewaySession(session(configDir, gateway.url, { accessToken: "session-access-token-7f3a" }));
+
+  const [candidate] = claudeAppsGatewayCandidates(configDir);
+  const result = await importClaudeAppsGatewayProvider(candidate, [], configDir);
+  assert.equal(result.provider.baseUrl, gateway.url);
+});
+
+test("an owned gateway with an anthropic upstream imports as a provider", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t);
+  await listOwnedGateway(t, gateway.url, { kind: "anthropic" });
+  persistClaudeAppsGatewaySession(session(configDir, gateway.url, { accessToken: "session-access-token-7f3a" }));
+
+  const [candidate] = claudeAppsGatewayCandidates(configDir);
+  const result = await importClaudeAppsGatewayProvider(candidate, [], configDir);
+  assert.equal(result.provider.baseUrl, gateway.url);
+  assert.deepEqual(result.provider.models, ["claude-sonnet-4-6", "claude-opus-4-6"]);
+});
+
+test("a listed remote gateway imports as a provider", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t);
+  const [listed] = (await addAppsGateway({ name: "Remote", url: gateway.url })).filter((item) => item.url === gateway.url);
+  t.after(() => removeAppsGateway(listed.id));
+  persistClaudeAppsGatewaySession(session(configDir, gateway.url, { accessToken: "session-access-token-7f3a" }));
+
+  const [candidate] = claudeAppsGatewayCandidates(configDir);
+  const result = await importClaudeAppsGatewayProvider(candidate, [], configDir);
+  assert.equal(result.provider.baseUrl, gateway.url);
+});
+
+test("a session on another host whose port is an owned gateway's is not refused", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t);
+  await listOwnedGateway(t, gateway.url, { kind: "llmr" });
+  // Expired with no refresh token, so the import stops at the sign-in and opens no connection to that host.
+  persistClaudeAppsGatewaySession(session(configDir, `https://gw.example.test:${gateway.port}`, { expiresAt: 1 }));
+
+  const [candidate] = claudeAppsGatewayCandidates(configDir);
+  await assert.rejects(importClaudeAppsGatewayProvider(candidate, [], configDir), /Sign in again/);
+});
+
+test("an owned gateway with no active version on the session's port does not refuse the import", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t);
+  await listOwnedGateway(t, gateway.url, { kind: "llmr" }, { version: false });
+  persistClaudeAppsGatewaySession(session(configDir, gateway.url, { accessToken: "session-access-token-7f3a" }));
+
+  const [candidate] = claudeAppsGatewayCandidates(configDir);
+  const result = await importClaudeAppsGatewayProvider(candidate, [], configDir);
+  assert.equal(result.provider.baseUrl, gateway.url);
+});
+
+async function listOwnedGateway(t, url, upstream, { version = true } = {}) {
+  const id = randomUUID();
+  const ref = (name) => appsGatewaySecretRef(id, name);
+  if (version) await writeAppsGatewayVersion(id, {
+    adminGroups: ["admins"],
+    listen: { host: "127.0.0.1", port: Number(new URL(url).port) },
+    oidc: { clientId: "llmr", clientSecretRef: ref("oidc-client-secret"), issuer: "https://idp.example.com" },
+    session: { jwtSecretRef: ref("jwt-secret") },
+    store: { postgresUrlRef: ref("postgres-url") },
+    upstream: upstream.kind === "anthropic" ? { apiKeyRef: ref("upstream-api-key"), kind: "anthropic" } : upstream
+  });
+  await addOwnedAppsGateway({ activeVersion: 1, id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url });
+  t.after(() => removeAppsGateway(id));
+}
 
 function tempConfigDir(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "llmr-cag-provider-"));

@@ -63,7 +63,7 @@ function baseUrl(listen: AppsGatewayDocument["listen"]): string {
   return `http://${listen.host.includes(":") ? `[${listen.host}]` : listen.host}:${listen.port}`;
 }
 
-function portAccepts(host: string, port: number): Promise<boolean> {
+export function portAccepts(host: string, port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect({ host, port, timeout: 1000 });
     const done = (accepts: boolean) => {

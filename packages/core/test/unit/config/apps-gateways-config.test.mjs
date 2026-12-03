@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { addAppsGateway, appsGatewayStateDir, assertAppsGatewayStateDir, loadAppConfig, parseAppsGateways, removeAppsGateway, saveAppConfig } from "@llmr/core/config/config.ts";
+import { addAppsGateway, addOwnedAppsGateway, appsGatewayStateDir, assertAppsGatewayStateDir, loadAppConfig, parseAppsGateways, removeAppsGateway, saveAppConfig } from "@llmr/core/config/config.ts";
 import { loadPersistedAppConfig, updatePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
 import { DATADIR } from "@llmr/core/config/constants.ts";
 
@@ -164,4 +164,13 @@ test("a state folder is accepted for a delete only directly under the gateways f
   ]) {
     assert.throws(() => assertAppsGatewayStateDir(outside), /apps-gateways/, outside);
   }
+});
+
+test("an owned record without a state folder is refused and nothing is stored", async () => {
+  const before = await loadPersistedAppConfig();
+  const { stateDir: _stateDir, ...withoutStateDir } = ownedEntry({ url: "http://127.0.0.1:18089" });
+
+  await assert.rejects(addOwnedAppsGateway(withoutStateDir), /was not accepted/);
+
+  assert.deepEqual((await loadPersistedAppConfig()).appsGateways, before.appsGateways);
 });

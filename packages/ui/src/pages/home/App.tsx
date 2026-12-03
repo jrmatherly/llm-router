@@ -3299,6 +3299,7 @@ function App() {
                 config: draftConfig,
                 onAddGateway: (draft) => persistAppsGateways(() => window.llmr!.addAppsGateway(draft)),
                 onChangeKey: (write) => persistAppsGateways(write),
+                onCreateOwnedGateway: (draft) => persistAppsGateways(() => window.llmr!.createOwnedAppsGateway(draft)),
                 onRemoveGateway: (id) => persistAppsGateways(() => window.llmr!.removeAppsGateway(id))
               },
               extensions: {

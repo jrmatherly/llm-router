@@ -19,6 +19,7 @@ import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readA
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
 import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
+import { checkOwnedAppsGatewayDraft, createOwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import {
   markAppsGatewayHostRunning,
   readAppsGatewayProcess,
@@ -206,6 +207,7 @@ export async function startWebManagementServer(options: WebManagementServerOptio
   const url = `http://${formatListenHost(host)}:${port}/`;
   const openUrl = tokenGenerated ? webManagementOpenUrl(url, authToken) : url;
   security = createWebManagementSecurityContext(host, port, authToken);
+  servedWebPorts.add(port);
   warnAboutUnusableWebOrigins();
 
   if (options.startGateway !== false) {
@@ -227,6 +229,7 @@ export async function startWebManagementServer(options: WebManagementServerOptio
     authToken,
     close: async () => {
       await closeServer(server);
+      servedWebPorts.delete(port);
       await stopConfiguredServices();
       await closeRequestLogRuntime();
     },
@@ -360,6 +363,9 @@ const unsupportedUpdateStatus: AppUpdateStatus = {
   supported: false
 };
 
+// The ports the web servers of this process listen on, which an owned gateway must not take.
+const servedWebPorts = new Set<number>();
+
 const rpcHandlers: Record<string, RpcHandler> = {
   addAppsGateway: (draft) => addAppsGateway(draft),
   applyClaudeAppGateway: async (config?: unknown) => {
@@ -398,6 +404,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
   applyProfile: async () => applyProfileConfig(await loadAppConfig()),
   cancelBotGatewayQrLogin: (request) => cancelBotGatewayQrLogin(request as BotGatewayQrLoginCancelRequest),
   cancelClaudeAppsGatewayLogin: (request) => cancelClaudeAppsGatewayLogin(request as ClaudeAppsGatewayLoginCancelRequest),
+  checkOwnedAppsGatewayDraft: (draft) => checkOwnedAppsGatewayDraft(draft, { ownPorts: [...servedWebPorts] }),
   checkProviderConnectivity: async (request) => {
     const config = await loadAppConfig();
     return checkGatewayProviderConnectivity(request as GatewayProviderConnectivityCheckRequest, {
@@ -416,6 +423,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     const create = request as AppsGatewayCapCreateRequest | undefined;
     return createAppsGatewayCap(() => webAppsGatewayAdminTarget(request), create?.draft, create?.via);
   },
+  createOwnedAppsGateway: (draft) => createOwnedAppsGateway(draft, { ownPorts: [...servedWebPorts] }),
   deleteAppsGatewayCap: async (request) => {
     const remove = request as AppsGatewayCapDeleteRequest | undefined;
     return deleteAppsGatewayCap(() => webAppsGatewayAdminTarget(request), remove?.capId, remove?.via);

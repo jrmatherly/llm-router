@@ -23,7 +23,7 @@ const proxyNames = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
 const logName = "gateway.log";
 
 export function appsGatewayEnv(
-  gateway: OwnedAppsGateway,
+  gateway: Pick<OwnedAppsGateway, "stateDir">,
   secrets: Record<string, string>,
   base: NodeJS.ProcessEnv,
   options: { drainMs?: number; loopback: boolean }
@@ -51,7 +51,7 @@ function isExecutableFile(file: string): boolean {
 }
 
 // ~/.local/bin is searched too, because a desktop app started from the Finder has a short PATH.
-export function findAppsGatewayBinary(gateway: OwnedAppsGateway, env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function findAppsGatewayBinary(gateway: Pick<OwnedAppsGateway, "binaryPath">, env: NodeJS.ProcessEnv = process.env): string | undefined {
   if (gateway.binaryPath && path.isAbsolute(gateway.binaryPath) && isExecutableFile(gateway.binaryPath)) return gateway.binaryPath;
   const folders = [...(env.PATH ?? "").split(path.delimiter), path.join(env.HOME ?? os.homedir(), ".local", "bin")];
   return folders
@@ -102,6 +102,12 @@ export function trimAppsGatewayLog(stateDir: string, capBytes = 1_048_576): void
   }
 }
 
+// Hides each secret's value, and the password of each secret that is a URL, in any text the gateway wrote.
+export function hideAppsGatewaySecrets(secretValues: string[]): (text: string) => string {
+  const hidden = hiddenStrings(secretValues);
+  return (text) => hidden.reduce((out, secret) => out.split(secret).join("[hidden]"), text);
+}
+
 function hiddenStrings(secretValues: string[]): string[] {
   const hidden = new Set<string>();
   for (const value of secretValues) {
@@ -135,9 +141,6 @@ export function readAppsGatewayLogTail(stateDir: string, lines: number, secretVa
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  const hidden = hiddenStrings(secretValues);
   const all = text.split("\n").filter(Boolean);
-  return all
-    .slice(Math.max(0, all.length - lines))
-    .map((line) => hidden.reduce((out, secret) => out.split(secret).join("[hidden]"), line));
+  return all.slice(Math.max(0, all.length - lines)).map(hideAppsGatewaySecrets(secretValues));
 }

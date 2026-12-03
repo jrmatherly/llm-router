@@ -1941,6 +1941,18 @@ export type AppsGatewayProcessRequest = { gatewayId: string };
 export type AppsGatewayProcessView = { events: AppsGatewayEvent[]; loopbackAllowed: boolean; process: AppsGatewayProcess; tail: string[]; tailWithheld?: true };
 export type AppsGatewayOnQuitRequest = { gatewayId: string; onQuit?: "stop" | "leave" };
 export type AppsGatewayRemoval = { apiKeys: ApiKeyConfig[]; gateways: ManagedAppsGateway[] };
+export type OwnedAppsGatewayDraft = {
+  adminGroups: string[];
+  binaryPath?: string;
+  clientId: string;
+  clientSecret: string;
+  issuer: string;
+  name: string;
+  port: number;
+  postgresUrl: string;
+  upstream: { kind: "llmr" } | { apiKey: string; kind: "anthropic" };
+};
+export type OwnedAppsGatewayDraftCheck = { binary?: { path: string; version: string }; check?: { ok: boolean; output: string }; problems: string[] };
 
 export type AppsGatewayAdminKeyRequest ={ access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
 

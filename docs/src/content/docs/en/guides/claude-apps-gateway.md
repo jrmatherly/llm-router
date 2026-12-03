@@ -75,6 +75,46 @@ Your sign-in still comes first. The stored key is used only when nobody is signe
 
 In the web interface (`llmr serve` or Docker), the key belongs to the LLM Router, not to a browser tab. Everyone who can open this LLM Router uses the stored key, and the page says so.
 
+## Run a gateway from LLM Router
+
+LLM Router can run a Claude apps gateway on its own machine: it starts `claude gateway`, restarts it when it dies, and shows what the process is doing. This is offered on macOS and Linux. Anthropic supports the gateway on macOS for development only, and the page says so. On Windows LLM Router does not run a gateway, and the form offers only one that is already running.
+
+You supply three things. LLM Router does not run or manage any of them:
+
+- A `claude` binary that has the `gateway` command, on `PATH`, in `~/.local/bin`, or at a path you give.
+- A PostgreSQL address for the gateway's own data, as `postgres://user:password@host/database`. A `/`, `?`, `#` or `%` in the password is written percent-encoded, a `#` as `%23`.
+- An OpenID Connect client at your identity provider: the issuer address, a client id and a client secret. Register `http://127.0.0.1:<port>/oauth/callback` as its redirect address, with the port you give the gateway. The issuer must be an `https` address, or an `http` address on `localhost`, a `127.x.x.x` address or `::1`.
+
+Open **Apps gateway**, click **Add gateway** when the form is not already open, and choose **One that LLM Router runs** under **Which gateway**. Fill in the name, the port, the issuer, the client id and secret, the Postgres address, the admin groups separated by commas, and the upstream. **Check** reads the draft and answers what is wrong with it: a port LLM Router or a listed gateway already uses, a port something else answers on, an issuer or a Postgres address it cannot accept, no `claude` found. When the binary can check a config file, LLM Router has it check the file the gateway would start from and shows its output as the gateway wrote it, with every secret hidden. That check does not reach the database, the identity provider or the upstream. **Create** is enabled after a check that lists no problems and whose config check, when one ran, passed. Any edit asks for a new check.
+
+**Create** lists the gateway, stores its secrets in LLM Router's config database, writes its config as version 1 and starts it. The gateway listens on `127.0.0.1` only. LLM Router generates the gateway's signing secret itself. If a step fails, what the earlier steps wrote is removed. If LLM Router itself dies part way, the gateway stays listed and **Remove** deletes what was written. The first start runs the gateway's database migrations, so Create can take several seconds. A gateway that was created and then fails to start stays listed as crashed, and LLM Router tries again after a wait unless the start was refused before the process ran. Its **Process** section says how the process ended, and the gateway's own reason is in the log lines below.
+
+The upstream is one of two:
+
+- **This LLM Router.** LLM Router creates an API key named "Apps gateway <name>", marked as a trusted forwarder, and the gateway sends its requests to this LLM Router with that key. LLM Router then trusts the user the gateway names on each request, so use that key for nothing else. Do not delete that key under **API Keys**: the page does not warn that a gateway uses it, every request through the gateway then fails at once with "Invalid API key.", and the gateway's next start ends crashed with "The API key this gateway forwards with was deleted." LLM Router's own gateway must be running for requests to be answered. A gateway set up this way cannot also be imported as one of this LLM Router's providers.
+- **An Anthropic API key.** The gateway sends its requests to Anthropic with the key you enter.
+
+When the issuer or LLM Router as the upstream is at a loopback address (`localhost`, `127.x.x.x`, `::1`), LLM Router starts the gateway with its loopback guard off, and the Process section says so.
+
+The config cannot be changed yet. Until a later release adds editing, a wrong value means removing the gateway and creating it again.
+
+### The Process section
+
+For a gateway LLM Router runs, the page has a **Process** section: whether it is running, starting, stopped or crashed, its pid, how often it was restarted, the last lines of its log with secrets hidden, and the last ten things done to it with who did each. **Start** and **Stop** act on the process. A gateway that dies is started again after a wait that grows with each failure.
+
+Two LLM Routers on one data folder see the same gateway, and only one of them runs it. The other shows which process runs it, offers no Start or Stop, and has Remove disabled. An LLM Router started with `--no-gateway` runs no gateway of its own: once the one that ran the gateway has quit and left it running, that page reads **Stopped** for a gateway that still answers.
+
+**When LLM Router quits** sets what happens to the gateway:
+
+- **Follow LLM Router: stop with the desktop app, keep running under a server**, the default: the desktop app stops the gateway when it quits, and `llmr serve` leaves it running and takes it over again at its next start.
+- **Always stop** and **Always keep running** hold whichever LLM Router quits.
+
+A quit that stops the gateway waits for it to finish its open requests, up to 30 seconds, and then ends it.
+
+**Remove** stops the process and deletes the gateway's config, its secrets, its sign-in, the key made for it, its folder and its history of events, after showing that list and asking. A provider that was imported from the gateway is left in place.
+
+The gateway's files are in `~/.llm-router/app-data/apps-gateways/<id>`: the rendered `gateway.yaml`, which holds `${NAME}` placeholders and no secret, `gateway.log`, cut back when it passes 1 MiB, and the gateway's own home and Claude config folder, so it never reads or writes your Claude files.
+
 ## Claude Code profiles on a gateway-pinned machine
 
 A machine whose managed settings set `forceLoginMethod: "gateway"` or `allowedProviders: ["gateway"]` runs Claude Code against the gateway only; a session that authenticates with an API key or `apiKeyHelper` exits at startup. LLMR's Claude Code profile apply writes exactly that kind of authentication (an API key or `apiKeyHelper`), so before writing it reads the per-OS managed settings (`/Library/Application Support/ClaudeCode/managed-settings.json` on macOS, `/etc/claude-code/managed-settings.json` on Linux and WSL, `%ProgramFiles%\ClaudeCode\managed-settings.json` on Windows, plus `managed-settings.d/*.json` beside each) and the profile's own settings file. When either pins the machine, the apply is refused with:

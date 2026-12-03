@@ -660,14 +660,15 @@ test("two processes on one config file refuse a start that names both, and neith
 test("a gateway that listens and never answers ready ends crashed with no process left, and is tried again after the backoff", { skip }, async (t) => {
   const { configFile, gateway } = await ownedGateway(t);
   setMode(gateway, "fake-never-ready");
-  const supervisor = supervise(t, gateway, { backoffBaseMs: 100, readinessLimitMs: 300 });
+  // Long enough for the fake to listen on a loaded runner: at 300 ms an Intel Mac job timed out on /healthz, before /readyz was asked.
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 100, readinessLimitMs: 2000 });
 
   const startedAt = Date.now();
   await supervisor.start();
 
   const snapshot = await supervisor.snapshot();
   assert.equal(snapshot.state, "crashed");
-  assert.ok(snapshot.since - startedAt >= 300, `crashed ${snapshot.since - startedAt} ms after the start`);
+  assert.ok(snapshot.since - startedAt >= 2000, `crashed ${snapshot.since - startedAt} ms after the start`);
   assert.equal(snapshot.nextStartAt - snapshot.since, 100);
   assert.deepEqual(gatewayPids(configFile), []);
   assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, /\/readyz/);

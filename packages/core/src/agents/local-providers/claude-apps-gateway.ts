@@ -10,10 +10,14 @@ import {
   claudeAppsGatewaySlug,
   fetchClaudeAppsGatewayModels,
   listClaudeAppsGatewaySessions,
+  normalizeClaudeAppsGatewayUrl,
   removeClaudeAppsGatewaySession,
   resolveClaudeAppsGatewaySession,
   type ClaudeAppsGatewaySession
 } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { readActiveAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { loadAppConfig } from "@llmr/core/config/config";
+import { isLocalHostname, urlPort } from "@llmr/core/net/loopback";
 import {
   bearerAuthPlugin,
   localAgentProviderApiKey,
@@ -37,6 +41,9 @@ export async function importClaudeAppsGatewayProvider(
   configDir?: string
 ): Promise<LocalAgentProviderImportTemplates> {
   const stored = listClaudeAppsGatewaySessions(configDir).find((item) => claudeAppsGatewayCandidateId(item.gatewayUrl) === candidate.id);
+  if (stored && await forwardsToThisRouter(stored.gatewayUrl)) {
+    throw new Error("This gateway sends its requests to this LLM Router, so it cannot also be one of its providers.");
+  }
   const signInAgain = "Claude apps gateway session was not found or is expired. Sign in again.";
   const session = stored
     ? await resolveClaudeAppsGatewaySession(stored.gatewayUrl, configDir).catch((error: unknown) => {
@@ -82,6 +89,19 @@ export async function signOutClaudeAppsGateway(
   }
   await removeClaudeAppsGatewaySession(stored.gatewayUrl, configDir);
   return { signedOut: true };
+}
+
+// `localhost`, `[::1]` and `127.0.0.1` are one machine, so an owned gateway is matched by its port, as the create check does.
+async function forwardsToThisRouter(gatewayUrl: string): Promise<boolean> {
+  const url = new URL(normalizeClaudeAppsGatewayUrl(gatewayUrl));
+  if (!isLocalHostname(url.hostname)) return false;
+  for (const gateway of (await loadAppConfig()).appsGateways) {
+    if (gateway.mode !== "owned") continue;
+    const listed = new URL(gateway.url);
+    if (!isLocalHostname(listed.hostname) || urlPort(listed) !== urlPort(url)) continue;
+    if ((await readActiveAppsGatewayVersion(gateway.id))?.document.upstream.kind === "llmr") return true;
+  }
+  return false;
 }
 
 function claudeAppsGatewayCandidate(session: ClaudeAppsGatewaySession): LocalAgentProviderCandidate {

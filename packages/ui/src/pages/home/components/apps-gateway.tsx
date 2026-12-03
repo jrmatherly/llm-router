@@ -1,4 +1,4 @@
-import type { AppConfig, AppsGatewayRemoval, AppsGatewayStatus, ClaudeAppsGatewayLoginStartResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type { AppConfig, AppsGatewayRemoval, AppsGatewayStatus, ClaudeAppsGatewayLoginStartResult, ManagedAppsGateway, OwnedAppsGatewayDraft } from "@llmr/core/contracts/app";
 import {
   appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, appsGatewayRereadSettled, appsGatewayViewWhileReading, type AppsGatewayViewState, loadAppsGatewayView,
   readAppsGatewayAdminHandle, writeAppsGatewayAdminHandle
@@ -6,7 +6,9 @@ import {
 import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
 import { appsGatewayProviderNames } from "../shared/apps-gateway-process";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
+import type { AppsGatewayKind } from "../shared/apps-gateway-first-run";
 import { AppsGatewayAdminSections, AppsGatewayStoredKey } from "./apps-gateway-admin";
+import { AppsGatewayKindChoice, OwnedAppsGatewayFormPanel } from "./apps-gateway-first-run";
 import { AppsGatewayProcessPanel } from "./apps-gateway-process";
 import { ErrorBox, SectionTitle } from "./apps-gateway-parts";
 import {
@@ -56,22 +58,36 @@ export function AppsGatewayStatusSection({ remote, status }: { remote: boolean; 
   );
 }
 
+export function AppsGatewayAddButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return (
+    <Button disabled={disabled} onClick={onClick} type="button">
+      <Plus className="h-4 w-4" />
+      Add gateway
+    </Button>
+  );
+}
+
 export function AppsGatewayView({
   config,
   onAddGateway,
   onChangeKey,
+  onCreateOwnedGateway,
   onRemoveGateway
 }: {
   config: AppConfig;
   onAddGateway: (draft: { name: string; url: string }) => Promise<string | undefined>;
   onChangeKey: (write: () => Promise<ManagedAppsGateway[] | AppsGatewayRemoval>) => Promise<string | undefined>;
+  onCreateOwnedGateway: (draft: OwnedAppsGatewayDraft) => Promise<string | undefined>;
   onRemoveGateway: (id: string) => Promise<string | undefined>;
 }) {
   const gateways = config.appsGateways;
   const [addOpen, setAddOpen] = useState(false);
   const [draft, setDraft] = useState({ name: "", url: "" });
   const [addError, setAddError] = useState("");
+  const [addKind, setAddKind] = useState<AppsGatewayKind>("remote");
+  const [platform, setPlatform] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [ownedBusy, setOwnedBusy] = useState(false);
   const [pageError, setPageError] = useState("");
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [statuses, setStatuses] = useState<Record<string, AppsGatewayStatus>>({});
@@ -149,6 +165,11 @@ export function AppsGatewayView({
   }, [selected?.id, selected?.url]);
 
   useEffect(() => () => login.current?.cancel(), []);
+
+  useEffect(() => {
+    // Unread, the platform offers both kinds, and the create of an owned gateway refuses itself on Windows.
+    void window.llmr?.getAppInfo().then((info) => setPlatform(info.platform), () => undefined);
+  }, []);
 
   async function addGateway() {
     const draftError = appsGatewayDraftError(gateways, draft);
@@ -247,28 +268,30 @@ export function AppsGatewayView({
             <CardTitle>Apps gateway</CardTitle>
             <div className="mt-0.5 text-[12px] text-muted-foreground">Manage Anthropic's Claude apps gateway from here.</div>
           </div>
-          <Button onClick={() => setAddOpen((open) => !open)} type="button">
-            <Plus className="h-4 w-4" />
-            Add gateway
-          </Button>
+          <AppsGatewayAddButton disabled={ownedBusy} onClick={() => setAddOpen((open) => !open)} />
         </CardHeader>
         <CardContent className="min-h-0 flex-1 space-y-4 overflow-auto p-4">
           {pageError ? <ErrorBox message={pageError} /> : null}
           {formShown ? (
             <div className="space-y-2 rounded-lg border border-border bg-background p-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Name">
-                  <Input aria-label="Name" onChange={(event) => setDraft({ ...draft, name: event.target.value })} value={draft.name} />
-                </Field>
-                <Field label="Address">
-                  <Input aria-label="Address" onChange={(event) => setDraft({ ...draft, url: event.target.value })} placeholder="https://claude-gateway.internal.example.com" value={draft.url} />
-                </Field>
-              </div>
-              <Button disabled={busy} onClick={() => void addGateway()} type="button">
-                {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                Add
-              </Button>
-              {addError ? <ErrorBox message={addError} /> : null}
+              <AppsGatewayKindChoice disabled={ownedBusy} kind={addKind} onKind={setAddKind} platform={platform} />
+              {addKind === "owned" && platform !== "win32" ? <OwnedAppsGatewayFormPanel onBusy={setOwnedBusy} onCreate={onCreateOwnedGateway} onCreated={() => setAddOpen(false)} /> : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field label="Name">
+                      <Input aria-label="Name" onChange={(event) => setDraft({ ...draft, name: event.target.value })} value={draft.name} />
+                    </Field>
+                    <Field label="Address">
+                      <Input aria-label="Address" onChange={(event) => setDraft({ ...draft, url: event.target.value })} placeholder="https://claude-gateway.internal.example.com" value={draft.url} />
+                    </Field>
+                  </div>
+                  <Button disabled={busy} onClick={() => void addGateway()} type="button">
+                    {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                    Add
+                  </Button>
+                  {addError ? <ErrorBox message={addError} /> : null}
+                </>
+              )}
             </div>
           ) : null}
           {gateways.length === 0 ? (

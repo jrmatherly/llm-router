@@ -22,6 +22,10 @@ export function isLocalHostname(hostname: string): boolean {
   );
 }
 
+export function urlPort(url: URL): number {
+  return Number(url.port || (url.protocol === "https:" ? 443 : 80));
+}
+
 function normalizeHostname(hostname: string): string {
   return hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
 }

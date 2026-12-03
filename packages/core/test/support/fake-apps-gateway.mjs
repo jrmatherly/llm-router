@@ -6,7 +6,8 @@ import path from "node:path";
 // request. A file beside the config file sets a mode: fake-ignores-sigterm ignores SIGTERM, fake-exits-at-once exits
 // with code 1 before it listens, fake-never-ready answers /readyz with 503, and fake-exits-after-ready exits with code 3
 // on the last readiness path, whose answer a helper holding the socket writes 300 ms later. A request to /become-sleep
-// makes it exec /bin/sleep: the same pid and start time with another command line.
+// makes it exec /bin/sleep: the same pid and start time with another command line. A file beside the fake itself sets
+// how it answers before any config exists: fake-version-hangs, fake-help-fails, fake-help-without-check.
 const fakeSource = String.raw`
 const { spawn } = require("node:child_process");
 const { existsSync, readFileSync } = require("node:fs");
@@ -14,7 +15,10 @@ const { createServer } = require("node:http");
 const { dirname, join } = require("node:path");
 
 const args = process.argv.slice(2);
+const binaryMode = (name) => existsSync(join(__dirname, name));
 if (args[0] === "--version") {
+  // Blocks without an event loop, so only a signal ends it.
+  if (binaryMode("fake-version-hangs")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);
   console.log("2.1.334 (Claude Code)");
   process.exit(0);
 }
@@ -23,7 +27,11 @@ if (args[0] !== "gateway") {
   process.exit(2);
 }
 if (args[1] === "--help") {
-  console.log("Usage: claude gateway --config <file> [--check config]");
+  if (binaryMode("fake-help-fails")) {
+    console.error("fake claude: help is broken");
+    process.exit(1);
+  }
+  console.log(binaryMode("fake-help-without-check") ? "Usage: claude gateway --config <file>" : "Usage: claude gateway --config <file> [--check config]");
   process.exit(0);
 }
 const configFile = args[1] === "--config" ? args[2] : undefined;
@@ -33,11 +41,14 @@ if (!configFile) {
 }
 const yaml = readFileSync(configFile, "utf8");
 if (args[3] === "--check" && args[4] === "config") {
-  const missing = [...yaml.matchAll(/\$\{(\w+)\}/g)].map((match) => match[1]).find((name) => process.env[name] === undefined);
+  const names = [...new Set([...yaml.matchAll(/\$\{(\w+)\}/g)].map((match) => match[1]))];
+  const missing = names.find((name) => process.env[name] === undefined);
   if (missing) {
     console.log("undefined env var in config: " + missing);
     process.exit(1);
   }
+  // Echoes each value it filled, so a test sees that the answer of a check hides them.
+  for (const name of names) console.error("filled " + name + " with " + process.env[name]);
   console.log("no errors found");
   process.exit(0);
 }
