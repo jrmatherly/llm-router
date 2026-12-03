@@ -1924,7 +1924,7 @@ export type AppsGatewayEvent = {
   version?: number;
 };
 
-export type AppsGatewayAdminKeyRequest ={ access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
+export type AppsGatewayAdminKeyRequest = { access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
 
 export type AppsGatewayCapPeriod = "daily" | "monthly" | "weekly";
 export type AppsGatewayCapScope =

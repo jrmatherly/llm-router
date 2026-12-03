@@ -111,6 +111,26 @@ test("a value cannot break out of its YAML scalar", () => {
   assert.deepEqual(parsed.admin.admin_groups, ["a\"b", "c]\nd: e"]);
 });
 
+test("a listen port that is not an integer from 1 to 65535 is refused before anything renders", () => {
+  for (const port of ["8787\nadmin: {}", Number.NaN, 0, 70000, 1.5]) {
+    assert.throws(() => renderAppsGatewayConfig(documentWith(anthropic.upstream, { listen: { host: "127.0.0.1", port } }), {}), /listen port/, String(port));
+  }
+});
+
+test("a free string holding ${ is refused, naming its field and not its value", () => {
+  const secret = "${APPS_GATEWAY_JWT_SECRET}";
+  const cases = [
+    ["listen.host", () => renderAppsGatewayConfig(documentWith(anthropic.upstream, { listen: { host: secret, port: 8787 } }), {})],
+    ["oidc.issuer", () => renderAppsGatewayConfig(documentWith(anthropic.upstream, { oidc: { ...anthropic.oidc, issuer: `https://id.example.com/${secret}` } }), {})],
+    ["oidc.clientId", () => renderAppsGatewayConfig(documentWith(anthropic.upstream, { oidc: { ...anthropic.oidc, clientId: `x${secret}` } }), {})],
+    ["adminGroups", () => renderAppsGatewayConfig(documentWith(anthropic.upstream, { adminGroups: ["authors", `a${secret}`] }), {})],
+    ["llmrBaseUrl", () => renderAppsGatewayConfig(llmr, { llmrBaseUrl: `${llmrBaseUrl}/${secret}` })]
+  ];
+  for (const [field, render] of cases) {
+    assert.throws(render, (error) => error.message.includes(field) && !error.message.includes("APPS_GATEWAY_JWT_SECRET"), field);
+  }
+});
+
 test("a loopback issuer or upstream needs the loopback switch, and nothing else does", () => {
   assert.equal(appsGatewayDocumentNeedsLoopback(anthropic, {}), false);
   assert.equal(appsGatewayDocumentNeedsLoopback(llmr, { llmrBaseUrl: "https://llmr.example.com" }), false);

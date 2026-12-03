@@ -1,4 +1,4 @@
-import { appsGatewayVersionSha256, type AppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayVersionSha256, pickAppsGatewayDocument, type AppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   deletePersistedAppsGatewayData,
   deletePersistedSecretsWithPrefix,
@@ -9,9 +9,10 @@ import {
 } from "@llmr/core/config/config-repository";
 import type { AppsGatewayEvent } from "@llmr/core/contracts/app";
 
-// The trailing colon keeps one gateway's prefix from matching another id that starts with it.
+// The trailing colon keeps one gateway's prefix from matching another id that starts with it, so an id cannot hold one.
 function appsGatewaySecretPrefix(gatewayId: string): string {
   if (!gatewayId) throw new Error("A gateway's secrets need its id.");
+  if (gatewayId.includes(":")) throw new Error("A gateway id that holds a colon cannot name its secrets.");
   return `apps-gateway-secret:${gatewayId}:`;
 }
 
@@ -24,7 +25,7 @@ export async function writeAppsGatewayVersion(gatewayId: string, document: AppsG
   const written = { number: 1, sha256: appsGatewayVersionSha256(document) };
   await insertPersistedAppsGatewayVersion({
     createdAt: new Date().toISOString(),
-    documentJson: JSON.stringify(document),
+    documentJson: JSON.stringify(pickAppsGatewayDocument(document)),
     gatewayId,
     ...written,
     state: "active"

@@ -55,6 +55,26 @@ test("an add and a remove keep an owned entry that is skipped, as it was stored"
   assert.deepEqual((await storedList())[0], skippedOwned);
 });
 
+test("an add is refused at the address of a stored owned entry that is skipped, and the store is unchanged", async () => {
+  const skippedOwned = { activeVersion: 1, id: "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f61", mode: "owned", name: "Owned", url: "http://127.0.0.1:18082" };
+  await repository.updatePersistedAppConfig((current) => ({ ...current, appsGateways: [good, skippedOwned] }));
+
+  await assert.rejects(config.addAppsGateway({ name: "Same", url: "http://127.0.0.1:18082/" }), /A gateway at this address is already listed\./);
+  assert.deepEqual(await storedList(), [good, skippedOwned]);
+});
+
+test("setting and clearing an admin key leaves a skipped owned entry as it was stored", async () => {
+  const skippedOwned = { activeVersion: 1, id: "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f62", mode: "owned", name: "Owned", url: "http://127.0.0.1:18083" };
+  await repository.updatePersistedAppConfig((current) => ({ ...current, appsGateways: [good, skippedOwned] }));
+
+  await config.setAppsGatewayAdminKey("good", "admin-secret", "read");
+  assert.equal((await storedList())[0].adminKey?.access, "read");
+  assert.deepEqual((await storedList())[1], skippedOwned);
+
+  await config.clearAppsGatewayAdminKey("good");
+  assert.deepEqual(await storedList(), [good, skippedOwned]);
+});
+
 test("a load that writes the settings back keeps a stored gateway entry it cannot read", async () => {
   await plantRepair([good, unreadable]);
   await config.loadAppConfig();

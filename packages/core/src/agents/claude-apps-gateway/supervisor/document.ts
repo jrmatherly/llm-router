@@ -10,6 +10,19 @@ export type AppsGatewayDocument = {
   upstream: { apiKeyRef: string; kind: "anthropic" } | { kind: "llmr" };
 };
 
+// A stored document holds the typed fields only, so a draft's extra field (a client secret, say) is never written.
+export function pickAppsGatewayDocument(document: AppsGatewayDocument): AppsGatewayDocument {
+  const { adminGroups, listen, oidc, session, store, upstream } = document;
+  return {
+    adminGroups: [...adminGroups],
+    listen: { host: listen.host, port: listen.port },
+    oidc: { clientId: oidc.clientId, clientSecretRef: oidc.clientSecretRef, issuer: oidc.issuer },
+    session: { jwtSecretRef: session.jwtSecretRef },
+    store: { postgresUrlRef: store.postgresUrlRef },
+    upstream: upstream.kind === "anthropic" ? { apiKeyRef: upstream.apiKeyRef, kind: "anthropic" } : { kind: "llmr" }
+  };
+}
+
 export type AppsGatewayRenderOptions = { llmrBaseUrl?: string };
 
 // The hash must not move when LLM Router's port does, so an llmr upstream is hashed at a fixed address.
@@ -20,6 +33,21 @@ export function renderAppsGatewayConfig(
   options: AppsGatewayRenderOptions
 ): { envNames: Record<string, string>; yaml: string } {
   const { host, port } = document.listen;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("the gateway's listen port must be an integer from 1 to 65535");
+  }
+  const llmrBaseUrl = document.upstream.kind === "llmr" ? requireLlmrBaseUrl(options) : undefined;
+  // The gateway fills ${NAME} anywhere in a quoted scalar, so a free string holding one could read a secret.
+  const freeStrings: [string, string | undefined][] = [
+    ["listen.host", host],
+    ["oidc.issuer", document.oidc.issuer],
+    ["oidc.clientId", document.oidc.clientId],
+    ...document.adminGroups.map((group): [string, string] => ["adminGroups", group]),
+    ["llmrBaseUrl", llmrBaseUrl]
+  ];
+  for (const [field, value] of freeStrings) {
+    if (value?.includes("${")) throw new Error(`the gateway's ${field} must not hold "\${"`);
+  }
   if (!isLoopbackAddress(host)) {
     throw new Error(`the gateway's listen host must be a loopback address, got ${JSON.stringify(host)}`);
   }
@@ -31,7 +59,7 @@ export function renderAppsGatewayConfig(
   const upstream = document.upstream.kind === "llmr"
     ? [
       "  - provider: anthropic",
-      `    base_url: ${JSON.stringify(requireLlmrBaseUrl(options))}`,
+      `    base_url: ${JSON.stringify(llmrBaseUrl)}`,
       "    auth:",
       "      api_key: ${APPS_GATEWAY_FORWARDER_KEY}",
       "    forward_user_identity: true"

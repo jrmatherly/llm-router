@@ -468,7 +468,8 @@ export async function addAppsGateway(draft: unknown): Promise<ManagedAppsGateway
     let next: ManagedAppsGateway[] = [];
     await updatePersistedAppConfig((current) => {
       const raw = storedAppsGateways(current);
-      if (parseAppsGateways(raw).some((gateway) => gateway.url === url)) {
+      // A skipped entry still holds its address, so every stored entry is compared, not only the parsed ones.
+      if (raw.some((gateway) => storedUrl(gateway) === url)) {
         throw new Error("A gateway at this address is already listed.");
       }
       const written = [...raw, { id: randomUUID(), mode: "remote", name, url }];
@@ -582,6 +583,15 @@ async function forgetSecret(ref: string): Promise<void> {
   }
 }
 
+function storedUrl(gateway: unknown): string | undefined {
+  if (!isObject(gateway) || typeof gateway.url !== "string") return undefined;
+  try {
+    return normalizeClaudeAppsGatewayUrl(gateway.url);
+  } catch {
+    return undefined;
+  }
+}
+
 function storedAdminKeyRef(gateway: unknown): string[] {
   return isObject(gateway) && isObject(gateway.adminKey) && typeof gateway.adminKey.keyRef === "string" && gateway.adminKey.keyRef ? [gateway.adminKey.keyRef] : [];
 }
@@ -594,7 +604,8 @@ function parseAppsGatewayAdminKey(value: unknown): ManagedAppsGateway["adminKey"
 }
 
 const appsGatewaysDir = path.join(DATADIR, "apps-gateways");
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Lower case only: on a case-insensitive disk two ids that differ in case would name one folder.
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function appsGatewayStateDir(id: string): string {
   return path.join(appsGatewaysDir, id);
@@ -602,8 +613,8 @@ export function appsGatewayStateDir(id: string): string {
 
 export function assertAppsGatewayStateDir(stateDir: string): void {
   const resolved = path.resolve(stateDir);
-  if (path.dirname(resolved) !== path.resolve(appsGatewaysDir)) {
-    throw new Error(`A gateway's state folder must sit directly under ${appsGatewaysDir}: ${stateDir}`);
+  if (path.dirname(resolved) !== path.resolve(appsGatewaysDir) || !uuidPattern.test(path.basename(resolved))) {
+    throw new Error(`A gateway's state folder must be a gateway id directly under ${appsGatewaysDir}: ${stateDir}`);
   }
 }
 

@@ -114,6 +114,18 @@ test("an owned entry is skipped when its id is not a UUID, or names a path outsi
   assert.deepEqual(parseAppsGateways([ownedEntry({ id: "../../x", stateDir: path.join(DATADIR, "apps-gateways", "../../x") })]), []);
 });
 
+test("an owned entry is skipped when its id is an upper-case UUID, even with the folder that id names", () => {
+  const upper = ownedId.toUpperCase();
+  assert.deepEqual(parseAppsGateways([ownedEntry({ id: upper, stateDir: path.join(DATADIR, "apps-gateways", upper) })]), []);
+});
+
+test("an owned entry is skipped when its version is not an integer from 1, and an unknown onQuit is dropped", () => {
+  for (const activeVersion of [0, 1.5, "1"]) {
+    assert.deepEqual(parseAppsGateways([ownedEntry({ activeVersion })]), [], String(activeVersion));
+  }
+  assert.deepEqual(parseAppsGateways([ownedEntry({ onQuit: "never" })]), [ownedEntry()]);
+});
+
 test("an owned entry is skipped when its state folder is not the one its id names", () => {
   assert.deepEqual(parseAppsGateways([ownedEntry({ stateDir: path.join(DATADIR, "apps-gateways", "6f1c2a4e-8b3d-4c5e-9f7a-000000000000") })]), []);
   assert.deepEqual(parseAppsGateways([ownedEntry({ stateDir: path.join(os.tmpdir(), ownedId) })]), []);
@@ -140,6 +152,8 @@ test("a state folder is accepted for a delete only directly under the gateways f
     path.join(DATADIR, "apps-gateways", ".."),
     path.join(DATADIR, "apps-gateways", "../../x"),
     path.join(DATADIR, "apps-gateways", ownedId, "nested"),
+    path.join(DATADIR, "apps-gateways", "config.sqlite"),
+    path.join(DATADIR, "apps-gateways", ownedId.toUpperCase()),
     path.join(os.tmpdir(), ownedId),
     os.homedir()
   ]) {
