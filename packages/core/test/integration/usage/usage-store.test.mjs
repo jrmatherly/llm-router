@@ -1248,6 +1248,66 @@ test("a row keeps the forwarded id and e-mail it was recorded with", async () =>
   } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
 });
 
+const forwardedEvent = { costUsd: 0, durationMs: 1, method: "POST", model: "alpha-model", path: "/v1/messages", provider: "alpha", statusCode: 200 };
+const forwardedSince = new Date(Date.now() - 24 * 60 * 60 * 1_000);
+const forwardedAt = (offsetMs) => new Date(forwardedSince.getTime() + offsetMs).toISOString();
+
+async function withForwardedUsageStore(name, run) {
+  const dir = mkdtempSync(path.join(testTempRoot, `llmr-usage-by-forwarded-user-${name}-`));
+  try {
+    await run(new UsageStore(path.join(dir, "usage.sqlite")));
+  } finally { removeTestDir(dir, ["usage.sqlite", "request-logs.sqlite"]); }
+}
+
+test("usage by forwarded user sums one id's rows under the newest e-mail", async () => {
+  await withForwardedUsageStore("id", async (store) => {
+    await store.record({ ...forwardedEvent, costUsd: 0.25, createdAt: forwardedAt(60_000), forwardedUserEmail: "old@x.test", forwardedUserId: "sub-1", requestId: "a", usage: { inputTokens: 10, outputTokens: 5 } });
+    await store.record({ ...forwardedEvent, costUsd: 0.5, createdAt: forwardedAt(120_000), forwardedUserEmail: "new@x.test", forwardedUserId: "sub-1", requestId: "b", usage: { inputTokens: 20, outputTokens: 1 } });
+    assert.deepEqual(await store.getUsageByForwardedUser(forwardedSince), [
+      { costUsd: 0.75, email: "new@x.test", models: ["alpha-model"], providers: ["alpha"], requests: 2, totalTokens: 36, userId: "sub-1" }
+    ]);
+  });
+});
+
+test("usage by forwarded user groups rows with no id by the e-mail in any case", async () => {
+  await withForwardedUsageStore("email", async (store) => {
+    await store.record({ ...forwardedEvent, createdAt: forwardedAt(60_000), forwardedUserEmail: "A@x.test", requestId: "a" });
+    await store.record({ ...forwardedEvent, createdAt: forwardedAt(120_000), forwardedUserEmail: "a@x.test", requestId: "b" });
+    const rows = await store.getUsageByForwardedUser(forwardedSince);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].userId, "");
+    assert.equal(rows[0].email, "a@x.test");
+    assert.equal(rows[0].requests, 2);
+  });
+});
+
+test("usage by forwarded user leaves out a row with neither an id nor an e-mail", async () => {
+  await withForwardedUsageStore("none", async (store) => {
+    await store.record({ ...forwardedEvent, createdAt: forwardedAt(60_000), requestId: "plain" });
+    assert.deepEqual(await store.getUsageByForwardedUser(forwardedSince), []);
+  });
+});
+
+test("usage by forwarded user counts only rows from the given time on", async () => {
+  await withForwardedUsageStore("since", async (store) => {
+    await store.record({ ...forwardedEvent, createdAt: forwardedAt(-1), forwardedUserId: "sub-1", requestId: "before" });
+    await store.record({ ...forwardedEvent, createdAt: forwardedAt(0), forwardedUserId: "sub-1", requestId: "on" });
+    const rows = await store.getUsageByForwardedUser(forwardedSince);
+    assert.deepEqual(rows.map((row) => [row.userId, row.requests]), [["sub-1", 1]]);
+  });
+});
+
+test("usage by forwarded user lists each model and provider once, sorted", async () => {
+  await withForwardedUsageStore("labels", async (store) => {
+    for (const [requestId, provider, model] of [["a", "zeta", "m-2"], ["b", "alpha", "m-1"], ["c", "zeta", "m-2"], ["d", "alpha", "m-3"]]) {
+      await store.record({ ...forwardedEvent, createdAt: forwardedAt(60_000), forwardedUserId: "sub-1", model, provider, requestId });
+    }
+    const [row] = await store.getUsageByForwardedUser(forwardedSince);
+    assert.deepEqual(row.models, ["m-1", "m-2", "m-3"]);
+    assert.deepEqual(row.providers, ["alpha", "zeta"]);
+  });
+});
+
 test("a database made before these columns gains them when it is opened", async () => {
   const dir = mkdtempSync(path.join(testTempRoot, "llmr-usage-forwarded-columns-test-"));
   try {

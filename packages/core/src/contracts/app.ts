@@ -1932,6 +1932,7 @@ export type AppsGatewayCapDraft = {
   pooledBudgetCents?: number;
   scope: AppsGatewayCapScope;
 };
+export type AppsGatewayPersonUsage = { costUsd: number; models: string[]; providers: string[]; requests: number; totalTokens: number };
 export type AppsGatewaySpendRow = {
   capCents: number | null;
   email?: string;
