@@ -1,4 +1,4 @@
-import type { AppsGatewayAdmin, AppsGatewayIdentity, AppsGatewayStatus } from "@llmr/core/contracts/app";
+import type { AppsGatewayAdmin, AppsGatewayIdentity, AppsGatewayProcess, AppsGatewayStatus } from "@llmr/core/contracts/app";
 import {
   claudeAppsGatewaySessionExpired,
   claudeAppsGatewayTokenClaims,
@@ -50,6 +50,15 @@ export async function readAppsGatewayStatus(gatewayUrl: string): Promise<AppsGat
     state: "ready",
     ...(version ? { version } : {})
   };
+}
+
+// The process state explains an owned gateway that does not answer. One that answers, or a process this LLM Router cannot see, reads as its HTTP answer.
+export function ownedAppsGatewayStatus(process: AppsGatewayProcess, httpStatus: AppsGatewayStatus): AppsGatewayStatus {
+  if (httpStatus.state !== "unreachable") return httpStatus;
+  if (process.state !== "starting" && process.state !== "stopped" && process.state !== "crashed") return httpStatus;
+  const exit = process.lastExit;
+  const detail = !exit ? undefined : exit.code !== null ? `The gateway exited with code ${exit.code}.` : `The gateway was ended by ${exit.signal}.`;
+  return { ...(detail ? { detail } : {}), state: process.state };
 }
 
 export async function readAppsGatewayVersion(gatewayUrl: string): Promise<string | undefined> {

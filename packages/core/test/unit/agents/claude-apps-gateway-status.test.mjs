@@ -1,9 +1,35 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
-import { readAppsGatewayIdentity, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status.ts";
+import { ownedAppsGatewayStatus, readAppsGatewayIdentity, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status.ts";
 
 const deviceCodeGrant = "urn:ietf:params:oauth:grant-type:device_code";
+
+test("an owned gateway that does not answer reads as its process when that is starting, stopped or crashed", () => {
+  const unreachable = { error: "fetch failed: ECONNREFUSED", state: "unreachable" };
+  assert.deepEqual(ownedAppsGatewayStatus({ restarts: 0, since: 1, state: "starting" }, unreachable), { state: "starting" });
+  assert.deepEqual(ownedAppsGatewayStatus({ restarts: 0, since: 1, state: "stopped" }, unreachable), { state: "stopped" });
+  assert.deepEqual(ownedAppsGatewayStatus({ restarts: 0, since: 1, state: "crashed" }, unreachable), { state: "crashed" });
+  assert.deepEqual(
+    ownedAppsGatewayStatus({ lastExit: { code: 1, signal: null }, restarts: 2, since: 1, state: "crashed" }, unreachable),
+    { detail: "The gateway exited with code 1.", state: "crashed" }
+  );
+  assert.deepEqual(
+    ownedAppsGatewayStatus({ lastExit: { code: null, signal: "SIGKILL" }, nextStartAt: 5, restarts: 1, since: 1, state: "starting" }, unreachable),
+    { detail: "The gateway was ended by SIGKILL.", state: "starting" }
+  );
+});
+
+test("an owned gateway reads as its HTTP answer in every other case", () => {
+  const unreachable = { error: "fetch failed: ECONNREFUSED", state: "unreachable" };
+  const notReady = { reason: "store unavailable", state: "not-ready" };
+  const ready = { protocolVersion: 1, signIn: true, state: "ready" };
+  assert.deepEqual(ownedAppsGatewayStatus({ pid: 7, restarts: 0, since: 1, state: "running" }, unreachable), unreachable);
+  assert.deepEqual(ownedAppsGatewayStatus({ ownerPid: 7, state: "owned-elsewhere" }, unreachable), unreachable);
+  assert.deepEqual(ownedAppsGatewayStatus({ state: "unsupported" }, unreachable), unreachable);
+  assert.deepEqual(ownedAppsGatewayStatus({ restarts: 0, since: 1, state: "starting" }, notReady), notReady);
+  assert.deepEqual(ownedAppsGatewayStatus({ restarts: 0, since: 1, state: "stopped" }, ready), ready);
+});
 
 test("a gateway that answers all four calls is ready, with its version and protocol version", async (t) => {
   const gateway = await fakeGateway(t, gatewayRoutes());

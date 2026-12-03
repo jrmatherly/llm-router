@@ -23,8 +23,14 @@ function adminStorage(): Storage | undefined {
 }
 
 function badgeVariant(status: AppsGatewayStatus | undefined) {
-  if (!status) return "outline";
-  return status.state === "ready" ? "success" : status.state === "not-ready" ? "warning" : "danger";
+  if (!status || status.state === "stopped") return "outline";
+  if (status.state === "ready") return "success";
+  return status.state === "not-ready" || status.state === "starting" ? "warning" : "danger";
+}
+
+function statusLine(status: Exclude<AppsGatewayStatus, { state: "ready" }>): string | undefined {
+  if (status.state === "not-ready") return status.reason;
+  return status.state === "unreachable" ? status.error : status.detail;
 }
 
 export function AppsGatewayView({
@@ -289,8 +295,8 @@ export function AppsGatewayView({
                 ) : null}
                 {status && status.state !== "ready" ? (
                   <>
-                    <div className="break-words text-muted-foreground">{status.state === "not-ready" ? status.reason : status.error}</div>
-                    <div className="text-muted-foreground">Check the address, or ask whoever runs the gateway.</div>
+                    {statusLine(status) ? <div className="break-words text-muted-foreground">{statusLine(status)}</div> : null}
+                    {status.state === "not-ready" || status.state === "unreachable" ? <div className="text-muted-foreground">Check the address, or ask whoever runs the gateway.</div> : null}
                   </>
                 ) : null}
               </div>

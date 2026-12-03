@@ -15,7 +15,7 @@ import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readA
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
 import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
-import { readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
+import { readListedAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { closeBotGatewayQrWindow, openBotGatewayQrWindow } from "./bot-gateway-qr-window-service";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
@@ -275,7 +275,7 @@ handle(IPC_CHANNELS.appClaudeAppsGatewaySignOut, (_event, request: ClaudeAppsGat
   return signOutClaudeAppsGateway(request);
 });
 handle(IPC_CHANNELS.appGetAppsGatewayStatus, (_event, request: AppsGatewayStatusRequest) => {
-  return readAppsGatewayStatus(request.url);
+  return readListedAppsGatewayStatus(request.url);
 });
 handle(IPC_CHANNELS.appGetAppsGatewayIdentity, (_event, request: AppsGatewayIdentityRequest) => {
   return readDesktopAppsGatewayIdentity(request.url);

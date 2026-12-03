@@ -526,6 +526,27 @@ test("web RPC reads a gateway's status", async (t) => {
   }
 });
 
+test("web RPC reads an owned gateway that is stopped as stopped", { skip: process.platform === "win32" }, async (t) => {
+  const { randomUUID } = await import("node:crypto");
+  const { appsGatewayStateDir, removeAppsGateway } = await import("@llmr/core/config/config.ts");
+  const { updatePersistedAppConfig } = await import("@llmr/core/config/config-repository.ts");
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const id = randomUUID();
+  const url = `http://127.0.0.1:${await reserveLoopbackPort()}`;
+  const record = { activeVersion: 1, id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url };
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), record] }));
+  t.after(() => removeAppsGateway(id));
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const status = await rpc(runtime.url, authToken, "getAppsGatewayStatus", [{ url }]);
+    assert.equal(status.ok, true);
+    assert.deepEqual(status.value, { state: "stopped" });
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("the web interface never answers an identity question from a stored session", async (t) => {
   const gateway = await startFakeAppsGateway(t);
   const { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession, removeClaudeAppsGatewaySession } = await import("@llmr/core/agents/claude-apps-gateway/session-store.ts");

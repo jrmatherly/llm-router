@@ -1879,6 +1879,7 @@ export type ClaudeAppsGatewaySignOutResult = {
 };
 
 export type AppsGatewayStatus =
+  | { detail?: string; state: "starting" | "stopped" | "crashed" }
   | { error: string; state: "unreachable" }
   | { reason: string; state: "not-ready" }
   | { protocolVersion: number; signIn: boolean; state: "ready"; version?: string };

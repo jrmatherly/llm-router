@@ -14,12 +14,12 @@ import { scanBotHandoffBluetoothTargets, scanBotHandoffWifiTargets } from "@llmr
 import { cancelBotGatewayQrLogin, startBotGatewayQrLogin, waitBotGatewayQrLogin } from "@llmr/core/agents/bot-gateway/qr-login-service";
 import { dropAppsGatewayAdminSession, keepAppsGatewayAdminSession, resolveAppsGatewayAdminSession } from "@llmr/core/agents/claude-apps-gateway/admin-sessions";
 import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLoginSession } from "@llmr/core/agents/claude-apps-gateway/device-login-service";
-import { readAppsGatewayIdentity, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
+import { readAppsGatewayIdentity } from "@llmr/core/agents/claude-apps-gateway/status";
 import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readAppsGatewayCaps, readAppsGatewaySpend, type AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
 import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
-import { startOwnedAppsGateways, stopOwnedAppsGateways } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
+import { readListedAppsGatewayStatus, startOwnedAppsGateways, stopOwnedAppsGateways } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { ClaudeAppsGatewayAuthError } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
@@ -429,7 +429,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     return readAppsGatewayServed(session);
   },
   getAppsGatewaySpend: async (request) => readAppsGatewaySpend(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest | undefined)?.period),
-  getAppsGatewayStatus: (request) => readAppsGatewayStatus((request as AppsGatewayStatusRequest).url),
+  getAppsGatewayStatus: (request) => readListedAppsGatewayStatus((request as AppsGatewayStatusRequest).url),
   getConfig: () => loadAppConfig(),
   getGatewayStatus: () => gatewayService.getStatus(),
   getServiceIdentity: (serviceToken) => ({

@@ -1,14 +1,15 @@
 import { lstatSync, rmSync } from "node:fs";
 import path from "node:path";
 import { dropAppsGatewayAdminSessionsFor } from "@llmr/core/agents/claude-apps-gateway/admin-sessions";
-import { removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import type { OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { claimAppsGateway, readAppsGatewayOwner, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
 import { isSameProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
 import { createAppsGatewaySupervisor, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
 import { deleteAppsGatewayData, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { assertAppsGatewayStateDir, listedAppsGateway, loadAppConfig, removeApiKey, removeAppsGateway } from "@llmr/core/config/config";
-import type { AppsGatewayActor, AppsGatewayProcess, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type { AppsGatewayActor, AppsGatewayProcess, AppsGatewayStatus, ManagedAppsGateway } from "@llmr/core/contracts/app";
 
 // `ready` settles once the supervisor this one replaced has let go of the gateway.
 type Entry = { gateway: OwnedAppsGateway; ready: Promise<unknown>; supervisor: AppsGatewaySupervisor };
@@ -101,6 +102,15 @@ export async function appsGatewayProcessSnapshot(gateway: OwnedAppsGateway): Pro
   const owner = await readAppsGatewayOwner(gateway.id);
   if (owner && isSameProcess(owner.ownerPid, owner.ownerStart)) return { ownerPid: owner.ownerPid, state: "owned-elsewhere" };
   return { restarts: 0, since: Date.now(), state: "stopped" };
+}
+
+// The status handlers' read: an owned gateway listed at this address that does not answer reads as its process.
+export async function readListedAppsGatewayStatus(gatewayUrl: string): Promise<AppsGatewayStatus> {
+  const status = await readAppsGatewayStatus(gatewayUrl);
+  if (status.state !== "unreachable") return status;
+  const url = normalizeClaudeAppsGatewayUrl(gatewayUrl);
+  const gateway = (await loadAppConfig()).appsGateways.filter(isOwned).find((item) => item.url === url);
+  return gateway ? ownedAppsGatewayStatus(await appsGatewayProcessSnapshot(gateway), status) : status;
 }
 
 // The assert compares paths as text, so a gateways folder that is a link to elsewhere would pass it.
