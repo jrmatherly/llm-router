@@ -36,18 +36,7 @@ export function renderAppsGatewayConfig(
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("the gateway's listen port must be an integer from 1 to 65535");
   }
-  const llmrBaseUrl = document.upstream.kind === "llmr" ? requireLlmrBaseUrl(options) : undefined;
-  // The gateway fills ${NAME} anywhere in a quoted scalar, so a free string holding one could read a secret.
-  const freeStrings: [string, string | undefined][] = [
-    ["listen.host", host],
-    ["oidc.issuer", document.oidc.issuer],
-    ["oidc.clientId", document.oidc.clientId],
-    ...document.adminGroups.map((group): [string, string] => ["adminGroups", group]),
-    ["llmrBaseUrl", llmrBaseUrl]
-  ];
-  for (const [field, value] of freeStrings) {
-    if (value?.includes("${")) throw new Error(`the gateway's ${field} must not hold "\${"`);
-  }
+  const hostScalar = scalar("listen.host", host);
   if (!isLoopbackAddress(host)) {
     throw new Error(`the gateway's listen host must be a loopback address, got ${JSON.stringify(host)}`);
   }
@@ -59,7 +48,7 @@ export function renderAppsGatewayConfig(
   const upstream = document.upstream.kind === "llmr"
     ? [
       "  - provider: anthropic",
-      `    base_url: ${JSON.stringify(llmrBaseUrl)}`,
+      `    base_url: ${scalar("llmrBaseUrl", requireLlmrBaseUrl(options))}`,
       "    auth:",
       "      api_key: ${APPS_GATEWAY_FORWARDER_KEY}",
       "    forward_user_identity: true"
@@ -77,12 +66,12 @@ export function renderAppsGatewayConfig(
   const urlHost = host.includes(":") ? `[${host}]` : host;
   const yaml = [
     "listen:",
-    `  host: ${JSON.stringify(host)}`,
+    `  host: ${hostScalar}`,
     `  port: ${port}`,
-    `  public_url: ${JSON.stringify(`http://${urlHost}:${port}`)}`,
+    `  public_url: ${scalar("listen.host", `http://${urlHost}:${port}`)}`,
     "oidc:",
-    `  issuer: ${JSON.stringify(document.oidc.issuer)}`,
-    `  client_id: ${JSON.stringify(document.oidc.clientId)}`,
+    `  issuer: ${scalar("oidc.issuer", document.oidc.issuer)}`,
+    `  client_id: ${scalar("oidc.clientId", document.oidc.clientId)}`,
     "  client_secret: ${APPS_GATEWAY_OIDC_CLIENT_SECRET}",
     "  userinfo_fallback: true",
     "  scopes: [openid, profile, email, offline_access, groups]",
@@ -95,7 +84,7 @@ export function renderAppsGatewayConfig(
     ...upstream,
     "auto_include_builtin_models: true",
     "admin:",
-    `  admin_groups: [${document.adminGroups.map((group) => JSON.stringify(group)).join(", ")}]`,
+    `  admin_groups: [${document.adminGroups.map((group) => scalar("adminGroups", group)).join(", ")}]`,
     ""
   ].join("\n");
   return { envNames, yaml };
@@ -109,6 +98,14 @@ export function appsGatewayVersionSha256(document: AppsGatewayDocument): string 
 export function appsGatewayDocumentNeedsLoopback(document: AppsGatewayDocument, options: AppsGatewayRenderOptions): boolean {
   return isLoopbackUrl(document.oidc.issuer) ||
     (document.upstream.kind === "llmr" && isLoopbackUrl(requireLlmrBaseUrl(options)));
+}
+
+// Every free string is written through here. The gateway fills ${NAME} anywhere in a quoted scalar, so one holding it could read a secret.
+function scalar(field: string, value: string): string {
+  if (value.includes("${")) {
+    throw new Error(`the gateway's ${field} must not hold "\${"`);
+  }
+  return JSON.stringify(value);
 }
 
 function requireLlmrBaseUrl(options: AppsGatewayRenderOptions): string {
