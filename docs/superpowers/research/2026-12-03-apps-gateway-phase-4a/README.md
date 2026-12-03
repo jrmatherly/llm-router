@@ -1,10 +1,11 @@
 # Phase 4a: the prototype and the two plan reviews
 
-This folder is the evidence behind [`../../plans/2026-12-03-apps-gateway-phase-4a.md`](../../plans/2026-12-03-apps-gateway-phase-4a.md). The spec asks for a throwaway prototype of phase 4a's riskiest step before its plan is written. That step is process ownership: which LLM Router may start, stop and replace a gateway process.
+This folder is the evidence behind [`../../plans/completed/2026-12-03-apps-gateway-phase-4a.md`](../../plans/completed/2026-12-03-apps-gateway-phase-4a.md). The spec asks for a throwaway prototype of phase 4a's riskiest step before its plan is written. That step is process ownership: which LLM Router may start, stop and replace a gateway process.
 
 - `README.md`: what the prototype ran and what it showed.
 - [`plan-audit.md`](plan-audit.md): the first review of the plan's draft, on another model.
 - [`plan-review-2.md`](plan-review-2.md): the second review, of the plan after the first one's findings were applied.
+- [`proof.md`](proof.md): the proof on the real binary that closes the phase, run with PR 268.
 
 The prototype's scripts and logs are not in the repo. They are in `.superpowers/sdd/2026-12-03-apps-gateway-phase-4a/prototype/`, which is git-ignored. The code is throwaway and nothing of it is to be copied into the build.
 

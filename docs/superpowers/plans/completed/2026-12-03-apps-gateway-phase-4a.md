@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 4a Implementation Plan
 
-> **Status, 2026-12-03 UTC: accepted. PR 1 is built and merged as PR 261 (`9f400e98`), PR 2 as PR 266 (`1a3135b2`) and PR 3 as PR 267 (`33e6a625`), none released. PR 4 is not started.** The owner gave the word to start phase 4a, the prototype the spec asks for ran the same day, and he accepted all nine picks as recommended ("Yes, I accept your recommendations"). Two reviews on another model are applied. Each PR starts on his word.
+> **Status, 2026-12-03 UTC: accepted. complete. PR 1 is built and merged as PR 261 (`9f400e98`), PR 2 as PR 266 (`1a3135b2`), PR 3 as PR 267 (`33e6a625`) and PR 4 as PR 268 (`8b8cfa43`), none released.** The owner gave the word to start phase 4a, the prototype the spec asks for ran the same day, and he accepted all nine picks as recommended ("Yes, I accept your recommendations"). Two reviews on another model are applied. Each PR starts on his word.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,13 +10,13 @@
 
 **Tech Stack:** TypeScript, Electron 45, React, better-sqlite3, `node:test` with `node:assert/strict`.
 
-**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md). Gaps G-8 and G-17 and the "Build order" row for phase 4a come from it. Read "Owner's decisions" (D-1 to D-6), "The data shape", "One supervisor, in two places", "Identity from a gateway that forwards to LLMR", decision O-7 and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
+**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../../specs/2026-11-24-claude-apps-gateway-management.md). Gaps G-8 and G-17 and the "Build order" row for phase 4a come from it. Read "Owner's decisions" (D-1 to D-6), "The data shape", "One supervisor, in two places", "Identity from a gateway that forwards to LLMR", decision O-7 and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
 
-**Audit, 2026-12-03 UTC.** A reviewer on another model checked the draft against the code and ran throwaway scripts outside the repo. It found 6 wrong, 14 missing, 5 unclear and 5 minor points, and all are applied here. The three that changed the design were run again by the author and held: the transaction helper is synchronous, `ps` prints a start time in the reader's own time zone and language, and the command lookup finds nothing off Windows. It tried to overturn the eight picks and none fell. It added the ninth. Not run by the audit: Linux, Windows, the real gateway, any test suite. Its report is [`plan-audit.md`](../research/2026-12-03-apps-gateway-phase-4a/plan-audit.md).
+**Audit, 2026-12-03 UTC.** A reviewer on another model checked the draft against the code and ran throwaway scripts outside the repo. It found 6 wrong, 14 missing, 5 unclear and 5 minor points, and all are applied here. The three that changed the design were run again by the author and held: the transaction helper is synchronous, `ps` prints a start time in the reader's own time zone and language, and the command lookup finds nothing off Windows. It tried to overturn the eight picks and none fell. It added the ninth. Not run by the audit: Linux, Windows, the real gateway, any test suite. Its report is [`plan-audit.md`](../../research/2026-12-03-apps-gateway-phase-4a/plan-audit.md).
 
-**Second review, 2026-12-03 UTC.** After the first audit's findings were patched in, a fresh reviewer on another model read the plan as it then stood. It found 7 wrong, 6 missing, 5 unclear and 5 minor points. Four of the wrong ones were faults the patching itself had made. All are applied, three of them in a smaller form, listed under "Audit" at the end. Its report is [`plan-review-2.md`](../research/2026-12-03-apps-gateway-phase-4a/plan-review-2.md).
+**Second review, 2026-12-03 UTC.** After the first audit's findings were patched in, a fresh reviewer on another model read the plan as it then stood. It found 7 wrong, 6 missing, 5 unclear and 5 minor points. Four of the wrong ones were faults the patching itself had made. All are applied, three of them in a smaller form, listed under "Audit" at the end. Its report is [`plan-review-2.md`](../../research/2026-12-03-apps-gateway-phase-4a/plan-review-2.md).
 
-**Evidence status.** The prototype ran on 2026-12-03 UTC on macOS against `claude gateway` 2.1.334, with Postgres and Dex in containers and a scratch home. What it ran and showed is in [`../research/2026-12-03-apps-gateway-phase-4a/README.md`](../research/2026-12-03-apps-gateway-phase-4a/README.md). Its scripts and logs are in `.superpowers/sdd/2026-12-03-apps-gateway-phase-4a/prototype/` (git-ignored). The code this plan names was located in `main` at `337d9f9a` by a read on another model, in `code-map.md` beside the prototype. Nothing was run on Linux. No production code was written.
+**Evidence status.** The prototype ran on 2026-12-03 UTC on macOS against `claude gateway` 2.1.334, with Postgres and Dex in containers and a scratch home. What it ran and showed is in [`../research/2026-12-03-apps-gateway-phase-4a/README.md`](../../research/2026-12-03-apps-gateway-phase-4a/README.md). Its scripts and logs are in `.superpowers/sdd/2026-12-03-apps-gateway-phase-4a/prototype/` (git-ignored). The code this plan names was located in `main` at `337d9f9a` by a read on another model, in `code-map.md` beside the prototype. Nothing was run on Linux. No production code was written.
 
 ## Facts this plan rests on
 
@@ -315,6 +315,18 @@ Two builder sessions and two commits. **3.2a:** the status merge with the two pl
 
 ## PR 4: the first-run form and the wiring
 
+**Built and merged as PR 268 (`8b8cfa43`) on 2026-12-03 UTC, not released.** Where the build departs from the task text below:
+
+- The create writes the record first, then the secrets, the key and version 1, where Task 4.1's order writes the record last. With the old order an LLM Router that died between the writes left a trusted-forwarder key and three secrets no record named. The owner approved the change ("Fold it in"). The key's id is made up front and is on the record from the first write. A crash leaves a listed gateway that a start refuses with "This gateway has no active version." and Remove deletes whole. An undo step that fails stops the undo, so the record still names what is left.
+- The check refuses a Postgres address that does not parse as a `postgres://` address with a host. The gateway's own `--check config` passes one with a raw `#` in the password, and the gateway then exits at every start (seen in the proof on 2.1.335).
+- A `gateway --help` that fails is a problem line. Only a help that succeeds without `--check` answers with no check.
+- The create also refuses a named `binaryPath` that is not executable. The supervisor's own fall back to `PATH` for a stored record is unchanged (F-GATEWAY-108).
+- The import refusal of Task 4.3 matches an owned gateway on this machine by port, not by the address as text.
+- The form's state is a reducer in `shared/apps-gateway-first-run.ts`. "Add gateway" and the kind select are disabled while a create is in flight.
+- Task 4.4's step 1 was run in part: forwarding with the loopback guard off works, and "refused without it" was not run, because LLM Router sets the variable whenever the issuer is a loopback address. Step 7, the desktop app, was not run: launched from the repo the app reads `~/Library/Application Support/llm-router-monorepo` before it switches paths. A server quit set to stop, with a 12 s stream in flight, took 10.3 s and cut nothing. The report is [`proof.md`](../../research/2026-12-03-apps-gateway-phase-4a/proof.md).
+- Left open as a register row: F-GATEWAY-110.
+
+
 Branch `feat/apps-gateway-first-run`.
 
 ### Task 4.1: creating an owned gateway in one action
@@ -327,31 +339,31 @@ Branch `feat/apps-gateway-first-run`.
 
 Order, and each step is undone when a later one fails: the secrets (client secret, Postgres address, a generated signing secret, and for `anthropic` the upstream key); for the `llmr` upstream a new API key with `trustedForwarder: true`, named "Apps gateway <name>", written with `updatePersistedApiKeys` as the Claude App flow writes its key (`agents/claude-app/gateway-service.ts:320-325, 134`), its id kept as the record's `forwarderKeyId` and its value stored nowhere else; version 1; the record; the `create` event; then the supervisor's start. LLM Router accepts the new key within a second with no restart. A start that fails leaves the gateway listed as crashed with the reason. It is not undone, because the record is whole. `createOwnedAppsGateway` takes an optional `fail?: (step: "secrets" | "key" | "version" | "record") => void` that the rollback tests use to throw after a step. `binaryPath` is the form's optional "Path to claude" and the way a test names the fake.
 
-- [ ] Failing tests: a good draft leaves one record, one version, the secrets and, for `llmr`, one trusted-forwarder key whose id is on the record and whose value is in no secret. A failure injected at each of the four writes leaves no secret, key, version or record. A draft whose port is LLM Router's own is a problem line and nothing is written. An issuer that is not `https` and not loopback is a problem line. A second owned gateway on the first one's port is a problem line, and so is a remote record on that port of this machine. The check's answer holds no secret value. Every test here names the fake through `binaryPath`. The tests that run it are skipped on Windows, and each one that creates a gateway kills the gateway's process group in `t.after`.
-- [ ] Implement.
-- [ ] Run the file. Commit.
+- [x] Failing tests: a good draft leaves one record, one version, the secrets and, for `llmr`, one trusted-forwarder key whose id is on the record and whose value is in no secret. A failure injected at each of the four writes leaves no secret, key, version or record. A draft whose port is LLM Router's own is a problem line and nothing is written. An issuer that is not `https` and not loopback is a problem line. A second owned gateway on the first one's port is a problem line, and so is a remote record on that port of this machine. The check's answer holds no secret value. Every test here names the fake through `binaryPath`. The tests that run it are skipped on Windows, and each one that creates a gateway kills the gateway's process group in `t.after`.
+- [x] Implement.
+- [x] Run the file. Commit.
 
 ### Task 4.2: the form
 
 **Files:** Modify `packages/ui/src/pages/home/components/apps-gateway.tsx` (the add form, 226-242), `packages/ui/src/App.tsx` (a handler that puts the answer's gateways and API keys into state). Create `components/apps-gateway-first-run.tsx`, `shared/apps-gateway-first-run.ts`. Tests `packages/ui/test/component/apps-gateway-first-run.test.tsx`, `packages/ui/test/unit/apps-gateway-first-run.test.ts`.
 
-- [ ] Failing tests: the add form asks first which kind, "One that is already running" or "One that LLM Router runs". On Windows the second is absent, with one line saying why. The fields of the second: name, port, issuer, client id, client secret, Postgres address, admin groups, upstream, and an optional path to `claude`. The upstream default is "This LLM Router", with the line "LLM Router creates a key for this gateway and trusts the user it names on each request. Use that key for nothing else." A draft's problems show beside the form and Create is disabled until a check passed. The check's output shows as the gateway wrote it. Secret fields are password inputs and are cleared after Create.
-- [ ] Implement. The existing two-field form is the first kind, unchanged.
-- [ ] Run both files, then `npm run test:ui`. Commit.
+- [x] Failing tests: the add form asks first which kind, "One that is already running" or "One that LLM Router runs". On Windows the second is absent, with one line saying why. The fields of the second: name, port, issuer, client id, client secret, Postgres address, admin groups, upstream, and an optional path to `claude`. The upstream default is "This LLM Router", with the line "LLM Router creates a key for this gateway and trusts the user it names on each request. Use that key for nothing else." A draft's problems show beside the form and Create is disabled until a check passed. The check's output shows as the gateway wrote it. Secret fields are password inputs and are cleared after Create.
+- [x] Implement. The existing two-field form is the first kind, unchanged.
+- [x] Run both files, then `npm run test:ui`. Commit.
 
 ### Task 4.3: an owned gateway that forwards here is not a provider here
 
 **Files:** Modify `packages/core/src/agents/local-providers/claude-apps-gateway.ts` (`importClaudeAppsGatewayProvider`, 34-74). Test `packages/core/test/unit/agents/local-agent-provider-claude-apps-gateway.test.mjs`.
 
-- [ ] Failing test: importing as a provider an owned gateway whose active version has an `llmr` upstream is refused with "This gateway sends its requests to this LLM Router, so it cannot also be one of its providers." A remote gateway and an owned one with an `anthropic` upstream import as today.
-- [ ] Implement. Run the file. Commit.
+- [x] Failing test: importing as a provider an owned gateway whose active version has an `llmr` upstream is refused with "This gateway sends its requests to this LLM Router, so it cannot also be one of its providers." A remote gateway and an owned one with an `anthropic` upstream import as today.
+- [x] Implement. Run the file. Commit.
 
 ### Task 4.4: the guide and the proof
 
 **Files:** Modify `docs/src/content/docs/en/guides/claude-apps-gateway.md` (a section "Run a gateway from LLM Router").
 
-- [ ] The guide: what LLM Router needs (a `claude` binary, a Postgres address, an OIDC client), what the form does, what "This LLM Router" as the upstream creates, where the files are, what happens when LLM Router quits in each mode, that macOS is for development, that Windows is not offered, and that a change to the config waits for a later release.
-- [ ] Proof on the harness's Postgres and Dex with a scratch home, real files hashed before and after. Steps:
+- [x] The guide: what LLM Router needs (a `claude` binary, a Postgres address, an OIDC client), what the form does, what "This LLM Router" as the upstream creates, where the files are, what happens when LLM Router quits in each mode, that macOS is for development, that Windows is not offered, and that a change to the config waits for a later release.
+- [x] Proof on the harness's Postgres and Dex with a scratch home, real files hashed before and after. Steps:
   1. Confirm with requests what the config check already showed (Facts table): an owned gateway with an `llmr` upstream on `127.0.0.1` is refused without `CLAUDE_GATEWAY_ALLOW_LOOPBACK` and forwards with it. P-6 stands as accepted.
   2. Create a gateway from the form in a browser over `llmr serve`. It reaches Ready. Sign in by the device flow, send one request, and see it under the mock user in People.
   3. Kill the gateway process. The Process section shows the restart, and the gateway is Ready again.
@@ -359,8 +371,8 @@ Order, and each step is undone when a later one fails: the secrets (client secre
   5. Stop the first `llmr serve`. The gateway keeps answering. Start it again: the same pid is adopted.
   6. Remove the gateway. No process, no `stateDir`, no secret, no key.
   7. The same form in the desktop app, once: quitting the app stops the gateway. Time the quit with a stream in flight, and read how the update install path behaves when the quit waits. What cannot be run is written down as not checked.
-- [ ] A browser check of the form and the Process section at 1366 and 390 wide, light and dark.
-- [ ] Write the proof report beside the prototype. Commit the guide.
+- [x] A browser check of the form and the Process section at 1366 and 390 wide, light and dark.
+- [x] Write the proof report beside the prototype. Commit the guide.
 
 ---
 

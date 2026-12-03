@@ -1,6 +1,6 @@
 # Second review of the phase 4a plan
 
-Goal: LLM Router runs and supervises `claude gateway` itself, and the plan at `docs/superpowers/plans/2026-12-03-apps-gateway-phase-4a.md` (main `a5c77093`) must be right before a builder follows it. The picks P-1 to P-9 are accepted and not argued here.
+Goal: LLM Router runs and supervises `claude gateway` itself, and the plan at `docs/superpowers/plans/completed/2026-12-03-apps-gateway-phase-4a.md` (main `a5c77093`) must be right before a builder follows it. The picks P-1 to P-9 are accepted and not argued here.
 
 Labels: **read** (opened the code or text), **run** (throwaway script outside the repo, deleted), **inferred**.
 

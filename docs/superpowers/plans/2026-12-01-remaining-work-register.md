@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 32 | 26 | 6 | 0 |
+| B7: Apps gateway admin | 33 | 26 | 7 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -31,9 +31,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 38 | 13 | 4 | 0 |
 | CLOSE: Close | 40 | 29 | 1 | 0 |
-| Total | 300 | | | |
+| Total | 301 | | | |
 
-Rows that are work to build: 188. Rows that are not: 112.
+Rows that are work to build: 189. Rows that are not: 112.
 
 ## S0: Before the VM pass
 
@@ -200,7 +200,8 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-106 | Several processes that open a brand-new `config.sqlite` at one instant can fail at the switch to WAL mode with `SQLITE_BUSY`. | open | Try a bounded retry of the WAL statement in the config, usage and request-log stores | config-load-write | S |
 | F-GATEWAY-107 | Small leftovers of PR 261's two review rounds, none reachable with what that PR writes. | open | Take each with the phase 4a PR that first reads the value | config-load-write | S |
 | F-GATEWAY-108 | What the build and two review rounds of PR 266 (the supervisor) left open, none reachable until PR 3 calls the supervisor. | open | PR 267 took the first three; decide the `binaryPath` fallback; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-109 | What the build and two review rounds of PR 267 (owned gateways start and stop with LLM Router, and the Process section) left open. | open | Take the `--no-gateway` reading and the quit path with Task 4.4's proof; registry timings a test can set; the rest when a phase reaches them | config-load-write | M |
+| F-GATEWAY-109 | What the build and two review rounds of PR 267 (owned gateways start and stop with LLM Router, and the Process section) left open. | open | Decide what the page shows with no supervisor in the process (the proof of PR 268 saw Stopped over a gateway that answers); registry timings a test can set; the rest when a phase reaches them | config-load-write | M |
+| F-GATEWAY-110 | What the build, the proof and two review rounds of PR 268 (the first-run form and the create of an owned gateway) left open. | open | Run the desktop quit and the update install path in the VM pass; decide whether the API Keys page warns before a gateway's key is deleted; the page rows with the Apps gateway UI batch; the rest when a phase reaches them | config-load-write | M |
 | F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
 | F-TEST-120 | Two things in the admin key tests are not pinned. | open | Add the spaced-id case; order the cleanup | apps-gateway-tests | S |
 | F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Add the compiler case; move the older tests to `webSignInKept` | apps-gateway-tests | S |

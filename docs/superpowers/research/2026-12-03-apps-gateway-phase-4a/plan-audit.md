@@ -1,6 +1,6 @@
 # Audit of the phase 4a plan draft
 
-Goal: LLM Router runs and supervises `claude gateway` itself, and the plan a builder follows must be right first. This audit tries to prove `docs/superpowers/plans/2026-12-03-apps-gateway-phase-4a.md` wrong against `main` at `337d9f9a` and the spec `docs/superpowers/specs/2026-11-24-claude-apps-gateway-management.md`.
+Goal: LLM Router runs and supervises `claude gateway` itself, and the plan a builder follows must be right first. This audit tries to prove `docs/superpowers/plans/completed/2026-12-03-apps-gateway-phase-4a.md` wrong against `main` at `337d9f9a` and the spec `docs/superpowers/specs/2026-11-24-claude-apps-gateway-management.md`.
 
 Labels: **read** (opened the code or text), **run** (ran a throwaway script outside the repo, since deleted), **inferred** (follows from what was read, not run).
 
