@@ -60,9 +60,9 @@ test("people formats the cap and spend as the Spend section does", () => {
   }
 });
 
-test("people is a table with column headers, inside a wrapper that scrolls sideways, and has no totals row", () => {
+test("people is a table with column headers, inside a named region that scrolls sideways and takes focus, and has no totals row", () => {
   const html = render(ok(people));
-  assert.match(html, /<div class="[^"]*\boverflow-x-auto\b[^"]*"><table/);
+  assert.match(html, /<div aria-label="People" class="[^"]*\boverflow-x-auto\b[^"]*" role="region" tabindex="0"><table/);
   assert.equal(html.match(/<th[^>]* scope="col"/g)?.length, 4);
   assert.doesNotMatch(html, /<tfoot/);
   assert.doesNotMatch(html, /total/i);

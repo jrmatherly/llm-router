@@ -29,3 +29,10 @@ test("one request and one token are counted in the singular", () => {
     "1 request, 1 token, $0.00, a, through p and q"
   );
 });
+
+test("a usage line with no models or providers leaves them out, and nothing is counted in the plural", () => {
+  assert.equal(
+    appsGatewayPersonUsageLine({ ...person, usage: { costUsd: 0, models: [], providers: [], requests: 2, totalTokens: 0 } }),
+    "2 requests, 0 tokens, $0.00"
+  );
+});

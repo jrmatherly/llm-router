@@ -18,7 +18,7 @@ export function PeopleSection({ section, who }: { section: AppsGatewaySection<Ap
               <AppsGatewayMuted>{`What the gateway reports for each person, beside what LLM Router recorded for them since ${people.since.slice(0, 10)}.`}</AppsGatewayMuted>
               {note ? <AppsGatewayMuted>{note}</AppsGatewayMuted> : null}
               {people.rows.length === 0 ? <AppsGatewayMuted>No one has made a request through this gateway in this period.</AppsGatewayMuted> : (
-                <div className="overflow-x-auto rounded-lg border border-border">
+                <div aria-label="People" className="overflow-x-auto rounded-lg border border-border" role="region" tabIndex={0}>
                   <table className="w-full text-left">
                     <thead className="border-b border-border text-muted-foreground">
                       <tr>
@@ -31,7 +31,7 @@ export function PeopleSection({ section, who }: { section: AppsGatewaySection<Ap
                     <tbody className="divide-y divide-border/60">
                       {people.rows.map((person) => (
                         <tr className="align-top" key={person.userId}>
-                          <td className={`${cellClass} font-semibold`}>{person.name ?? person.email ?? person.userId}</td>
+                          <td className={`${cellClass} font-semibold`}>{person.name || person.email || person.userId}</td>
                           <td className={cellClass}>{person.groups.join(", ")}</td>
                           <td className={cellClass}><AppsGatewaySpent capCents={person.capCents} spentCents={person.spentCents} /></td>
                           {people.identitySeen ? (
