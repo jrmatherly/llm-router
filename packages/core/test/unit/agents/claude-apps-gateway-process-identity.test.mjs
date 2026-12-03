@@ -43,25 +43,20 @@ function startFakeGateway(t, file) {
   return startChild(t, process.execPath, ["-e", "setInterval(() => {}, 1e9)", "gateway", "--config", file]);
 }
 
-test("this process's identity is read, and its start does not move with the reader's zone or language", { skip }, (t) => {
+test("this process's identity is read, and a start read through ps is the UTC time the process started", { skip }, () => {
   const first = readProcessIdentity(process.pid);
   assert.ok(first);
   assert.equal(first.pid, process.pid);
   assert.ok(first.start.length > 0);
   assert.ok(first.command.length > 0);
   assert.equal(readProcessIdentity(process.pid)?.start, first.start);
-
-  const saved = { LANG: process.env.LANG, TZ: process.env.TZ };
-  t.after(() => {
-    for (const [name, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  });
-  process.env.TZ = "Pacific/Kiritimati";
-  process.env.LANG = "fr_FR.UTF-8";
-  assert.equal(readProcessIdentity(process.pid)?.start, first.start);
   assert.ok(isSameProcess(process.pid, first.start));
+  if (process.platform === "linux") return;
+
+  // Read in the machine's own zone, the start would be hours off on any machine whose zone is not UTC.
+  const startedAt = Date.now() - process.uptime() * 1000;
+  const read = Date.parse(`${first.start} UTC`);
+  assert.ok(Math.abs(read - startedAt) < 5_000, `ps read ${first.start}, the process started at ${new Date(startedAt).toISOString()}`);
 });
 
 test("findGatewayProcesses finds the child started on its file and not one started on another", { skip }, async (t) => {
@@ -69,8 +64,10 @@ test("findGatewayProcesses finds the child started on its file and not one start
   const other = configFile();
   const mine = startFakeGateway(t, file);
   const theirs = startFakeGateway(t, other);
+  const longer = startFakeGateway(t, `${file}.bak`);
   const identity = await identityOnceExeced(mine.pid, "gateway");
   await identityOnceExeced(theirs.pid, "gateway");
+  await identityOnceExeced(longer.pid, "gateway");
 
   assert.deepEqual(findGatewayProcesses(file), [{ pid: mine.pid, start: identity.start }]);
   assert.ok(isGatewayProcess(mine.pid, identity.start, file));

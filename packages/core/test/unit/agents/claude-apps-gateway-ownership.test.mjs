@@ -26,7 +26,7 @@ function startChild(t) {
   return child;
 }
 
-// A child's command line is its parent's until exec has run, and so is nothing else, so wait for the new one.
+// A child's command line is its parent's until exec has run, so wait for the new one.
 async function liveOwner(t) {
   const child = startChild(t);
   for (let i = 0; i < 200; i += 1) {
@@ -83,6 +83,16 @@ test("a claim by the owner itself owns again and keeps the gateway's pid and sta
   const kept = { gatewayPid: 4242, gatewayStart: "gateway start", ownerPid: self.pid, ownerStart: self.start };
   assert.deepEqual(await readAppsGatewayOwner(id), kept);
   assert.deepEqual(again.previous, kept);
+});
+
+test("a claim with the live owner's pid and another start time is refused", { skip }, async () => {
+  const id = randomUUID();
+  const self = me();
+  await claimAppsGateway(id, self);
+
+  const result = await claimAppsGateway(id, { pid: self.pid, start: "Thu Jan  1 00:00:00 1970" });
+
+  assert.deepEqual(result, { by: { ownerPid: self.pid, ownerStart: self.start }, owned: false });
 });
 
 test("a claim over a dead owner owns and hands back the previous marker", { skip }, async (t) => {

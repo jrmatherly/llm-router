@@ -190,7 +190,9 @@ test("a start reaches running, records the pid, and writes the last good file", 
   await supervisor.stop();
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal(await readAppsGatewayOwner(gateway.id), undefined);
-  assert.equal((await supervisor.snapshot()).state, "stopped");
+  const stopped = await supervisor.snapshot();
+  assert.equal(stopped.state, "stopped");
+  assert.equal(stopped.lastExit, undefined);
 });
 
 test("a supervisor started over a live orphan its row names adopts it: one process, the same pid", { skip }, async (t) => {
@@ -486,12 +488,12 @@ test("a killed gateway is back, restarts is 1, the wait was at least the backoff
 test("a gateway that exits at once goes crashed between tries, the waits grow, and a stop() during a wait leaves no process", { skip }, async (t) => {
   const { configFile, gateway } = await ownedGateway(t);
   setMode(gateway, "fake-exits-at-once");
-  const supervisor = supervise(t, gateway, { backoffBaseMs: 40 });
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 200 });
 
   await supervisor.start();
   const waits = await announcedWaits(supervisor, 3);
 
-  assert.deepEqual(waits, [40, 80, 160]);
+  assert.deepEqual(waits, [200, 400, 800]);
   const times = launches(gateway.stateDir);
   for (let i = 1; i < times.length; i += 1) assert.ok(times[i] - times[i - 1] >= waits[i - 1], `launch ${i} came ${times[i] - times[i - 1]} ms after the one before`);
   const snapshot = await supervisor.snapshot();
@@ -513,7 +515,7 @@ test("a gateway that exits at once goes crashed between tries, the waits grow, a
 
 test("the wait goes back to the base once a gateway stayed up for the reset time", { skip }, async (t) => {
   const { gateway } = await ownedGateway(t);
-  const supervisor = supervise(t, gateway, { backoffBaseMs: 40, backoffResetMs: 400 });
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 200, backoffResetMs: 400 });
   await supervisor.start();
   const waits = [];
   let { pid } = await supervisor.snapshot();
@@ -524,7 +526,117 @@ test("the wait goes back to the base once a gateway stayed up for the reset time
     ({ pid } = await runningAgain(supervisor, pid));
   }
 
-  assert.deepEqual(waits, [40, 80, 40]);
+  assert.deepEqual(waits, [200, 400, 200]);
+});
+
+test("no announced wait is longer than the backoff cap", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  setMode(gateway, "fake-exits-at-once");
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 200, backoffMaxMs: 300 });
+
+  await supervisor.start();
+
+  assert.deepEqual(await announcedWaits(supervisor, 3), [200, 300, 300]);
+});
+
+test("a stop() sets the backoff back to the base", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  setMode(gateway, "fake-exits-at-once");
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 200 });
+  await supervisor.start();
+  assert.deepEqual(await announcedWaits(supervisor, 2), [200, 400]);
+
+  await supervisor.stop();
+  await supervisor.start();
+
+  assert.deepEqual(await announcedWaits(supervisor, 1), [200]);
+});
+
+test("a start() during the wait before a restart takes the restart's place", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 300 });
+  await supervisor.start();
+  const { pid } = await supervisor.snapshot();
+  process.kill(pid, "SIGKILL");
+  await waitFor(async () => (await supervisor.snapshot()).state === "crashed", "crashed");
+
+  await supervisor.start();
+  const running = await supervisor.snapshot();
+  await pause(400);
+
+  assert.equal(running.state, "running");
+  assert.equal((await supervisor.snapshot()).pid, running.pid);
+  // The count reaches a snapshot only with the next change of state.
+  await supervisor.stop();
+  assert.equal((await supervisor.snapshot()).restarts, 0);
+});
+
+test("a running or stopped snapshot carries no exit of an earlier process", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 200 });
+  await supervisor.start();
+  const { pid } = await supervisor.snapshot();
+
+  process.kill(pid, "SIGKILL");
+  const crashed = await waitFor(async () => {
+    const snapshot = await supervisor.snapshot();
+    return snapshot.state === "crashed" ? snapshot : undefined;
+  }, "crashed");
+  assert.deepEqual(crashed.lastExit, { code: null, signal: "SIGKILL" });
+  const again = await runningAgain(supervisor, pid);
+  assert.equal(again.lastExit, undefined);
+
+  process.kill(again.pid, "SIGKILL");
+  await waitFor(async () => (await supervisor.snapshot()).lastExit !== undefined, "the second exit");
+  await supervisor.stop();
+  const stopped = await supervisor.snapshot();
+  assert.equal(stopped.state, "stopped");
+  assert.equal(stopped.lastExit, undefined);
+});
+
+test("start(), stop() and start() called in one tick end running", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+
+  await Promise.all([supervisor.start(), supervisor.stop(), supervisor.start()]);
+
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "running");
+  assert.deepEqual(gatewayPids(configFile), [snapshot.pid]);
+});
+
+test("a gateway that exits right after it answered the last readiness path is not left running", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  setMode(gateway, "fake-exits-after-ready");
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 60_000 });
+
+  await supervisor.start();
+
+  assert.equal((await supervisor.snapshot()).state, "crashed");
+  assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, /exited with code 3/);
+  assert.deepEqual(gatewayPids(configFile), []);
+});
+
+test("two processes on one config file refuse a start that names both, and neither is signalled", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  const twins = [0, 1].map(() => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)", "gateway", "--config", configFile], { stdio: "ignore" });
+    t.after(() => child.kill("SIGKILL"));
+    return child;
+  });
+  const found = await waitFor(() => {
+    const live = findGatewayProcesses(configFile);
+    return live.length === 2 ? live : undefined;
+  }, "both processes");
+  const supervisor = supervise(t, gateway);
+
+  await supervisor.start();
+
+  assert.equal((await supervisor.snapshot()).state, "crashed");
+  const { outcome } = (await readAppsGatewayEvents(gateway.id, 1))[0];
+  assert.match(outcome, /^2 gateway processes run this config file/);
+  for (const { pid } of twins) assert.match(outcome, new RegExp(`\\b${pid}\\b`));
+  for (const { pid, start } of found) assert.ok(isSameProcess(pid, start));
 });
 
 test("a gateway that listens and never answers ready ends crashed with no process left, and is tried again after the backoff", { skip }, async (t) => {
@@ -532,16 +644,18 @@ test("a gateway that listens and never answers ready ends crashed with no proces
   setMode(gateway, "fake-never-ready");
   const supervisor = supervise(t, gateway, { backoffBaseMs: 100, readinessLimitMs: 300 });
 
+  const startedAt = Date.now();
   await supervisor.start();
 
   const snapshot = await supervisor.snapshot();
   assert.equal(snapshot.state, "crashed");
+  assert.ok(snapshot.since - startedAt >= 300, `crashed ${snapshot.since - startedAt} ms after the start`);
   assert.equal(snapshot.nextStartAt - snapshot.since, 100);
   assert.deepEqual(gatewayPids(configFile), []);
   assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, /\/readyz/);
   await waitFor(() => launches(gateway.stateDir).length >= 2, "a second try");
-  const [first, second] = launches(gateway.stateDir);
-  assert.ok(second - first >= 300 + 100);
+  const [, second] = launches(gateway.stateDir);
+  assert.ok(second >= snapshot.nextStartAt, `relaunched ${snapshot.nextStartAt - second} ms before the wait was over`);
 });
 
 test("a stop() while a failing start is in flight leaves no process and no later try", { skip }, async (t) => {

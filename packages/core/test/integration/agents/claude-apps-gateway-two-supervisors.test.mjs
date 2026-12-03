@@ -26,7 +26,7 @@ async function contend({ gateway, home }) {
     const [command, at] = line.split(" ");
     if (command === "start") {
       while (Date.now() < Number(at)) {
-        // Spin, so both contenders claim in the same millisecond.
+        // Spin, so both contenders start in the same millisecond.
       }
       await supervisor.start();
     } else if (command === "stop") {

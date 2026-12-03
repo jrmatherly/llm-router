@@ -134,7 +134,7 @@ export class ConfigRepository {
   }
 
   // update runs inside BEGIN IMMEDIATE and the commit follows its return, so it must not await. A row that is not
-  // JSON reaches it as undefined, so a claim can take it.
+  // JSON reaches it as undefined.
   async updateRuntimeState(key: string, update: (current: unknown) => unknown): Promise<unknown> {
     const database = await this.getDatabase();
     let next: unknown;

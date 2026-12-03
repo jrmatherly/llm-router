@@ -165,14 +165,16 @@ test("the tail hides each secret value and the password of a secret that is a UR
     "first line",
     "jwt is jwt-secret-value",
     "db postgres://gw:p%40ss@db.local/gw and p@ss",
+    "password=p%40ss",
     "a line with nothing",
     ""
   ].join("\n"));
   const secrets = ["jwt-secret-value", "postgres://gw:p%40ss@db.local/gw", ""];
 
-  assert.deepEqual(readAppsGatewayLogTail(stateDir, 3, secrets), [
+  assert.deepEqual(readAppsGatewayLogTail(stateDir, 4, secrets), [
     "jwt is [hidden]",
     "db [hidden] and [hidden]",
+    "password=[hidden]",
     "a line with nothing"
   ]);
   assert.deepEqual(readAppsGatewayLogTail(tempDir(), 3, secrets), []);

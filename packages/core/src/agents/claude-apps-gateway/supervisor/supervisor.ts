@@ -116,15 +116,16 @@ export function createAppsGatewaySupervisor(
 ): AppsGatewaySupervisor {
   const timings = { ...defaultTimings, ...options.timings };
   const configFile = path.join(gateway.stateDir, "gateway.yaml");
-  let state: AppsGatewayProcess = { restarts: 0, since: Date.now(), state: "stopped" };
+  let state: AppsGatewayProcess = process.platform === "win32" ? { state: "unsupported" } : { restarts: 0, since: Date.now(), state: "stopped" };
   let held: Held | undefined;
   let queue: Promise<void> = Promise.resolve();
   let pendingStart: Promise<void> | undefined;
   let lastExit: { code: number | null; signal: string | null } | undefined;
   let restarts = 0;
-  // Consecutive tries that failed, the n of the backoff.
+  // Restarts since the gateway last stayed up backoffResetMs or was stopped, the n of the backoff.
   let failures = 0;
-  // A stop or a newer start moves it on, so a restart scheduled, or a gateway taken, before then does nothing.
+  // A stop, or a start while a restart is pending, moves it on, so a restart scheduled, or a gateway taken, before then
+  // does nothing.
   let generation = 0;
   let upSince = 0;
   let refusedAt = 0;
@@ -276,7 +277,7 @@ export function createAppsGatewaySupervisor(
       if (spawned) await end(spawned);
       throw error instanceof StartRefused ? new GatewayFailed(error.message) : error;
     }
-    // Written only once the gateway is ready on this file. Phase 4a never starts from it.
+    // Written only once the gateway is ready on this file.
     writeFileSync(path.join(gateway.stateDir, "gateway.last-good.yaml"), yaml, { mode: 0o600 });
     watch(held, gen, child);
     setState("running", { pid: held.pid });
@@ -289,6 +290,10 @@ export function createAppsGatewaySupervisor(
       return;
     }
     if (state.state === "running" && held && isGatewayProcess(held.pid, held.start, configFile)) return;
+    // A poll of a gateway held before would otherwise call it gone during this start and schedule a second restart.
+    unwatch();
+    held = undefined;
+    lastExit = undefined;
     const gen = generation;
     try {
       // A restart claims too: a claim by the owner itself owns again, so it never reads its own row as another owner's.
@@ -310,11 +315,18 @@ export function createAppsGatewaySupervisor(
     }
   }
 
-  // Each signal follows a read of the pid's start time and command line in the same step.
+  // Each signal follows a read of the pid's start time and command line in the same step, so a pid the system gave
+  // to another process since is never signalled.
   async function end(target: Held): Promise<void> {
     for (const signal of ["SIGTERM", "SIGKILL"] as const) {
       if (!isGatewayProcess(target.pid, target.start, configFile)) return;
-      process.kill(target.pid, signal);
+      try {
+        process.kill(target.pid, signal);
+      } catch (error) {
+        // It exited between the read and the signal.
+        if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
+        throw error;
+      }
       const deadline = Date.now() + timings.stopLimitMs;
       while (isSameProcess(target.pid, target.start) && Date.now() < deadline) await delay(timings.pollMs);
     }
@@ -329,6 +341,7 @@ export function createAppsGatewaySupervisor(
     if (leaveRunning) {
       const pid = held?.pid;
       held = undefined;
+      lastExit = undefined;
       if (state.state !== "owned-elsewhere") setState("stopped");
       // A supervisor that holds no gateway leaves nothing running, and the gateway may be another LLM Router's.
       if (pid !== undefined) await record("stop", actor, `Left running, pid ${pid}.`);
@@ -340,6 +353,8 @@ export function createAppsGatewaySupervisor(
     held = undefined;
     for (const target of targets) await end(target);
     await releaseAppsGateway(gateway.id);
+    // Ending the held child fired its exit, which is not an exit to show once stopped.
+    lastExit = undefined;
     setState("stopped");
     await record("stop", actor, targets.length === 0 ? "No gateway was running." : `Stopped pid ${targets.map(({ pid }) => pid).join(", ")}.`);
   }

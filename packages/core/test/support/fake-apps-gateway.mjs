@@ -4,9 +4,11 @@ import path from "node:path";
 // Stands in for `claude`: --version, `gateway --help`, `gateway --config <file> --check config`, and a gateway that
 // listens on 127.0.0.1 at the port its config file names. It writes a "started" line with the time, then one line per
 // request. A file beside the config file sets a mode: fake-ignores-sigterm ignores SIGTERM, fake-exits-at-once exits
-// with code 1 before it listens, and fake-never-ready answers /readyz with 503. A request to /become-sleep makes it exec
-// /bin/sleep: the same pid and start time with another command line.
+// with code 1 before it listens, fake-never-ready answers /readyz with 503, and fake-exits-after-ready exits with code 3
+// on the last readiness path, whose answer a helper holding the socket writes 300 ms later. A request to /become-sleep
+// makes it exec /bin/sleep: the same pid and start time with another command line.
 const fakeSource = String.raw`
+const { spawn } = require("node:child_process");
 const { existsSync, readFileSync } = require("node:fs");
 const { createServer } = require("node:http");
 const { dirname, join } = require("node:path");
@@ -44,6 +46,8 @@ const mode = (name) => existsSync(join(dirname(configFile), name));
 console.log(JSON.stringify({ at: Date.now(), msg: "started" }));
 if (mode("fake-exits-at-once")) process.exit(1);
 const neverReady = mode("fake-never-ready");
+const exitsAfterReady = mode("fake-exits-after-ready");
+const helper = "setTimeout(() => new (require('node:net').Socket)({ fd: 3 }).end(process.argv[1], () => process.exit(0)), 300)";
 const port = Number(/^  port: (\d+)$/m.exec(yaml)?.[1]);
 const issuer = "http://127.0.0.1:" + port;
 const discovery = JSON.stringify({
@@ -58,6 +62,11 @@ const server = createServer((request, response) => {
     response.end();
   } else if (request.url === "/healthz" || request.url === "/readyz") {
     response.end("ok");
+  } else if (request.url === "/.well-known/oauth-authorization-server" && exitsAfterReady) {
+    // The supervisor sees this process exit before the answer it is waiting for arrives.
+    const reply = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: " + Buffer.byteLength(discovery) + "\r\nconnection: close\r\n\r\n" + discovery;
+    spawn(process.execPath, ["-e", helper, reply], { detached: true, stdio: ["ignore", "ignore", "ignore", request.socket] }).unref();
+    process.exit(3);
   } else if (request.url === "/.well-known/oauth-authorization-server") {
     response.setHeader("content-type", "application/json");
     response.end(discovery);

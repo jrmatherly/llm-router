@@ -15,18 +15,24 @@ export function parseProcStatStart(stat: string): string | undefined {
   return stat.slice(close + 1).trim().split(" ")[19];
 }
 
-function readLinuxIdentity(pid: number): ProcessIdentity | undefined {
+// Only a pid that is gone reads as undefined. Any other failure throws, so a live owner is never read as dead.
+function readLinuxIdentity(pid: number, skipDenied = false): ProcessIdentity | undefined {
   try {
     const start = parseProcStatStart(readFileSync(`/proc/${pid}/stat`, "utf8"));
     if (!start) return undefined;
     const command = readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0+$/, "").split("\0").join(" ");
     return { command, pid, start };
-  } catch {
-    return undefined;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ESRCH") return undefined;
+    // Under hidepid a list meets other users' processes, which it may not read and which are not this user's gateway.
+    if (skipDenied && (code === "EACCES" || code === "EPERM")) return undefined;
+    throw new Error("The process list could not be read.", { cause: error });
   }
 }
 
-// ps exits 1 with no output for a pid that is gone. Any other failure throws, so a live owner is never read as dead.
+// ps exits 1 with no output for a pid that is gone. Any failure other than exit 1 with no output throws, so a live
+// owner is never read as dead.
 function runPs(args: string[]): string {
   try {
     return execFileSync("/bin/ps", args, { encoding: "utf8", env: psEnv, stdio: ["ignore", "pipe", "ignore"] });
@@ -47,8 +53,10 @@ export function readProcessIdentity(pid: number): ProcessIdentity | undefined {
   if (process.platform === "linux") return readLinuxIdentity(pid);
   if (process.platform === "win32") return undefined;
   const out = runPs(["-p", String(pid), "-o", "pid=,lstart=,command="]);
-  const identity = out ? parsePsLine(out.replace(/\n$/, "")) : undefined;
-  return identity?.pid === pid ? identity : undefined;
+  if (!out) return undefined;
+  const identity = parsePsLine(out.replace(/\n$/, ""));
+  if (!identity) throw new Error("The process list could not be read.");
+  return identity.pid === pid ? identity : undefined;
 }
 
 function runsConfig(command: string, configFile: string): boolean {
@@ -69,7 +77,7 @@ function listProcesses(): ProcessIdentity[] {
   if (process.platform === "linux") {
     return readdirSync("/proc")
       .filter((name) => /^\d+$/.test(name))
-      .flatMap((name) => readLinuxIdentity(Number(name)) ?? []);
+      .flatMap((name) => readLinuxIdentity(Number(name), true) ?? []);
   }
   return runPs(["-axo", "pid=,lstart=,command="]).split("\n").flatMap((line) => parsePsLine(line) ?? []);
 }
