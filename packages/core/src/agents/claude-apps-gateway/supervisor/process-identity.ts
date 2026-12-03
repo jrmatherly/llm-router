@@ -25,11 +25,14 @@ function readLinuxIdentity(pid: number): ProcessIdentity | undefined {
   }
 }
 
-function runPs(args: string[]): string | undefined {
+// ps exits 1 with no output for a pid that is gone. Any other failure throws, so a live owner is never read as dead.
+function runPs(args: string[]): string {
   try {
     return execFileSync("/bin/ps", args, { encoding: "utf8", env: psEnv, stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return undefined;
+  } catch (error) {
+    const { status, stdout } = error as { status?: number | null; stdout?: string };
+    if (status === 1 && !stdout) return "";
+    throw new Error("The process list could not be read.", { cause: error });
   }
 }
 
@@ -67,7 +70,7 @@ function listProcesses(): ProcessIdentity[] {
       .filter((name) => /^\d+$/.test(name))
       .flatMap((name) => readLinuxIdentity(Number(name)) ?? []);
   }
-  return (runPs(["-axo", "pid=,lstart=,command="]) ?? "").split("\n").flatMap((line) => parsePsLine(line) ?? []);
+  return runPs(["-axo", "pid=,lstart=,command="]).split("\n").flatMap((line) => parsePsLine(line) ?? []);
 }
 
 export function findGatewayProcesses(configFile: string): Array<{ pid: number; start: string }> {
