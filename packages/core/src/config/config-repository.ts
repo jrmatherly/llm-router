@@ -133,6 +133,21 @@ export class ConfigRepository {
     secureDatabaseFilePermissions(this.dbFile);
   }
 
+  // update runs inside BEGIN IMMEDIATE and the commit follows its return, so it must not await.
+  async updateRuntimeState(key: string, update: (current: unknown) => unknown): Promise<unknown> {
+    const database = await this.getDatabase();
+    let next: unknown;
+    runTransaction(database, () => {
+      const row = database.prepare("SELECT value_json FROM runtime_state WHERE key = ?").get(key) as { value_json: string } | undefined;
+      next = update(row ? JSON.parse(row.value_json) : undefined);
+      if (next instanceof Promise) throw new Error("updateRuntimeState needs a synchronous update.");
+      if (next === undefined) database.prepare("DELETE FROM runtime_state WHERE key = ?").run(key);
+      else replaceJsonRow(database, "runtime_state", key, next);
+    });
+    secureDatabaseFilePermissions(this.dbFile);
+    return next;
+  }
+
   async deleteRuntimeState(key: string): Promise<void> {
     const database = await this.getDatabase();
     database.prepare("DELETE FROM runtime_state WHERE key = ?").run(key);
@@ -360,6 +375,10 @@ export async function loadPersistedRuntimeState(key: string): Promise<unknown | 
 
 export async function replacePersistedRuntimeState(key: string, value: unknown): Promise<void> {
   await configRepository.replaceRuntimeState(key, value);
+}
+
+export async function updatePersistedRuntimeState(key: string, update: (current: unknown) => unknown): Promise<unknown> {
+  return configRepository.updateRuntimeState(key, update);
 }
 
 export async function deletePersistedRuntimeState(key: string): Promise<void> {

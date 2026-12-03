@@ -1,0 +1,69 @@
+import { isSameProcess, readProcessIdentity } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
+import { loadPersistedRuntimeState, updatePersistedRuntimeState } from "@llmr/core/config/config-repository";
+
+export type Marker = { gatewayPid?: number; gatewayStart?: string; ownerPid: number; ownerStart: string };
+export type ClaimResult = { owned: true; previous?: Marker } | { by: Marker; owned: false };
+type Self = { pid: number; start: string };
+
+function ownershipKey(gatewayId: string): string {
+  return `apps-gateway:${gatewayId}`;
+}
+
+function thisProcess(): Self {
+  const identity = readProcessIdentity(process.pid);
+  if (!identity) throw new Error("This process's start time cannot be read, so it cannot own a gateway.");
+  return { pid: identity.pid, start: identity.start };
+}
+
+// A row that cannot be read names no owner, so a claim may take it.
+function parseMarker(value: unknown): Marker | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { gatewayPid, gatewayStart, ownerPid, ownerStart } = value as Record<string, unknown>;
+  if (!Number.isInteger(ownerPid) || typeof ownerStart !== "string") return undefined;
+  const marker: Marker = { ownerPid: ownerPid as number, ownerStart };
+  if (Number.isInteger(gatewayPid) && typeof gatewayStart === "string") {
+    marker.gatewayPid = gatewayPid as number;
+    marker.gatewayStart = gatewayStart;
+  }
+  return marker;
+}
+
+function isOwner(marker: Marker | undefined, self: Self): boolean {
+  return marker?.ownerPid === self.pid && marker.ownerStart === self.start;
+}
+
+// The liveness read runs inside the transaction, so the check and the take are one step.
+export async function claimAppsGateway(gatewayId: string, self: Self = thisProcess()): Promise<ClaimResult> {
+  let result: ClaimResult = { owned: true };
+  await updatePersistedRuntimeState(ownershipKey(gatewayId), (current) => {
+    const marker = parseMarker(current);
+    if (!marker) return { ownerPid: self.pid, ownerStart: self.start };
+    if (!isOwner(marker, self) && isSameProcess(marker.ownerPid, marker.ownerStart)) {
+      result = { by: marker, owned: false };
+      return marker;
+    }
+    result = { owned: true, previous: marker };
+    return { ...marker, ownerPid: self.pid, ownerStart: self.start };
+  });
+  return result;
+}
+
+export async function recordAppsGatewayProcess(gatewayId: string, pid: number, start: string, self: Self = thisProcess()): Promise<void> {
+  await updatePersistedRuntimeState(ownershipKey(gatewayId), (current) => {
+    const marker = parseMarker(current);
+    if (!isOwner(marker, self)) throw new Error(`Process ${self.pid} is not the owner of gateway ${gatewayId}.`);
+    return { ...marker, gatewayPid: pid, gatewayStart: start };
+  });
+}
+
+export async function releaseAppsGateway(gatewayId: string, self: Self = thisProcess()): Promise<void> {
+  await updatePersistedRuntimeState(ownershipKey(gatewayId), (current) => {
+    if (current === undefined) return undefined;
+    if (!isOwner(parseMarker(current), self)) throw new Error(`Process ${self.pid} is not the owner of gateway ${gatewayId}.`);
+    return undefined;
+  });
+}
+
+export async function readAppsGatewayOwner(gatewayId: string): Promise<Marker | undefined> {
+  return parseMarker(await loadPersistedRuntimeState(ownershipKey(gatewayId)));
+}
