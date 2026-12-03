@@ -17,12 +17,12 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 28 | 24 | 4 | 0 |
+| B7: Apps gateway admin | 31 | 27 | 4 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
 | B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
-| B12: Tests: hangs, clocks, Windows | 16 | 13 | 3 | 0 |
+| B12: Tests: hangs, clocks, Windows | 17 | 14 | 3 | 0 |
 | B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
 | B14: Harness and CI | 13 | 11 | 2 | 0 |
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
@@ -31,9 +31,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
 | CLOSE: Close | 39 | 28 | 1 | 0 |
-| Total | 293 | | | |
+| Total | 297 | | | |
 
-Rows that are work to build: 183. Rows that are not: 110.
+Rows that are work to build: 187. Rows that are not: 110.
 
 ## S0: Before the VM pass
 
@@ -197,6 +197,9 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-102 | What the People join leaves out or misreads, each by design or by a limit of the data. | open | Count unmatched usage under the table; let the people answer say the usage read failed | apps-gateway-page | M |
 | F-GATEWAY-103 | What a People read costs, and one figure nobody measured. | open | Share one effective read between Spend and People; size the answer on the harness | admin-api-reads | M |
 | F-GATEWAY-104 | Two things seen in the Spend section on the harness run of PR 260, both older than that PR. | open | Read the cost report's unit against a request of known price | admin-api-reads | S |
+| F-GATEWAY-105 | Two stored gateway entries that share one id are both changed by a remove and by an admin-key change. | open | Act on the first match only, or refuse when two stored entries share an id | config-load-write | S |
+| F-GATEWAY-106 | Several processes that open a brand-new `config.sqlite` at one instant can fail at the switch to WAL mode with `SQLITE_BUSY`. | open | Try a bounded retry of the WAL statement in the config, usage and request-log stores | config-load-write | S |
+| F-GATEWAY-107 | Small leftovers of PR 261's two review rounds, none reachable with what that PR writes. | open | Take each with the phase 4a PR that first reads the value | config-load-write | S |
 | F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
 | F-TEST-120 | Two things in the admin key tests are not pinned. | open | Add the spaced-id case; order the cleanup | apps-gateway-tests | S |
 | F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Add the compiler case; move the older tests to `webSignInKept` | apps-gateway-tests | S |
@@ -299,6 +302,7 @@ Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup.
 | F-TEST-114 | `recent issues: production HTTP, tool replay, logs and usage SQLite` (`recent-issues-wire.test.mjs`) failed once on the Windows job of the Tests workflow, on PR 249's head `7f708576` (run 46783718478, first attempt):... | open | Late, not lost (read, 2026-12-02 UTC): the cleanup that printed `EPERM` runs only after a commit is acknowledged (`request-log-runtime.ts:806`), so the first row was committed, most likely during teardown after the 10 s wait gave up. Make the wait follow the commit | windows-cleanup | S |
 | F-TEST-116 | `route scripts expose HTTP request options and response metadata` (`route-script-runtime.test.mjs`) failed once on the Intel Mac job of the Tests workflow, on the release commit `da90f47d` (run 46792391992, first... | open | Read, 2026-12-02 UTC: the test gives the script 500 ms (`route-script-runtime.test.mjs:31`) and the worker's deadline starts when the request arrives (`route-script-worker.ts:44`), so the first run of a fresh worker pays its first context and first `fetch` inside it. Give this test `timeoutMs: 5000`, as two tests of the same file do. Not reproduced | wall-clock-bounds | S |
 | F-TEST-118 | Two tests of `stdio-discovery.test.mjs`, `a timeout reports what the server wrote to stderr` and `a server that exits before its handshake reports the exit code`, failed once on the Intel Mac job of the Tests... | open | Give the two cases a start-up bound a slow runner meets, or have the child signal that it is up before the clock starts | wall-clock-bounds | S |
+| F-TEST-124 | The test "OpenCode bot worker keeps commands responsive while preserving per-conversation turn order" timed out once on the Linux unit job, waiting 7 s for 10 reply lines, and passed on the rerun of the same commit. | open | Find what the 7 s wait depends on and bound it apart from the runner's speed | flakes | S |
 
 ## B13: Tests: coverage gaps
 

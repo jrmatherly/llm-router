@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 4a Implementation Plan
 
-> **Status, 2026-12-03 UTC: accepted, not built.** The owner gave the word to start phase 4a, the prototype the spec asks for ran the same day, and he accepted all nine picks as recommended ("Yes, I accept your recommendations"). Two reviews on another model are applied. No PR is started: each PR starts on his word.
+> **Status, 2026-12-03 UTC: accepted. PR 1 is built and merged as PR 261 (`9f400e98`), not released. PRs 2 to 4 are not started.** The owner gave the word to start phase 4a, the prototype the spec asks for ran the same day, and he accepted all nine picks as recommended ("Yes, I accept your recommendations"). Two reviews on another model are applied. Each PR starts on his word.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -93,7 +93,16 @@ The spec left these open or said something the prototype argues against. The own
 
 ## PR 1: the owned record and version 1
 
-Branch `feat/apps-gateway-owned-record`.
+Branch `feat/apps-gateway-owned-record`. **Built and merged as PR 261 on 2026-12-03 UTC.** What the build settled beyond the task text, for the PRs that follow:
+
+- An owned entry loads only with a lower-case UUID id, and a malformed `binaryPath`, `forwarderKeyId` or `onQuit` skips the entry. A skipped owned entry is reported once per load with its id and the check it failed.
+- `assertAppsGatewayStateDir` also requires the folder's own name to be a gateway id.
+- `addAppsGateway` refuses an address that any stored entry holds, a skipped one included.
+- The render refuses a port that is not a whole number from 1 to 65535 and any free string that holds `${`. The names in the file are `APPS_GATEWAY_JWT_SECRET`, `APPS_GATEWAY_OIDC_CLIENT_SECRET`, `APPS_GATEWAY_POSTGRES_URL`, `APPS_GATEWAY_UPSTREAM_API_KEY` and `APPS_GATEWAY_FORWARDER_KEY`.
+- `writeAppsGatewayVersion` refuses a document whose secret references are not `appsGatewaySecretRef(gatewayId, name)` of its own gateway, stores the typed fields only, and `readActiveAppsGatewayVersion` throws for a row that cannot be read or no longer matches its hash. A gateway id cannot hold a colon.
+- `readAppsGatewayEvents(gatewayId, limit)` needs a whole number from 1, and skips a row it cannot read with a warning.
+- `isLoopbackHostname` takes a `127.` name only when it is an IPv4 address.
+- Left open as register rows: F-GATEWAY-105, 106 and 107, and F-TEST-124.
 
 ### Task 1.1: the record gains its `owned` branch
 
@@ -103,10 +112,10 @@ Branch `feat/apps-gateway-owned-record`.
 - Produces: `ManagedAppsGateway = { adminKey?; id; name; url } & ({ mode: "remote" } | { mode: "owned"; activeVersion: number; binaryPath?: string; forwarderKeyId?: string; onQuit?: "stop" | "leave"; stateDir: string })`. `activeVersion` is required here, where the spec has it optional, because an owned record is written only with its version 1. `forwarderKeyId` is the id of the API key the form created. `onQuit` unset follows the LLM Router that quits (P-9).
 - Produces: `appsGatewayStateDir(id: string): string`, which is `<DATADIR>/apps-gateways/<id>`, and `assertAppsGatewayStateDir(stateDir)`, which throws unless the resolved path sits directly under `<DATADIR>/apps-gateways/`. Every delete of a `stateDir` calls it first.
 
-- [ ] Failing tests: a stored entry with `mode: "owned"` and its fields loads as owned. One whose id is not a UUID is skipped, and so is one with the id `../../x` and the matching joined path. One whose `stateDir` is not `appsGatewayStateDir(id)` is skipped. One with `mode: "owned"` and no `stateDir` is skipped and not read as remote. An entry with an unknown `mode` is skipped. An entry with no `mode` stays a remote gateway, as two kept tests plant one (`apps-gateways-config.test.mjs:82`, `apps-gateways-admin-key.test.mjs:61`). A skipped entry is still written back as it was.
-- [ ] Guard, which passes today and must keep passing: a remote entry loads as it does now.
-- [ ] Implement. `parseAppsGateways` reads `item.mode`. Every site that builds or narrows a `ManagedAppsGateway` compiles against the union.
-- [ ] Run both files and `npm run typecheck`. Commit.
+- [x] Failing tests: a stored entry with `mode: "owned"` and its fields loads as owned. One whose id is not a UUID is skipped, and so is one with the id `../../x` and the matching joined path. One whose `stateDir` is not `appsGatewayStateDir(id)` is skipped. One with `mode: "owned"` and no `stateDir` is skipped and not read as remote. An entry with an unknown `mode` is skipped. An entry with no `mode` stays a remote gateway, as two kept tests plant one (`apps-gateways-config.test.mjs:82`, `apps-gateways-admin-key.test.mjs:61`). A skipped entry is still written back as it was.
+- [x] Guard, which passes today and must keep passing: a remote entry loads as it does now.
+- [x] Implement. `parseAppsGateways` reads `item.mode`. Every site that builds or narrows a `ManagedAppsGateway` compiles against the union.
+- [x] Run both files and `npm run typecheck`. Commit.
 
 ### Task 1.2: the document, its rendering and its environment
 
@@ -117,9 +126,9 @@ Branch `feat/apps-gateway-owned-record`.
 - Produces: `renderAppsGatewayConfig(document, options: { llmrBaseUrl?: string }): { envNames: Record<string, string>; yaml: string }`, a pure function. `envNames` maps each `${VAR}` name in the file to the secret reference it stands for, and the forwarding key's name to `"forwarder-key"`. A version's `sha256` is taken over the file rendered with the fixed address `http://llmr.invalid` for an `llmr` upstream, through `appsGatewayVersionSha256(document)`, so the hash does not move when LLM Router's port does.
 - Produces: `appsGatewayDocumentNeedsLoopback(document, options): boolean`.
 
-- [ ] Failing tests: the rendered file holds no secret value and one `${VAR}`, written without quotes, per reference. An `llmr` upstream renders `provider: anthropic`, the `base_url` it was given and `forward_user_identity: true`, and rendering it with no address throws. `appsGatewayVersionSha256` of an `llmr` document does not throw and is the same for two addresses. The same document renders the same bytes twice. `public_url` is `http://<host>:<port>`. A host other than a loopback address is refused in this phase. A loopback issuer or upstream makes `appsGatewayDocumentNeedsLoopback` true.
-- [ ] Implement, with `renderGatewayConfig` in `scripts/claude-apps-gateway-dev.mjs` as the model for the keys. Do not import the script.
-- [ ] Run the file. Commit.
+- [x] Failing tests: the rendered file holds no secret value and one `${VAR}`, written without quotes, per reference. An `llmr` upstream renders `provider: anthropic`, the `base_url` it was given and `forward_user_identity: true`, and rendering it with no address throws. `appsGatewayVersionSha256` of an `llmr` document does not throw and is the same for two addresses. The same document renders the same bytes twice. `public_url` is `http://<host>:<port>`. A host other than a loopback address is refused in this phase. A loopback issuer or upstream makes `appsGatewayDocumentNeedsLoopback` true.
+- [x] Implement, with `renderGatewayConfig` in `scripts/claude-apps-gateway-dev.mjs` as the model for the keys. Do not import the script.
+- [x] Run the file. Commit.
 
 ### Task 1.3: versions and a gateway's secrets
 
@@ -133,9 +142,9 @@ Branch `feat/apps-gateway-owned-record`.
 - Produces: secret references named `apps-gateway-secret:<gatewayId>:<name>`, and `deleteAppsGatewaySecrets(gatewayId)`, which deletes only references with that gateway's prefix.
 - Produces: table `apps_gateway_events (id INTEGER PRIMARY KEY, gateway_id TEXT, at TEXT, actor_json TEXT, action TEXT, version INTEGER, outcome TEXT)`, with `recordAppsGatewayEvent(gatewayId, event)` and `readAppsGatewayEvents(gatewayId, limit)`. The spec's build order has starts and stops recorded from this phase. The actor is a person when the handler that received the act holds a gateway session for that address (Task 3.2b says how), the operator for an act from the interface with no session, and the supervisor for a restart or an adoption nobody asked for.
 
-- [ ] Failing tests: a version written and read back equals the document, and its `sha256` is that of the rendered file. A second write of number 1 for the same gateway fails. `deleteAppsGatewaySecrets` leaves another gateway's secrets and an admin key's secret alone. Events read back newest first and only for their gateway. `deleteAppsGatewayData(gatewayId)` removes the versions, the secrets and the events of one gateway and nothing of another.
-- [ ] Implement.
-- [ ] Run the file, then `npm run test:core`. Commit.
+- [x] Failing tests: a version written and read back equals the document, and its `sha256` is that of the rendered file. A second write of number 1 for the same gateway fails. `deleteAppsGatewaySecrets` leaves another gateway's secrets and an admin key's secret alone. Events read back newest first and only for their gateway. `deleteAppsGatewayData(gatewayId)` removes the versions, the secrets and the events of one gateway and nothing of another.
+- [x] Implement.
+- [x] Run the file, then `npm run test:core`. Commit.
 
 ## PR 2: the supervisor
 
