@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 4a Implementation Plan
 
-> **Status, 2026-12-03 UTC: accepted. PR 1 is built and merged as PR 261 (`9f400e98`), not released. PRs 2 to 4 are not started.** The owner gave the word to start phase 4a, the prototype the spec asks for ran the same day, and he accepted all nine picks as recommended ("Yes, I accept your recommendations"). Two reviews on another model are applied. Each PR starts on his word.
+> **Status, 2026-12-03 UTC: accepted. PR 1 is built and merged as PR 261 (`9f400e98`) and PR 2 as PR 266 (`1a3135b2`), neither released. PRs 3 and 4 are not started.** The owner gave the word to start phase 4a, the prototype the spec asks for ran the same day, and he accepted all nine picks as recommended ("Yes, I accept your recommendations"). Two reviews on another model are applied. Each PR starts on his word.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -150,6 +150,22 @@ Branch `feat/apps-gateway-owned-record`. **Built and merged as PR 261 on 2026-12
 
 Branch `feat/apps-gateway-supervisor`. Core only, no RPC and no interface.
 
+**Built and merged as PR 266 on 2026-12-03 UTC.** What the build settled beyond the task text, for the PRs that follow:
+
+- `snapshot()` returns a Promise. A refused supervisor reads the ownership row again on each snapshot, and that read is async.
+- Test ports come from the existing `reserveLoopbackPort()`, not from a helper that listens on port 0.
+- A refusal before the spawn (no binary, the port in use, the forwarding key gone, no active version, more than one gateway on the config file) ends `crashed` and is not tried again, because each needs a person. A failure after the spawn is tried again with the backoff, and so is an unexpected error inside a restart.
+- A start that spawned a gateway and then failed ends that process, so the next start cannot adopt a gateway that never became ready.
+- Starts and stops run in call order. Two `start()` calls with no stop between them share one promise.
+- The stop polls every 100 ms, not every 20 ms: each read forks `ps` on macOS.
+- `ps` runs with `LANG=C`, `LC_CTYPE=UTF-8`, `TZ=UTC` and no `LC_ALL`, so a data folder with a non-ASCII character in its path still matches.
+- A process read that fails for any reason other than the pid being gone throws, on Linux and on macOS, so a live owner is never read as dead. A list on Linux skips a process it may not read.
+- A `crashed` state carries no reason. The reason is the outcome of the last start or restart event. `lastExit` is the exit of the process that just went away, and a running or stopped state carries none.
+- On Windows the state is `unsupported` from the start.
+- A `stop({ leaveRunning: true })` by a supervisor that holds no gateway records nothing.
+- The fake gateway for tests is `packages/core/test/support/fake-apps-gateway.mjs` (`writeFakeAppsGateway(dir, name)`), with a mode set by a marker file beside the config file.
+- Left open as a register row: F-GATEWAY-108.
+
 ### Task 2.1: what a process is
 
 **Files:** Create `supervisor/process-identity.ts`. Test `packages/core/test/unit/agents/claude-apps-gateway-process-identity.test.mjs`.
@@ -159,9 +175,9 @@ Branch `feat/apps-gateway-supervisor`. Core only, no RPC and no interface.
 - Produces: `isSameProcess(pid, start)` and `isGatewayProcess(pid, start, configFile)`, the second also requiring `gateway --config <configFile>` in the command line.
 - Produces: `findGatewayProcesses(configFile): Array<{ pid: number; start: string }>`, every live process whose command line holds `gateway --config <configFile>`. The path is unique per gateway. On Linux it walks `/proc`, on macOS it runs `ps -axo pid=,lstart=,command=` with the same environment.
 
-- [ ] Failing tests: this process's own identity is read and its `start` is the same on a second read, and the same again with `process.env.TZ` set to another zone and `LANG` to another language. `findGatewayProcesses` finds a child started with that command line and not one started with another file. A child that has exited answers `undefined`. A live child with another start string is not the same process. A live `sleep` is not a gateway process. A parser test for a `/proc/<pid>/stat` line whose command name holds spaces and a closing bracket.
-- [ ] Implement. The Linux parser is tested by its text on every platform. The Linux read itself runs in CI on the Linux jobs.
-- [ ] Run the file. Commit.
+- [x] Failing tests: this process's own identity is read and its `start` is the same on a second read, and the same again with `process.env.TZ` set to another zone and `LANG` to another language. `findGatewayProcesses` finds a child started with that command line and not one started with another file. A child that has exited answers `undefined`. A live child with another start string is not the same process. A live `sleep` is not a gateway process. A parser test for a `/proc/<pid>/stat` line whose command name holds spaces and a closing bracket.
+- [x] Implement. The Linux parser is tested by its text on every platform. The Linux read itself runs in CI on the Linux jobs.
+- [x] Run the file. Commit.
 
 ### Task 2.2: who owns a gateway
 
@@ -171,9 +187,9 @@ Branch `feat/apps-gateway-supervisor`. Core only, no RPC and no interface.
 - Produces: `ConfigRepository.updateRuntimeState(key, update: (current: unknown) => unknown): Promise<unknown>`, which reads, calls `update` and writes inside `runTransaction`. `update` is synchronous and returns no Promise: `runTransaction` commits as soon as its callback returns. Answering `undefined` deletes the row.
 - Produces: `claimAppsGateway(gatewayId, self?)`: `Promise<{ owned: true; previous?: Marker } | { by: Marker; owned: false }>`, `recordAppsGatewayProcess(gatewayId, pid, start, self?)`, `releaseAppsGateway(gatewayId, self?)` and `readAppsGatewayOwner(gatewayId)`, which claims nothing, with `Marker = { gatewayPid?: number; gatewayStart?: string; ownerPid: number; ownerStart: string }`. `self` is the caller's own pid and start, read from this process by default. A test passes another one to act as a second owner.
 
-- [ ] Failing tests: a first claim owns. A claim while another owner lives is refused and names the owner. A claim by the owner itself (the same pid and start) owns again and keeps the gateway's pid and start, because every restart begins with a claim. A claim over a marker whose owner pid is dead, or alive with another start time, owns and hands back the previous marker. `recordAppsGatewayProcess` and `releaseAppsGateway` by a process that is not the owner throw and change nothing.
-- [ ] Implement. The liveness read happens inside the transaction's callback, so the check and the take are one step.
-- [ ] Run the file. Commit.
+- [x] Failing tests: a first claim owns. A claim while another owner lives is refused and names the owner. A claim by the owner itself (the same pid and start) owns again and keeps the gateway's pid and start, because every restart begins with a claim. A claim over a marker whose owner pid is dead, or alive with another start time, owns and hands back the previous marker. `recordAppsGatewayProcess` and `releaseAppsGateway` by a process that is not the owner throw and change nothing.
+- [x] Implement. The liveness read happens inside the transaction's callback, so the check and the take are one step.
+- [x] Run the file. Commit.
 
 ### Task 2.3: the gateway's environment and its start
 
@@ -185,10 +201,10 @@ Branch `feat/apps-gateway-supervisor`. Core only, no RPC and no interface.
 - Produces: `spawnAppsGateway(binary, gateway, env, configFile): ChildProcess`, `detached`, stdin ignored, stdout and stderr on `<stateDir>/gateway.log` opened for append with mode 0600.
 - Produces: `trimAppsGatewayLog(stateDir, capBytes = 1_048_576)`, which cuts at a line start, and `readAppsGatewayLogTail(stateDir, lines, secretValues): string[]`. The supervisor calls the trim before each spawn and every 60 s while it holds the gateway. A gateway left running with no supervisor grows its log until the next one trims it, and the guide says so.
 
-- [ ] Failing tests: with `HOME`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`, `LLMR_WEB_AUTH_TOKEN` and an unknown name in `base`, none of the five reaches the result and `HOME` is inside `stateDir`. A `claude` in a folder of `PATH` and nowhere else is found. With a `PATH` that lacks it, one in a temp home's `.local/bin` is found, and with none anywhere the answer is `undefined`. The fake gateway started through `spawnAppsGateway` leads its own process group, and its output is in `gateway.log`. A log over the cap is cut to about its last half, its first line is whole, and the gateway's next line lands after it. The tail replaces with `[hidden]` each secret value and the password of each secret that is a URL.
-- [ ] Every test that starts a detached process kills its group in `t.after` (`process.kill(-pid, "SIGKILL")`, ignoring a process already gone), because such a child outlives a failed test.
-- [ ] Implement. `stateDir`, `home` and `claude` are made with mode 0700.
-- [ ] Run the file. Commit.
+- [x] Failing tests: with `HOME`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`, `LLMR_WEB_AUTH_TOKEN` and an unknown name in `base`, none of the five reaches the result and `HOME` is inside `stateDir`. A `claude` in a folder of `PATH` and nowhere else is found. With a `PATH` that lacks it, one in a temp home's `.local/bin` is found, and with none anywhere the answer is `undefined`. The fake gateway started through `spawnAppsGateway` leads its own process group, and its output is in `gateway.log`. A log over the cap is cut to about its last half, its first line is whole, and the gateway's next line lands after it. The tail replaces with `[hidden]` each secret value and the password of each secret that is a URL.
+- [x] Every test that starts a detached process kills its group in `t.after` (`process.kill(-pid, "SIGKILL")`, ignoring a process already gone), because such a child outlives a failed test.
+- [x] Implement. `stateDir`, `home` and `claude` are made with mode 0700.
+- [x] Run the file. Commit.
 
 ### Task 2.4: the loop
 
@@ -212,23 +228,33 @@ Behaviour:
 - **Stop.** With no pid in the row, look for the gateway with `findGatewayProcesses` first, as a start does. Read the marker, match pid, start time and command line, send `SIGTERM`, wait up to the stop limit. Still there: match again, send `SIGKILL`. Then release the ownership row. With `leaveRunning`, release nothing and signal nothing: the row keeps the gateway's pid, so the next LLM Router adopts it.
 - A start with no binary found, or on Windows, ends in `crashed` with the reason, or `unsupported`.
 
-- [ ] Failing tests, all with the fake gateway and millisecond timings: start reaches `running` and writes the last good file. A killed gateway is back, `restarts` is 1 and the wait was at least the backoff. A gateway that exits at once goes `crashed` between tries, the waits grow, and a `stop()` during a wait leaves no process. A supervisor started over a live orphan adopts it: one process, same pid. Killing an adopted gateway is noticed and it is restarted. A marker naming a live `sleep` starts a new gateway and the `sleep` is still alive after `stop()`. `stop({ leaveRunning: true })` leaves the process and the row. A gateway that ignores `SIGTERM` is gone after the stop limit. A gateway already running with no marker naming it is adopted, not doubled. A `stop()` called while `start()` is in flight leaves no process. A port another server holds ends in `crashed` and nothing is spawned. Two `start()` calls spawn once. A restart after a kill never passes through `owned-elsewhere`. A refused supervisor whose owner then died reads `stopped`, and its `start()` adopts. A start with the forwarding key gone spawns nothing. `stop()` by a supervisor that never started the gateway, over a row with no pid and a live gateway, ends that gateway. Each start, stop, restart and adoption left its event with the actor it was given.
-- [ ] How a test picks the port: a helper listens on port 0, closes and hands the number to the document. The fake gateway binds it at once. Where a start fails because the port was taken in between, the helper picks again. The helper is shared by every test in this plan that starts the fake.
-- [ ] Implement.
-- [ ] Run the file. Commit.
+- [x] Failing tests, all with the fake gateway and millisecond timings: start reaches `running` and writes the last good file. A killed gateway is back, `restarts` is 1 and the wait was at least the backoff. A gateway that exits at once goes `crashed` between tries, the waits grow, and a `stop()` during a wait leaves no process. A supervisor started over a live orphan adopts it: one process, same pid. Killing an adopted gateway is noticed and it is restarted. A marker naming a live `sleep` starts a new gateway and the `sleep` is still alive after `stop()`. `stop({ leaveRunning: true })` leaves the process and the row. A gateway that ignores `SIGTERM` is gone after the stop limit. A gateway already running with no marker naming it is adopted, not doubled. A `stop()` called while `start()` is in flight leaves no process. A port another server holds ends in `crashed` and nothing is spawned. Two `start()` calls spawn once. A restart after a kill never passes through `owned-elsewhere`. A refused supervisor whose owner then died reads `stopped`, and its `start()` adopts. A start with the forwarding key gone spawns nothing. `stop()` by a supervisor that never started the gateway, over a row with no pid and a live gateway, ends that gateway. Each start, stop, restart and adoption left its event with the actor it was given.
+- [x] How a test picks the port: a helper listens on port 0, closes and hands the number to the document. The fake gateway binds it at once. Where a start fails because the port was taken in between, the helper picks again. The helper is shared by every test in this plan that starts the fake.
+- [x] Implement.
+- [x] Run the file. Commit.
 
 ### Task 2.5: two LLM Routers, one gateway
 
 **Files:** Test `packages/core/test/integration/agents/claude-apps-gateway-two-supervisors.test.mjs`.
 
-- [ ] Write the test with two real Node processes on one temp home. Test files are bundled one per file, so a child cannot import the supervisor from source: the test starts its own bundled file again (`process.argv[1]`) with an environment flag that makes it a contender, with `spawn` and not `spawnSync`, and gives both contenders one start instant, as the prototype's `race.mjs` does. The contender branch runs before any `test()` is registered and exits when it is done. It first sets `HOME` and the three `LLMR_INTERNAL_*` variables to the shared home the parent passed, and only then loads the supervisor with `await import(...)`, as `apps-gateways-unreadable-config.test.mjs:13-24` does, because a bundled file is given a home of its own at load. Each contender prints its `APP_CONFIG_DB_FILE`, and the test asserts both are the same file. Both call `start()` for the same gateway at that instant. Afterwards exactly one fake gateway process exists, one side reports `running` and the other `owned-elsewhere`, and the loser's `stop()` leaves the gateway running. Then the winner is killed with `SIGKILL`: the loser's snapshot reads `stopped`, and its next `start()` adopts.
-- [ ] The parent opens the config database once on the shared home before it starts the contenders, so the race is over the ownership row and not over the first open of a new file (see the Facts table). The first-open fault is a register row and is not fixed here.
-- [ ] It passes with Tasks 2.2 to 2.4 as built. If it does not, the fault is in those tasks: fix it there.
-- [ ] Run `npm run test:core` three times in a row. Commit.
+- [x] Write the test with two real Node processes on one temp home. Test files are bundled one per file, so a child cannot import the supervisor from source: the test starts its own bundled file again (`process.argv[1]`) with an environment flag that makes it a contender, with `spawn` and not `spawnSync`, and gives both contenders one start instant, as the prototype's `race.mjs` does. The contender branch runs before any `test()` is registered and exits when it is done. It first sets `HOME` and the three `LLMR_INTERNAL_*` variables to the shared home the parent passed, and only then loads the supervisor with `await import(...)`, as `apps-gateways-unreadable-config.test.mjs:13-24` does, because a bundled file is given a home of its own at load. Each contender prints its `APP_CONFIG_DB_FILE`, and the test asserts both are the same file. Both call `start()` for the same gateway at that instant. Afterwards exactly one fake gateway process exists, one side reports `running` and the other `owned-elsewhere`, and the loser's `stop()` leaves the gateway running. Then the winner is killed with `SIGKILL`: the loser's snapshot reads `stopped`, and its next `start()` adopts.
+- [x] The parent opens the config database once on the shared home before it starts the contenders, so the race is over the ownership row and not over the first open of a new file (see the Facts table). The first-open fault is a register row and is not fixed here.
+- [x] It passes with Tasks 2.2 to 2.4 as built. If it does not, the fault is in those tasks: fix it there.
+- [x] Run `npm run test:core` three times in a row. Commit.
 
 ## PR 3: start and stop with LLM Router, and the Process section
 
 Branch `feat/apps-gateway-process`.
+
+What PR 2 leaves for this PR, from its build and reviews (F-GATEWAY-108):
+
+- The registry holds one supervisor per gateway per process. Two supervisor objects for one gateway in one process both spawn.
+- `start()` and `stop()` resolve with nothing whether they ran, were refused or failed. Decide here whether they return the resulting state. A handler must not read a refusal from a later `snapshot()` alone: the owner may have died in between, and the delete of Task 3.1 would then go on over a gateway that was never stopped.
+- The log tail needs every secret's value, the forwarding key's included, and the only code that reads them (`readGatewaySecrets` in `supervisor.ts`) is private and throws on the first one missing. Export one function for both uses.
+- `restarts` counts for the life of the process. Label it so in the Process section, or reset it at a stop.
+- The registry's answer for a gateway with no supervisor is `unsupported` on Windows, as the supervisor's own first state is.
+- A supervisor keeps the record it was made with, so the registry makes a new one when the record changes.
+- A `--check config` process of PR 4 would match `gateway --config <file>` as a gateway does.
 
 ### Task 3.1: the supervisors start and stop with LLM Router
 
