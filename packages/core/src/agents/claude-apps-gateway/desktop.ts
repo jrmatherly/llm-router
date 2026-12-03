@@ -1,6 +1,7 @@
 import type { AppsGatewayAdminRequest, AppsGatewayIdentity, ClaudeAppsGatewayLoginStartRequest } from "@llmr/core/contracts/app";
 import {
   ClaudeAppsGatewayAuthError,
+  normalizeClaudeAppsGatewayUrl,
   readClaudeAppsGatewaySession,
   removeClaudeAppsGatewaySession,
   resolveClaudeAppsGatewaySession
@@ -23,9 +24,10 @@ export async function desktopAppsGatewayAdminTarget(request: unknown, options: A
 }
 
 export async function readDesktopAppsGatewayIdentity(url: string, options: AppsGatewayDesktopOptions = {}): Promise<AppsGatewayIdentity> {
+  const gatewayUrl = normalizeClaudeAppsGatewayUrl(url);
   let session: Awaited<ReturnType<typeof resolveClaudeAppsGatewaySession>>;
   try {
-    session = await resolveClaudeAppsGatewaySession(url, options.configDir);
+    session = await resolveClaudeAppsGatewaySession(gatewayUrl, options.configDir);
   } catch (error) {
     if (error instanceof ClaudeAppsGatewayAuthError) return { rejected: true, state: "signed-out" };
     throw error;
@@ -34,8 +36,9 @@ export async function readDesktopAppsGatewayIdentity(url: string, options: AppsG
 }
 
 export async function signOutDesktopAppsGateway(url: string, options: AppsGatewayDesktopOptions = {}): Promise<{ signedOut: boolean }> {
-  const stored = readClaudeAppsGatewaySession(url, options.configDir);
-  await removeClaudeAppsGatewaySession(url, options.configDir);
+  const gatewayUrl = normalizeClaudeAppsGatewayUrl(url);
+  const stored = readClaudeAppsGatewaySession(gatewayUrl, options.configDir);
+  await removeClaudeAppsGatewaySession(gatewayUrl, options.configDir);
   return { signedOut: Boolean(stored) };
 }
 
