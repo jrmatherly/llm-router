@@ -1,0 +1,137 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import {
+  accessSync,
+  chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
+  ftruncateSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeSync
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { ManagedAppsGateway } from "@llmr/core/contracts/app";
+
+export type OwnedAppsGateway = Extract<ManagedAppsGateway, { mode: "owned" }>;
+
+const proxyNames = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
+const logName = "gateway.log";
+
+export function appsGatewayEnv(
+  gateway: OwnedAppsGateway,
+  secrets: Record<string, string>,
+  base: NodeJS.ProcessEnv,
+  options: { drainMs?: number; loopback: boolean }
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...secrets };
+  for (const name of ["PATH", ...proxyNames]) {
+    if (base[name] !== undefined) env[name] = base[name];
+  }
+  if (options.drainMs !== undefined) env.CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS = String(options.drainMs);
+  if (options.loopback) env.CLAUDE_GATEWAY_ALLOW_LOOPBACK = "1";
+  // Written last, so no secret name can point the gateway at another home.
+  env.CLAUDE_CONFIG_DIR = path.join(gateway.stateDir, "claude");
+  env.CLAUDE_GATEWAY_LOG_FORMAT = "json";
+  env.HOME = path.join(gateway.stateDir, "home");
+  return env;
+}
+
+function isExecutableFile(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// ~/.local/bin is searched too, because a desktop app started from the Finder has a short PATH.
+export function findAppsGatewayBinary(gateway: OwnedAppsGateway, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (gateway.binaryPath && path.isAbsolute(gateway.binaryPath) && isExecutableFile(gateway.binaryPath)) return gateway.binaryPath;
+  const folders = [...(env.PATH ?? "").split(path.delimiter), path.join(env.HOME ?? os.homedir(), ".local", "bin")];
+  return folders
+    .filter((folder) => path.isAbsolute(folder))
+    .map((folder) => path.join(folder, "claude"))
+    .find(isExecutableFile);
+}
+
+export function spawnAppsGateway(binary: string, gateway: OwnedAppsGateway, env: NodeJS.ProcessEnv, configFile: string): ChildProcess {
+  for (const dir of [gateway.stateDir, path.join(gateway.stateDir, "home"), path.join(gateway.stateDir, "claude")]) {
+    mkdirSync(dir, { mode: 0o700, recursive: true });
+    // mkdir leaves a folder that already exists as it was, and the config file may have been written first.
+    chmodSync(dir, 0o700);
+  }
+  // A file and not a pipe: the gateway outlives its supervisor, and what it writes after that is kept.
+  const log = openSync(path.join(gateway.stateDir, logName), "a", 0o600);
+  try {
+    return spawn(binary, ["gateway", "--config", configFile], { detached: true, env, stdio: ["ignore", log, log] });
+  } finally {
+    closeSync(log);
+  }
+}
+
+// Cut in place, not by rename: the gateway holds the file open for append, so its next line lands at the new end.
+// shortcut: a line the gateway writes between the read and the truncate is lost, acceptable for a log.
+export function trimAppsGatewayLog(stateDir: string, capBytes = 1_048_576): void {
+  let fd: number;
+  try {
+    fd = openSync(path.join(stateDir, logName), "r+");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    if (size <= capBytes) return;
+    // Read from one byte before the half, so a newline there makes the half itself the line start.
+    const from = size - Math.floor(capBytes / 2) - 1;
+    const tail = Buffer.alloc(size - from);
+    readSync(fd, tail, 0, tail.length, from);
+    // With no line start inside the tail, the tail is kept whole rather than emptying the file.
+    const lineStart = tail.indexOf(10) + 1;
+    const kept = tail.subarray(lineStart < tail.length ? lineStart : 0);
+    writeSync(fd, kept, 0, kept.length, 0);
+    ftruncateSync(fd, kept.length);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function hiddenStrings(secretValues: string[]): string[] {
+  const hidden = new Set<string>();
+  for (const value of secretValues) {
+    if (!value) continue;
+    hidden.add(value);
+    const password = URL.canParse(value) ? new URL(value).password : "";
+    if (password) {
+      hidden.add(password);
+      try {
+        hidden.add(decodeURIComponent(password));
+      } catch {}
+    }
+  }
+  // The gateway logs JSON, so a value holding a quote or a backslash appears escaped.
+  for (const value of [...hidden]) hidden.add(JSON.stringify(value).slice(1, -1));
+  // Longest first, so a secret that holds another is hidden whole.
+  return [...hidden].sort((a, b) => b.length - a.length);
+}
+
+export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[]): string[] {
+  let text: string;
+  try {
+    text = readFileSync(path.join(stateDir, logName), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const hidden = hiddenStrings(secretValues);
+  const all = text.split("\n").filter(Boolean);
+  return all
+    .slice(Math.max(0, all.length - lines))
+    .map((line) => hidden.reduce((out, secret) => out.split(secret).join("[hidden]"), line));
+}
