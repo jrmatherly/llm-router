@@ -22,6 +22,7 @@ export function appsGatewayPersonUsageLine(person: AppsGatewayPerson): string {
     count(usage.requests, "request"),
     count(usage.totalTokens, "token"),
     formatUsd(usage.costUsd),
+    ...(usage.unpricedRequests ? [`${count(usage.unpricedRequests, "request")} without a price`] : []),
     ...(usage.models.length ? [list.format(usage.models)] : []),
     ...(usage.providers.length ? [`through ${list.format(usage.providers)}`] : [])
   ].join(", ");

@@ -657,6 +657,9 @@ test("the people read over the web answers for a listed gateway with a stored re
   assert.equal(people.value.state, "ok");
   assert.equal(people.value.via, "key");
   assert.deepEqual(people.value.value.rows, []);
+  assert.equal(people.value.value.period, "monthly");
+  const weekly = await rpc(runtime.url, authToken, "getAppsGatewayPeople", [{ gatewayId, period: "weekly" }]);
+  assert.equal(weekly.value.value.period, "weekly");
   const unlisted = await rpcResponse(runtime.url, authToken, "getAppsGatewayPeople", [{ gatewayId: "not-listed", period: "monthly" }]);
   assert.equal(unlisted.status, 500);
   assert.equal(unlisted.body.error.message, "This gateway is not listed.");

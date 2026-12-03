@@ -72,10 +72,11 @@ export async function readAppsGatewaySpend(target: () => Promise<AppsGatewayAdmi
 export async function readAppsGatewayEffective(
   target: AppsGatewayAdminTarget,
   period: AppsGatewayCapPeriod,
-  limit: number
+  limit: number,
+  label = "spend"
 ): Promise<AppsGatewayAdminResult<{ more: boolean; rows: AppsGatewaySpendRow[] }>> {
   const query = new URLSearchParams({ "period[]": period, sort: "spend_desc", limit: String(limit) });
-  const call: AdminCall = { label: "spend", maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}/effective?${query}`, write: false };
+  const call: AdminCall = { label, maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}/effective?${query}`, write: false };
   return readAnswer(target, call, (payload) => ({ more: "next_page" in payload ? payload.next_page !== null : malformed(), rows: list(payload.data).map(readSpendRow) }));
 }
 

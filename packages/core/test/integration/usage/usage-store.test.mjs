@@ -1262,14 +1262,14 @@ async function withForwardedUsageStore(name, run) {
 test("usage by forwarded user sums one id's rows under the newest e-mail", async () => {
   await withForwardedUsageStore("id", async (store) => {
     await store.record({ ...forwardedEvent, costUsd: 0.25, createdAt: forwardedAt(60_000), forwardedUserEmail: "old@x.test", forwardedUserId: "sub-1", requestId: "a", usage: { inputTokens: 10, outputTokens: 5 } });
-    await store.record({ ...forwardedEvent, costUsd: 0.5, createdAt: forwardedAt(120_000), forwardedUserEmail: "new@x.test", forwardedUserId: "sub-1", requestId: "b", usage: { inputTokens: 20, outputTokens: 1 } });
+    await store.record({ ...forwardedEvent, costUsd: 0.5, createdAt: forwardedAt(120_000), forwardedUserEmail: "new@x.test", forwardedUserId: "sub-1", requestId: "b", usage: { cacheReadTokens: 4, cacheWriteTokens: 3, inputTokens: 20, outputTokens: 1 } });
     assert.deepEqual(await store.getUsageByForwardedUser(forwardedSince), [
-      { costUsd: 0.75, email: "new@x.test", models: ["alpha-model"], providers: ["alpha"], requests: 2, totalTokens: 36, userId: "sub-1" }
+      { costUsd: 0.75, email: "new@x.test", models: ["alpha-model"], providers: ["alpha"], requests: 2, totalTokens: 43, unpricedRequests: 0, userId: "sub-1" }
     ]);
   });
 });
 
-test("usage by forwarded user groups rows with no id by the e-mail in any case", async () => {
+test("usage by forwarded user groups rows with no id by the e-mail in any case, under the newest spelling", async () => {
   await withForwardedUsageStore("email", async (store) => {
     await store.record({ ...forwardedEvent, createdAt: forwardedAt(60_000), forwardedUserEmail: "A@x.test", requestId: "a" });
     await store.record({ ...forwardedEvent, createdAt: forwardedAt(120_000), forwardedUserEmail: "a@x.test", requestId: "b" });
@@ -1284,6 +1284,13 @@ test("usage by forwarded user groups rows with no id by the e-mail in any case",
 test("usage by forwarded user leaves out a row with neither an id nor an e-mail", async () => {
   await withForwardedUsageStore("none", async (store) => {
     await store.record({ ...forwardedEvent, createdAt: forwardedAt(60_000), requestId: "plain" });
+    assert.deepEqual(await store.getUsageByForwardedUser(forwardedSince), []);
+  });
+});
+
+test("usage by forwarded user leaves out the proxy provider's rows, as the Overview does", async () => {
+  await withForwardedUsageStore("proxy", async (store) => {
+    await store.record({ ...forwardedEvent, createdAt: forwardedAt(60_000), forwardedUserId: "sub-1", provider: "proxy", requestId: "p" });
     assert.deepEqual(await store.getUsageByForwardedUser(forwardedSince), []);
   });
 });

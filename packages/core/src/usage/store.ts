@@ -607,6 +607,7 @@ export class UsageStore {
         providers: (JSON.parse(String(row.providers)) as string[]).sort(),
         requests: totals.requestCount,
         totalTokens: totals.totalTokens,
+        unpricedRequests: totals.unpricedRequestCount,
         userId: String(row.user_id ?? "")
       };
     });

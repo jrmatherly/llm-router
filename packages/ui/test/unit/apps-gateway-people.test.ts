@@ -17,7 +17,7 @@ test("the people note says why there is no usage, that the list was cut, both, o
 
 test("a person's usage line gives requests, tokens, cost, models and providers, and a person with no usage says so", () => {
   assert.equal(
-    appsGatewayPersonUsageLine({ ...person, usage: { costUsd: 0.5, models: ["a", "b"], providers: ["p"], requests: 3, totalTokens: 1234 } }),
+    appsGatewayPersonUsageLine({ ...person, usage: { costUsd: 0.5, models: ["a", "b"], providers: ["p"], requests: 3, totalTokens: 1234, unpricedRequests: 0 } }),
     "3 requests, 1,234 tokens, $0.50, a and b, through p"
   );
   assert.equal(appsGatewayPersonUsageLine(person), "No requests through LLM Router");
@@ -25,14 +25,25 @@ test("a person's usage line gives requests, tokens, cost, models and providers, 
 
 test("one request and one token are counted in the singular", () => {
   assert.equal(
-    appsGatewayPersonUsageLine({ ...person, usage: { costUsd: 0, models: ["a"], providers: ["p", "q"], requests: 1, totalTokens: 1 } }),
+    appsGatewayPersonUsageLine({ ...person, usage: { costUsd: 0, models: ["a"], providers: ["p", "q"], requests: 1, totalTokens: 1, unpricedRequests: 0 } }),
     "1 request, 1 token, $0.00, a, through p and q"
   );
 });
 
-test("a usage line with no models or providers leaves them out, and nothing is counted in the plural", () => {
+test("a usage line with no models or providers leaves them out, and zero is counted in the plural", () => {
   assert.equal(
-    appsGatewayPersonUsageLine({ ...person, usage: { costUsd: 0, models: [], providers: [], requests: 2, totalTokens: 0 } }),
+    appsGatewayPersonUsageLine({ ...person, usage: { costUsd: 0, models: [], providers: [], requests: 2, totalTokens: 0, unpricedRequests: 0 } }),
     "2 requests, 0 tokens, $0.00"
+  );
+});
+
+test("a usage line says how many requests have no price, after the cost", () => {
+  assert.equal(
+    appsGatewayPersonUsageLine({ ...person, usage: { costUsd: 0.5, models: ["a"], providers: ["p"], requests: 3, totalTokens: 90, unpricedRequests: 2 } }),
+    "3 requests, 90 tokens, $0.50, 2 requests without a price, a, through p"
+  );
+  assert.equal(
+    appsGatewayPersonUsageLine({ ...person, usage: { costUsd: 0, models: [], providers: [], requests: 1, totalTokens: 9, unpricedRequests: 1 } }),
+    "1 request, 9 tokens, $0.00, 1 request without a price"
   );
 });

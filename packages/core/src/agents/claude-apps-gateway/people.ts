@@ -38,7 +38,7 @@ export async function readAppsGatewayPeople(
   }
   const since = appsGatewayPeriodStart(period, nowMs);
   const resolved = await target();
-  const effective = await readAppsGatewayEffective(resolved, period, 1000);
+  const effective = await readAppsGatewayEffective(resolved, period, 1000, "people");
   if (effective.state !== "ok") return effective;
   const usage = await usageSince(since);
   const value = { identitySeen: usage.length > 0, more: effective.value.more, period, rows: joinAppsGatewayPeople(effective.value.rows, usage), since: since.toISOString() };
@@ -51,7 +51,8 @@ function addUsage(a: AppsGatewayPersonUsage, b: AppsGatewayPersonUsage): AppsGat
     models: [...new Set([...a.models, ...b.models])].sort(),
     providers: [...new Set([...a.providers, ...b.providers])].sort(),
     requests: a.requests + b.requests,
-    totalTokens: a.totalTokens + b.totalTokens
+    totalTokens: a.totalTokens + b.totalTokens,
+    unpricedRequests: a.unpricedRequests + b.unpricedRequests
   };
 }
 

@@ -7,7 +7,7 @@ import { PeopleSection } from "@llmr/ui/pages/home/components/apps-gateway-peopl
 import type { AppsGatewaySection } from "@llmr/ui/pages/home/shared/apps-gateway-admin.ts";
 
 const noop = () => undefined;
-const usage = { costUsd: 0.5, models: ["a", "b"], providers: ["p"], requests: 3, totalTokens: 1234 };
+const usage = { costUsd: 0.5, models: ["a", "b"], providers: ["p"], requests: 3, totalTokens: 1234, unpricedRequests: 0 };
 const people: AppsGatewayPeople = {
   identitySeen: true,
   more: false,

@@ -28,11 +28,11 @@ test("a usage row with no id joins the spend row whose e-mail matches in another
 });
 
 test("an id row and an e-mail-only row of one person are summed and named by id", () => {
-  const byId = usageRow({ costUsd: 1.5, models: ["b", "c"], providers: ["p"], requests: 2, totalTokens: 100, userId: "sub-1" });
-  const byEmail = usageRow({ costUsd: 0.25, email: "a@x.test", models: ["a", "b"], providers: ["q"], requests: 1, totalTokens: 30, userId: "" });
+  const byId = usageRow({ costUsd: 1.5, models: ["b", "c"], providers: ["p"], requests: 2, totalTokens: 100, unpricedRequests: 1, userId: "sub-1" });
+  const byEmail = usageRow({ costUsd: 0.25, email: "a@x.test", models: ["a", "b"], providers: ["q"], requests: 1, totalTokens: 30, unpricedRequests: 2, userId: "" });
   for (const usage of [[byEmail, byId], [byId, byEmail]]) {
     const [row] = joinAppsGatewayPeople([spendRow("sub-1", "a@x.test")], usage);
-    assert.deepEqual(row.usage, { costUsd: 1.75, models: ["a", "b", "c"], providers: ["p", "q"], requests: 3, totalTokens: 130 });
+    assert.deepEqual(row.usage, { costUsd: 1.75, models: ["a", "b", "c"], providers: ["p", "q"], requests: 3, totalTokens: 130, unpricedRequests: 3 });
     assert.equal(row.usageBy, "id");
   }
 });
@@ -42,8 +42,8 @@ test("an e-mail-only usage row whose address is on two spend rows joins neither"
   assert.equal(rows.some((row) => "usage" in row), false);
 });
 
-test("a usage row that matches no spend row is left out, and a spend row with no usage has no usage key", () => {
-  const rows = joinAppsGatewayPeople([spendRow("sub-1", "a@x.test")], [usageRow({ userId: "sub-9" }), usageRow({ email: "b@x.test", userId: "" })]);
+test("a usage row that matches no spend row is left out, also when its id is unlisted and its e-mail is listed, and a spend row with no usage has no usage key", () => {
+  const rows = joinAppsGatewayPeople([spendRow("sub-1", "a@x.test")], [usageRow({ email: "a@x.test", userId: "sub-9" }), usageRow({ email: "b@x.test", userId: "" })]);
   assert.deepEqual(rows, [spendRow("sub-1", "a@x.test")]);
 });
 
@@ -53,7 +53,7 @@ test("the spend rows keep their order", () => {
   assert.deepEqual(rows.map((row) => row.userId), ["sub-3", "sub-1", "sub-2"]);
 });
 
-test("people are read from the gateway's effective rows, a thousand at a time by spend, beside the usage since the period start", async (t) => {
+test("people are read from the gateway's first thousand effective rows by spend, beside the usage since the period start, resolving the target once", async (t) => {
   const fake = await fakeGateway(t, () => ({ json: { data: [effectiveRow("sub-1"), effectiveRow("sub-2")], next_page: "page_2" }, status: 200 }));
   const asked = [];
   let resolved = 0;
@@ -117,7 +117,7 @@ function spendRow(userId, email) {
 }
 
 function usageRow(fields) {
-  return { costUsd: 0.5, email: "", models: ["m"], providers: ["p"], requests: 1, totalTokens: 10, userId: "", ...fields };
+  return { costUsd: 0.5, email: "", models: ["m"], providers: ["p"], requests: 1, totalTokens: 10, unpricedRequests: 0, userId: "", ...fields };
 }
 
 function usageOf({ email: _email, userId: _userId, ...usage }) {
