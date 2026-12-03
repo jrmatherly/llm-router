@@ -30,9 +30,11 @@ test("a usage row with no id joins the spend row whose e-mail matches in another
 test("an id row and an e-mail-only row of one person are summed and named by id", () => {
   const byId = usageRow({ costUsd: 1.5, models: ["b", "c"], providers: ["p"], requests: 2, totalTokens: 100, userId: "sub-1" });
   const byEmail = usageRow({ costUsd: 0.25, email: "a@x.test", models: ["a", "b"], providers: ["q"], requests: 1, totalTokens: 30, userId: "" });
-  const [row] = joinAppsGatewayPeople([spendRow("sub-1", "a@x.test")], [byEmail, byId]);
-  assert.deepEqual(row.usage, { costUsd: 1.75, models: ["a", "b", "c"], providers: ["p", "q"], requests: 3, totalTokens: 130 });
-  assert.equal(row.usageBy, "id");
+  for (const usage of [[byEmail, byId], [byId, byEmail]]) {
+    const [row] = joinAppsGatewayPeople([spendRow("sub-1", "a@x.test")], usage);
+    assert.deepEqual(row.usage, { costUsd: 1.75, models: ["a", "b", "c"], providers: ["p", "q"], requests: 3, totalTokens: 130 });
+    assert.equal(row.usageBy, "id");
+  }
 });
 
 test("an e-mail-only usage row whose address is on two spend rows joins neither", () => {
@@ -54,7 +56,12 @@ test("the spend rows keep their order", () => {
 test("people are read from the gateway's effective rows, a thousand at a time by spend, beside the usage since the period start", async (t) => {
   const fake = await fakeGateway(t, () => ({ json: { data: [effectiveRow("sub-1"), effectiveRow("sub-2")], next_page: "page_2" }, status: 200 }));
   const asked = [];
-  const result = await readAppsGatewayPeople(target(fake.url), "weekly", readAt, async (since) => {
+  let resolved = 0;
+  const once = async () => {
+    resolved += 1;
+    return target(fake.url)();
+  };
+  const result = await readAppsGatewayPeople(once, "weekly", readAt, async (since) => {
     asked.push(since.toISOString());
     return [usageRow({ userId: "sub-9" })];
   });
@@ -67,6 +74,7 @@ test("people are read from the gateway's effective rows, a thousand at a time by
   assert.deepEqual(result.value.rows.map((row) => row.userId), ["sub-1", "sub-2"]);
   assert.equal(result.value.rows.some((row) => "usage" in row), false);
   assert.equal(fake.requests.length, 1);
+  assert.equal(resolved, 1);
   const query = new URLSearchParams(fake.requests[0].query);
   assert.equal(fake.requests[0].path, effectivePath);
   assert.equal(query.get("limit"), "1000");
