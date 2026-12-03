@@ -1914,7 +1914,17 @@ export type ManagedAppsGateway = {
   | { activeVersion: number; binaryPath?: string; forwarderKeyId?: string; mode: "owned"; onQuit?: "stop" | "leave"; stateDir: string }
 );
 
-export type AppsGatewayAdminKeyRequest = { access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
+export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor" };
+
+export type AppsGatewayEvent = {
+  action: "create" | "start" | "stop" | "restart" | "adopt" | "remove";
+  actor: AppsGatewayActor;
+  at: string;
+  outcome: string;
+  version?: number;
+};
+
+export type AppsGatewayAdminKeyRequest ={ access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
 
 export type AppsGatewayCapPeriod = "daily" | "monthly" | "weekly";
 export type AppsGatewayCapScope =
