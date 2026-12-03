@@ -14,7 +14,7 @@ import {
   updatePersistedAppConfig,
   replacePersistedConfigSnapshot
 } from "@llmr/core/config/config-repository";
-import { LEGACY_ACTIVE_CONFIG_FILE, LEGACY_CONFIG_FILE } from "@llmr/core/config/constants";
+import { DATADIR, LEGACY_ACTIVE_CONFIG_FILE, LEGACY_CONFIG_FILE } from "@llmr/core/config/constants";
 import { normalizeClaudeAppsGatewayUrl } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { normalizeCodexProviderAccountConfig } from "@llmr/core/agents/local-providers/codex";
 import { normalizeGrokProviderAccountConfig, normalizeGrokProviderMediaCapabilities } from "@llmr/core/agents/local-providers/grok";
@@ -593,6 +593,44 @@ function parseAppsGatewayAdminKey(value: unknown): ManagedAppsGateway["adminKey"
   return { access: value.access, keyRef: value.keyRef };
 }
 
+const appsGatewaysDir = path.join(DATADIR, "apps-gateways");
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function appsGatewayStateDir(id: string): string {
+  return path.join(appsGatewaysDir, id);
+}
+
+export function assertAppsGatewayStateDir(stateDir: string): void {
+  const resolved = path.resolve(stateDir);
+  if (path.dirname(resolved) !== path.resolve(appsGatewaysDir)) {
+    throw new Error(`A gateway's state folder must sit directly under ${appsGatewaysDir}: ${stateDir}`);
+  }
+}
+
+type AppsGatewayBase = Pick<ManagedAppsGateway, "adminKey" | "id" | "name" | "url">;
+
+// An owned record names a folder LLM Router may delete, so only the folder its own id names is read.
+function withAppsGatewayMode(item: Record<string, unknown>, base: AppsGatewayBase): ManagedAppsGateway | undefined {
+  if (item.mode === undefined || item.mode === "remote") {
+    return { ...base, mode: "remote" };
+  }
+  if (item.mode !== "owned" || !uuidPattern.test(base.id) || item.stateDir !== appsGatewayStateDir(base.id)) {
+    return undefined;
+  }
+  if (typeof item.activeVersion !== "number" || !Number.isInteger(item.activeVersion) || item.activeVersion < 1) {
+    return undefined;
+  }
+  return {
+    ...base,
+    activeVersion: item.activeVersion,
+    ...(typeof item.binaryPath === "string" && item.binaryPath ? { binaryPath: item.binaryPath } : {}),
+    ...(typeof item.forwarderKeyId === "string" && item.forwarderKeyId ? { forwarderKeyId: item.forwarderKeyId } : {}),
+    mode: "owned",
+    ...(item.onQuit === "stop" || item.onQuit === "leave" ? { onQuit: item.onQuit } : {}),
+    stateDir: item.stateDir
+  };
+}
+
 export function parseAppsGateways(value: unknown): ManagedAppsGateway[] {
   const gateways: ManagedAppsGateway[] = [];
   for (const item of Array.isArray(value) ? value : []) {
@@ -611,7 +649,8 @@ export function parseAppsGateways(value: unknown): ManagedAppsGateway[] {
       continue;
     }
     const adminKey = parseAppsGatewayAdminKey(item.adminKey);
-    gateways.push({ ...(adminKey ? { adminKey } : {}), id, mode: "remote", name, url });
+    const gateway = withAppsGatewayMode(item, { ...(adminKey ? { adminKey } : {}), id, name, url });
+    if (gateway) gateways.push(gateway);
   }
   return gateways;
 }

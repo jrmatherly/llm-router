@@ -43,6 +43,18 @@ test("an add and a remove keep a stored gateway entry they cannot read", async (
   assert.equal((await storedList()).length, 2);
 });
 
+test("an add and a remove keep an owned entry that is skipped, as it was stored", async () => {
+  const skippedOwned = { activeVersion: 1, id: "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60", mode: "owned", name: "Owned", url: "http://127.0.0.1:18081" };
+  await repository.updatePersistedAppConfig((current) => ({ ...current, appsGateways: [good, skippedOwned] }));
+
+  const added = await config.addAppsGateway({ name: "Fresh", url: "https://fresh.example.test" });
+  assert.equal(added.some((gateway) => gateway.id === skippedOwned.id), false);
+  assert.deepEqual((await storedList()).slice(0, 2), [good, skippedOwned]);
+
+  await config.removeAppsGateway("good");
+  assert.deepEqual((await storedList())[0], skippedOwned);
+});
+
 test("a load that writes the settings back keeps a stored gateway entry it cannot read", async () => {
   await plantRepair([good, unreadable]);
   await config.loadAppConfig();
