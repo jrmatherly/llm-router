@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 31 | 27 | 4 | 0 |
+| B7: Apps gateway admin | 30 | 26 | 4 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -30,10 +30,10 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 38 | 13 | 4 | 0 |
-| CLOSE: Close | 39 | 28 | 1 | 0 |
+| CLOSE: Close | 40 | 29 | 1 | 0 |
 | Total | 298 | | | |
 
-Rows that are work to build: 187. Rows that are not: 111.
+Rows that are work to build: 186. Rows that are not: 112.
 
 ## S0: Before the VM pass
 
@@ -180,7 +180,6 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-UI-24 | Presentation left on the People table. | open | Another mark between the lists, the e-mail under a name, an edge fade while the region can scroll | apps-gateway-a11y-layout | S |
 | F-GATEWAY-15 | A gateway token in a config saved before phase 0 Task 3 stays until the provider is imported again, and a sign-out can race the gateway child's refresh. | open | The token half is closed by PR 258 (`1f348222`), 2026-12-02 UTC: a load replaces the stored token with the marker. Left: a sign-out racing a refresh made by the gateway child process, which is not traced and needs a run with the real child | apps-gateway-session | S |
 | F-GATEWAY-87 | An admin call whose stored key cannot be read rejects with the store's own error. | open | Give a store that fails on the key path its own answer. Narrowed by Task 2.3 of the phase 3 plan: a reference of the wrong shape now reads as no key | admin-key-storage | S |
-| F-GATEWAY-88 | The desktop identity read does not apply the gateway address rule. | open | Normalise the address first in the desktop identity read. Confirmed by a read with PR 258: the session is found by host name only, so an `http:` address reads the session saved for `https:`, and a string that is no address throws a `TypeError`. Not built: it waits on the owner's word | web-admin-sessions | S |
 | F-GATEWAY-89 | A change that names no credential, made after a sign-in refresh failed and with a read-only key stored, is answered "read-only key", whose line tells the admin to sign in. | open | Show the refresh error first, or accept as a limit | admin-api-reads | S |
 | F-GATEWAY-90 | The refresh error an admin call throws keeps its `cause`. | open | Remove the cause from the refresh error too, or state why not | admin-api-reads | S |
 | F-GATEWAY-91 | Two answer shapes are read more loosely than their neighbours. | open | Tighten both reads | admin-api-reads | S |
@@ -490,6 +489,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-GATEWAY-75 | Design C of the login binding, an option not taken: LLM Router stores no copy of a login's key or token, and builds the login's plugins at compile time from the login's files. | moot | Move to a decision note, out of the register | none | - |
 | F-GATEWAY-76 | A free-tier OpenCode provider with an unusual name can be read as another kind of OpenCode login, and its check is then refused. | fixed | Close at release | login-binding | - |
 | F-GATEWAY-86 | The web target of an admin call relies on another file to tell a refused sign-in from a refresh that failed. | fixed | Closed by PR 258. The class check is reached by no path today, and that is in F-TEST-121. Not released | web-admin-sessions | S |
+| F-GATEWAY-88 | The desktop identity read does not apply the gateway address rule. | fixed | Closed by PR 265, which applies the address rule in the desktop identity read and in the desktop sign-out too. Not released | web-admin-sessions | S |
 | F-TEST-6 | `npm run test:e2e` brings the real Electron window to the front on the developer's Mac. | fixed | Nothing. Remainder is F-TEST-110 | e2e-focus | - |
 | F-TEST-86 | `claude-apps-gateway-admin-sessions.test.mjs` shares the module's map across its tests and relies on each test moving the clock a day, and its refresh test gives the fresh token a year because the refresh counts from... | fixed | Closed by PR 258. Not released | apps-gateway-tests | S |
 | F-TEST-107 | The `workflow_call` redesign of the Docker release, an option not taken: the Release workflow would call the Docker workflow in place of the Docker workflow following a finished Release run. | moot | Keep as a decision record, not a row | - | - |
