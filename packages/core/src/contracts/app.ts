@@ -1924,6 +1924,18 @@ export type AppsGatewayEvent = {
   version?: number;
 };
 
+export type AppsGatewayProcess =
+  | { state: "unsupported" }
+  | { ownerPid: number; state: "owned-elsewhere" }
+  | {
+      lastExit?: { code: number | null; signal: string | null };
+      nextStartAt?: number;
+      pid?: number;
+      restarts: number;
+      since: number;
+      state: "starting" | "running" | "stopped" | "crashed";
+    };
+
 export type AppsGatewayAdminKeyRequest = { access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
 
 export type AppsGatewayCapPeriod = "daily" | "monthly" | "weekly";

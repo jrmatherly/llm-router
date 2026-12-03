@@ -2,10 +2,12 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 // Stands in for `claude`: --version, `gateway --help`, `gateway --config <file> --check config`, and a gateway that
-// listens on 127.0.0.1 at the port its config file names. Each request writes one line to stdout.
+// listens on 127.0.0.1 at the port its config file names. Each request writes one line to stdout. With a file named
+// fake-ignores-sigterm beside the config file, the gateway ignores SIGTERM.
 const fakeSource = String.raw`
-const { readFileSync } = require("node:fs");
+const { existsSync, readFileSync } = require("node:fs");
 const { createServer } = require("node:http");
+const { dirname, join } = require("node:path");
 
 const args = process.argv.slice(2);
 if (args[0] === "--version") {
@@ -55,7 +57,12 @@ const server = createServer((request, response) => {
   }
 });
 server.listen(port, "127.0.0.1", () => console.log(JSON.stringify({ msg: "listening", port })));
-process.on("SIGTERM", () => server.close(() => process.exit(0)));
+// A test cannot reach the fake through its environment (an allow list), so a file beside the config file sets this mode.
+const ignoresSigterm = existsSync(join(dirname(configFile), "fake-ignores-sigterm"));
+process.on("SIGTERM", () => {
+  if (ignoresSigterm) console.log(JSON.stringify({ msg: "ignored SIGTERM" }));
+  else server.close(() => process.exit(0));
+});
 `;
 
 // The shebang names this Node, so the fake runs under an environment whose PATH finds no node (the gateway's
