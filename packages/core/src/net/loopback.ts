@@ -1,3 +1,4 @@
+import { isIPv4 } from "node:net";
 import { networkInterfaces } from "node:os";
 
 const loopbackAddresses = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -11,7 +12,7 @@ export function isLoopbackHostname(hostname: string): boolean {
   return normalized === "localhost" ||
     normalized === "::1" ||
     normalized === "0:0:0:0:0:0:0:1" ||
-    normalized.startsWith("127.");
+    (normalized.startsWith("127.") && isIPv4(normalized));
 }
 
 export function isLocalHostname(hostname: string): boolean {

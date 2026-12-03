@@ -28,6 +28,23 @@ type StoredApiKeyRow = {
   trustedForwarder: boolean;
 };
 
+type AppsGatewayVersionRow = {
+  createdAt: string;
+  documentJson: string;
+  gatewayId: string;
+  number: number;
+  sha256: string;
+  state: string;
+};
+
+type AppsGatewayEventRow = {
+  action: string;
+  actorJson: string;
+  at: string;
+  outcome: string;
+  version?: number;
+};
+
 const appConfigKey = "default";
 const plainStorage = "plain";
 const privateDirMode = 0o700;
@@ -145,6 +162,84 @@ export class ConfigRepository {
   async deleteSecret(ref: string): Promise<void> {
     const database = await this.getDatabase();
     database.prepare("DELETE FROM secrets WHERE ref = ?").run(ref);
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  async deleteSecretsWithPrefix(prefix: string): Promise<void> {
+    if (!prefix) throw new Error("A prefix is needed to delete secrets by prefix.");
+    const database = await this.getDatabase();
+    deleteSecretsWithPrefix(database, prefix);
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  async insertAppsGatewayVersion(version: AppsGatewayVersionRow): Promise<void> {
+    const database = await this.getDatabase();
+    try {
+      database.prepare(`
+        INSERT INTO apps_gateway_versions (gateway_id, number, document_json, sha256, created_at, state)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(version.gatewayId, version.number, version.documentJson, version.sha256, version.createdAt, version.state);
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "SQLITE_CONSTRAINT_PRIMARYKEY") {
+        throw new Error(`The gateway ${version.gatewayId} already has version ${version.number}.`);
+      }
+      throw error;
+    }
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  async readAppsGatewayVersionInState(
+    gatewayId: string,
+    state: string
+  ): Promise<{ documentJson: string; number: number; sha256: string } | undefined> {
+    const database = await this.getDatabase();
+    const row = queryRows(database, `
+      SELECT number, document_json, sha256
+      FROM apps_gateway_versions
+      WHERE gateway_id = ? AND state = ?
+      ORDER BY number DESC
+      LIMIT 1
+    `, [gatewayId, state])[0];
+    return row ? { documentJson: String(row.document_json), number: Number(row.number), sha256: String(row.sha256) } : undefined;
+  }
+
+  async insertAppsGatewayEvent(gatewayId: string, event: AppsGatewayEventRow): Promise<void> {
+    const database = await this.getDatabase();
+    database.prepare(`
+      INSERT INTO apps_gateway_events (gateway_id, at, actor_json, action, version, outcome)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(gatewayId, event.at, event.actorJson, event.action, event.version ?? null, event.outcome);
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  async listAppsGatewayEvents(gatewayId: string, limit: number): Promise<Array<AppsGatewayEventRow & { id: number }>> {
+    if (!Number.isInteger(limit) || limit < 1) throw new Error("An event history's limit must be a whole number from 1.");
+    const database = await this.getDatabase();
+    return queryRows(database, `
+      SELECT id, at, actor_json, action, version, outcome
+      FROM apps_gateway_events
+      WHERE gateway_id = ?
+      ORDER BY id DESC
+      LIMIT ?
+    `, [gatewayId, limit]).map((row) => ({
+      action: String(row.action),
+      actorJson: String(row.actor_json),
+      at: String(row.at),
+      id: Number(row.id),
+      outcome: String(row.outcome),
+      ...(row.version === null ? {} : { version: Number(row.version) })
+    }));
+  }
+
+  // The remove event is kept so the record of a removal outlives the gateway.
+  async deleteAppsGatewayData(gatewayId: string, secretPrefix: string): Promise<void> {
+    if (!secretPrefix) throw new Error("A prefix is needed to delete a gateway's secrets.");
+    const database = await this.getDatabase();
+    runTransaction(database, () => {
+      database.prepare("DELETE FROM apps_gateway_versions WHERE gateway_id = ?").run(gatewayId);
+      deleteSecretsWithPrefix(database, secretPrefix);
+      database.prepare("DELETE FROM apps_gateway_events WHERE gateway_id = ? AND action <> 'remove'").run(gatewayId);
+    });
     secureDatabaseFilePermissions(this.dbFile);
   }
 
@@ -283,6 +378,33 @@ export async function deletePersistedSecret(ref: string): Promise<void> {
   await configRepository.deleteSecret(ref);
 }
 
+export async function deletePersistedSecretsWithPrefix(prefix: string): Promise<void> {
+  await configRepository.deleteSecretsWithPrefix(prefix);
+}
+
+export async function insertPersistedAppsGatewayVersion(version: AppsGatewayVersionRow): Promise<void> {
+  await configRepository.insertAppsGatewayVersion(version);
+}
+
+export async function loadPersistedAppsGatewayVersionInState(
+  gatewayId: string,
+  state: string
+): Promise<{ documentJson: string; number: number; sha256: string } | undefined> {
+  return configRepository.readAppsGatewayVersionInState(gatewayId, state);
+}
+
+export async function insertPersistedAppsGatewayEvent(gatewayId: string, event: AppsGatewayEventRow): Promise<void> {
+  await configRepository.insertAppsGatewayEvent(gatewayId, event);
+}
+
+export async function loadPersistedAppsGatewayEvents(gatewayId: string, limit: number): Promise<Array<AppsGatewayEventRow & { id: number }>> {
+  return configRepository.listAppsGatewayEvents(gatewayId, limit);
+}
+
+export async function deletePersistedAppsGatewayData(gatewayId: string, secretPrefix: string): Promise<void> {
+  await configRepository.deleteAppsGatewayData(gatewayId, secretPrefix);
+}
+
 export async function loadPersistedApiKeys(): Promise<ApiKeyConfig[]> {
   return configRepository.listApiKeys();
 }
@@ -328,6 +450,29 @@ function createSchema(database: SqlDatabase): void {
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS apps_gateway_versions (
+      gateway_id TEXT NOT NULL,
+      number INTEGER NOT NULL,
+      document_json TEXT NOT NULL,
+      sha256 TEXT NOT NULL,
+      author TEXT,
+      note TEXT,
+      created_at TEXT NOT NULL,
+      state TEXT NOT NULL,
+      PRIMARY KEY (gateway_id, number)
+    );
+
+    CREATE TABLE IF NOT EXISTS apps_gateway_events (
+      id INTEGER PRIMARY KEY,
+      gateway_id TEXT NOT NULL,
+      at TEXT NOT NULL,
+      actor_json TEXT NOT NULL,
+      action TEXT NOT NULL,
+      version INTEGER,
+      outcome TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS apps_gateway_events_gateway_idx ON apps_gateway_events(gateway_id, id);
 
     CREATE TABLE IF NOT EXISTS config_schema_migrations (
       id TEXT PRIMARY KEY,
@@ -720,6 +865,11 @@ function insertRawApiKeyRows(database: SqlDatabase, rows: Array<Record<string, S
       stored.limitsJson
     );
   }
+}
+
+// substr, not LIKE: LIKE treats _ and % as wildcards and ignores ASCII case.
+function deleteSecretsWithPrefix(database: SqlDatabase, prefix: string): void {
+  database.prepare("DELETE FROM secrets WHERE substr(ref, 1, length(?)) = ?").run(prefix, prefix);
 }
 
 function replaceAppConfigRow(database: SqlDatabase, key: string, value: unknown): void {

@@ -14,7 +14,7 @@ import {
   updatePersistedAppConfig,
   replacePersistedConfigSnapshot
 } from "@llmr/core/config/config-repository";
-import { LEGACY_ACTIVE_CONFIG_FILE, LEGACY_CONFIG_FILE } from "@llmr/core/config/constants";
+import { DATADIR, LEGACY_ACTIVE_CONFIG_FILE, LEGACY_CONFIG_FILE } from "@llmr/core/config/constants";
 import { normalizeClaudeAppsGatewayUrl } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { normalizeCodexProviderAccountConfig } from "@llmr/core/agents/local-providers/codex";
 import { normalizeGrokProviderAccountConfig, normalizeGrokProviderMediaCapabilities } from "@llmr/core/agents/local-providers/grok";
@@ -272,6 +272,7 @@ export async function loadAppConfig(): Promise<AppConfig> {
     const rawValue = loadedRawConfig.value;
     const value = interpolateRawAppConfigEnvVars(rawValue, loadedRawConfig.source) as Partial<AppConfig>;
     const picked = pickConfig(value);
+    warnSkippedOwnedAppsGateways((value as Record<string, unknown>).appsGateways);
     const providers = picked.Providers ?? DEFAULT_CONFIG.Providers;
     const port = picked.PORT ?? endpointPort(picked.routerEndpoint) ?? DEFAULT_CONFIG.PORT;
     const host = picked.HOST ?? DEFAULT_CONFIG.HOST;
@@ -468,7 +469,8 @@ export async function addAppsGateway(draft: unknown): Promise<ManagedAppsGateway
     let next: ManagedAppsGateway[] = [];
     await updatePersistedAppConfig((current) => {
       const raw = storedAppsGateways(current);
-      if (parseAppsGateways(raw).some((gateway) => gateway.url === url)) {
+      // A skipped entry still holds its address, so every stored entry is compared, not only the parsed ones.
+      if (raw.some((gateway) => storedUrl(gateway) === url)) {
         throw new Error("A gateway at this address is already listed.");
       }
       const written = [...raw, { id: randomUUID(), mode: "remote", name, url }];
@@ -582,6 +584,15 @@ async function forgetSecret(ref: string): Promise<void> {
   }
 }
 
+function storedUrl(gateway: unknown): string | undefined {
+  if (!isObject(gateway) || typeof gateway.url !== "string") return undefined;
+  try {
+    return normalizeClaudeAppsGatewayUrl(gateway.url);
+  } catch {
+    return undefined;
+  }
+}
+
 function storedAdminKeyRef(gateway: unknown): string[] {
   return isObject(gateway) && isObject(gateway.adminKey) && typeof gateway.adminKey.keyRef === "string" && gateway.adminKey.keyRef ? [gateway.adminKey.keyRef] : [];
 }
@@ -591,6 +602,64 @@ function parseAppsGatewayAdminKey(value: unknown): ManagedAppsGateway["adminKey"
     return undefined;
   }
   return { access: value.access, keyRef: value.keyRef };
+}
+
+const appsGatewaysDir = path.join(DATADIR, "apps-gateways");
+// Lower case only: on a case-insensitive disk two ids that differ in case would name one folder.
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function appsGatewayStateDir(id: string): string {
+  return path.join(appsGatewaysDir, id);
+}
+
+export function assertAppsGatewayStateDir(stateDir: string): void {
+  const resolved = path.resolve(stateDir);
+  if (path.dirname(resolved) !== path.resolve(appsGatewaysDir) || !uuidPattern.test(path.basename(resolved))) {
+    throw new Error(`A gateway's state folder must be a gateway id directly under ${appsGatewaysDir}: ${stateDir}`);
+  }
+}
+
+type AppsGatewayBase = Pick<ManagedAppsGateway, "adminKey" | "id" | "name" | "url">;
+type OwnedAppsGatewayFields = Omit<Extract<ManagedAppsGateway, { mode: "owned" }>, keyof AppsGatewayBase>;
+
+// An owned record names a folder LLM Router may delete, so it is accepted only when its stateDir is the folder its own id names.
+function withAppsGatewayMode(item: Record<string, unknown>, base: AppsGatewayBase): ManagedAppsGateway | undefined {
+  if (item.mode === undefined || item.mode === "remote") {
+    return { ...base, mode: "remote" };
+  }
+  const owned = item.mode === "owned" ? parseOwnedAppsGateway(item, base.id) : undefined;
+  return owned === undefined || typeof owned === "string" ? undefined : { ...base, ...owned };
+}
+
+// A string answer is the check the entry failed.
+function parseOwnedAppsGateway(item: Record<string, unknown>, id: string): OwnedAppsGatewayFields | string {
+  const { activeVersion, binaryPath, forwarderKeyId, onQuit, stateDir } = item;
+  if (!uuidPattern.test(id)) return "its id is not a lower-case UUID";
+  if (typeof stateDir !== "string" || stateDir !== appsGatewayStateDir(id)) return "its state folder is not the one its id names";
+  if (typeof activeVersion !== "number" || !Number.isInteger(activeVersion) || activeVersion < 1) return "its version is not an integer from 1";
+  if (binaryPath !== undefined && (typeof binaryPath !== "string" || !binaryPath)) return "its binaryPath is not a non-empty string";
+  if (forwarderKeyId !== undefined && (typeof forwarderKeyId !== "string" || !forwarderKeyId)) return "its forwarderKeyId is not a non-empty string";
+  if (onQuit !== undefined && onQuit !== "stop" && onQuit !== "leave") return "its onQuit is neither \"stop\" nor \"leave\"";
+  return {
+    activeVersion,
+    ...(typeof binaryPath === "string" ? { binaryPath } : {}),
+    ...(typeof forwarderKeyId === "string" ? { forwarderKeyId } : {}),
+    mode: "owned",
+    ...(onQuit === "stop" || onQuit === "leave" ? { onQuit } : {}),
+    stateDir
+  };
+}
+
+// parseAppsGateways also runs inside every write, so the skipped entries are reported here, once per load.
+function warnSkippedOwnedAppsGateways(value: unknown): void {
+  for (const item of Array.isArray(value) ? value : []) {
+    if (!isObject(item) || item.mode !== "owned") continue;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const owned = parseOwnedAppsGateway(item, id);
+    if (typeof owned === "string") {
+      console.warn(`[config] The stored gateway ${JSON.stringify(id)} is skipped: ${owned}.`);
+    }
+  }
 }
 
 export function parseAppsGateways(value: unknown): ManagedAppsGateway[] {
@@ -611,7 +680,8 @@ export function parseAppsGateways(value: unknown): ManagedAppsGateway[] {
       continue;
     }
     const adminKey = parseAppsGatewayAdminKey(item.adminKey);
-    gateways.push({ ...(adminKey ? { adminKey } : {}), id, mode: "remote", name, url });
+    const gateway = withAppsGatewayMode(item, { ...(adminKey ? { adminKey } : {}), id, name, url });
+    if (gateway) gateways.push(gateway);
   }
   return gateways;
 }
