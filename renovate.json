@@ -1,14 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommits"],
-  "description": "Renovate moves what this repository pins. That is the workflow actions by commit, the Dockerfile base image by digest, the compose images of the Claude apps gateway harness, and the npm packages of the workspace and of docs. The Node major and the gateway fork tarball are raised by hand. The Node major lives in .node-version, engines, the workflows and the Dockerfile tag. Renovate also raises security fixes, from the repository's Dependabot alerts: each in its own PR, outside the Monday schedule and the 7-day wait. Dependabot security updates stay off.",
+  "description": "Renovate moves what this repository pins. That is the workflow actions by commit, the Dockerfile base image by digest, the compose images of the Claude apps gateway harness, and the npm packages of the workspace and of docs. The Node major and the gateway fork tarball are raised by hand. The Node major lives in .node-version, engines, the workflows and the Dockerfile tag. Renovate also raises a security fix from a Dependabot alert when a manifest names the package: each in its own PR, outside the Monday schedule and the 7-day wait. An alert on a package that is only in the lockfile, or on an override, is handled by hand from the alert. Dependabot security updates stay off.",
   "enabledManagers": ["github-actions", "npm", "dockerfile", "docker-compose", "custom.regex"],
   "forkProcessing": "enabled",
   "timezone": "America/New_York",
   "minimumReleaseAge": "7 days",
-  "vulnerabilityAlerts": {
-    "enabled": true
-  },
   "labels": ["dependencies"],
   "schedule": ["before 7am on monday"],
   "prHourlyLimit": 3,
@@ -85,7 +82,7 @@
       "enabled": false
     },
     {
-      "description": "An entry under overrides in the root package.json is a pin made on purpose. Raise it by hand.",
+      "description": "An entry under overrides in the root package.json is a pin made on purpose. Raise it by hand, for a security fix too.",
       "matchManagers": ["npm"],
       "matchDepTypes": ["overrides"],
       "enabled": false
