@@ -1937,7 +1937,12 @@ export type AppsGatewayProcess =
       state: "starting" | "running" | "stopped" | "crashed";
     };
 
-export type AppsGatewayAdminKeyRequest = { access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
+export type AppsGatewayProcessRequest = { gatewayId: string };
+export type AppsGatewayProcessView = { events: AppsGatewayEvent[]; loopbackAllowed: boolean; process: AppsGatewayProcess; tail: string[] };
+export type AppsGatewayOnQuitRequest = { gatewayId: string; onQuit?: "stop" | "leave" };
+export type AppsGatewayRemoval = { apiKeys: ApiKeyConfig[]; gateways: ManagedAppsGateway[] };
+
+export type AppsGatewayAdminKeyRequest ={ access: AppsGatewayAdminKeyAccess; gatewayId: string; key: string };
 
 export type AppsGatewayCapPeriod = "daily" | "monthly" | "weekly";
 export type AppsGatewayCapScope =

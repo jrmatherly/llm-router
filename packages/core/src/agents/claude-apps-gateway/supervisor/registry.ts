@@ -1,15 +1,18 @@
 import { lstatSync, rmSync } from "node:fs";
 import path from "node:path";
+import type { AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
 import { dropAppsGatewayAdminSessionsFor } from "@llmr/core/agents/claude-apps-gateway/admin-sessions";
-import { normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { claudeAppsGatewayTokenClaims, normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
-import type { OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
+import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { claimAppsGateway, readAppsGatewayOwner, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
 import { isSameProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
-import { createAppsGatewaySupervisor, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
-import { deleteAppsGatewayData, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { createAppsGatewaySupervisor, readAppsGatewaySecrets, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
+import { deleteAppsGatewayData, readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { assertAppsGatewayStateDir, listedAppsGateway, loadAppConfig, removeApiKey, removeAppsGateway } from "@llmr/core/config/config";
-import type { AppsGatewayActor, AppsGatewayProcess, AppsGatewayStatus, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type { AppsGatewayActor, AppsGatewayProcess, AppsGatewayProcessView, AppsGatewayRemoval, AppsGatewayStatus, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
 // `ready` settles once the supervisor this one replaced has let go of the gateway.
 type Entry = { gateway: OwnedAppsGateway; ready: Promise<unknown>; supervisor: AppsGatewaySupervisor };
@@ -39,7 +42,7 @@ function sameStart(left: OwnedAppsGateway, right: OwnedAppsGateway): boolean {
     left.stateDir === right.stateDir;
 }
 
-async function ownedRecord(gatewayId: string): Promise<OwnedAppsGateway> {
+async function ownedRecord(gatewayId: unknown): Promise<OwnedAppsGateway> {
   const gateway = await listedAppsGateway(gatewayId);
   if (!isOwned(gateway)) throw new Error("This gateway is not run by LLM Router.");
   return gateway;
@@ -145,4 +148,64 @@ export async function deleteOwnedAppsGateway(gatewayId: string, actor: AppsGatew
   checkStateDir(gateway.stateDir);
   rmSync(gateway.stateDir, { force: true, recursive: true });
   await recordAppsGatewayEvent(gateway.id, { action: "remove", actor, at: new Date().toISOString(), outcome: "Removed the gateway, its config, its secrets and its folder." });
+}
+
+type AdminTarget = () => Promise<AppsGatewayAdminTarget>;
+
+// A gateway session held for this address makes the act a person's, named by the token's unverified claims. None makes it the operator's.
+async function actorFrom(target: AdminTarget): Promise<AppsGatewayActor> {
+  const { session } = await target();
+  if (!session) return { kind: "operator" };
+  const claims = claudeAppsGatewayTokenClaims(session.accessToken);
+  const email = session.email ?? claims.email;
+  return { ...(email ? { email } : {}), kind: "person", ...(claims.sub ? { sub: claims.sub } : {}) };
+}
+
+function requestedGatewayId(request: unknown): unknown {
+  return (request as { gatewayId?: unknown } | undefined)?.gatewayId;
+}
+
+// Read from the value the act resolved with: a later snapshot could find the other owner gone.
+function refuseOwnedElsewhere(left: AppsGatewayProcess, act: string): AppsGatewayProcess {
+  if (left.state === "owned-elsewhere") {
+    throw new Error(`Another LLM Router, pid ${left.ownerPid}, runs this gateway, so it was not ${act}.`);
+  }
+  return left;
+}
+
+export async function readAppsGatewayProcess(request: unknown): Promise<AppsGatewayProcessView> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  // With no readable version the secrets to hide are unknown, so no log line is shown.
+  const version = await readActiveAppsGatewayVersion(gateway.id).catch(() => undefined);
+  let loopbackAllowed = false;
+  let tail: string[] = [];
+  if (version) {
+    const llmrBaseUrl = version.document.upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
+    const { values } = await readAppsGatewaySecrets(gateway, renderAppsGatewayConfig(version.document, { llmrBaseUrl }).envNames);
+    loopbackAllowed = appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl });
+    tail = readAppsGatewayLogTail(gateway.stateDir, 40, Object.values(values));
+  }
+  return {
+    events: await readAppsGatewayEvents(gateway.id, 10),
+    loopbackAllowed,
+    process: await appsGatewayProcessSnapshot(gateway),
+    tail
+  };
+}
+
+export async function startAppsGatewayProcess(request: unknown, target: AdminTarget): Promise<AppsGatewayProcess> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  return refuseOwnedElsewhere(await superviseAppsGateway(gateway.id, await actorFrom(target)), "started");
+}
+
+export async function stopAppsGatewayProcess(request: unknown, target: AdminTarget): Promise<AppsGatewayProcess> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  return refuseOwnedElsewhere(await haltAppsGateway(gateway.id, await actorFrom(target)), "stopped");
+}
+
+export async function removeOwnedAppsGatewayRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayRemoval> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  await deleteOwnedAppsGateway(gateway.id, await actorFrom(target));
+  const config = await loadAppConfig();
+  return { apiKeys: config.APIKEYS, gateways: config.appsGateways };
 }

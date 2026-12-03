@@ -1,4 +1,4 @@
-import type { AppSaveResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type { AppSaveResult, AppsGatewayRemoval, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import type { RouteDiagnostic } from "@llmr/core/routing/contracts";
 import {
   AddApiKeyDraft, AddProfileDraft, AddProviderDraft, AddRoutingRuleDraft, AgentAnalysisSessionSelection, AgentAnalysisSnapshot, AgentFilterValue,
@@ -1157,10 +1157,14 @@ function App() {
     }
   }
 
-  async function persistAppsGateways(write: () => Promise<ManagedAppsGateway[]>): Promise<string | undefined> {
+  // Removing an owned gateway also removes the API key made for it, so that answer carries the keys too.
+  async function persistAppsGateways(write: () => Promise<ManagedAppsGateway[] | AppsGatewayRemoval>): Promise<string | undefined> {
     try {
-      await configSaveQueue.current.run(write, (saved) => {
-        const next = withSavedAppsGateways(currentSaved.current, currentDraft.current, saved);
+      await configSaveQueue.current.run(write, (answer) => {
+        const { apiKeys, gateways } = Array.isArray(answer) ? { apiKeys: undefined, gateways: answer } : answer;
+        const saved = apiKeys ? { ...currentSaved.current, APIKEYS: apiKeys } : currentSaved.current;
+        const draft = apiKeys ? { ...currentDraft.current, APIKEYS: apiKeys } : currentDraft.current;
+        const next = withSavedAppsGateways(saved, draft, gateways);
         setConfigSnapshots(next.saved, next.draft);
       });
       return undefined;

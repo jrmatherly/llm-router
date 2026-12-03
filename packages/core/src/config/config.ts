@@ -481,19 +481,44 @@ export async function addAppsGateway(draft: unknown): Promise<ManagedAppsGateway
   });
 }
 
-export async function removeAppsGateway(id: unknown): Promise<ManagedAppsGateway[]> {
+// `refuseOwned` is the old remove's guard: removing an owned record alone would leave its process, key and folder.
+export async function removeAppsGateway(id: unknown, options: { refuseOwned?: boolean } = {}): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
     await loadAppConfig();
     let next: ManagedAppsGateway[] = [];
     let removedRefs: string[] = [];
     await updatePersistedAppConfig((current) => {
       const stored = storedAppsGateways(current);
+      if (options.refuseOwned && stored.some((gateway) => storedIdIs(gateway, id) && isObject(gateway) && gateway.mode === "owned")) {
+        throw new Error("LLM Router runs this gateway. Remove it from its Process section.");
+      }
       const written = stored.filter((gateway) => !storedIdIs(gateway, id));
       removedRefs = stored.filter((gateway) => !written.includes(gateway)).flatMap(storedAdminKeyRef);
       next = parseAppsGateways(written);
       return { ...(isObject(current) ? current : {}), appsGateways: written };
     });
     for (const ref of removedRefs) await forgetSecret(ref);
+    return next;
+  });
+}
+
+export async function setAppsGatewayOnQuit(gatewayId: unknown, onQuit: unknown): Promise<ManagedAppsGateway[]> {
+  if (onQuit !== undefined && onQuit !== "stop" && onQuit !== "leave") {
+    throw new Error("When LLM Router quits, a gateway stops, keeps running, or follows LLM Router.");
+  }
+  return enqueueAppConfigWrite(async () => {
+    const gateway = await listedAppsGateway(gatewayId);
+    if (gateway.mode !== "owned") throw new Error("This gateway is not run by LLM Router.");
+    let next: ManagedAppsGateway[] = [];
+    await updatePersistedAppConfig((current) => {
+      const written = storedAppsGateways(current).map((stored) => {
+        if (!isObject(stored) || !storedIdIs(stored, gateway.id)) return stored;
+        const { onQuit: _previous, ...rest } = stored;
+        return onQuit ? { ...rest, onQuit } : rest;
+      });
+      next = parseAppsGateways(written);
+      return { ...(isObject(current) ? current : {}), appsGateways: written };
+    });
     return next;
   });
 }
