@@ -2,8 +2,9 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 // Stands in for `claude`: --version, `gateway --help`, `gateway --config <file> --check config`, and a gateway that
-// listens on 127.0.0.1 at the port its config file names. Each request writes one line to stdout. With a file named
-// fake-ignores-sigterm beside the config file, the gateway ignores SIGTERM.
+// listens on 127.0.0.1 at the port its config file names. It writes a "started" line with the time, then one line per
+// request. A file beside the config file sets a mode: fake-ignores-sigterm ignores SIGTERM, fake-exits-at-once exits
+// with code 1 before it listens, and fake-never-ready answers /readyz with 503.
 const fakeSource = String.raw`
 const { existsSync, readFileSync } = require("node:fs");
 const { createServer } = require("node:http");
@@ -37,6 +38,11 @@ if (args[3] === "--check" && args[4] === "config") {
   console.log("no errors found");
   process.exit(0);
 }
+// A test cannot reach the fake through its environment (an allow list), so a file beside the config file sets a mode.
+const mode = (name) => existsSync(join(dirname(configFile), name));
+console.log(JSON.stringify({ at: Date.now(), msg: "started" }));
+if (mode("fake-exits-at-once")) process.exit(1);
+const neverReady = mode("fake-never-ready");
 const port = Number(/^  port: (\d+)$/m.exec(yaml)?.[1]);
 const issuer = "http://127.0.0.1:" + port;
 const discovery = JSON.stringify({
@@ -46,7 +52,10 @@ const discovery = JSON.stringify({
 });
 const server = createServer((request, response) => {
   console.log(JSON.stringify({ msg: "request", path: request.url }));
-  if (request.url === "/healthz" || request.url === "/readyz") {
+  if (request.url === "/readyz" && neverReady) {
+    response.statusCode = 503;
+    response.end();
+  } else if (request.url === "/healthz" || request.url === "/readyz") {
     response.end("ok");
   } else if (request.url === "/.well-known/oauth-authorization-server") {
     response.setHeader("content-type", "application/json");
@@ -57,8 +66,7 @@ const server = createServer((request, response) => {
   }
 });
 server.listen(port, "127.0.0.1", () => console.log(JSON.stringify({ msg: "listening", port })));
-// A test cannot reach the fake through its environment (an allow list), so a file beside the config file sets this mode.
-const ignoresSigterm = existsSync(join(dirname(configFile), "fake-ignores-sigterm"));
+const ignoresSigterm = mode("fake-ignores-sigterm");
 process.on("SIGTERM", () => {
   if (ignoresSigterm) console.log(JSON.stringify({ msg: "ignored SIGTERM" }));
   else server.close(() => process.exit(0));

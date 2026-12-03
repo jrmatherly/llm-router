@@ -11,7 +11,7 @@ import {
   trimAppsGatewayLog,
   type OwnedAppsGateway
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
-import { claimAppsGateway, recordAppsGatewayProcess, releaseAppsGateway, type Marker } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
+import { claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess, releaseAppsGateway, type Marker } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
 import { findGatewayProcesses, isGatewayProcess, isSameProcess, readProcessIdentity } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
 import { readActiveAppsGatewayVersion, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { loadAppConfig } from "@llmr/core/config/config";
@@ -19,10 +19,19 @@ import { loadPersistedApiKeys, loadPersistedSecret } from "@llmr/core/config/con
 import type { AppsGatewayActor, AppsGatewayEvent, AppsGatewayProcess } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
-export type AppsGatewaySupervisorTimings = { readinessLimitMs: number; readinessPollMs: number; stopLimitMs: number };
+export type AppsGatewaySupervisorTimings = {
+  adoptedPollMs: number;
+  backoffBaseMs: number;
+  backoffMaxMs: number;
+  backoffResetMs: number;
+  logTrimMs: number;
+  pollMs: number;
+  readinessLimitMs: number;
+  stopLimitMs: number;
+};
 
 export type AppsGatewaySupervisor = {
-  snapshot(): AppsGatewayProcess;
+  snapshot(): Promise<AppsGatewayProcess>;
   start(actor?: AppsGatewayActor): Promise<void>;
   stop(options?: { actor?: AppsGatewayActor; leaveRunning?: boolean }): Promise<void>;
 };
@@ -30,14 +39,24 @@ export type AppsGatewaySupervisor = {
 type Held = { pid: number; start: string };
 
 // The stop limit is the gateway's own 25 s drain plus 5 s.
-const defaultTimings: AppsGatewaySupervisorTimings = { readinessLimitMs: 30_000, readinessPollMs: 100, stopLimitMs: 30_000 };
+const defaultTimings: AppsGatewaySupervisorTimings = {
+  adoptedPollMs: 2_000,
+  backoffBaseMs: 1_000,
+  backoffMaxMs: 30_000,
+  backoffResetMs: 60_000,
+  logTrimMs: 60_000,
+  pollMs: 100,
+  readinessLimitMs: 30_000,
+  stopLimitMs: 30_000
+};
 const readinessPaths = ["/healthz", "/readyz", "/.well-known/oauth-authorization-server"];
 const forwarderKeyGone = "The API key this gateway forwards with was deleted.";
-const stopPollMs = 20;
 const ownActor: AppsGatewayActor = { kind: "supervisor" };
 
 // A start that cannot go on, with the reason its event records. Any other error is a fault and propagates.
 class StartRefused extends Error {}
+// A gateway that was spawned and failed. Unlike a refusal before the spawn, it is tried again after the backoff.
+class GatewayFailed extends StartRefused {}
 
 function baseUrl(listen: AppsGatewayDocument["listen"]): string {
   return `http://${listen.host.includes(":") ? `[${listen.host}]` : listen.host}:${listen.port}`;
@@ -79,6 +98,18 @@ async function readGatewaySecrets(gateway: OwnedAppsGateway, envNames: Record<st
   return secrets;
 }
 
+function every(ms: number, task: () => void): NodeJS.Timeout {
+  const timer = setInterval(() => {
+    try {
+      task();
+    } catch (error) {
+      console.warn(`[apps-gateway] ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, ms);
+  timer.unref();
+  return timer;
+}
+
 export function createAppsGatewaySupervisor(
   gateway: OwnedAppsGateway,
   options: { timings?: Partial<AppsGatewaySupervisorTimings> } = {}
@@ -89,10 +120,31 @@ export function createAppsGatewaySupervisor(
   let held: Held | undefined;
   let inFlight: Promise<void> | undefined;
   let lastExit: { code: number | null; signal: string | null } | undefined;
+  let restarts = 0;
+  // Consecutive tries that failed, the n of the backoff.
+  let failures = 0;
+  // A stop or a newer start moves it on, so a restart scheduled, or a gateway taken, before then does nothing.
+  let generation = 0;
+  let upSince = 0;
+  let refusedAt = 0;
+  let restartTimer: NodeJS.Timeout | undefined;
+  let watchers: NodeJS.Timeout[] = [];
 
-  function setState(next: "starting" | "running" | "stopped" | "crashed", pid?: number) {
-    const restarts = "restarts" in state ? state.restarts : 0;
-    state = { restarts, since: Date.now(), state: next, ...(lastExit ? { lastExit } : {}), ...(pid === undefined ? {} : { pid }) };
+  function setState(next: "starting" | "running" | "stopped" | "crashed", { pid, waitMs }: { pid?: number; waitMs?: number } = {}) {
+    const since = Date.now();
+    state = {
+      restarts,
+      since,
+      state: next,
+      ...(lastExit ? { lastExit } : {}),
+      ...(waitMs === undefined ? {} : { nextStartAt: since + waitMs }),
+      ...(pid === undefined ? {} : { pid })
+    };
+  }
+
+  function refuse(by: Marker) {
+    state = { ownerPid: by.ownerPid, state: "owned-elsewhere" };
+    refusedAt = Date.now();
   }
 
   function record(action: AppsGatewayEvent["action"], actor: AppsGatewayActor, outcome: string, version?: number): Promise<void> {
@@ -108,10 +160,54 @@ export function createAppsGatewaySupervisor(
     return findGatewayProcesses(configFile);
   }
 
-  async function adopt(found: Held, actor: AppsGatewayActor): Promise<void> {
+  function unwatch() {
+    for (const timer of watchers) clearInterval(timer);
+    watchers = [];
+  }
+
+  // A spawned child is watched by its exit event. An adopted gateway is not this process's child, so it is polled.
+  function watch(taken: Held, gen: number, child?: ChildProcess) {
+    held = taken;
+    upSince = Date.now();
+    unwatch();
+    watchers = [every(timings.logTrimMs, () => trimAppsGatewayLog(gateway.stateDir))];
+    if (child) {
+      child.once("exit", () => gone(taken, gen));
+    } else {
+      watchers.push(every(timings.adoptedPollMs, () => {
+        if (!isGatewayProcess(taken.pid, taken.start, configFile)) gone(taken, gen);
+      }));
+    }
+  }
+
+  function gone(from: Held, gen: number) {
+    if (held !== from || gen !== generation) return;
+    held = undefined;
+    unwatch();
+    if (Date.now() - upSince >= timings.backoffResetMs) failures = 0;
+    scheduleRestart(gen);
+  }
+
+  function scheduleRestart(gen: number) {
+    if (gen !== generation) return;
+    const waitMs = Math.min(timings.backoffMaxMs, timings.backoffBaseMs * 2 ** failures);
+    failures += 1;
+    setState("crashed", { waitMs });
+    restartTimer = setTimeout(() => {
+      restartTimer = undefined;
+      if (gen !== generation) return;
+      restarts += 1;
+      begin(ownActor, "restart").catch((error) => {
+        console.warn(`[apps-gateway] The restart of gateway ${gateway.id} failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    }, waitMs);
+    restartTimer.unref();
+  }
+
+  async function adopt(found: Held, actor: AppsGatewayActor, gen: number): Promise<void> {
     await recordAppsGatewayProcess(gateway.id, found.pid, found.start);
-    held = found;
-    setState("running", found.pid);
+    watch(found, gen);
+    setState("running", { pid: found.pid });
     await record("adopt", actor, `Adopted the running gateway, pid ${found.pid}.`);
   }
 
@@ -120,7 +216,7 @@ export function createAppsGatewaySupervisor(
     while (!failed() && Date.now() < deadline) {
       const identity = child.pid === undefined ? undefined : readProcessIdentity(child.pid);
       if (identity && isGatewayProcess(identity.pid, identity.start, configFile)) return { pid: identity.pid, start: identity.start };
-      await delay(timings.readinessPollMs);
+      await delay(timings.pollMs);
     }
     throw new StartRefused(failed() ?? "The gateway process could not be identified.");
   }
@@ -131,12 +227,14 @@ export function createAppsGatewaySupervisor(
       while (!(await answers(`${base}${readinessPath}`, Math.max(1, deadline - Date.now())))) {
         if (failed()) throw new StartRefused(failed());
         if (Date.now() >= deadline) throw new StartRefused(`The gateway did not answer ${readinessPath} within ${timings.readinessLimitMs} ms.`);
-        await delay(timings.readinessPollMs);
+        await delay(timings.pollMs);
       }
     }
+    const late = failed();
+    if (late) throw new StartRefused(late);
   }
 
-  async function spawnGateway(actor: AppsGatewayActor): Promise<void> {
+  async function spawnGateway(actor: AppsGatewayActor, action: "start" | "restart", gen: number): Promise<void> {
     const binary = findAppsGatewayBinary(gateway);
     if (!binary) throw new StartRefused("No claude command was found, on PATH or in ~/.local/bin.");
     const version = await readActiveAppsGatewayVersion(gateway.id);
@@ -165,38 +263,47 @@ export function createAppsGatewaySupervisor(
     });
     const failed = () => failure;
     const deadline = Date.now() + timings.readinessLimitMs;
-    held = await waitForIdentity(child, failed, deadline);
-    await recordAppsGatewayProcess(gateway.id, held.pid, held.start);
-    setState("starting", held.pid);
-    await waitForReady(listen, failed, deadline);
+    try {
+      held = await waitForIdentity(child, failed, deadline);
+      await recordAppsGatewayProcess(gateway.id, held.pid, held.start);
+      setState("starting", { pid: held.pid });
+      await waitForReady(listen, failed, deadline);
+    } catch (error) {
+      // A gateway that never became ready is not left running, or the next start would adopt it as running.
+      const spawned = held ?? (child.pid === undefined ? undefined : readProcessIdentity(child.pid));
+      held = undefined;
+      if (spawned) await end(spawned);
+      throw error instanceof StartRefused ? new GatewayFailed(error.message) : error;
+    }
     // Written only once the gateway is ready on this file. Phase 4a never starts from it.
     writeFileSync(path.join(gateway.stateDir, "gateway.last-good.yaml"), yaml, { mode: 0o600 });
-    setState("running", held.pid);
-    await record("start", actor, `Running, pid ${held.pid}.`, version.number);
+    watch(held, gen, child);
+    setState("running", { pid: held.pid });
+    await record(action, actor, `Running, pid ${held.pid}.`, version.number);
   }
 
-  async function runStart(actor: AppsGatewayActor): Promise<void> {
+  async function runStart(actor: AppsGatewayActor, action: "start" | "restart"): Promise<void> {
     if (process.platform === "win32") {
       state = { state: "unsupported" };
       return;
     }
     if (state.state === "running" && held && isGatewayProcess(held.pid, held.start, configFile)) return;
+    const gen = generation;
+    // A restart claims too: a claim by the owner itself owns again, so it never reads its own row as another owner's.
     const claim = await claimAppsGateway(gateway.id);
-    if (!claim.owned) {
-      state = { ownerPid: claim.by.ownerPid, state: "owned-elsewhere" };
-      return;
-    }
+    if (!claim.owned) return refuse(claim.by);
     try {
       const found = liveGateways(claim.previous);
       if (found.length > 1) {
         throw new StartRefused(`${found.length} gateway processes run this config file (pids ${found.map(({ pid }) => pid).join(", ")}). None was signalled.`);
       }
-      if (found.length === 1) return await adopt(found[0], actor);
-      await spawnGateway(actor);
+      if (found.length === 1) return await adopt(found[0], actor, gen);
+      await spawnGateway(actor, action, gen);
     } catch (error) {
       setState("crashed");
       if (!(error instanceof StartRefused)) throw error;
-      await record("start", actor, error.message, gateway.activeVersion);
+      await record(action, actor, error.message, gateway.activeVersion);
+      if (error instanceof GatewayFailed) scheduleRestart(gen);
     }
   }
 
@@ -206,13 +313,16 @@ export function createAppsGatewaySupervisor(
       if (!isGatewayProcess(target.pid, target.start, configFile)) return;
       process.kill(target.pid, signal);
       const deadline = Date.now() + timings.stopLimitMs;
-      while (isSameProcess(target.pid, target.start) && Date.now() < deadline) await delay(stopPollMs);
+      while (isSameProcess(target.pid, target.start) && Date.now() < deadline) await delay(timings.pollMs);
     }
     if (isSameProcess(target.pid, target.start)) throw new Error(`The gateway, pid ${target.pid}, did not end after SIGKILL.`);
   }
 
   async function runStop(actor: AppsGatewayActor, leaveRunning: boolean): Promise<void> {
     if (process.platform === "win32") return;
+    // A start that was in flight when the stop began may have taken a gateway since.
+    unwatch();
+    failures = 0;
     if (leaveRunning) {
       const pid = held?.pid;
       held = undefined;
@@ -221,10 +331,7 @@ export function createAppsGatewaySupervisor(
       return;
     }
     const claim = await claimAppsGateway(gateway.id);
-    if (!claim.owned) {
-      state = { ownerPid: claim.by.ownerPid, state: "owned-elsewhere" };
-      return;
-    }
+    if (!claim.owned) return refuse(claim.by);
     const targets = held ? [held, ...liveGateways(claim.previous).filter(({ pid }) => pid !== held?.pid)] : liveGateways(claim.previous);
     held = undefined;
     for (const target of targets) await end(target);
@@ -233,15 +340,33 @@ export function createAppsGatewaySupervisor(
     await record("stop", actor, targets.length === 0 ? "No gateway was running." : `Stopped pid ${targets.map(({ pid }) => pid).join(", ")}.`);
   }
 
+  function begin(actor: AppsGatewayActor, action: "start" | "restart"): Promise<void> {
+    inFlight ??= runStart(actor, action).finally(() => {
+      inFlight = undefined;
+    });
+    return inFlight;
+  }
+
+  function cancelRestart() {
+    clearTimeout(restartTimer);
+    restartTimer = undefined;
+    generation += 1;
+  }
+
   return {
-    snapshot: () => ({ ...state }),
+    // A refused supervisor holds nothing, so it reads the row each time: the owner may have died since.
+    async snapshot() {
+      if (state.state !== "owned-elsewhere") return { ...state };
+      const owner = await readAppsGatewayOwner(gateway.id);
+      if (owner && isSameProcess(owner.ownerPid, owner.ownerStart)) return { ownerPid: owner.ownerPid, state: "owned-elsewhere" };
+      return { restarts, since: refusedAt, state: "stopped" };
+    },
     start(actor = ownActor) {
-      inFlight ??= runStart(actor).finally(() => {
-        inFlight = undefined;
-      });
-      return inFlight;
+      if (restartTimer) cancelRestart();
+      return begin(actor, "start");
     },
     async stop({ actor = ownActor, leaveRunning = false } = {}) {
+      cancelRestart();
       await inFlight?.catch(() => {});
       await runStop(actor, leaveRunning);
     }

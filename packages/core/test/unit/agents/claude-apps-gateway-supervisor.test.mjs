@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
 import test from "node:test";
@@ -18,14 +18,14 @@ import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { testTempRoot } from "../../support/test-temp-dir.mjs";
 
 const skip = process.platform === "win32";
-const timings = { readinessLimitMs: 10_000, readinessPollMs: 20, stopLimitMs: 5_000 };
+const timings = { adoptedPollMs: 50, backoffBaseMs: 50, pollMs: 20, readinessLimitMs: 10_000, stopLimitMs: 5_000 };
 const fakeBinary = skip ? "" : writeFakeAppsGateway(path.join(testTempRoot, `apps-gateway-supervisor-${randomUUID()}`));
 // An owner pid with a start time no process has, so a claim over it takes the row.
 const deadOwner = { pid: process.pid, start: "Thu Jan  1 00:00:00 1970" };
 
 async function waitFor(read, what) {
   for (let i = 0; i < 250; i += 1) {
-    const value = read();
+    const value = await read();
     if (value) return value;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -87,17 +87,62 @@ function gatewayPids(configFile) {
   return findGatewayProcesses(configFile).map(({ pid }) => pid);
 }
 
-function supervise(gateway, overrides = {}) {
-  return createAppsGatewaySupervisor(gateway, { timings: { ...timings, ...overrides } });
+// The stop also ends a restart a test left pending, so no fake gateway outlives the file.
+function supervise(t, gateway, overrides = {}) {
+  const supervisor = createAppsGatewaySupervisor(gateway, { timings: { ...timings, ...overrides } });
+  t.after(() => supervisor.stop());
+  return supervisor;
 }
+
+// The time of each launch of the fake, from the "started" line it writes first.
+function launches(stateDir) {
+  const log = path.join(stateDir, "gateway.log");
+  if (!existsSync(log)) return [];
+  return readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter(({ msg }) => msg === "started").map(({ at }) => at);
+}
+
+function setMode(gateway, mode) {
+  mkdirSync(gateway.stateDir, { recursive: true });
+  writeFileSync(path.join(gateway.stateDir, mode), "");
+}
+
+async function liveSleep(t) {
+  const sleep = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+  t.after(() => sleep.kill("SIGKILL"));
+  const identity = await waitFor(() => {
+    const read = readProcessIdentity(sleep.pid);
+    return read?.command.includes("sleep") ? read : undefined;
+  }, "the sleep's command line");
+  return { identity, sleep };
+}
+
+// Each wait the supervisor announced, read as it sits in crashed with a next start, until `count` are seen.
+async function announcedWaits(supervisor, count) {
+  const waits = new Map();
+  await waitFor(async () => {
+    const snapshot = await supervisor.snapshot();
+    if (snapshot.state === "crashed" && snapshot.nextStartAt !== undefined) waits.set(snapshot.nextStartAt, snapshot.nextStartAt - snapshot.since);
+    return waits.size >= count;
+  }, `${count} announced waits`);
+  return [...waits.values()];
+}
+
+async function runningAgain(supervisor, oldPid) {
+  return waitFor(async () => {
+    const snapshot = await supervisor.snapshot();
+    return snapshot.state === "running" && snapshot.pid !== oldPid ? snapshot : undefined;
+  }, "a running gateway with a new pid");
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("a start reaches running, records the pid, and writes the last good file", { skip }, async (t) => {
   const { configFile, gateway, port } = await ownedGateway(t);
-  const supervisor = supervise(gateway);
+  const supervisor = supervise(t, gateway);
 
   await supervisor.start();
 
-  const snapshot = supervisor.snapshot();
+  const snapshot = await supervisor.snapshot();
   assert.equal(snapshot.state, "running");
   assert.deepEqual(gatewayPids(configFile), [snapshot.pid]);
   assert.equal((await fetch(`http://127.0.0.1:${port}/readyz`)).status, 200);
@@ -111,7 +156,7 @@ test("a start reaches running, records the pid, and writes the last good file", 
   await supervisor.stop();
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal(await readAppsGatewayOwner(gateway.id), undefined);
-  assert.equal(supervisor.snapshot().state, "stopped");
+  assert.equal((await supervisor.snapshot()).state, "stopped");
 });
 
 test("a supervisor started over a live orphan its row names adopts it: one process, the same pid", { skip }, async (t) => {
@@ -119,12 +164,12 @@ test("a supervisor started over a live orphan its row names adopts it: one proce
   const orphan = await startOrphan(t, owned);
   await claimAppsGateway(owned.gateway.id, deadOwner);
   await recordAppsGatewayProcess(owned.gateway.id, orphan.pid, orphan.start, deadOwner);
-  const supervisor = supervise(owned.gateway);
+  const supervisor = supervise(t, owned.gateway);
 
   await supervisor.start();
 
-  assert.equal(supervisor.snapshot().state, "running");
-  assert.equal(supervisor.snapshot().pid, orphan.pid);
+  assert.equal((await supervisor.snapshot()).state, "running");
+  assert.equal((await supervisor.snapshot()).pid, orphan.pid);
   assert.deepEqual(gatewayPids(owned.configFile), [orphan.pid]);
   assert.equal((await readAppsGatewayOwner(owned.gateway.id)).ownerPid, process.pid);
 });
@@ -132,29 +177,24 @@ test("a supervisor started over a live orphan its row names adopts it: one proce
 test("a gateway running with no row naming it is adopted, not doubled", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const orphan = await startOrphan(t, owned);
-  const supervisor = supervise(owned.gateway);
+  const supervisor = supervise(t, owned.gateway);
 
   await supervisor.start();
 
-  assert.equal(supervisor.snapshot().pid, orphan.pid);
+  assert.equal((await supervisor.snapshot()).pid, orphan.pid);
   assert.deepEqual(gatewayPids(owned.configFile), [orphan.pid]);
   assert.equal((await readAppsGatewayOwner(owned.gateway.id)).gatewayPid, orphan.pid);
 });
 
 test("a row naming a live sleep starts a new gateway, and the sleep is still alive after stop()", { skip }, async (t) => {
   const { configFile, gateway } = await ownedGateway(t);
-  const sleep = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
-  t.after(() => sleep.kill("SIGKILL"));
-  const identity = await waitFor(() => {
-    const read = readProcessIdentity(sleep.pid);
-    return read?.command.includes("sleep") ? read : undefined;
-  }, "the sleep's command line");
+  const { identity, sleep } = await liveSleep(t);
   await claimAppsGateway(gateway.id, deadOwner);
   await recordAppsGatewayProcess(gateway.id, sleep.pid, identity.start, deadOwner);
-  const supervisor = supervise(gateway);
+  const supervisor = supervise(t, gateway);
 
   await supervisor.start();
-  const { pid } = supervisor.snapshot();
+  const { pid } = await supervisor.snapshot();
   assert.notEqual(pid, sleep.pid);
   assert.deepEqual(gatewayPids(configFile), [pid]);
 
@@ -165,9 +205,9 @@ test("a row naming a live sleep starts a new gateway, and the sleep is still ali
 
 test("stop({ leaveRunning: true }) leaves the process and the row", { skip }, async (t) => {
   const { configFile, gateway } = await ownedGateway(t);
-  const supervisor = supervise(gateway);
+  const supervisor = supervise(t, gateway);
   await supervisor.start();
-  const { pid } = supervisor.snapshot();
+  const { pid } = await supervisor.snapshot();
 
   await supervisor.stop({ leaveRunning: true });
 
@@ -181,7 +221,7 @@ test("a gateway that ignores SIGTERM is gone after the stop limit", { skip }, as
   const { configFile, gateway } = await ownedGateway(t);
   mkdirSync(gateway.stateDir, { recursive: true });
   writeFileSync(path.join(gateway.stateDir, "fake-ignores-sigterm"), "");
-  const supervisor = supervise(gateway, { stopLimitMs: 300 });
+  const supervisor = supervise(t, gateway, { stopLimitMs: 300 });
   await supervisor.start();
 
   const started = Date.now();
@@ -195,14 +235,14 @@ test("a gateway that ignores SIGTERM is gone after the stop limit", { skip }, as
 
 test("a stop() called while start() is in flight leaves no process", { skip }, async (t) => {
   const { configFile, gateway } = await ownedGateway(t);
-  const supervisor = supervise(gateway);
+  const supervisor = supervise(t, gateway);
 
   const starting = supervisor.start();
   await supervisor.stop();
   await starting;
 
   assert.deepEqual(gatewayPids(configFile), []);
-  assert.equal(supervisor.snapshot().state, "stopped");
+  assert.equal((await supervisor.snapshot()).state, "stopped");
   assert.equal(await readAppsGatewayOwner(gateway.id), undefined);
 });
 
@@ -211,11 +251,11 @@ test("a port another server holds ends in crashed, and nothing is spawned", { sk
   const server = createServer();
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
   t.after(() => server.close());
-  const supervisor = supervise(gateway);
+  const supervisor = supervise(t, gateway);
 
   await supervisor.start();
 
-  assert.equal(supervisor.snapshot().state, "crashed");
+  assert.equal((await supervisor.snapshot()).state, "crashed");
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal(existsSync(path.join(gateway.stateDir, "gateway.log")), false);
   assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, /port .*in use/i);
@@ -223,7 +263,7 @@ test("a port another server holds ends in crashed, and nothing is spawned", { sk
 
 test("two start() calls spawn once", { skip }, async (t) => {
   const { configFile, gateway } = await ownedGateway(t);
-  const supervisor = supervise(gateway);
+  const supervisor = supervise(t, gateway);
 
   await Promise.all([supervisor.start(), supervisor.start()]);
   await supervisor.start();
@@ -234,11 +274,11 @@ test("two start() calls spawn once", { skip }, async (t) => {
 
 test("a start with the forwarding key gone spawns nothing", { skip }, async (t) => {
   const { configFile, gateway } = await ownedGateway(t, { forwarderKeyId: randomUUID(), upstream: { kind: "llmr" } });
-  const supervisor = supervise(gateway);
+  const supervisor = supervise(t, gateway);
 
   await supervisor.start();
 
-  assert.equal(supervisor.snapshot().state, "crashed");
+  assert.equal((await supervisor.snapshot()).state, "crashed");
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal(existsSync(path.join(gateway.stateDir, "gateway.log")), false);
   assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, "The API key this gateway forwards with was deleted.");
@@ -250,7 +290,7 @@ test("stop() by a supervisor that never started the gateway, over a row with no 
   await claimAppsGateway(owned.gateway.id);
   assert.equal((await readAppsGatewayOwner(owned.gateway.id)).gatewayPid, undefined);
 
-  await supervise(owned.gateway).stop();
+  await supervise(t, owned.gateway).stop();
 
   assert.deepEqual(gatewayPids(owned.configFile), []);
   assert.equal(await readAppsGatewayOwner(owned.gateway.id), undefined);
@@ -259,10 +299,10 @@ test("stop() by a supervisor that never started the gateway, over a row with no 
 test("each start, stop and adoption leaves its event with the actor it was given", { skip }, async (t) => {
   const { configFile, gateway } = await ownedGateway(t);
   const person = { email: "a@example.com", kind: "person", sub: "s-1" };
-  const first = supervise(gateway);
+  const first = supervise(t, gateway);
   await first.start({ kind: "operator" });
   await first.stop({ actor: person, leaveRunning: true });
-  const second = supervise(gateway);
+  const second = supervise(t, gateway);
   await second.start();
   await second.stop({ actor: { kind: "operator" } });
 
@@ -276,4 +316,181 @@ test("each start, stop and adoption leaves its event with the actor it was given
   ]);
   assert.equal(events.at(-1).version, 1);
   for (const event of events) assert.ok(event.outcome.length > 0);
+});
+
+test("a killed gateway is back, restarts is 1, the wait was at least the backoff, and the restart is the supervisor's event", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 150 });
+  await supervisor.start({ kind: "operator" });
+  const { pid } = await supervisor.snapshot();
+
+  const killedAt = Date.now();
+  process.kill(pid, "SIGKILL");
+  const again = await runningAgain(supervisor, pid);
+
+  assert.equal(again.restarts, 1);
+  assert.deepEqual(gatewayPids(configFile), [again.pid]);
+  const [first, second] = launches(gateway.stateDir);
+  assert.ok(first < killedAt);
+  assert.ok(second - killedAt >= 150, `relaunched ${second - killedAt} ms after the kill`);
+  const events = await readAppsGatewayEvents(gateway.id, 10);
+  assert.deepEqual(events.map(({ action, actor }) => ({ action, actor })), [
+    { action: "restart", actor: { kind: "supervisor" } },
+    { action: "start", actor: { kind: "operator" } }
+  ]);
+  assert.match(events[0].outcome, new RegExp(`pid ${again.pid}`));
+});
+
+test("a gateway that exits at once goes crashed between tries, the waits grow, and a stop() during a wait leaves no process", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  setMode(gateway, "fake-exits-at-once");
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 40 });
+
+  await supervisor.start();
+  const waits = await announcedWaits(supervisor, 3);
+
+  assert.deepEqual(waits, [40, 80, 160]);
+  const times = launches(gateway.stateDir);
+  for (let i = 1; i < times.length; i += 1) assert.ok(times[i] - times[i - 1] >= waits[i - 1], `launch ${i} came ${times[i] - times[i - 1]} ms after the one before`);
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "crashed");
+  assert.ok(snapshot.restarts >= 2);
+  assert.deepEqual(snapshot.lastExit, { code: 1, signal: null });
+
+  await supervisor.stop();
+  const launched = launches(gateway.stateDir).length;
+  await pause(400);
+  assert.equal(launches(gateway.stateDir).length, launched);
+  assert.deepEqual(gatewayPids(configFile), []);
+  assert.equal((await supervisor.snapshot()).state, "stopped");
+  assert.equal(await readAppsGatewayOwner(gateway.id), undefined);
+  for (const event of (await readAppsGatewayEvents(gateway.id, 10)).filter(({ action }) => action === "restart")) {
+    assert.deepEqual(event.actor, { kind: "supervisor" });
+  }
+});
+
+test("the wait goes back to the base once a gateway stayed up for the reset time", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 40, backoffResetMs: 400 });
+  await supervisor.start();
+  const waits = [];
+  let { pid } = await supervisor.snapshot();
+  for (const upMs of [0, 0, 450]) {
+    await pause(upMs);
+    process.kill(pid, "SIGKILL");
+    waits.push(...(await announcedWaits(supervisor, 1)));
+    ({ pid } = await runningAgain(supervisor, pid));
+  }
+
+  assert.deepEqual(waits, [40, 80, 40]);
+});
+
+test("a gateway that listens and never answers ready ends crashed with no process left, and is tried again after the backoff", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  setMode(gateway, "fake-never-ready");
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 100, readinessLimitMs: 300 });
+
+  await supervisor.start();
+
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "crashed");
+  assert.equal(snapshot.nextStartAt - snapshot.since, 100);
+  assert.deepEqual(gatewayPids(configFile), []);
+  assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, /\/readyz/);
+  await waitFor(() => launches(gateway.stateDir).length >= 2, "a second try");
+  const [first, second] = launches(gateway.stateDir);
+  assert.ok(second - first >= 300 + 100);
+});
+
+test("a stop() while a failing start is in flight leaves no process and no later try", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  setMode(gateway, "fake-never-ready");
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 20, readinessLimitMs: 300 });
+
+  const starting = supervisor.start();
+  await waitFor(() => launches(gateway.stateDir).length === 1, "the first launch");
+  await supervisor.stop();
+  await starting;
+  await pause(200);
+
+  assert.equal(launches(gateway.stateDir).length, 1);
+  assert.deepEqual(gatewayPids(configFile), []);
+  assert.equal((await supervisor.snapshot()).state, "stopped");
+});
+
+test("killing an adopted gateway is noticed, and it is restarted", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const orphan = await startOrphan(t, owned);
+  const supervisor = supervise(t, owned.gateway);
+  await supervisor.start();
+  assert.equal((await supervisor.snapshot()).pid, orphan.pid);
+
+  process.kill(orphan.pid, "SIGKILL");
+  const again = await runningAgain(supervisor, orphan.pid);
+
+  assert.equal(again.restarts, 1);
+  assert.deepEqual(gatewayPids(owned.configFile), [again.pid]);
+  assert.equal((await readAppsGatewayEvents(owned.gateway.id, 1))[0].action, "restart");
+});
+
+test("a restart after a kill never passes through owned-elsewhere", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 100 });
+  await supervisor.start();
+  const { pid } = await supervisor.snapshot();
+  const seen = new Set();
+  const owners = new Set();
+  let sampling = true;
+  const sampler = (async () => {
+    while (sampling) {
+      seen.add((await supervisor.snapshot()).state);
+      owners.add((await readAppsGatewayOwner(gateway.id))?.ownerPid);
+      await pause(5);
+    }
+  })();
+
+  process.kill(pid, "SIGKILL");
+  await runningAgain(supervisor, pid);
+  sampling = false;
+  await sampler;
+
+  assert.ok(seen.has("crashed"), `saw ${[...seen]}`);
+  assert.ok(!seen.has("owned-elsewhere"), `saw ${[...seen]}`);
+  assert.deepEqual([...owners], [process.pid]);
+});
+
+test("a refused supervisor holds nothing; once its owner died it reads stopped, and its start() adopts", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const orphan = await startOrphan(t, owned);
+  const { identity, sleep } = await liveSleep(t);
+  const otherOwner = { pid: sleep.pid, start: identity.start };
+  await claimAppsGateway(owned.gateway.id, otherOwner);
+  await recordAppsGatewayProcess(owned.gateway.id, orphan.pid, orphan.start, otherOwner);
+  const supervisor = supervise(t, owned.gateway);
+
+  await supervisor.start();
+  assert.deepEqual(await supervisor.snapshot(), { ownerPid: sleep.pid, state: "owned-elsewhere" });
+  assert.deepEqual(gatewayPids(owned.configFile), [orphan.pid]);
+
+  sleep.kill("SIGKILL");
+  await waitFor(async () => (await supervisor.snapshot()).state === "stopped", "the refused supervisor to read stopped");
+  assert.deepEqual(gatewayPids(owned.configFile), [orphan.pid]);
+
+  await supervisor.start();
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "running");
+  assert.equal(snapshot.pid, orphan.pid);
+  assert.equal((await readAppsGatewayOwner(owned.gateway.id)).ownerPid, process.pid);
+  assert.equal((await readAppsGatewayEvents(owned.gateway.id, 1))[0].action, "adopt");
+});
+
+test("the log is cut back while the supervisor holds the gateway", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { logTrimMs: 50 });
+  await supervisor.start();
+  const log = path.join(gateway.stateDir, "gateway.log");
+
+  appendFileSync(log, `${"x".repeat(1023)}\n`.repeat(2048));
+
+  await waitFor(() => statSync(log).size <= 1_048_576, "the log to be cut back");
 });
