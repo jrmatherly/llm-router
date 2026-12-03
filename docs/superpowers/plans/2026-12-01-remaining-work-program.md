@@ -73,7 +73,7 @@ Each step is the owner's, or waits on his word. Tick a box in the commit that do
 
 ## Stage 1: the Apps gateway, then the VM pass
 
-- [ ] **The Apps gateway phases 3 to 7**, by the owner's word of 2026-12-02 UTC, before the pass. The spec is [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md), "Build order". Each phase gets its own plan, written and audited when its turn comes. Batch B7 touches the same pages and is planned with phase 3. Phase 3 and B7 are planned in [`2026-12-02-apps-gateway-phase-3.md`](2026-12-02-apps-gateway-phase-3.md), written and audited on 2026-12-02 UTC, not built: building waits on the owner's word and on his answer to its four picks and its grouping of B7. The pass then runs on the release that carries them, so the checklist is retargeted from 9.4.0 before it.
+- [ ] **The Apps gateway phases 3 to 7**, by the owner's word of 2026-12-02 UTC, before the pass. The spec is [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md), "Build order". Each phase gets its own plan, written and audited when its turn comes. Batch B7 touches the same pages and is planned with phase 3. Phase 3 and B7 were planned in [`completed/2026-12-02-apps-gateway-phase-3.md`](completed/2026-12-02-apps-gateway-phase-3.md) and built as PRs 256 to 260, the last merged on 2026-12-03 UTC, not released. Phase 3 is done, and the B7 rows that plan did not build stay open. Phases 4a to 7 have no plan yet. The pass then runs on the release that carries them, so the checklist is retargeted from 9.4.0 before it.
 - [ ] **The pass**, by the owner, on the released build, 9.4.0. The 14 VM rows of the register become checks.
 - [ ] **Fold the results in.** Each failed check becomes a register row in the batch of its area. Each passed check closes its row.
 
@@ -192,19 +192,19 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 23 rows: 21 small, 2 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 28 rows: 24 small, 4 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | apps-gateway-admin-state | UI-21, UI-23 |
-| apps-gateway-a11y-layout | UI-22 |
+| apps-gateway-a11y-layout | UI-22, UI-24 |
 | apps-gateway-session | GATEWAY-15 |
 | admin-key-storage | GATEWAY-87, GATEWAY-92, GATEWAY-95, GATEWAY-96 |
 | web-admin-sessions | GATEWAY-88, GATEWAY-99, GATEWAY-100 |
-| admin-api-reads | GATEWAY-89, GATEWAY-90, GATEWAY-91 |
+| admin-api-reads | GATEWAY-89, GATEWAY-90, GATEWAY-91, GATEWAY-103, GATEWAY-104 |
 | config-load-write | GATEWAY-93, GATEWAY-97, GATEWAY-98, GATEWAY-101 |
-| apps-gateway-page | GATEWAY-94 |
-| apps-gateway-tests | TEST-119, TEST-120, TEST-121, TEST-122 |
+| apps-gateway-page | GATEWAY-94, GATEWAY-102 |
+| apps-gateway-tests | TEST-119, TEST-120, TEST-121, TEST-122, TEST-123 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 

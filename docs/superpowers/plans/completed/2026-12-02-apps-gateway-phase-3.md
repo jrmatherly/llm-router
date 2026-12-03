@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 3 and Batch B7 Implementation Plan
 
-> **Status, 2026-12-03 UTC: PRs 1 to 4 are merged (PR 256, `4465c20b`, PR 257, `2bd31e8e`, PR 258, `1f348222`, and PR 259, `9b80851f`), not released. PR 5 is not built.** The owner accepted the four picks under "Picks, accepted by the owner" and the grouping by file, and gave the word to build, PR 1 first. GitHub had an outage that day, so PRs 1 and 2 were built locally and pushed when it cleared.
+> **Status, 2026-12-03 UTC: complete. All five PRs are merged (PR 256, `4465c20b`, PR 257, `2bd31e8e`, PR 258, `1f348222`, PR 259, `9b80851f`, and PR 260, `3cd2c161`), not released.** The owner accepted the four picks under "Picks, accepted by the owner" and the grouping by file, and gave the word to build, PR 1 first. GitHub had an outage that day, so PRs 1 and 2 were built locally and pushed when it cleared.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,9 +10,9 @@
 
 **Tech Stack:** TypeScript, Electron 45, React, better-sqlite3, `node:test` with `node:assert/strict`.
 
-**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md). Gap G-7 and the "Build order" row for phase 3 come from it. Read "Owner's decisions" (D-1 to D-6), "The data shape", "One page, sections by capability", "Identity from a gateway that forwards to LLMR" and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
+**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../../specs/2026-11-24-claude-apps-gateway-management.md). Gap G-7 and the "Build order" row for phase 3 come from it. Read "Owner's decisions" (D-1 to D-6), "The data shape", "One page, sections by capability", "Identity from a gateway that forwards to LLMR" and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
 
-**Batch:** B7 in [`2026-12-01-remaining-work-program.md`](2026-12-01-remaining-work-program.md). The rows are in [`2026-12-01-remaining-work-register.md`](2026-12-01-remaining-work-register.md). The register and the index are generated: a row is closed by editing the audit slice and running `private/research/2026-12-01-consolidation/build.py`, never by editing either file.
+**Batch:** B7 in [`2026-12-01-remaining-work-program.md`](../2026-12-01-remaining-work-program.md). The rows are in [`2026-12-01-remaining-work-register.md`](../2026-12-01-remaining-work-register.md). The register and the index are generated: a row is closed by editing the audit slice and running `private/research/2026-12-01-consolidation/build.py`, never by editing either file.
 
 **Evidence status.** Every B7 row was located in `main` at `92420da4` on 2026-12-02. Twenty rows were located by reading. Four (F-UI-15, F-UI-18, F-GATEWAY-48, F-GATEWAY-66) were reproduced by a run, and both options of each were tried. The gateway facts under "Facts this plan rests on" are from Anthropic's spend limits page, read the same day, and from a harness run of 2026-11-27. No People code was prototyped.
 
@@ -231,6 +231,8 @@ Branch `fix/apps-gateway-page-state`. Closes F-UI-12, 13, 14, 15, 17, 18.
 
 Branch `feat/apps-gateway-people`. Built on PRs 1 to 4.
 
+> **As built, 2026-12-03 UTC.** Merged as PR 260 (`3cd2c161`). The proof of Task 5.6 ran on the harness with Claude Code 2.1.334: the effective row's `scope.user_id` and `usage_events.forwarded_user_id` were the same value, equal to the token's `sub`, so the join has its key. After a $25 monthly cap set from the page, People showed the mock user with the cap, the gateway's spend, "1 request" and 17 tokens. Five things differ from the tasks below. The newest e-mail of a group is read with a window function in one pass, after the whole-branch review timed the first form at 18.4 s on 100,000 rows against 179 ms (scratch database, narrowed table). The usage is read only after the gateway answered ok, not beside it. `AppsGatewayPersonUsage` gained `unpricedRequests`, and a person's line says "N requests without a price" after the cost, because a request LLM Router could not price was shown as a plain $0.00. People has its own load gate, as PR 4 built one per section, and its table sits in a named region that takes focus. The e-mail match folds A to Z only on both sides, as SQLite's `lower()` does. The Spend section's shared parts moved to `apps-gateway-parts.tsx`. The build, the reviews and the proof added F-GATEWAY-102 to 104, F-UI-24 and F-TEST-123.
+
 ### Task 5.1: usage grouped by the forwarded user
 
 **Files:** Modify `packages/core/src/usage/store.ts`, `packages/core/src/contracts/app.ts`. Test `packages/core/test/integration/usage/usage-store.test.mjs`.
@@ -357,3 +359,4 @@ Not a test in the suite. Follow the recipes in the phase 2 plan's "Build" sectio
 - The eight rows the reviews of PR 2 added to B7 on 2026-12-02: F-GATEWAY-92 to F-GATEWAY-98 and F-TEST-120. B7 has 39 rows with them. None is built by this plan. F-GATEWAY-92 has to be done before phase 5 stores another kind of secret.
 - The four rows the builds and reviews of PR 3 added to B7 on 2026-12-02: F-GATEWAY-99 to F-GATEWAY-101 and F-TEST-121. B7 has 43 rows with them. None is built by this plan. F-GATEWAY-86 was built with PR 3 on the owner's word, and F-GATEWAY-88 was not.
 - The four rows the build, reviews and browser check of PR 4 added to B7 on 2026-12-03 UTC: F-UI-21 to F-UI-23 and F-TEST-122. PR 4 closed seven rows, so B7 has 23 open rows with them. None of the four is built by this plan.
+- The five rows the build, reviews and proof of PR 5 added to B7 on 2026-12-03 UTC: F-GATEWAY-102 to F-GATEWAY-104, F-UI-24 and F-TEST-123. B7 has 28 open rows with them. None is built by this plan.

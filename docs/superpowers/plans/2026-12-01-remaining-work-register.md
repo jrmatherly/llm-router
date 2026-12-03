@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 23 | 21 | 2 | 0 |
+| B7: Apps gateway admin | 28 | 24 | 4 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -31,9 +31,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
 | CLOSE: Close | 39 | 28 | 1 | 0 |
-| Total | 288 | | | |
+| Total | 293 | | | |
 
-Rows that are work to build: 178. Rows that are not: 110.
+Rows that are work to build: 183. Rows that are not: 110.
 
 ## S0: Before the VM pass
 
@@ -177,6 +177,7 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-UI-21 | What the Apps gateway admin sections still do around a reload. | open | Keep the cap form mounted during a reload; say when an older page was dropped; advance the gate at the start of a write | apps-gateway-admin-state | M |
 | F-UI-22 | Names and feedback left on the Apps gateway page after PR 259. | open | `aria-describedby` for the hints, the gateway's name on its Remove, wrap the Spend row | apps-gateway-a11y-layout | S |
 | F-UI-23 | Check again has two rough edges. | open | A timeout on the view read; one status read per press | apps-gateway-admin-state | S |
+| F-UI-24 | Presentation left on the People table. | open | Another mark between the lists, the e-mail under a name, an edge fade while the region can scroll | apps-gateway-a11y-layout | S |
 | F-GATEWAY-15 | A gateway token in a config saved before phase 0 Task 3 stays until the provider is imported again, and a sign-out can race the gateway child's refresh. | open | The token half is closed by PR 258 (`1f348222`), 2026-12-02 UTC: a load replaces the stored token with the marker. Left: a sign-out racing a refresh made by the gateway child process, which is not traced and needs a run with the real child | apps-gateway-session | S |
 | F-GATEWAY-87 | An admin call whose stored key cannot be read rejects with the store's own error. | open | Give a store that fails on the key path its own answer. Narrowed by Task 2.3 of the phase 3 plan: a reference of the wrong shape now reads as no key | admin-key-storage | S |
 | F-GATEWAY-88 | The desktop identity read does not apply the gateway address rule. | open | Normalise the address first in the desktop identity read. Confirmed by a read with PR 258: the session is found by host name only, so an `http:` address reads the session saved for `https:`, and a string that is no address throws a `TypeError`. Not built: it waits on the owner's word | web-admin-sessions | S |
@@ -193,10 +194,14 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-99 | A web admin session that no browser holds stays on the server until the idle limit. | open | Sign out a handle storage refuses; decide on a shorter limit for a session never used | web-admin-sessions | S |
 | F-GATEWAY-100 | A sign-in cancelled while its token request is in flight leaves the tokens the gateway issued. | open | Check for the cancel before the save, or remove the saved session when the cancel won | web-admin-sessions | S |
 | F-GATEWAY-101 | A login token that a config load strips stays in the stored row until the next save. | open | Write the row back when a load strips a token, or accept as a limit | config-load-write | S |
+| F-GATEWAY-102 | What the People join leaves out or misreads, each by design or by a limit of the data. | open | Count unmatched usage under the table; let the people answer say the usage read failed | apps-gateway-page | M |
+| F-GATEWAY-103 | What a People read costs, and one figure nobody measured. | open | Share one effective read between Spend and People; size the answer on the harness | admin-api-reads | M |
+| F-GATEWAY-104 | Two things seen in the Spend section on the harness run of PR 260, both older than that PR. | open | Read the cost report's unit against a request of known price | admin-api-reads | S |
 | F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
 | F-TEST-120 | Two things in the admin key tests are not pinned. | open | Add the spaced-id case; order the cleanup | apps-gateway-tests | S |
 | F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Add the compiler case; move the older tests to `webSignInKept` | apps-gateway-tests | S |
 | F-TEST-122 | The wiring of the load gates inside `AppsGatewayAdminSections` has no test: the `useRef` gates, the effects' dependence on the `reads` counter, the `reading` flag and the per-gateway key state of the page. | open | A Playwright case on the web interface against a fake gateway, or a hook test once the harness can run effects | apps-gateway-tests | M |
+| F-TEST-123 | What no test pins round People after PR 260. | open | One case each: an id equal to an e-mail, a request only in the request log, a usage read that throws, a non-ASCII address | apps-gateway-tests | S |
 
 ## B8: Gateway process: start, stop, launch
 
