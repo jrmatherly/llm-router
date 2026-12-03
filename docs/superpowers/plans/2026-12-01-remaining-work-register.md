@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 26 | 26 | 0 | 0 |
+| B7: Apps gateway admin | 23 | 21 | 2 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -30,10 +30,10 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 37 | 13 | 4 | 0 |
-| CLOSE: Close | 32 | 21 | 1 | 0 |
-| Total | 284 | | | |
+| CLOSE: Close | 39 | 28 | 1 | 0 |
+| Total | 288 | | | |
 
-Rows that are work to build: 181. Rows that are not: 103.
+Rows that are work to build: 178. Rows that are not: 110.
 
 ## S0: Before the VM pass
 
@@ -174,14 +174,10 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-UI-12 | The answers the admin sections show after a change have no guard against a newer one. | open | A request counter or `live` flag on the write and Show older paths | apps-gateway-admin-state | S |
-| F-UI-13 | Two gaps in how the page learns that a web sign-in ended. | open | Run the check after a reload; mark the handle after a re-read succeeds | apps-gateway-admin-state | S |
-| F-UI-14 | Check again, and every other re-read of the view, empties the cap form and the key draft: the sections are rendered only while the view is loaded, so they are built anew. | open | Lift the drafts or keep the sections mounted while reloading | apps-gateway-admin-state | S |
-| F-UI-15 | The Admin key section shows only while the gateway's status is ready. | open | Show the key section, or at least its remove, outside the ready gate | apps-gateway-admin-state | S |
-| F-UI-17 | Accessible names in the new sections. | open | aria-labels with the scope, distinct Period names, `role="status"` or `aria-live` on the warning | apps-gateway-a11y-layout | S |
-| F-UI-18 | At 390 wide an audit row with a long `oidc:` actor cuts the action off after its first letter. | open | Let the line wrap, or put the actor on its own line | apps-gateway-a11y-layout | S |
+| F-UI-21 | What the Apps gateway admin sections still do around a reload. | open | Keep the cap form mounted during a reload; say when an older page was dropped; advance the gate at the start of a write | apps-gateway-admin-state | M |
+| F-UI-22 | Names and feedback left on the Apps gateway page after PR 259. | open | `aria-describedby` for the hints, the gateway's name on its Remove, wrap the Spend row | apps-gateway-a11y-layout | S |
+| F-UI-23 | Check again has two rough edges. | open | A timeout on the view read; one status read per press | apps-gateway-admin-state | S |
 | F-GATEWAY-15 | A gateway token in a config saved before phase 0 Task 3 stays until the provider is imported again, and a sign-out can race the gateway child's refresh. | open | The token half is closed by PR 258 (`1f348222`), 2026-12-02 UTC: a load replaces the stored token with the marker. Left: a sign-out racing a refresh made by the gateway child process, which is not traced and needs a run with the real child | apps-gateway-session | S |
-| F-GATEWAY-67 | Smaller findings of the reviews, none a fault a user meets. | open | Cleanup, no user fault | admin-api-reads | S |
 | F-GATEWAY-87 | An admin call whose stored key cannot be read rejects with the store's own error. | open | Give a store that fails on the key path its own answer. Narrowed by Task 2.3 of the phase 3 plan: a reference of the wrong shape now reads as no key | admin-key-storage | S |
 | F-GATEWAY-88 | The desktop identity read does not apply the gateway address rule. | open | Normalise the address first in the desktop identity read. Confirmed by a read with PR 258: the session is found by host name only, so an `http:` address reads the session saved for `https:`, and a string that is no address throws a `TypeError`. Not built: it waits on the owner's word | web-admin-sessions | S |
 | F-GATEWAY-89 | A change that names no credential, made after a sign-in refresh failed and with a read-only key stored, is answered "read-only key", whose line tells the admin to sign in. | open | Show the refresh error first, or accept as a limit | admin-api-reads | S |
@@ -200,6 +196,7 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
 | F-TEST-120 | Two things in the admin key tests are not pinned. | open | Add the spaced-id case; order the cleanup | apps-gateway-tests | S |
 | F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Add the compiler case; move the older tests to `webSignInKept` | apps-gateway-tests | S |
+| F-TEST-122 | The wiring of the load gates inside `AppsGatewayAdminSections` has no test: the `useRef` gates, the effects' dependence on the `reads` counter, the `reading` flag and the per-gateway key state of the page. | open | A Playwright case on the web interface against a fake gateway, or a hook test once the harness can run effects | apps-gateway-tests | M |
 
 ## B8: Gateway process: start, stop, launch
 
@@ -454,6 +451,12 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-LABEL-16 | The gateway guide says a request's headers rest in `raw-trace-spool` "for about a second". | closed by a run | Closed by a run, 2026-12-02 UTC: on a 10 s stream, three runs, the headers were written 3 to 36 ms after the stream ended and removed 51 to 311 ms later. The guide's sentence holds | forwarded-identity | S |
 | F-CODEX-4 | A strip applied twice can differ from once on a file with a value left open, 12 of 12,000 cases. | closed by a run | Closed by a run, 2026-12-02 UTC, at `8bbc8dde`: a rebuilt fuzz of 36,000 cases on three seeds, about 18,000 with a value left open, found strip twice equal to strip once in every case. PR 166's own generator was not found, so this is not the same fuzz | codex-strip-ownership | S |
 | F-CODEX-10 | A user who defines a provider under LLM Router's own id with a proper header has it taken out while the profile is on and put back at the switch-off, and nothing tells them. | fixed | Nothing | none | - |
+| F-UI-12 | The answers the admin sections show after a change have no guard against a newer one. | fixed | Closed by PR 259. Not released | apps-gateway-admin-state | S |
+| F-UI-13 | Two gaps in how the page learns that a web sign-in ended. | fixed | Closed by PR 259. Not released | apps-gateway-admin-state | S |
+| F-UI-14 | Check again, and every other re-read of the view, empties the cap form and the key draft: the sections are rendered only while the view is loaded, so they are built anew. | fixed | Closed by PR 259. Not released | apps-gateway-admin-state | S |
+| F-UI-15 | The Admin key section shows only while the gateway's status is ready. | fixed | Closed by PR 259. Not released | apps-gateway-admin-state | S |
+| F-UI-17 | Accessible names in the new sections. | fixed | Closed by PR 259. Not released | apps-gateway-a11y-layout | S |
+| F-UI-18 | At 390 wide an audit row with a long `oidc:` actor cuts the action off after its first letter. | fixed | Closed by PR 259. Not released | apps-gateway-a11y-layout | S |
 | F-UI-20 | The tooltip of the Overview charts never shows over the chart. | fixed | Closed by PR 254. Not released. No test covers it: F-TEST-22 | none | S |
 | F-GATEWAY-48 | Over the web interface an identity call with a handle the server knows and an address that fails the address rule throws that rule's error, where an unknown or missing handle answers signed out before the address is... | fixed | Closed by PR 258. Not released | web-admin-sessions | S |
 | F-GATEWAY-53 | The gateway's token response carries no e-mail, so a session LLM Router stores for provider traffic has none either: a stored sign-in through the web RPC returned no `email`, and its session file has no such key. | fixed | Closed by PR 256. Not released | none | S |
@@ -468,6 +471,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-GATEWAY-64 | Three points on the error paths of the admin and served reads. | fixed | Closed by PR 256. Not released | admin-api-reads | S |
 | F-GATEWAY-65 | The desktop handlers of the admin calls read `request.gatewayId` with no guard, so a call with no request answers a `TypeError`'s text, where the web handlers answer "This gateway is not listed." Both paths also... | fixed | Closed by PR 256. Not released | admin-api-reads | S |
 | F-GATEWAY-66 | A repair write in `loadAppConfig` replaces the whole config row from an earlier read, so a key saved between that read and the write could be dropped from the record, leaving its secret with no record. | fixed | Closed by PR 257. Not released | config-load-write | S |
+| F-GATEWAY-67 | Smaller findings of the reviews, none a fault a user meets. | fixed | Closed by PR 259. Not released | admin-api-reads | S |
 | F-GATEWAY-68 | A fault in the sign-in's refresh is thrown before the admin call runs, so a stored admin key that would answer is never tried. | fixed | Closed by PR 256. Not released | admin-api-reads | S |
 | F-GATEWAY-69 | A gateway record whose `adminKey` names a secret that is not in the table reads as signed out, or as not an admin, while the page says "An admin key is stored." `readAppsGatewayAdminKey` (`config.ts`) answers no key... | fixed | Closed by PR 256. Not released | admin-key-storage | S |
 | F-GATEWAY-70 | Two smaller points in the key's storage (`config.ts`). | fixed | Closed by PR 257. Not released | admin-key-storage | S |
@@ -533,7 +537,6 @@ To correct at the move, or to drop with the old file.
 - F-GATEWAY-64: "unreleased" stale
 - F-GATEWAY-65: "unreleased" stale
 - F-GATEWAY-66: Yes in part: the write does carry a revision check; the gap is that the hash excludes `appsGateways`. "unreleased" stale
-- F-GATEWAY-67: Count of blocks is four; "unreleased" stale
 - F-GATEWAY-68: "unreleased" stale
 - F-GATEWAY-69: "unreleased" stale
 - F-GATEWAY-70: "unreleased" stale

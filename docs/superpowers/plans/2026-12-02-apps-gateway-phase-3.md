@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 3 and Batch B7 Implementation Plan
 
-> **Status, 2026-12-02: PRs 1, 2 and 3 are merged (PR 256, `4465c20b`, PR 257, `2bd31e8e`, and PR 258, `1f348222`), not released. PRs 4 and 5 are not built.** The owner accepted the four picks under "Picks, accepted by the owner" and the grouping by file, and gave the word to build, PR 1 first. GitHub had an outage that day, so PRs 1 and 2 were built locally and pushed when it cleared.
+> **Status, 2026-12-03 UTC: PRs 1 to 4 are merged (PR 256, `4465c20b`, PR 257, `2bd31e8e`, PR 258, `1f348222`, and PR 259, `9b80851f`), not released. PR 5 is not built.** The owner accepted the four picks under "Picks, accepted by the owner" and the grouping by file, and gave the word to build, PR 1 first. GitHub had an outage that day, so PRs 1 and 2 were built locally and pushed when it cleared.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -180,6 +180,8 @@ Branch `fix/apps-gateway-admin-sessions`. Closes F-GATEWAY-48, 56 and F-TEST-86,
 
 Branch `fix/apps-gateway-page-state`. Closes F-UI-12, 13, 14, 15, 17, 18.
 
+> **As built, 2026-12-03 UTC.** Merged as PR 259 (`9b80851f`). It also closes F-GATEWAY-67, without the `deleteAppsGatewayCap` item dropped under PR 2. Three things differ from the tasks below. The page holds one load gate per section, not one for all, since one section's load must not drop another's answer, and Show older checks the audit gate without advancing it. A `reads` counter reloads the sections on every re-read of the view, and a `reading` flag drives Check again. And the review of the PR found that those reloads could start a sign-in-ended re-read again without end while the identity read kept failing, so a view whose identity read failed counts as settled (`appsGatewayRereadSettled`); the page path was confirmed by reading, and the server answer that would start it was not reproduced. The Remove key busy state and error are kept per gateway, a reload clears the audit error and not a cap write's, and `updatedAt` left the caps RPC. A browser check at `96c4a9ef` against a fake gateway passed for every task; the two commits after it were not in that build. The build, reviews and browser check added F-UI-21 to 23 and F-TEST-122.
+
 ### Task 4.1: a late answer is not shown (F-UI-12, F-UI-13)
 
 **Files:** Modify `packages/ui/src/pages/home/shared/apps-gateway-admin.ts`, `components/apps-gateway-admin.tsx` (`showSections`, `showOlder`, `keep`), `components/apps-gateway.tsx` (`readView`, the re-read after a sign-in ended). Test `packages/ui/test/unit/apps-gateway-admin.test.ts`.
@@ -354,3 +356,4 @@ Not a test in the suite. Follow the recipes in the phase 2 plan's "Build" sectio
 - The seven rows the reviews of PR 1 added to B7 on 2026-12-02: F-GATEWAY-86 to F-GATEWAY-91 and F-TEST-119. B7 has 31 rows with them, and this plan fixes 24. Three are looked at when the PR that edits their file is built, and each is built there only on the owner's word: F-GATEWAY-87 with Task 2.3, and F-GATEWAY-86 and F-GATEWAY-88 with PR 3. F-GATEWAY-88 is the desktop identity path never applying the address rule, found while researching F-GATEWAY-48. Task 2.3 narrowed F-GATEWAY-87 to a store that itself fails.
 - The eight rows the reviews of PR 2 added to B7 on 2026-12-02: F-GATEWAY-92 to F-GATEWAY-98 and F-TEST-120. B7 has 39 rows with them. None is built by this plan. F-GATEWAY-92 has to be done before phase 5 stores another kind of secret.
 - The four rows the builds and reviews of PR 3 added to B7 on 2026-12-02: F-GATEWAY-99 to F-GATEWAY-101 and F-TEST-121. B7 has 43 rows with them. None is built by this plan. F-GATEWAY-86 was built with PR 3 on the owner's word, and F-GATEWAY-88 was not.
+- The four rows the build, reviews and browser check of PR 4 added to B7 on 2026-12-03 UTC: F-UI-21 to F-UI-23 and F-TEST-122. PR 4 closed seven rows, so B7 has 23 open rows with them. None of the four is built by this plan.

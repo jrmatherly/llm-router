@@ -192,24 +192,22 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 26 rows: 26 small, 0 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 23 rows: 21 small, 2 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| apps-gateway-admin-state | UI-12, UI-13, UI-14, UI-15 |
-| apps-gateway-a11y-layout | UI-17, UI-18 |
+| apps-gateway-admin-state | UI-21, UI-23 |
+| apps-gateway-a11y-layout | UI-22 |
 | apps-gateway-session | GATEWAY-15 |
-| admin-api-reads | GATEWAY-67, GATEWAY-89, GATEWAY-90, GATEWAY-91 |
 | admin-key-storage | GATEWAY-87, GATEWAY-92, GATEWAY-95, GATEWAY-96 |
 | web-admin-sessions | GATEWAY-88, GATEWAY-99, GATEWAY-100 |
+| admin-api-reads | GATEWAY-89, GATEWAY-90, GATEWAY-91 |
 | config-load-write | GATEWAY-93, GATEWAY-97, GATEWAY-98, GATEWAY-101 |
 | apps-gateway-page | GATEWAY-94 |
-| apps-gateway-tests | TEST-119, TEST-120, TEST-121 |
+| apps-gateway-tests | TEST-119, TEST-120, TEST-121, TEST-122 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-UI-15: Show the key section, or at least its remove, outside the ready gate
-- F-UI-18: Let the line wrap, or put the actor on its own line
 - F-GATEWAY-88: Normalise the address first in the desktop identity read. Confirmed by a read with PR 258: the session is found by host name only, so an `http:` address reads the session saved for `https:`, and a string that is no address throws a `TypeError`. Not built: it waits on the owner's word
 - F-GATEWAY-89: Show the refresh error first, or accept as a limit
 - F-GATEWAY-90: Remove the cause from the refresh error too, or state why not
@@ -222,6 +220,7 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-GATEWAY-99: Sign out a handle storage refuses; decide on a shorter limit for a session never used
 - F-GATEWAY-100: Check for the cancel before the save, or remove the saved session when the cancel won
 - F-GATEWAY-101: Write the row back when a load strips a token, or accept as a limit
+- F-TEST-122: A Playwright case on the web interface against a fake gateway, or a hook test once the harness can run effects
 
 ### B8: Gateway process: start, stop, launch
 
