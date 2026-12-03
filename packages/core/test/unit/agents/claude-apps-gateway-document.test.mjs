@@ -64,6 +64,14 @@ test("an llmr upstream forwards identity to the address it is given, with the fo
   assert.equal(Object.keys(envNames).length, 4);
 });
 
+test("the file turns on the userinfo fallback, asks for groups and offline access, keeps sessions 8 hours and includes the built-in models", () => {
+  const parsed = yaml.load(renderAppsGatewayConfig(anthropic, {}).yaml);
+  assert.equal(parsed.oidc.userinfo_fallback, true);
+  assert.ok(parsed.oidc.scopes.includes("groups") && parsed.oidc.scopes.includes("offline_access"), String(parsed.oidc.scopes));
+  assert.equal(parsed.session.ttl_hours, 8);
+  assert.equal(parsed.auto_include_builtin_models, true);
+});
+
 test("an llmr upstream with no address does not render", () => {
   assert.throws(() => renderAppsGatewayConfig(llmr, {}), /address/);
 });
@@ -131,7 +139,7 @@ test("a free string holding ${ is refused, naming its field and not its value", 
   }
 });
 
-test("a loopback issuer or upstream needs the loopback switch, and nothing else does", () => {
+test("a loopback issuer or upstream needs the gateway's loopback guard turned off, and nothing else does", () => {
   assert.equal(appsGatewayDocumentNeedsLoopback(anthropic, {}), false);
   assert.equal(appsGatewayDocumentNeedsLoopback(llmr, { llmrBaseUrl: "https://llmr.example.com" }), false);
   assert.equal(appsGatewayDocumentNeedsLoopback(llmr, { llmrBaseUrl }), true);

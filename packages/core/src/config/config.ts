@@ -272,6 +272,7 @@ export async function loadAppConfig(): Promise<AppConfig> {
     const rawValue = loadedRawConfig.value;
     const value = interpolateRawAppConfigEnvVars(rawValue, loadedRawConfig.source) as Partial<AppConfig>;
     const picked = pickConfig(value);
+    warnSkippedOwnedAppsGateways((value as Record<string, unknown>).appsGateways);
     const providers = picked.Providers ?? DEFAULT_CONFIG.Providers;
     const port = picked.PORT ?? endpointPort(picked.routerEndpoint) ?? DEFAULT_CONFIG.PORT;
     const host = picked.HOST ?? DEFAULT_CONFIG.HOST;
@@ -619,27 +620,46 @@ export function assertAppsGatewayStateDir(stateDir: string): void {
 }
 
 type AppsGatewayBase = Pick<ManagedAppsGateway, "adminKey" | "id" | "name" | "url">;
+type OwnedAppsGatewayFields = Omit<Extract<ManagedAppsGateway, { mode: "owned" }>, keyof AppsGatewayBase>;
 
-// An owned record names a folder LLM Router may delete, so only the folder its own id names is read.
+// An owned record names a folder LLM Router may delete, so it is accepted only when its stateDir is the folder its own id names.
 function withAppsGatewayMode(item: Record<string, unknown>, base: AppsGatewayBase): ManagedAppsGateway | undefined {
   if (item.mode === undefined || item.mode === "remote") {
     return { ...base, mode: "remote" };
   }
-  if (item.mode !== "owned" || !uuidPattern.test(base.id) || item.stateDir !== appsGatewayStateDir(base.id)) {
-    return undefined;
-  }
-  if (typeof item.activeVersion !== "number" || !Number.isInteger(item.activeVersion) || item.activeVersion < 1) {
-    return undefined;
-  }
+  const owned = item.mode === "owned" ? parseOwnedAppsGateway(item, base.id) : undefined;
+  return owned === undefined || typeof owned === "string" ? undefined : { ...base, ...owned };
+}
+
+// A string answer is the check the entry failed.
+function parseOwnedAppsGateway(item: Record<string, unknown>, id: string): OwnedAppsGatewayFields | string {
+  const { activeVersion, binaryPath, forwarderKeyId, onQuit, stateDir } = item;
+  if (!uuidPattern.test(id)) return "its id is not a lower-case UUID";
+  if (typeof stateDir !== "string" || stateDir !== appsGatewayStateDir(id)) return "its state folder is not the one its id names";
+  if (typeof activeVersion !== "number" || !Number.isInteger(activeVersion) || activeVersion < 1) return "its version is not an integer from 1";
+  if (binaryPath !== undefined && (typeof binaryPath !== "string" || !binaryPath)) return "its binaryPath is not a non-empty string";
+  if (forwarderKeyId !== undefined && (typeof forwarderKeyId !== "string" || !forwarderKeyId)) return "its forwarderKeyId is not a non-empty string";
+  if (onQuit !== undefined && onQuit !== "stop" && onQuit !== "leave") return "its onQuit is neither \"stop\" nor \"leave\"";
   return {
-    ...base,
-    activeVersion: item.activeVersion,
-    ...(typeof item.binaryPath === "string" && item.binaryPath ? { binaryPath: item.binaryPath } : {}),
-    ...(typeof item.forwarderKeyId === "string" && item.forwarderKeyId ? { forwarderKeyId: item.forwarderKeyId } : {}),
+    activeVersion,
+    ...(typeof binaryPath === "string" ? { binaryPath } : {}),
+    ...(typeof forwarderKeyId === "string" ? { forwarderKeyId } : {}),
     mode: "owned",
-    ...(item.onQuit === "stop" || item.onQuit === "leave" ? { onQuit: item.onQuit } : {}),
-    stateDir: item.stateDir
+    ...(onQuit === "stop" || onQuit === "leave" ? { onQuit } : {}),
+    stateDir
   };
+}
+
+// parseAppsGateways also runs inside every write, so the skipped entries are reported here, once per load.
+function warnSkippedOwnedAppsGateways(value: unknown): void {
+  for (const item of Array.isArray(value) ? value : []) {
+    if (!isObject(item) || item.mode !== "owned") continue;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const owned = parseOwnedAppsGateway(item, id);
+    if (typeof owned === "string") {
+      console.warn(`[config] The stored gateway ${JSON.stringify(id)} is skipped: ${owned}.`);
+    }
+  }
 }
 
 export function parseAppsGateways(value: unknown): ManagedAppsGateway[] {

@@ -119,11 +119,16 @@ test("an owned entry is skipped when its id is an upper-case UUID, even with the
   assert.deepEqual(parseAppsGateways([ownedEntry({ id: upper, stateDir: path.join(DATADIR, "apps-gateways", upper) })]), []);
 });
 
-test("an owned entry is skipped when its version is not an integer from 1, and an unknown onQuit is dropped", () => {
+test("an owned entry is skipped when its version is not an integer from 1", () => {
   for (const activeVersion of [0, 1.5, "1"]) {
     assert.deepEqual(parseAppsGateways([ownedEntry({ activeVersion })]), [], String(activeVersion));
   }
-  assert.deepEqual(parseAppsGateways([ownedEntry({ onQuit: "never" })]), [ownedEntry()]);
+});
+
+test("an owned entry is skipped when its binary path, forwarder key or quit rule is present and malformed", () => {
+  for (const overrides of [{ binaryPath: "" }, { binaryPath: 5 }, { forwarderKeyId: "" }, { forwarderKeyId: 7 }, { onQuit: "never" }, { onQuit: null }]) {
+    assert.deepEqual(parseAppsGateways([ownedEntry(overrides)]), [], JSON.stringify(overrides));
+  }
 });
 
 test("an owned entry is skipped when its state folder is not the one its id names", () => {

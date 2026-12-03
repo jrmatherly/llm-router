@@ -212,10 +212,11 @@ export class ConfigRepository {
     secureDatabaseFilePermissions(this.dbFile);
   }
 
-  async listAppsGatewayEvents(gatewayId: string, limit: number): Promise<AppsGatewayEventRow[]> {
+  async listAppsGatewayEvents(gatewayId: string, limit: number): Promise<Array<AppsGatewayEventRow & { id: number }>> {
+    if (!Number.isInteger(limit) || limit < 1) throw new Error("An event history's limit must be a whole number from 1.");
     const database = await this.getDatabase();
     return queryRows(database, `
-      SELECT at, actor_json, action, version, outcome
+      SELECT id, at, actor_json, action, version, outcome
       FROM apps_gateway_events
       WHERE gateway_id = ?
       ORDER BY id DESC
@@ -224,6 +225,7 @@ export class ConfigRepository {
       action: String(row.action),
       actorJson: String(row.actor_json),
       at: String(row.at),
+      id: Number(row.id),
       outcome: String(row.outcome),
       ...(row.version === null ? {} : { version: Number(row.version) })
     }));
@@ -395,7 +397,7 @@ export async function insertPersistedAppsGatewayEvent(gatewayId: string, event: 
   await configRepository.insertAppsGatewayEvent(gatewayId, event);
 }
 
-export async function loadPersistedAppsGatewayEvents(gatewayId: string, limit: number): Promise<AppsGatewayEventRow[]> {
+export async function loadPersistedAppsGatewayEvents(gatewayId: string, limit: number): Promise<Array<AppsGatewayEventRow & { id: number }>> {
   return configRepository.listAppsGatewayEvents(gatewayId, limit);
 }
 
@@ -865,9 +867,9 @@ function insertRawApiKeyRows(database: SqlDatabase, rows: Array<Record<string, S
   }
 }
 
-// substr, not LIKE, so a `_` or `%` in the prefix matches only itself.
+// substr, not LIKE: LIKE treats _ and % as wildcards and ignores ASCII case.
 function deleteSecretsWithPrefix(database: SqlDatabase, prefix: string): void {
-  database.prepare("DELETE FROM secrets WHERE substr(ref, 1, ?) = ?").run(prefix.length, prefix);
+  database.prepare("DELETE FROM secrets WHERE substr(ref, 1, length(?)) = ?").run(prefix, prefix);
 }
 
 function replaceAppConfigRow(database: SqlDatabase, key: string, value: unknown): void {

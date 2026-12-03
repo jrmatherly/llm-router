@@ -10,7 +10,7 @@ export type AppsGatewayDocument = {
   upstream: { apiKeyRef: string; kind: "anthropic" } | { kind: "llmr" };
 };
 
-// A stored document holds the typed fields only, so a draft's extra field (a client secret, say) is never written.
+// Copies only the typed fields, so a draft's extra field (a client secret, say) never reaches the store.
 export function pickAppsGatewayDocument(document: AppsGatewayDocument): AppsGatewayDocument {
   const { adminGroups, listen, oidc, session, store, upstream } = document;
   return {
@@ -25,7 +25,7 @@ export function pickAppsGatewayDocument(document: AppsGatewayDocument): AppsGate
 
 export type AppsGatewayRenderOptions = { llmrBaseUrl?: string };
 
-// The hash must not move when LLM Router's port does, so an llmr upstream is hashed at a fixed address.
+// The hash must not move when LLM Router's address does, so it is taken over a render at a fixed address, not over the file on disk.
 const hashedLlmrBaseUrl = "http://llmr.invalid";
 
 export function renderAppsGatewayConfig(
@@ -36,6 +36,7 @@ export function renderAppsGatewayConfig(
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("the gateway's listen port must be an integer from 1 to 65535");
   }
+  // The ${ check runs first: the loopback error below quotes the host.
   const hostScalar = scalar("listen.host", host);
   if (!isLoopbackAddress(host)) {
     throw new Error(`the gateway's listen host must be a loopback address, got ${JSON.stringify(host)}`);
@@ -59,6 +60,7 @@ export function renderAppsGatewayConfig(
       "      api_key: ${APPS_GATEWAY_UPSTREAM_API_KEY}"
     ];
   if (document.upstream.kind === "llmr") {
+    // A marker, not a stored secret's ref: the key's value is read from the API keys table at each start.
     envNames.APPS_GATEWAY_FORWARDER_KEY = "forwarder-key";
   } else {
     envNames.APPS_GATEWAY_UPSTREAM_API_KEY = document.upstream.apiKeyRef;
