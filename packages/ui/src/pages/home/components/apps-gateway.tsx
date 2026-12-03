@@ -1,11 +1,13 @@
-import type { AppConfig, AppsGatewayStatus, ClaudeAppsGatewayLoginStartResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type { AppConfig, AppsGatewayRemoval, AppsGatewayStatus, ClaudeAppsGatewayLoginStartResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import {
   appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, appsGatewayRereadSettled, appsGatewayViewWhileReading, type AppsGatewayViewState, loadAppsGatewayView,
   readAppsGatewayAdminHandle, writeAppsGatewayAdminHandle
 } from "../shared/apps-gateway";
 import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
+import { appsGatewayProviderNames } from "../shared/apps-gateway-process";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
 import { AppsGatewayAdminSections, AppsGatewayStoredKey } from "./apps-gateway-admin";
+import { AppsGatewayProcessPanel } from "./apps-gateway-process";
 import { ErrorBox, SectionTitle } from "./apps-gateway-parts";
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, Field, formatAppError, Globe, Input,
@@ -41,7 +43,7 @@ export function AppsGatewayView({
 }: {
   config: AppConfig;
   onAddGateway: (draft: { name: string; url: string }) => Promise<string | undefined>;
-  onChangeKey: (write: () => Promise<ManagedAppsGateway[]>) => Promise<string | undefined>;
+  onChangeKey: (write: () => Promise<ManagedAppsGateway[] | AppsGatewayRemoval>) => Promise<string | undefined>;
   onRemoveGateway: (id: string) => Promise<string | undefined>;
 }) {
   const gateways = config.appsGateways;
@@ -56,6 +58,7 @@ export function AppsGatewayView({
   const [identityError, setIdentityError] = useState("");
   const [reading, setReading] = useState(false);
   const [viewReads, setViewReads] = useState(0);
+  const [processReads, setProcessReads] = useState(0);
   const [keyBusyId, setKeyBusyId] = useState<string | undefined>();
   const [keyError, setKeyError] = useState<{ id: string; message: string } | undefined>();
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
@@ -159,6 +162,7 @@ export function AppsGatewayView({
 
   function checkAgain() {
     setKeyError(undefined);
+    setProcessReads((count) => count + 1);
     void readStatuses();
     void readView(selected);
   }
@@ -279,10 +283,12 @@ export function AppsGatewayView({
                   <RefreshCw className={reading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
                   Check again
                 </Button>
-                <Button disabled={busy} onClick={() => void removeGateway(selected)} size="sm" type="button" variant="outline">
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Remove
-                </Button>
+                {selected.mode === "remote" ? (
+                  <Button disabled={busy} onClick={() => void removeGateway(selected)} size="sm" type="button" variant="outline">
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove
+                  </Button>
+                ) : null}
               </div>
               <div className="space-y-1.5 text-[12px]">
                 <SectionTitle>Status</SectionTitle>
@@ -300,6 +306,19 @@ export function AppsGatewayView({
                   </>
                 ) : null}
               </div>
+              {selected.mode === "owned" ? (
+                <AppsGatewayProcessPanel
+                  adminHandle={adminHandle}
+                  gateway={selected}
+                  onActed={() => {
+                    void readStatuses();
+                    void readView(selected);
+                  }}
+                  onWrite={onChangeKey}
+                  providerNames={appsGatewayProviderNames(config.Providers, selected.url)}
+                  reads={processReads}
+                />
+              ) : null}
               {viewReady || identityError ? (
                 <div className="space-y-2 text-[12px]">
                   <SectionTitle>Signed in</SectionTitle>
