@@ -26,7 +26,7 @@ after(() => {
   setOptionalEnv("LLMR_INTERNAL_HOME_DIR", previousRuntimeEnv.home);
   setOptionalEnv("LLMR_MODEL_CATALOG_PATH", previousRuntimeEnv.modelCatalog);
   setOptionalEnv("LLMR_INTERNAL_USER_DATA_DIR", previousRuntimeEnv.userData);
-  removeTestDir(runtimeRoot, ["config.sqlite"]);
+  removeTestDir(runtimeRoot, ["config.sqlite", "request-logs.sqlite", "usage.sqlite"]);
 });
 
 test("normalizeExternalHttpTarget accepts absolute http, https, and LLMR plugin URLs only", async () => {
