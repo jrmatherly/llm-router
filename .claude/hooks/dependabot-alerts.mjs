@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { originRepo } from "./origin-repo.mjs";
 
 // Fails open: a session must start without gh, without a network and outside this repository.
 let cwd;
@@ -9,9 +10,7 @@ try {
   process.exit(0);
 }
 
-// The repository is read from origin: in a fork, gh's own {owner}/{repo} names the parent until `gh repo set-default` is run.
-const origin = spawnSync("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: "pipe" }).stdout ?? "";
-const repo = origin.trim().match(/github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?$/)?.[1];
+const repo = originRepo(cwd);
 const text = process.env.LLMR_DEPENDABOT_ALERTS ?? (repo ? spawnSync("gh", ["api", `repos/${repo}/dependabot/alerts?state=open&per_page=100`], { cwd, encoding: "utf8", stdio: "pipe", timeout: 10_000 }).stdout : "");
 let alerts;
 try {

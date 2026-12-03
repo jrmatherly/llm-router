@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 const hooksDir = path.join(process.cwd(), ".claude", "hooks");
 const run = (script, payload, env = {}) => spawnSync(process.execPath, [path.join(hooksDir, script)], {
@@ -219,6 +220,17 @@ test("a session start asks for the runs of origin's repository, not the one gh r
   const silent = run("red-main.mjs", { cwd: noOrigin }, { LLMR_RED_MAIN_RUNS: undefined, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
   assert.deepEqual([silent.status, silent.stdout], [0, ""], "with no origin, gh is not asked");
   assert.throws(() => readFileSync(seen), /ENOENT/);
+});
+test("a repository is read only from a remote on github.com itself", async () => {
+  const { githubRepo } = await import(pathToFileURL(path.join(hooksDir, "origin-repo.mjs")).href);
+  for (const url of ["https://github.com/o/r.git", "https://github.com/o/r", "https://github.com/o/r/", "https://github.com/o/r.git/", "git@github.com:o/r.git", "ssh://git@github.com/o/r.git", "ssh://git@github.com:22/o/r.git", "https://user:token@github.com/o/r.git", "https://www.github.com/o/r", " https://github.com/o/r.git\n"]) {
+    assert.equal(githubRepo(url), "o/r", url);
+  }
+  assert.equal(githubRepo("https://github.com/o/r.js"), "o/r.js");
+  assert.equal(githubRepo("https://github.com/o/my.repo.git"), "o/my.repo");
+  for (const url of ["https://notgithub.com/o/r.git", "https://evil.com/github.com/o/r.git", "https://github.com.evil.com/o/r.git", "https://github.company.com/o/r.git", "git@github.com-work:o/r.git", "git@notgithub.com:o/r.git", "https://gitlab.com/o/r.git", "https://github.com/o", "https://github.com/o/r/extra", "", undefined]) {
+    assert.equal(githubRepo(url), undefined, String(url));
+  }
 });
 test("settings run the red main notice at session start", () => {
   const { hooks } = JSON.parse(readFileSync(path.join(process.cwd(), ".claude", "settings.json"), "utf8"));
