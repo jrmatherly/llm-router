@@ -101,10 +101,15 @@ test("a bad period rejects before the target is resolved or the gateway asked", 
   assert.equal(fake.requests.length, 0);
 });
 
-test("an unavailable effective answer passes through unchanged", async (t) => {
+test("an unavailable effective answer passes through unchanged, and the usage is not read for it", async (t) => {
   const fake = await fakeGateway(t, () => ({ json: { error: { message: "not an admin", type: "permission_error" }, type: "error" }, status: 403 }));
-  const result = await readAppsGatewayPeople(target(fake.url), "daily", readAt, async () => [usageRow({ userId: "sub-1" })]);
+  let usageReads = 0;
+  const result = await readAppsGatewayPeople(target(fake.url), "daily", readAt, async () => {
+    usageReads += 1;
+    return [usageRow({ userId: "sub-1" })];
+  });
   assert.deepEqual(result, { message: "not an admin", reason: "not-admin", state: "unavailable" });
+  assert.equal(usageReads, 0);
 });
 
 function spendRow(userId, email) {

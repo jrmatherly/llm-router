@@ -581,14 +581,18 @@ export class UsageStore {
           SELECT *, CASE WHEN forwarded_user_id <> '' THEN 'id:' || forwarded_user_id ELSE 'email:' || lower(forwarded_user_email) END AS person
           FROM usage_events
           WHERE ${query.where} AND (forwarded_user_id <> '' OR forwarded_user_email <> '')
+        ),
+        ranked AS (
+          SELECT *, FIRST_VALUE(forwarded_user_email) OVER (PARTITION BY person ORDER BY created_at DESC, id DESC) AS newest_email
+          FROM forwarded
         )
         SELECT
           MAX(forwarded_user_id) AS user_id,
-          (SELECT newest.forwarded_user_email FROM forwarded AS newest WHERE newest.person = forwarded.person ORDER BY newest.created_at DESC, newest.id DESC LIMIT 1) AS email,
+          MAX(newest_email) AS email,
           json_group_array(DISTINCT model) AS models,
           json_group_array(DISTINCT provider) AS providers,
           ${usageTotalsSelect}
-        FROM forwarded
+        FROM ranked
         GROUP BY person
         ORDER BY person
       `,

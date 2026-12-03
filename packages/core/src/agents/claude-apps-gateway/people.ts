@@ -38,8 +38,9 @@ export async function readAppsGatewayPeople(
   }
   const since = appsGatewayPeriodStart(period, nowMs);
   const resolved = await target();
-  const [effective, usage] = await Promise.all([readAppsGatewayEffective(resolved, period, 1000), usageSince(since)]);
+  const effective = await readAppsGatewayEffective(resolved, period, 1000);
   if (effective.state !== "ok") return effective;
+  const usage = await usageSince(since);
   const value = { identitySeen: usage.length > 0, more: effective.value.more, period, rows: joinAppsGatewayPeople(effective.value.rows, usage), since: since.toISOString() };
   return { state: "ok", value, via: effective.via };
 }
