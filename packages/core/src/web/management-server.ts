@@ -19,6 +19,7 @@ import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readA
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
 import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
+import { startOwnedAppsGateways, stopOwnedAppsGateways } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { ClaudeAppsGatewayAuthError } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
@@ -652,6 +653,8 @@ async function startConfiguredServices(reason: string): Promise<void> {
     if (status.state === "error") {
       console.error(`Failed to start gateway during ${reason}: ${status.lastError}`);
     }
+    // Not awaited: a gateway can take its whole readiness limit, and the server answers meanwhile.
+    void startOwnedAppsGateways(config.appsGateways);
     if (status.state === "running") {
       const profileResult = await applyProfileConfig(config, { excludeAgents: ["zcode"] });
       logProfileApplyResult(profileResult);
@@ -671,6 +674,10 @@ async function startConfiguredServices(reason: string): Promise<void> {
 
 async function stopConfiguredServices(): Promise<void> {
   stopProviderModelAutoRefreshService();
+  // First, because a gateway that forwards here still has requests to finish through LLM Router's own gateway.
+  await stopOwnedAppsGateways({ desktop: false }).catch((error) => {
+    console.error(`Failed to stop the Claude apps gateways: ${formatError(error)}`);
+  });
   await gatewayService.stop({ proxyRestoreTimeoutMs: 30_000 }).catch((error) => {
     console.error(`Failed to stop gateway: ${formatError(error)}`);
   });

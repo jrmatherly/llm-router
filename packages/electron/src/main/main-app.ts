@@ -4,6 +4,7 @@ import { setupApplicationMenu } from "./app-menu";
 import { loadAppConfig } from "@llmr/core/config/config";
 import { loadOnboardingFinished } from "@llmr/core/config/onboarding-state";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
+import { startOwnedAppsGateways, stopOwnedAppsGateways } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { deepLinkService } from "./deep-link";
 import { gatewayService } from "@llmr/core/gateway/service";
 import "./ipc";
@@ -185,8 +186,12 @@ function handleTerminationSignal(signal: NodeJS.Signals): void {
 function stopServicesForQuit(): Promise<void> {
   if (!stopForQuitPromise) {
     stopProviderModelAutoRefreshService();
-    stopForQuitPromise = gatewayService
-      .stop({ proxyRestoreTimeoutMs: quitProxyRestoreTimeoutMs })
+    // The owned gateways stop first, because one that forwards here still has requests to finish through LLM Router.
+    stopForQuitPromise = stopOwnedAppsGateways({ desktop: true })
+      .catch((error) => {
+        console.error(`Failed to stop the Claude apps gateways before quit: ${formatError(error)}`);
+      })
+      .then(() => gatewayService.stop({ proxyRestoreTimeoutMs: quitProxyRestoreTimeoutMs }))
       .then(() => undefined)
       .catch((error) => {
         console.error(`Failed to stop services before quit: ${formatError(error)}`);
@@ -230,6 +235,8 @@ function startConfiguredServices(reason: string): Promise<void> {
         if (status.state === "error") {
           console.error(`Failed to start gateway during ${reason}: ${status.lastError}`);
         }
+        // Not awaited: a gateway can take its whole readiness limit. A second call leaves a supervised gateway alone.
+        void startOwnedAppsGateways(config.appsGateways);
         if (status.state === "running") {
           const profileResult = await applyProfileConfig(config, { excludeAgents: ["zcode"] });
           for (const client of profileResult.clients) {

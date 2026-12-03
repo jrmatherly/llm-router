@@ -498,6 +498,10 @@ export async function removeAppsGateway(id: unknown): Promise<ManagedAppsGateway
   });
 }
 
+export async function removeApiKey(id: string): Promise<void> {
+  await enqueueAppConfigWrite(() => updatePersistedApiKeys((current) => ensureGatewayApiKeys(current.filter((apiKey) => apiKey.id !== id))));
+}
+
 export async function listedAppsGateway(id: unknown): Promise<ManagedAppsGateway> {
   const config = await loadAppConfig();
   const loadError = appConfigLoadError(config);

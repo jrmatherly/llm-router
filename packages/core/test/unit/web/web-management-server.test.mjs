@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
+import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { removeTestDir, testTempRoot } from "../../support/test-temp-dir.mjs";
 
@@ -39,6 +40,50 @@ test("normalizeExternalHttpTarget accepts absolute http, https, and LLMR plugin 
   assert.throws(() => normalizeExternalHttpTarget("file:///etc/passwd"), /Only http, https, and LLMR plugin URLs/);
   assert.throws(() => normalizeExternalHttpTarget("javascript:alert(1)"), /Only http, https, and LLMR plugin URLs/);
   assert.throws(() => normalizeExternalHttpTarget("example.com"), /valid absolute URL/);
+});
+
+test("a server started with startGateway: false starts no supervisor for an owned gateway at boot", { skip: process.platform === "win32" }, async (t) => {
+  const { randomUUID } = await import("node:crypto");
+  const { findGatewayProcesses } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts");
+  const { readAppsGatewayOwner } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts");
+  const { appsGatewaySecretRef, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
+  const { appsGatewayStateDir, removeAppsGateway } = await import("@llmr/core/config/config.ts");
+  const { replacePersistedSecret, updatePersistedAppConfig } = await import("@llmr/core/config/config-repository.ts");
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const id = randomUUID();
+  const port = await reserveLoopbackPort();
+  const stateDir = appsGatewayStateDir(id);
+  const configFile = path.join(stateDir, "gateway.yaml");
+  const refs = ["oidc-client-secret", "jwt-secret", "postgres-url", "upstream-api-key"].map((name) => appsGatewaySecretRef(id, name));
+  for (const ref of refs) await replacePersistedSecret(ref, `value-of-${ref}`);
+  await writeAppsGatewayVersion(id, {
+    adminGroups: ["admins"],
+    listen: { host: "127.0.0.1", port },
+    oidc: { clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
+    session: { jwtSecretRef: refs[1] },
+    store: { postgresUrlRef: refs[2] },
+    upstream: { apiKeyRef: refs[3], kind: "anthropic" }
+  });
+  const binaryPath = writeFakeAppsGateway(path.join(runtimeRoot, `fake-claude-${id}`));
+  const record = { activeVersion: 1, binaryPath, id, mode: "owned", name: "Owned", stateDir, url: `http://127.0.0.1:${port}` };
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), record] }));
+  t.after(async () => {
+    for (const { pid } of findGatewayProcesses(configFile)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+    await removeAppsGateway(id);
+  });
+
+  const runtime = await startWebManagementServer({ authToken: "test-web-auth-token-0123456789abcdef", host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(await readAppsGatewayOwner(id), undefined);
+    assert.deepEqual(findGatewayProcesses(configFile), []);
+  } finally {
+    await runtime.close();
+  }
 });
 
 test("the runtime keeps the token out of its URL", async () => {
