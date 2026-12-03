@@ -4,7 +4,7 @@ import http from "node:http";
 import net from "node:net";
 import test from "node:test";
 import { createDefaultAppConfig } from "@llmr/core/config/default-config.ts";
-import { isLoopbackAddress } from "@llmr/core/net/loopback.ts";
+import { isLoopbackAddress, isLoopbackHostname } from "@llmr/core/net/loopback.ts";
 import { pluginService } from "@llmr/core/plugins/service.ts";
 import { proxyService } from "@llmr/core/proxy/service.ts";
 import { systemProxyManager } from "@llmr/core/proxy/system-proxy.ts";
@@ -12,6 +12,11 @@ import { systemProxyManager } from "@llmr/core/proxy/system-proxy.ts";
 test("isLoopbackAddress accepts only loopback peers", () => {
   for (const address of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) assert.equal(isLoopbackAddress(address), true, address);
   for (const address of ["192.168.1.20", "::ffff:10.0.0.5", "", undefined]) assert.equal(isLoopbackAddress(address), false, String(address));
+});
+
+test("isLoopbackHostname takes a 127 address and not a name that starts with 127", () => {
+  for (const host of ["127.0.0.1", "127.0.0.2", "127.255.255.254", "localhost", "LOCALHOST", "::1", "[::1]"]) assert.equal(isLoopbackHostname(host), true, host);
+  for (const host of ["127.evil.example.com", "127.0.0.1.example.com", "127.", "128.0.0.1", "example.com", ""]) assert.equal(isLoopbackHostname(host), false, host);
 });
 
 function spoofPeer(socket, address) {

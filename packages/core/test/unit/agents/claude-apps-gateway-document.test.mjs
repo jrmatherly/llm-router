@@ -140,6 +140,9 @@ test("a loopback issuer or upstream needs the loopback switch, and nothing else 
     const local = documentWith(anthropic.upstream, { oidc: { ...anthropic.oidc, issuer } });
     assert.equal(appsGatewayDocumentNeedsLoopback(local, {}), true, issuer);
   }
+  const named = documentWith(anthropic.upstream, { oidc: { ...anthropic.oidc, issuer: "https://127.evil.example.com" } });
+  assert.equal(appsGatewayDocumentNeedsLoopback(named, {}), false);
+  assert.equal(appsGatewayDocumentNeedsLoopback(llmr, { llmrBaseUrl: "https://127.evil.example.com" }), false);
 });
 
 function keyOf(record, value) {
