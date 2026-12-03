@@ -203,3 +203,32 @@ test("settings run the red main notice at session start", () => {
   const { hooks } = JSON.parse(readFileSync(path.join(process.cwd(), ".claude", "settings.json"), "utf8"));
   assert.ok(hooks.SessionStart.some(({ hooks: handlers }) => handlers.some(({ args }) => args?.some((arg) => arg.endsWith("red-main.mjs")))));
 });
+test("a session start names the open Dependabot alerts that no file under docs/superpowers names, in one line", () => {
+  const dir = tempRepo();
+  spawnSync("git", ["init", "-q"], { cwd: dir });
+  mkdirSync(path.join(dir, "docs", "superpowers"), { recursive: true });
+  writeFileSync(path.join(dir, "docs", "superpowers", "findings.md"), "| F-TEST-1 | Dependabot alert 15 stays open. Dependabot alert 1540 too. |\n");
+  const alert = (number, name, severity) => ({ dependency: { package: { name } }, number, security_advisory: { severity } });
+  const alerts = JSON.stringify([alert(15, "minimatch", "medium"), alert(154, "tar", "high"), alert(9, "tar", "high"), alert(160, "glob", "medium")]);
+  mkdirSync(path.join(dir, "packages", "core"), { recursive: true });
+  for (const cwd of [dir, path.join(dir, "packages", "core")]) {
+    const r = run("dependabot-alerts.mjs", { cwd }, { LLMR_DEPENDABOT_ALERTS: alerts });
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout.trim().split("\n").length, 1, r.stdout);
+    assert.match(r.stdout, /^3 open Dependabot alerts are named by no file under docs\/superpowers: glob 160 \(medium\), tar 9 and 154 \(high\)\./, r.stdout);
+    assert.doesNotMatch(r.stdout, /minimatch/);
+  }
+  const named = run("dependabot-alerts.mjs", { cwd: dir }, { LLMR_DEPENDABOT_ALERTS: JSON.stringify([alert(15, "minimatch", "medium")]) });
+  assert.equal(named.stdout, "");
+});
+test("a session start says nothing and does not fail when the alerts cannot be read", () => {
+  for (const alerts of ["", "not json", "null", "{}", "[]"]) {
+    const r = run("dependabot-alerts.mjs", { cwd: process.cwd() }, { LLMR_DEPENDABOT_ALERTS: alerts, PATH: "" });
+    assert.equal(r.status, 0, alerts);
+    assert.equal(r.stdout, "", alerts);
+  }
+});
+test("settings run the Dependabot alerts notice at session start", () => {
+  const { hooks } = JSON.parse(readFileSync(path.join(process.cwd(), ".claude", "settings.json"), "utf8"));
+  assert.ok(hooks.SessionStart.some(({ hooks: handlers }) => handlers.some(({ args }) => args?.some((arg) => arg.endsWith("dependabot-alerts.mjs")))));
+});
