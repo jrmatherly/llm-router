@@ -42,7 +42,7 @@ function button(html: string, label: string): string | undefined {
 
 function renderPage(appsGateways: ManagedAppsGateway[]) {
   return renderToStaticMarkup(
-    <AppsGatewayView config={{ ...appConfigFixture(), appsGateways }} onAddGateway={async () => undefined} onChangeKey={async () => undefined} onRemoveGateway={async () => undefined} />
+    <AppsGatewayView config={{ ...appConfigFixture(), appsGateways }} onAddGateway={async () => undefined} onChangeKey={async () => undefined} onCreateOwnedGateway={async () => undefined} onRemoveGateway={async () => undefined} />
   );
 }
 

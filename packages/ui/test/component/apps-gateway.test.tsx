@@ -200,7 +200,7 @@ test("each admin answer has its own sentence", () => {
 
 function renderPage(appsGateways: Array<{ id: string; mode: "remote"; name: string; url: string }>) {
   return renderToStaticMarkup(
-    <AppsGatewayView config={{ ...appConfigFixture(), appsGateways }} onAddGateway={async () => undefined} onChangeKey={async () => undefined} onRemoveGateway={async () => undefined} />
+    <AppsGatewayView config={{ ...appConfigFixture(), appsGateways }} onAddGateway={async () => undefined} onChangeKey={async () => undefined} onCreateOwnedGateway={async () => undefined} onRemoveGateway={async () => undefined} />
   );
 }
 
