@@ -49,3 +49,29 @@ The `inference` field list and byte range, 24,966 for 24,960, the timings with t
 ## Not checked by the audit
 
 The search for the thirteen secret values, whose values were not kept. Anthropic's pages on `billing_group_tag`. Linux. The page in a browser.
+
+## Second review
+
+After the findings above were applied and the owner accepted the five picks, a fresh reviewer on another model read the plan as it stood, read-only, and ran its kind rules and words table over every audit line in the saved logs. "Rechecked" means the author confirmed it against the code or the logs.
+
+| # | Finding | Done |
+|---|---|---|
+| W-1 | Raising `processReads` in the Process panel's `onActed` re-runs that panel's effect, which clears the error of a failed Start and reads twice (`apps-gateway-process.tsx:128-146`). A fault of the first patching. | Activity gets a counter of its own. Rechecked. |
+| W-2 | The perf probe's import path does not exist: `.test-dist/core` holds bundled tests only. | The box gives an `esbuild` bundle command. Rechecked, and the command was run. |
+| W-3 | "A null field is missing" and "a null `amount` reads No limit" contradict each other, and a non-numeric string would print `$NaN`. | `amount` is the stated exception, and a non-number falls back. |
+| W-4 | The plan cited a measured `inference` with a null `model`. No log has one; the measured null is `upstream`. A fault of the first patching. | Corrected, and the unmeasured cases are marked. Rechecked. |
+| W-5 | The test of a file three times the cap needs a 24 MiB fixture and a constant that changes a step later. | The reads take `capBytes`, and the test passes 4096. |
+| M-1 | A successful sign-in showed a raw `device.verify` row between its two worded rows. | Rows for `device.verify` and `device.callback`. `access.public_client` stays generic: its meaning is not established. |
+| M-2 | The generic row printed request ids and repeated the e-mail shown as `who`. | It leaves those out. |
+| M-3 | No wrapping rule, though the 390-wide proof step needs one. | Stated. |
+| M-4 | The time format was not stated. | `toLocaleString`, as the Process events. |
+| M-5 | The planted secret could not catch a hide that runs before the parse: no measured key holds `pw`. | The planted line's key holds it. |
+| M-6 | "Activity shows Signed in" passes on the page's own section of that name. | The pass names the Activity region and the full words. |
+| M-7 | `source` and `actor` printed as raw codes. | Mapped. |
+| M-8 | How `scope_id` is used was not said, and it is `""` for an organization cap. | Said. |
+| M-9 | Whether secrets are hidden in an object's JSON text was not said. | Said. |
+| M-10 | No test for the loader or for a failed load, and the tail test gave no `lines`. | Added. No test for the panel's click wiring: the UI tests render static markup (F-GATEWAY-109). |
+| U-1 to U-4 | Wording of one test, the order of the record and kind checks, the kind after another gateway is selected, and that the first failure of a new test is the bundle. | Each said. |
+| Minor | `test:architecture` in the last unit box, Windows, and the generic events under "What stays unproven". | Applied. `spend.metered` keeps "cents": the gateway LLM Router runs does not write it (P-4). |
+
+Every measured event got the kind a reader would expect. Not checked by the second review: the import lines in the Electron files, any browser rendering, any test suite, and the timing of a function that does not exist yet.
