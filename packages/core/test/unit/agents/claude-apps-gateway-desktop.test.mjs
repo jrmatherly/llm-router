@@ -62,6 +62,21 @@ test("desktop sign-out removes the stored session and says whether there was one
   assert.deepEqual(await signOutDesktopAppsGateway(url, { configDir }), { signedOut: false });
 });
 
+test("a desktop sign-out by an address the gateway rule tidies removes the stored session", async (t) => {
+  const configDir = tempConfigDir(t);
+  const url = "https://gw.example.test";
+  persistClaudeAppsGatewaySession({
+    accessToken: "tok",
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    gatewayUrl: url,
+    models: [],
+    sourceFile: claudeAppsGatewaySessionFile(url, configDir)
+  });
+
+  assert.deepEqual(await signOutDesktopAppsGateway(" HTTPS://GW.Example.Test/path?x=1 ", { configDir }), { signedOut: true });
+  assert.equal(existsSync(claudeAppsGatewaySessionFile(url, configDir)), false);
+});
+
 test("a desktop identity read refuses an address the gateway rule refuses", async (t) => {
   const configDir = tempConfigDir(t);
   const url = "https://gw.example.test";
