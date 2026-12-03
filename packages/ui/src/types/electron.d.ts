@@ -70,6 +70,8 @@ import type {
   GatewayStatus,
   GlobalProfileRecoveryResult,
   ManagedAppsGateway,
+  OwnedAppsGatewayDraft,
+  OwnedAppsGatewayDraftCheck,
   LocalAgentProviderCandidate,
   LocalAgentProviderImportRequest,
   LocalAgentProviderImportResult,
@@ -129,12 +131,14 @@ declare global {
       cancelBotGatewayQrLogin: (request: BotGatewayQrLoginCancelRequest) => Promise<BotGatewayQrLoginCancelResult>;
       cancelClaudeAppsGatewayLogin: (request: ClaudeAppsGatewayLoginCancelRequest) => Promise<ClaudeAppsGatewayLoginCancelResult>;
       captureElementPng?: (request: AppCaptureElementPngRequest) => Promise<AppCaptureElementPngResult>;
+      checkOwnedAppsGatewayDraft: (draft: OwnedAppsGatewayDraft) => Promise<OwnedAppsGatewayDraftCheck>;
       checkProviderConnectivity: (request: GatewayProviderConnectivityCheckRequest) => Promise<GatewayProviderConnectivityCheckReport>;
       clearAppsGatewayAdminKey: (gatewayId: string) => Promise<ManagedAppsGateway[]>;
       closeBotGatewayQrWindow: (request: BotGatewayQrWindowCloseRequest) => Promise<BotGatewayQrWindowCloseResult>;
       clearProxyNetworkCaptures: () => Promise<ProxyNetworkSnapshot>;
       closeTray: () => Promise<void>;
       createAppsGatewayCap: (request: AppsGatewayCapCreateRequest) => Promise<AppsGatewayAdminResult<AppsGatewayCap>>;
+      createOwnedAppsGateway: (draft: OwnedAppsGatewayDraft) => Promise<AppsGatewayRemoval>;
       deleteAppsGatewayCap: (request: AppsGatewayCapDeleteRequest) => Promise<AppsGatewayAdminResult<{ deleted: true }>>;
       detectProviderIcon: (request: ProviderIconDetectionRequest) => Promise<ProviderIconDetectionResult>;
       exportData: () => Promise<AppDataExportResult>;

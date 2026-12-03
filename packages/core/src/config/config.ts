@@ -464,16 +464,27 @@ export async function addAppsGateway(draft: unknown): Promise<ManagedAppsGateway
     throw new Error("A gateway needs a name.");
   }
   const url = normalizeClaudeAppsGatewayUrl(typeof record.url === "string" ? record.url : "");
+  return appendAppsGateway({ id: randomUUID(), mode: "remote", name, url });
+}
+
+// A record the loader would skip is refused before it is written, or it would hold its address and never list.
+export async function addOwnedAppsGateway(gateway: Extract<ManagedAppsGateway, { mode: "owned" }>): Promise<ManagedAppsGateway[]> {
+  const entry = { ...gateway, url: normalizeClaudeAppsGatewayUrl(gateway.url) };
+  if (parseAppsGateways([entry])[0]?.mode !== "owned") throw new Error("The owned gateway's record was not accepted.");
+  return appendAppsGateway(entry);
+}
+
+async function appendAppsGateway(entry: { url: string } & Record<string, unknown>): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
     await loadAppConfig();
     let next: ManagedAppsGateway[] = [];
     await updatePersistedAppConfig((current) => {
       const raw = storedAppsGateways(current);
       // A skipped entry still holds its address, so every stored entry is compared, not only the parsed ones.
-      if (raw.some((gateway) => storedUrl(gateway) === url)) {
+      if (raw.some((gateway) => storedUrl(gateway) === entry.url)) {
         throw new Error("A gateway at this address is already listed.");
       }
-      const written = [...raw, { id: randomUUID(), mode: "remote", name, url }];
+      const written = [...raw, entry];
       next = parseAppsGateways(written);
       return { ...(isObject(current) ? current : {}), appsGateways: written };
     });

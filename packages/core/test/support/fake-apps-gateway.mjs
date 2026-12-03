@@ -33,11 +33,14 @@ if (!configFile) {
 }
 const yaml = readFileSync(configFile, "utf8");
 if (args[3] === "--check" && args[4] === "config") {
-  const missing = [...yaml.matchAll(/\$\{(\w+)\}/g)].map((match) => match[1]).find((name) => process.env[name] === undefined);
+  const names = [...new Set([...yaml.matchAll(/\$\{(\w+)\}/g)].map((match) => match[1]))];
+  const missing = names.find((name) => process.env[name] === undefined);
   if (missing) {
     console.log("undefined env var in config: " + missing);
     process.exit(1);
   }
+  // Echoes each value it filled, so a test sees that the answer of a check hides them.
+  for (const name of names) console.error("filled " + name + " with " + process.env[name]);
   console.log("no errors found");
   process.exit(0);
 }
