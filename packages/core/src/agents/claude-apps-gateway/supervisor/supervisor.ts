@@ -320,11 +320,11 @@ export function createAppsGatewaySupervisor(
     } catch (error) {
       setState("crashed");
       const refused = error instanceof StartRefused;
-      // A caller's start rejects with a fault. A restart has no caller, so it records the fault and is tried again.
-      if (!refused && action !== "restart") throw error;
-      if (!refused || error instanceof GatewayFailed) scheduleRestart(gen);
+      // A caller's start rejects with a fault. A restart has no caller, so it is tried again. Both record the fault.
+      if ((!refused && action === "restart") || error instanceof GatewayFailed) scheduleRestart(gen);
       const result = { ...state };
       await record(action, actor, error instanceof Error ? error.message : String(error), gateway.activeVersion);
+      if (!refused && action !== "restart") throw error;
       return result;
     }
   }

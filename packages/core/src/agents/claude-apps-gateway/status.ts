@@ -52,7 +52,8 @@ export async function readAppsGatewayStatus(gatewayUrl: string): Promise<AppsGat
   };
 }
 
-// The process state explains an owned gateway that does not answer. One that answers, or a process this LLM Router cannot see, reads as its HTTP answer.
+// An owned gateway that does not answer reads as its process state when that state is starting, stopped or crashed.
+// Any other answer, and any other state, running included, reads as the HTTP answer.
 export function ownedAppsGatewayStatus(process: AppsGatewayProcess, httpStatus: AppsGatewayStatus): AppsGatewayStatus {
   if (httpStatus.state !== "unreachable") return httpStatus;
   if (process.state !== "starting" && process.state !== "stopped" && process.state !== "crashed") return httpStatus;

@@ -59,7 +59,7 @@ test("the Process section shows for an owned gateway only, and its Remove replac
 test("a running gateway shows its pid, since when, the restart count, and Start and Stop", () => {
   const html = render(loaded(running));
   assert.ok(html.includes(`Running as process 4242 since ${new Date(since).toLocaleString()}.`));
-  assert.match(html, /Restarts since LLM Router started: 2/);
+  assert.match(html, /Automatic restarts since LLM Router started: 2/);
   assert.ok(button(html, "Start"));
   assert.ok(button(html, "Stop"));
 });
@@ -76,7 +76,7 @@ test("starting, stopped and crashed each have their line", () => {
 
 test("a gateway another LLM Router runs names that process, offers no Start or Stop, and Remove is disabled", () => {
   const html = render(loaded({ ownerPid: 77, state: "owned-elsewhere" }));
-  assert.match(html, /Another LLM Router, process 77, runs this gateway\. Start and stop it there\./);
+  assert.match(html, /Another LLM Router, pid 77, runs this gateway\. Start and stop it there\./);
   assert.equal(button(html, "Start"), undefined);
   assert.equal(button(html, "Stop"), undefined);
   assert.match(button(html, "Remove") ?? "", /disabled=""/);
@@ -95,8 +95,14 @@ test("the log tail is in a named region that scrolls and takes focus", () => {
   assert.match(render(loaded(running, { tail: [] })), /The gateway has written no log lines yet\./);
 });
 
+test("a log tail withheld for a secret that could not be read says so, not that the log is empty", () => {
+  const html = render(loaded(running, { tail: [], tailWithheld: true }));
+  assert.match(html, /The log is not shown, because a secret to hide in it could not be read\./);
+  assert.doesNotMatch(html, /no log lines yet/);
+});
+
 test("the loopback line shows only when the guard is off", () => {
-  const line = "The gateway&#x27;s loopback guard is off, because its sign-in provider or its upstream is on this machine.";
+  const line = "LLM Router turns off the gateway&#x27;s loopback guard, because its sign-in provider or LLM Router, its upstream, is on this machine.";
   assert.ok(render(loaded(running, { loopbackAllowed: true })).includes(line));
   assert.ok(!render(loaded(running)).includes(line));
 });
@@ -108,11 +114,19 @@ test("on macOS the section says Anthropic supports the gateway there for develop
 });
 
 test("Start and Stop are disabled while one is in flight, and a failure shows in the section", () => {
-  const html = render(loaded(running), { busy: true, error: "Another LLM Router runs this gateway, process 77." });
+  const html = render(loaded(running), { busy: true, error: "Another LLM Router, pid 77, runs this gateway." });
   assert.match(button(html, "Start") ?? "", /disabled=""/);
   assert.match(button(html, "Stop") ?? "", /disabled=""/);
-  assert.match(html, /role="alert"[^>]*>.*Another LLM Router runs this gateway, process 77\./);
+  assert.match(html, /role="alert"[^>]*>.*Another LLM Router, pid 77, runs this gateway\./);
   assert.doesNotMatch(button(render(loaded(running)), "Start") ?? "", /disabled=""/);
+});
+
+test("Remove is offered for a gateway this LLM Router runs, and Remove, Yes, remove and the quit select are disabled while busy", () => {
+  assert.doesNotMatch(button(render(loaded(running)), "Remove") ?? "missing", /disabled=""/);
+  assert.match(button(render(loaded(running), { busy: true }), "Remove") ?? "", /disabled=""/);
+  assert.match(button(render(loaded(running), { busy: true, confirmingRemove: true }), "Yes, remove") ?? "", /disabled=""/);
+  assert.match(render(loaded(running), { busy: true }), /<select[^>]*disabled=""[^>]*aria-label="When LLM Router quits"|<select[^>]*aria-label="When LLM Router quits"[^>]*disabled=""/);
+  assert.doesNotMatch(render(loaded(running)), /<select[^>]*disabled=""/);
 });
 
 test("the quit select offers follow, always stop and always keep running, and shows the stored choice", () => {
@@ -139,7 +153,7 @@ test("each event shows its time, who acted, what and the outcome", () => {
 
 test("Remove first says what it deletes, names a provider left in place, and asks to confirm", () => {
   const asked = render(loaded(running), { confirmingRemove: true, providerNames: ["Team apps"] });
-  assert.match(asked, /Removing this gateway stops its process and deletes its config, its secrets, its sign-in, the API key made for it and its folder\./);
+  assert.match(asked, /Removing this gateway stops its process and deletes its config, its secrets, its sign-in, the API key made for it, its folder and its history of events\./);
   assert.match(asked, /The provider Team apps uses this gateway and is left in place\./);
   assert.match(asked, /Remove this gateway\?/);
   assert.ok(button(asked, "Yes, remove"));

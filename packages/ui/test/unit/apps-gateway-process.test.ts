@@ -49,7 +49,7 @@ test("each process state has its line", () => {
   assert.deepEqual(appsGatewayProcessLines({ pid: 4242, restarts: 0, since, state: "starting" }, []), ["Starting as process 4242."]);
   assert.deepEqual(appsGatewayProcessLines({ restarts: 0, since, state: "starting" }, []), ["Starting."]);
   assert.deepEqual(appsGatewayProcessLines({ restarts: 0, since, state: "stopped" }, []), ["Stopped."]);
-  assert.deepEqual(appsGatewayProcessLines({ ownerPid: 77, state: "owned-elsewhere" }, []), ["Another LLM Router, process 77, runs this gateway. Start and stop it there."]);
+  assert.deepEqual(appsGatewayProcessLines({ ownerPid: 77, state: "owned-elsewhere" }, []), ["Another LLM Router, pid 77, runs this gateway. Start and stop it there."]);
   assert.deepEqual(appsGatewayProcessLines({ state: "unsupported" }, []), ["LLM Router does not run a gateway on Windows."]);
 });
 
@@ -66,11 +66,22 @@ test("a crash with no exit and no next try gives the outcome of the newest start
   const events = [event("stop", "stopped"), event("restart", "port in use"), event("start", "running")];
   assert.deepEqual(appsGatewayProcessLines({ restarts: 0, since, state: "crashed" }, events), ["Crashed.", "port in use"]);
   assert.deepEqual(appsGatewayProcessLines({ restarts: 0, since, state: "crashed" }, [event("stop", "stopped")]), ["Crashed."]);
+  assert.deepEqual(appsGatewayProcessLines({ restarts: 0, since, state: "crashed" }, [event("start", "refused")]), ["Crashed.", "refused"]);
+});
+
+test("a crash takes no reason from a start or restart older than the crash", () => {
+  const older = { ...event("start", "Running, pid 123."), at: new Date(since - 1000).toISOString() };
+  assert.deepEqual(appsGatewayProcessLines({ restarts: 0, since, state: "crashed" }, [older]), ["Crashed."]);
+});
+
+test("a crash with a next try and no exit says when it tries again", () => {
+  const next = since + 4000;
+  assert.deepEqual(appsGatewayProcessLines({ nextStartAt: next, restarts: 0, since, state: "crashed" }, []), ["Crashed.", `LLM Router tries again at ${new Date(next).toLocaleString()}.`]);
 });
 
 test("the restart count is labelled as counted since LLM Router started", () => {
-  assert.equal(appsGatewayRestartsLine({ restarts: 3, since, state: "running" }), "Restarts since LLM Router started: 3");
-  assert.equal(appsGatewayRestartsLine({ restarts: 0, since, state: "crashed" }), "Restarts since LLM Router started: 0");
+  assert.equal(appsGatewayRestartsLine({ restarts: 3, since, state: "running" }), "Automatic restarts since LLM Router started: 3");
+  assert.equal(appsGatewayRestartsLine({ restarts: 0, since, state: "crashed" }), "Automatic restarts since LLM Router started: 0");
   assert.equal(appsGatewayRestartsLine({ ownerPid: 77, state: "owned-elsewhere" }), undefined);
   assert.equal(appsGatewayRestartsLine({ state: "unsupported" }), undefined);
 });
@@ -111,9 +122,9 @@ test("Start and Stop send the request with the admin handle, then read the secti
 
 test("a Start that is refused gives its error and still reads the section again", async () => {
   const calls: string[] = [];
-  const api = fakeApi(calls, { startAppsGateway: async () => Promise.reject(new Error("Another LLM Router runs this gateway, process 77.")) });
+  const api = fakeApi(calls, { startAppsGateway: async () => Promise.reject(new Error("Another LLM Router, pid 77, runs this gateway.")) });
   const result = await runAppsGatewayProcessAct(api, "start", { gatewayId: "g-1" });
-  assert.match(result.error ?? "", /process 77/);
+  assert.match(result.error ?? "", /pid 77/);
   assert.deepEqual(calls, ["read:g-1"]);
   assert.equal(result.load.state, "loaded");
 });
@@ -161,7 +172,7 @@ test("a provider uses the gateway when its base address is the gateway's address
 });
 
 test("the removal says what it deletes, and names the providers it leaves in place", () => {
-  const deletes = "Removing this gateway stops its process and deletes its config, its secrets, its sign-in, the API key made for it and its folder.";
+  const deletes = "Removing this gateway stops its process and deletes its config, its secrets, its sign-in, the API key made for it, its folder and its history of events.";
   assert.deepEqual(appsGatewayRemoveLines([]), [deletes]);
   assert.deepEqual(appsGatewayRemoveLines(["Team apps"]), [deletes, "The provider Team apps uses this gateway and is left in place."]);
   assert.deepEqual(appsGatewayRemoveLines(["A", "B"]), [deletes, "The providers A and B use this gateway and are left in place."]);

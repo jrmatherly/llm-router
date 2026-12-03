@@ -21,6 +21,12 @@ type Entry = { gateway: OwnedAppsGateway; ready: Promise<unknown>; supervisor: A
 const supervisors = new Map<string, Entry>();
 // Gateways a remove is working on. A start that came after the remove's stop would run with no record, folder or row.
 const removing = new Set<string>();
+// Set once a quit began: a start the boot chain or an RPC reaches after it would leave a gateway the quit never stops.
+let stopping = false;
+
+function refuseStopping(): void {
+  if (stopping) throw new Error("LLM Router is stopping.");
+}
 
 // Called with no await before the act it guards, so an act let through was queued before the remove's stop.
 function refuseRemoving(gatewayId: string): void {
@@ -36,6 +42,7 @@ function formatError(error: unknown): string {
 }
 
 function addEntry(gateway: OwnedAppsGateway, ready: Promise<unknown> = Promise.resolve()): Entry {
+  refuseStopping();
   const entry = { gateway, ready, supervisor: createAppsGatewaySupervisor(gateway) };
   supervisors.set(gateway.id, entry);
   return entry;
@@ -66,8 +73,14 @@ function entryFor(gateway: OwnedAppsGateway): Entry {
   }));
 }
 
+// Called where the host begins serving, never in its boot chain, which a quit can overtake.
+export function markAppsGatewayHostRunning(): void {
+  stopping = false;
+}
+
 // Safe to call again: a gateway that already has a supervisor is left alone. One failed start stops no other.
 export async function startOwnedAppsGateways(gateways: ManagedAppsGateway[]): Promise<void> {
+  if (stopping) return;
   const starts = gateways.filter(isOwned).filter(({ id }) => !supervisors.has(id) && !removing.has(id)).map((gateway) =>
     addEntry(gateway).supervisor.start().catch((error) => {
       console.error(`[apps-gateway] Gateway ${gateway.id} did not start: ${formatError(error)}`);
@@ -78,8 +91,13 @@ export async function startOwnedAppsGateways(gateways: ManagedAppsGateway[]): Pr
 
 // Unset onQuit follows the LLM Router that quits: the desktop app stops its gateways and a server leaves them running.
 export async function stopOwnedAppsGateways(options: { desktop: boolean }): Promise<void> {
-  // Read now, not at boot, so a setting changed since counts.
-  const records = new Map((await loadAppConfig()).appsGateways.filter(isOwned).map((gateway) => [gateway.id, gateway]));
+  stopping = true;
+  // Read now, not at boot, so a setting changed since counts. A failed read falls back to each supervisor's record.
+  const config = await loadAppConfig().catch((error) => {
+    console.error(`[apps-gateway] The config could not be read at quit: ${formatError(error)}`);
+    return undefined;
+  });
+  const records = new Map((config?.appsGateways ?? []).filter(isOwned).map((gateway) => [gateway.id, gateway]));
   const entries = [...supervisors.entries()];
   supervisors.clear();
   await Promise.all(entries.map(async ([id, entry]) => {
@@ -96,11 +114,13 @@ export async function superviseAppsGateway(gatewayId: string, actor?: AppsGatewa
   const entry = entryFor(await ownedRecord(gatewayId));
   await entry.ready;
   refuseRemoving(entry.gateway.id);
+  refuseStopping();
   return entry.supervisor.start(actor);
 }
 
 export async function haltAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {
-  const entry = supervisors.get(gatewayId) ?? addEntry(await ownedRecord(gatewayId));
+  // Looked up again once the record is read: a start may have added a supervisor meanwhile.
+  const entry: Entry = supervisors.get(gatewayId) ?? await ownedRecord(gatewayId).then((gateway) => supervisors.get(gatewayId) ?? addEntry(gateway));
   await entry.ready;
   refuseRemoving(entry.gateway.id);
   return entry.supervisor.stop({ actor });
@@ -126,24 +146,25 @@ export async function readListedAppsGatewayStatus(gatewayUrl: string): Promise<A
 }
 
 // The assert compares paths as text, so a gateways folder that is a link to elsewhere would pass it.
-function checkStateDir(stateDir: string): void {
+function checkStateDir(stateDir: string, outcome: string): void {
   assertAppsGatewayStateDir(stateDir);
   if (lstatSync(path.dirname(stateDir), { throwIfNoEntry: false })?.isSymbolicLink()) {
-    throw new Error(`The gateways folder ${path.dirname(stateDir)} is a symbolic link, so nothing was removed.`);
+    throw new Error(`The gateways folder ${path.dirname(stateDir)} is a symbolic link, so ${outcome}`);
   }
 }
 
 // Outside the config write queue: removeAppsGateway runs inside it, and the stop can take the full stop limit.
-// The record goes after all it names and each step can run again, so a remove that failed part way is finished by the next.
+// The record goes after all it names and each step can run again, so a remove that failed before the record went is
+// finished by the next.
 export async function deleteOwnedAppsGateway(gatewayId: string, actor: AppsGatewayActor = { kind: "operator" }): Promise<void> {
   const gateway = await ownedRecord(gatewayId);
   refuseRemoving(gateway.id);
   removing.add(gateway.id);
   try {
-    checkStateDir(gateway.stateDir);
+    checkStateDir(gateway.stateDir, "nothing was removed.");
     const entry = supervisors.get(gateway.id) ?? addEntry(gateway);
     await entry.ready;
-    // The stop claims, and adopts a gateway that runs with or without a row naming it, so it has a process to end.
+    // The stop claims, and finds a gateway that runs with or without a row naming it, so it has a process to end.
     const stopped = await entry.supervisor.stop({ actor });
     if (stopped.state === "owned-elsewhere") {
       throw new Error(`Another LLM Router, pid ${stopped.ownerPid}, runs this gateway, so it was not removed.`);
@@ -155,12 +176,12 @@ export async function deleteOwnedAppsGateway(gatewayId: string, actor: AppsGatew
     dropAppsGatewayAdminSessionsFor(gateway.url);
     if (gateway.forwarderKeyId) await removeApiKey(gateway.forwarderKeyId);
     await deleteAppsGatewayData(gateway.id);
-    checkStateDir(gateway.stateDir);
+    checkStateDir(gateway.stateDir, "the folder was not removed. The rest of the gateway was.");
     rmSync(gateway.stateDir, { force: true, recursive: true });
     await removeAppsGateway(gateway.id);
     supervisors.delete(gateway.id);
     await releaseAppsGateway(gateway.id);
-    await recordAppsGatewayEvent(gateway.id, { action: "remove", actor, at: new Date().toISOString(), outcome: "Removed the gateway, its config, its secrets and its folder." });
+    await recordAppsGatewayEvent(gateway.id, { action: "remove", actor, at: new Date().toISOString(), outcome: "Stopped the gateway and removed its config, its secrets, its sign-in, the API key made for it, its folder and its history of events." });
   } finally {
     removing.delete(gateway.id);
   }
@@ -191,21 +212,24 @@ function refuseOwnedElsewhere(left: AppsGatewayProcess, act: string): AppsGatewa
 
 export async function readAppsGatewayProcess(request: unknown): Promise<AppsGatewayProcessView> {
   const gateway = await ownedRecord(requestedGatewayId(request));
-  // With no readable version the secrets to hide are unknown, so no log line is shown.
-  const version = await readActiveAppsGatewayVersion(gateway.id).catch(() => undefined);
+  // With no readable version, or a secret missing, a value to hide is unknown, so no log line is shown.
+  const version = await readActiveAppsGatewayVersion(gateway.id).catch(() => null);
   let loopbackAllowed = false;
   let tail: string[] = [];
+  let tailWithheld = version === null;
   if (version) {
     const llmrBaseUrl = version.document.upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
-    const { values } = await readAppsGatewaySecrets(gateway, renderAppsGatewayConfig(version.document, { llmrBaseUrl }).envNames);
+    const { missing, values } = await readAppsGatewaySecrets(gateway, renderAppsGatewayConfig(version.document, { llmrBaseUrl }).envNames);
     loopbackAllowed = appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl });
-    tail = readAppsGatewayLogTail(gateway.stateDir, 40, Object.values(values));
+    if (missing) tailWithheld = true;
+    else tail = readAppsGatewayLogTail(gateway.stateDir, 40, Object.values(values));
   }
   return {
     events: await readAppsGatewayEvents(gateway.id, 10),
     loopbackAllowed,
     process: await appsGatewayProcessSnapshot(gateway),
-    tail
+    tail,
+    ...(tailWithheld ? { tailWithheld: true as const } : {})
   };
 }
 

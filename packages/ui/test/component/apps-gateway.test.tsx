@@ -3,7 +3,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AppInfo, AppsGatewayIdentity, AppsGatewayStatus } from "@llmr/core/contracts/app.ts";
 import type { ClaudeAppsGatewayLoginStartResult } from "@llmr/core/contracts/app.ts";
-import { AppsGatewayView, SignedIn } from "@llmr/ui/pages/home/components/apps-gateway.tsx";
+import { AppsGatewayStatusSection, AppsGatewayView, SignedIn } from "@llmr/ui/pages/home/components/apps-gateway.tsx";
 import {
   appsGatewayAdminHandleKey,
   appsGatewayAdminLine,
@@ -266,4 +266,13 @@ test("a token that renews says so", () => {
 
 test("an admin check that failed says LLM Router could not tell, and why", () => {
   assert.match(renderSignedIn({ identity: { ...signedIn, admin: "unknown", adminError: "fetch failed: ECONNRESET" } }), /LLM Router could not tell whether you are an admin\. fetch failed: ECONNRESET/);
+});
+
+test("a gateway that does not answer asks to check the address only when it is a remote one", () => {
+  const unreachable: AppsGatewayStatus = { error: "connect ECONNREFUSED", state: "unreachable" };
+  const hint = /Check the address, or ask whoever runs the gateway\./;
+  assert.match(renderToStaticMarkup(<AppsGatewayStatusSection remote status={unreachable} />), hint);
+  assert.match(renderToStaticMarkup(<AppsGatewayStatusSection remote status={{ reason: "store unavailable", state: "not-ready" }} />), hint);
+  assert.doesNotMatch(renderToStaticMarkup(<AppsGatewayStatusSection remote={false} status={unreachable} />), hint);
+  assert.doesNotMatch(renderToStaticMarkup(<AppsGatewayStatusSection remote={false} status={{ state: "stopped" }} />), hint);
 });

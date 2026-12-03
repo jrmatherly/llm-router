@@ -16,15 +16,16 @@ const list = new Intl.ListFormat("en", { type: "conjunction" });
 
 export function appsGatewayProcessLines(process: AppsGatewayProcess, events: AppsGatewayEvent[]): string[] {
   if (process.state === "unsupported") return ["LLM Router does not run a gateway on Windows."];
-  if (process.state === "owned-elsewhere") return [`Another LLM Router, process ${process.ownerPid}, runs this gateway. Start and stop it there.`];
+  if (process.state === "owned-elsewhere") return [`Another LLM Router, pid ${process.ownerPid}, runs this gateway. Start and stop it there.`];
   const asProcess = process.pid === undefined ? "" : ` as process ${process.pid}`;
   if (process.state === "running") return [`Running${asProcess} since ${new Date(process.since).toLocaleString()}.`];
   if (process.state === "starting") return [`Starting${asProcess}.`];
   if (process.state === "stopped") return ["Stopped."];
   const { lastExit, nextStartAt } = process;
   if (!lastExit && nextStartAt === undefined) {
-    // A refusal before the spawn leaves no exit and no retry, so the newest start or restart holds the reason.
-    const reason = events.find((event) => event.action === "start" || event.action === "restart")?.outcome;
+    // A refusal before the spawn leaves no exit and no retry, so the newest start or restart holds the reason. One older
+    // than the crash is another act's outcome.
+    const reason = events.find((event) => (event.action === "start" || event.action === "restart") && Date.parse(event.at) >= process.since)?.outcome;
     return reason ? ["Crashed.", reason] : ["Crashed."];
   }
   return [
@@ -35,7 +36,7 @@ export function appsGatewayProcessLines(process: AppsGatewayProcess, events: App
 }
 
 export function appsGatewayRestartsLine(process: AppsGatewayProcess): string | undefined {
-  return "restarts" in process ? `Restarts since LLM Router started: ${process.restarts}` : undefined;
+  return "restarts" in process ? `Automatic restarts since LLM Router started: ${process.restarts}` : undefined;
 }
 
 export function appsGatewayActorLabel(actor: AppsGatewayActor): string {
@@ -56,7 +57,7 @@ export function appsGatewayProviderNames(providers: GatewayProviderConfig[], url
 }
 
 export function appsGatewayRemoveLines(providerNames: string[]): string[] {
-  const deletes = "Removing this gateway stops its process and deletes its config, its secrets, its sign-in, the API key made for it and its folder.";
+  const deletes = "Removing this gateway stops its process and deletes its config, its secrets, its sign-in, the API key made for it, its folder and its history of events.";
   if (providerNames.length === 0) return [deletes];
   const names = list.format(providerNames);
   return [deletes, providerNames.length === 1 ? `The provider ${names} uses this gateway and is left in place.` : `The providers ${names} use this gateway and are left in place.`];

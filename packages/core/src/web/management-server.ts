@@ -20,6 +20,7 @@ import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/a
 import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import {
+  markAppsGatewayHostRunning,
   readAppsGatewayProcess,
   readListedAppsGatewayStatus,
   removeOwnedAppsGatewayRecord,
@@ -179,6 +180,8 @@ export async function startWebManagementServer(options: WebManagementServerOptio
   // rebuild on the next lookup when the download lands.
   void refreshModelCatalog();
   assertWebManagementStartAllowed(options);
+  // A server closed and opened again in one process starts its gateways again.
+  markAppsGatewayHostRunning();
   const host = webManagementHost(options);
   const requestedPort = options.port ?? readEnvPort("LLMR_WEB_PORT") ?? defaultWebPort;
   const suppliedToken = options.authToken?.trim() || readEnvString("LLMR_WEB_AUTH_TOKEN");

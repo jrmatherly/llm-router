@@ -97,9 +97,12 @@ async function ownedGateway(t, fields = {}) {
   return { configFile, document, gateway, port, refs };
 }
 
-// This file's supervisors are let go of, so the next test starts from an empty registry.
+// This file's supervisors are let go of, so the next test starts from an empty registry that starts gateways again.
 function cleanRegistry(t) {
-  t.after(() => core.stopOwnedAppsGateways({ desktop: true }));
+  t.after(async () => {
+    await core.stopOwnedAppsGateways({ desktop: true });
+    core.markAppsGatewayHostRunning();
+  });
 }
 
 function gatewayPids(configFile) {
@@ -157,6 +160,7 @@ test("a desktop quit stops the gateways set to stop or to follow, a server quit 
   assert.deepEqual(gatewayPids(leaves.configFile), [leftPid]);
   assert.equal((await core.readAppsGatewayOwner(leaves.gateway.id)).gatewayPid, leftPid);
 
+  core.markAppsGatewayHostRunning();
   await core.startOwnedAppsGateways(all.map(({ gateway }) => gateway));
   assert.deepEqual(gatewayPids(leaves.configFile), [leftPid]);
   const [followPid] = gatewayPids(follows.configFile);
@@ -488,4 +492,134 @@ test("with the gateways folder replaced by a symbolic link the delete is refused
 
   assert.equal(readFileSync(kept, "utf8"), "keep");
   assert.equal((await core.loadAppConfig()).appsGateways.some(({ id }) => id === gateway.id), true);
+});
+
+for (const order of ["the start first", "the stop first"]) {
+  test(`a start and a stop called together for a gateway with no supervisor, ${order}, share one supervisor`, { skip }, async (t) => {
+    cleanRegistry(t);
+    const owned = await ownedGateway(t);
+    const { id } = owned.gateway;
+    const acts = order === "the start first" ? [core.superviseAppsGateway(id), core.haltAppsGateway(id)] : [core.haltAppsGateway(id), core.superviseAppsGateway(id)];
+
+    const outcomes = await Promise.allSettled(acts);
+
+    for (const outcome of outcomes) assert.equal(outcome.status, "fulfilled", String(outcome.reason?.message));
+    await core.haltAppsGateway(id);
+    await pastFirstRestart();
+    assert.deepEqual(gatewayPids(owned.configFile), []);
+  });
+}
+
+test("once a quit began, no start adds or starts a supervisor until the host is marked running again", { skip }, async (t) => {
+  cleanRegistry(t);
+  const owned = await ownedGateway(t);
+  const { id } = owned.gateway;
+
+  const inFlight = core.superviseAppsGateway(id).catch((error) => error);
+  await core.stopOwnedAppsGateways({ desktop: true });
+  await inFlight;
+  await core.startOwnedAppsGateways([owned.gateway]);
+  await assert.rejects(core.superviseAppsGateway(id), /LLM Router is stopping\./);
+  await pastFirstRestart();
+  assert.deepEqual(gatewayPids(owned.configFile), []);
+
+  core.markAppsGatewayHostRunning();
+  await core.startOwnedAppsGateways([owned.gateway]);
+  assert.equal(gatewayPids(owned.configFile).length, 1);
+});
+
+test("a quit with an unreadable config still stops each gateway by its supervisor's own record", { skip }, async (t) => {
+  cleanRegistry(t);
+  const owned = await ownedGateway(t);
+  await core.startOwnedAppsGateways([owned.gateway]);
+  assert.equal(gatewayPids(owned.configFile).length, 1);
+  const database = core.createBetterSqliteDatabase(core.APP_CONFIG_DB_FILE);
+  const { value_json: stored } = database.prepare("SELECT value_json FROM app_config WHERE key = 'default'").get();
+  database.prepare("UPDATE app_config SET value_json = ? WHERE key = 'default'").run("{not json");
+  try {
+    await core.stopOwnedAppsGateways({ desktop: true });
+  } finally {
+    database.prepare("UPDATE app_config SET value_json = ? WHERE key = 'default'").run(stored);
+    database.close();
+  }
+
+  assert.deepEqual(gatewayPids(owned.configFile), []);
+});
+
+test("the process read shows no log tail, and says why, when a secret to hide is missing or the version cannot be read", { skip }, async (t) => {
+  const { gateway, refs } = await ownedGateway(t);
+  mkdirSync(gateway.stateDir, { recursive: true });
+  writeFileSync(path.join(gateway.stateDir, "gateway.log"), `{"seen":"value-of-${refs[1]}"}\n`);
+  const shown = await core.readAppsGatewayProcess({ gatewayId: gateway.id });
+  assert.deepEqual(shown.tail, ['{"seen":"[hidden]"}']);
+  assert.equal(shown.tailWithheld, undefined);
+
+  await core.deletePersistedSecret(refs[1]);
+  const missing = await core.readAppsGatewayProcess({ gatewayId: gateway.id });
+  assert.deepEqual({ tail: missing.tail, tailWithheld: missing.tailWithheld }, { tail: [], tailWithheld: true });
+
+  const database = core.createBetterSqliteDatabase(core.APP_CONFIG_DB_FILE);
+  t.after(() => database.close());
+  database.prepare("UPDATE apps_gateway_versions SET sha256 = ? WHERE gateway_id = ?").run("0".repeat(64), gateway.id);
+  await core.recordAppsGatewayEvent(gateway.id, { action: "stop", actor: { kind: "operator" }, at: new Date().toISOString(), outcome: "No gateway was running." });
+  const unreadable = await core.readAppsGatewayProcess({ gatewayId: gateway.id });
+  assert.deepEqual({ tail: unreadable.tail, tailWithheld: unreadable.tailWithheld }, { tail: [], tailWithheld: true });
+  assert.equal(unreadable.process.state, "stopped");
+  assert.equal(unreadable.events.length, 1);
+});
+
+test("the process read answers no loopback for a document that needs none, and the newest 10 events", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  for (let index = 0; index < 12; index += 1) {
+    await core.recordAppsGatewayEvent(gateway.id, { action: "stop", actor: { kind: "operator" }, at: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(), outcome: `event ${index}` });
+  }
+
+  const view = await core.readAppsGatewayProcess({ gatewayId: gateway.id });
+
+  assert.equal(view.loopbackAllowed, false);
+  assert.equal(view.events.length, 10);
+});
+
+test("an owned gateway asked for with a trailing slash on its address still reads as its process", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  assert.deepEqual(await core.readListedAppsGatewayStatus(`${gateway.url}/`), { state: "stopped" });
+});
+
+test("a start by a held session is the person's, named by the session's own e-mail before the token's", { skip }, async (t) => {
+  cleanRegistry(t);
+  const { gateway } = await ownedGateway(t);
+  const claims = Buffer.from(JSON.stringify({ email: "token@example.com", sub: "user-1" })).toString("base64url");
+  const session = { accessToken: `header.${claims}.signature`, email: "own@example.com", expiresAt: Math.floor(Date.now() / 1000) + 3600, gatewayUrl: gateway.url, models: [] };
+
+  await core.startAppsGatewayProcess({ gatewayId: gateway.id }, async () => ({ gateway, session }));
+
+  const [started] = await core.readAppsGatewayEvents(gateway.id, 1);
+  assert.deepEqual(started.actor, { email: "own@example.com", kind: "person", sub: "user-1" });
+});
+
+test("removeOwnedAppsGatewayRecord answers the other keys and the other gateways", { skip }, async (t) => {
+  cleanRegistry(t);
+  const removed = await ownedGateway(t);
+  const kept = await ownedGateway(t);
+  const keptKeyId = randomUUID();
+  await core.updatePersistedApiKeys((current) => [...current, { createdAt: new Date().toISOString(), id: keptKeyId, key: `sk-llmr-${randomUUID()}`, name: "Kept" }]);
+
+  const answer = await core.removeOwnedAppsGatewayRecord({ gatewayId: removed.gateway.id }, async () => ({ gateway: removed.gateway, session: undefined }));
+
+  assert.ok(answer.apiKeys.some(({ id }) => id === keptKeyId));
+  assert.ok(answer.gateways.some(({ id }) => id === kept.gateway.id));
+  assert.equal(answer.gateways.some(({ id }) => id === removed.gateway.id), false);
+});
+
+test("setAppsGatewayOnQuit writes stop as stop, and changes only the gateway it names", { skip }, async (t) => {
+  const named = await ownedGateway(t);
+  const other = await ownedGateway(t, { onQuit: "leave" });
+
+  const answer = await core.setAppsGatewayOnQuit(named.gateway.id, "stop");
+
+  assert.equal(answer.find(({ id }) => id === named.gateway.id).onQuit, "stop");
+  assert.equal(answer.find(({ id }) => id === other.gateway.id).onQuit, "leave");
+  const stored = (await core.loadPersistedAppConfig()).appsGateways;
+  assert.equal(stored.find(({ id }) => id === named.gateway.id).onQuit, "stop");
+  assert.equal(stored.find(({ id }) => id === other.gateway.id).onQuit, "leave");
 });

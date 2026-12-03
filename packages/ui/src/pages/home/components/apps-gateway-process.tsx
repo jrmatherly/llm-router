@@ -39,7 +39,7 @@ export function ProcessSection({ busy, confirmingRemove, error, gateway, load, o
             <>
               {appsGatewayProcessLines(view.process, view.events).map((line) => <div className="break-words" key={line}>{line}</div>)}
               {restarts ? <AppsGatewayMuted>{restarts}</AppsGatewayMuted> : null}
-              {view.loopbackAllowed ? <AppsGatewayMuted>The gateway's loopback guard is off, because its sign-in provider or its upstream is on this machine.</AppsGatewayMuted> : null}
+              {view.loopbackAllowed ? <AppsGatewayMuted>LLM Router turns off the gateway's loopback guard, because its sign-in provider or LLM Router, its upstream, is on this machine.</AppsGatewayMuted> : null}
               {platform === "darwin" ? <AppsGatewayMuted>Anthropic supports the gateway on macOS for development only.</AppsGatewayMuted> : null}
               {actsOffered ? (
                 <div className="flex items-center gap-2">
@@ -53,7 +53,7 @@ export function ProcessSection({ busy, confirmingRemove, error, gateway, load, o
                   </Button>
                 </div>
               ) : null}
-              {view.tail.length === 0 ? <AppsGatewayMuted>The gateway has written no log lines yet.</AppsGatewayMuted> : (
+              {view.tailWithheld ? <AppsGatewayMuted>The log is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : view.tail.length === 0 ? <AppsGatewayMuted>The gateway has written no log lines yet.</AppsGatewayMuted> : (
                 <pre aria-label="Gateway log" className="max-h-60 overflow-auto rounded-lg border border-border bg-muted/30 p-2 font-mono text-[11px]" role="region" tabIndex={0}>{view.tail.join("\n")}</pre>
               )}
               {view.events.length === 0 ? <AppsGatewayMuted>No events yet.</AppsGatewayMuted> : (

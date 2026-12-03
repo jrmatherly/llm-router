@@ -370,6 +370,22 @@ test("an unexpected error in a restart is recorded and tried again after the bac
   assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, new RegExp(`Running, pid ${again.pid}`));
 });
 
+test("a caller's start that fails with a fault rejects and records the fault as its event", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  t.after(() => database.close());
+  database.prepare("UPDATE apps_gateway_versions SET sha256 = ? WHERE gateway_id = ?").run("0".repeat(64), gateway.id);
+
+  await assert.rejects(supervisor.start({ kind: "operator" }), /does not match its hash/);
+
+  assert.equal((await supervisor.snapshot()).state, "crashed");
+  assert.deepEqual(gatewayPids(configFile), []);
+  const [failed] = await readAppsGatewayEvents(gateway.id, 1);
+  assert.deepEqual({ action: failed.action, actor: failed.actor }, { action: "start", actor: { kind: "operator" } });
+  assert.match(failed.outcome, /does not match its hash/);
+});
+
 test("a refused supervisor's stop({ leaveRunning: true }) records nothing and stays owned-elsewhere", { skip }, async (t) => {
   const { gateway } = await ownedGateway(t);
   const { identity, sleep } = await liveSleep(t);

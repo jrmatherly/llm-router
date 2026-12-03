@@ -35,6 +35,27 @@ function statusLine(status: Exclude<AppsGatewayStatus, { state: "ready" }>): str
   return status.state === "unreachable" ? status.error : status.detail;
 }
 
+export function AppsGatewayStatusSection({ remote, status }: { remote: boolean; status: AppsGatewayStatus | undefined }) {
+  return (
+    <div className="space-y-1.5 text-[12px]">
+      <SectionTitle>Status</SectionTitle>
+      <div>{appsGatewayBadge(status)}</div>
+      {status?.state === "ready" ? (
+        <>
+          {status.version ? <div>Version {status.version}</div> : null}
+          <div>Protocol version {status.protocolVersion}</div>
+        </>
+      ) : null}
+      {status && status.state !== "ready" ? (
+        <>
+          {statusLine(status) ? <div className="break-words text-muted-foreground">{statusLine(status)}</div> : null}
+          {remote && (status.state === "not-ready" || status.state === "unreachable") ? <div className="text-muted-foreground">Check the address, or ask whoever runs the gateway.</div> : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function AppsGatewayView({
   config,
   onAddGateway,
@@ -290,22 +311,7 @@ export function AppsGatewayView({
                   </Button>
                 ) : null}
               </div>
-              <div className="space-y-1.5 text-[12px]">
-                <SectionTitle>Status</SectionTitle>
-                <div>{appsGatewayBadge(status)}</div>
-                {status?.state === "ready" ? (
-                  <>
-                    {status.version ? <div>Version {status.version}</div> : null}
-                    <div>Protocol version {status.protocolVersion}</div>
-                  </>
-                ) : null}
-                {status && status.state !== "ready" ? (
-                  <>
-                    {statusLine(status) ? <div className="break-words text-muted-foreground">{statusLine(status)}</div> : null}
-                    {status.state === "not-ready" || status.state === "unreachable" ? <div className="text-muted-foreground">Check the address, or ask whoever runs the gateway.</div> : null}
-                  </>
-                ) : null}
-              </div>
+              <AppsGatewayStatusSection remote={selected.mode === "remote"} status={status} />
               {selected.mode === "owned" ? (
                 <AppsGatewayProcessPanel
                   adminHandle={adminHandle}

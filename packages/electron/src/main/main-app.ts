@@ -4,7 +4,7 @@ import { setupApplicationMenu } from "./app-menu";
 import { loadAppConfig } from "@llmr/core/config/config";
 import { loadOnboardingFinished } from "@llmr/core/config/onboarding-state";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
-import { startOwnedAppsGateways, stopOwnedAppsGateways } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
+import { markAppsGatewayHostRunning, startOwnedAppsGateways, stopOwnedAppsGateways } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { deepLinkService } from "./deep-link";
 import { gatewayService } from "@llmr/core/gateway/service";
 import "./ipc";
@@ -38,6 +38,7 @@ if (!gotTheLock) {
 }
 
 function startPrimaryInstance(): void {
+  markAppsGatewayHostRunning();
   // Fires for the default session and every partition, so no session escapes the policy.
   app.on("session-created", installPermissionPolicy);
   gatewayService.setAdoptedGatewayReplacedHandler(applyTakeoversAfterGatewayReplaced);
@@ -236,7 +237,7 @@ function startConfiguredServices(reason: string): Promise<void> {
           console.error(`Failed to start gateway during ${reason}: ${status.lastError}`);
         }
         // Not awaited: a gateway can take its whole readiness limit. A second call leaves a supervised gateway alone.
-        void startOwnedAppsGateways(config.appsGateways);
+        if (!stoppingForQuit && !stopForQuitPromise) void startOwnedAppsGateways(config.appsGateways);
         if (status.state === "running") {
           const profileResult = await applyProfileConfig(config, { excludeAgents: ["zcode"] });
           for (const client of profileResult.clients) {
