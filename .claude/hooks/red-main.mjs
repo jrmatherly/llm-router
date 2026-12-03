@@ -9,7 +9,10 @@ try {
   process.exit(0);
 }
 
-const text = process.env.LLMR_RED_MAIN_RUNS ?? spawnSync("gh", ["run", "list", "--branch", "main", "--workflow", "test.yml", "--limit", "30", "--json", "conclusion,databaseId,headSha"], { cwd, encoding: "utf8", stdio: "pipe", timeout: 10_000 }).stdout;
+// The repository is read from origin: in a fork, gh picks the parent until `gh repo set-default` is run.
+const origin = spawnSync("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: "pipe" }).stdout ?? "";
+const repo = origin.trim().match(/github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?$/)?.[1];
+const text = process.env.LLMR_RED_MAIN_RUNS ?? (repo ? spawnSync("gh", ["run", "list", "--repo", repo, "--branch", "main", "--workflow", "test.yml", "--limit", "30", "--json", "conclusion,databaseId,headSha"], { cwd, encoding: "utf8", stdio: "pipe", timeout: 10_000 }).stdout : "");
 let runs;
 try {
   runs = JSON.parse(text);
@@ -22,5 +25,5 @@ if (!Array.isArray(runs)) {
 const red = new Set(["failure", "startup_failure", "timed_out"]);
 const named = (id) => spawnSync("git", ["grep", "-q", "-F", "--untracked", String(id), "--", ":/docs/superpowers"], { cwd, stdio: "ignore" }).status === 0;
 for (const run of runs.filter((item) => red.has(item.conclusion) && !named(item.databaseId))) {
-  console.log(`The Tests run on main failed at ${run.headSha.slice(0, 8)} and no file under docs/superpowers names run ${run.databaseId}. Read it before other work (gh run view ${run.databaseId} --log-failed), then name the run under docs/superpowers: in the fault's row of the open findings register, or in its closing entry once it is fixed.`);
+  console.log(`The Tests run on main failed at ${run.headSha.slice(0, 8)} and no file under docs/superpowers names run ${run.databaseId}. Read it before other work (gh run view ${run.databaseId} --log-failed${repo ? ` --repo ${repo}` : ""}), then name the run under docs/superpowers: in the fault's row of the open findings register, or in its closing entry once it is fixed.`);
 }
