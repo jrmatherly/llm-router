@@ -2,13 +2,15 @@ import type {
   AppsGatewayAdminKeyAccess, AppsGatewayAudit, AppsGatewayCapPeriod, AppsGatewayIdentity, AppsGatewayServed, AppsGatewaySpend, ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import {
-  addAppsGatewayCap, type AppsGatewayAdminReloaded, appsGatewayCapPoolAllowed, appsGatewayScopeLabel, appsGatewaySignInEnded, appsGatewayUnavailableLine,
-  appsGatewayViaLine, type AppsGatewayCapForm, type AppsGatewayCapList, type AppsGatewayLoad, type AppsGatewaySection, formatCents, formatUsd,
-  loadAppsGatewaySection, loadOlderAppsGatewayAudit, parseDollars, removeAppsGatewayCap
+  addAppsGatewayCap, type AppsGatewayAdminReloaded, appsGatewayCapPoolAllowed, appsGatewayLoadGate, appsGatewayReloadEnded, appsGatewayScopeLabel,
+  appsGatewayShowable, appsGatewaySignInEnded, appsGatewayUnavailableLine, appsGatewayViaLine, type AppsGatewayCapForm, type AppsGatewayCapList,
+  type AppsGatewayLoad, type AppsGatewayLoadGate, type AppsGatewaySection, formatCents, formatUsd, loadAppsGatewaySection, loadOlderAppsGatewayAudit,
+  parseDollars, removeAppsGatewayCap
 } from "../shared/apps-gateway-admin";
 import {
-  Button, Checkbox, CircleAlert, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useState
+  Button, Checkbox, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useRef, useState
 } from "../shared/index";
+import { ErrorBox, SectionTitle } from "./apps-gateway-parts";
 
 const appsGatewayPeriodOptions = [
   { label: "Monthly", value: "monthly" },
@@ -18,19 +20,6 @@ const appsGatewayPeriodOptions = [
 const appsGatewayEmptyCapForm: AppsGatewayCapForm = { amount: "", groupId: "", noLimit: false, period: "monthly", pool: "", scope: "organization", userId: "" };
 const appsGatewayRowListClass = "divide-y divide-border/60 rounded-lg border border-border";
 const appsGatewayRowClass = "flex min-w-0 items-center gap-3 px-3 py-2";
-
-export function ErrorBox({ message }: { message: string }) {
-  return (
-    <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive" role="alert">
-      <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <span className="break-words">{message}</span>
-    </div>
-  );
-}
-
-export function SectionTitle({ children }: { children: string }) {
-  return <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{children}</div>;
-}
 
 function AppsGatewayMuted({ children }: { children: ReactNode }) {
   return <div className="break-words text-muted-foreground">{children}</div>;
@@ -65,7 +54,7 @@ export function SpendSection({ onPeriodChange, period, section, who }: {
     <div className="space-y-2 text-[12px]">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1"><SectionTitle>Spend</SectionTitle></div>
-        <Select aria-label="Period" className="h-7 w-[120px] text-[12px]" onValueChange={(value) => onPeriodChange(value as AppsGatewayCapPeriod)} options={appsGatewayPeriodOptions} value={period} />
+        <Select aria-label="Spend period" className="h-7 w-[120px] text-[12px]" onValueChange={(value) => onPeriodChange(value as AppsGatewayCapPeriod)} options={appsGatewayPeriodOptions} value={period} />
       </div>
       <AppsGatewayAdminBody section={section} who={who}>
         {(spend) => (
@@ -131,27 +120,30 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
           <>
             {caps.length === 0 ? <AppsGatewayMuted>No caps yet.</AppsGatewayMuted> : (
               <div className={appsGatewayRowListClass}>
-                {caps.map((cap) => (
-                  <div className={appsGatewayRowClass} key={cap.id}>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-semibold">{appsGatewayScopeLabel(cap.scope)}</div>
-                      <div className="text-muted-foreground">
-                        {appsGatewayPeriodOptions.find((option) => option.value === cap.period)?.label}
-                        {cap.pooledBudget ? `, pool ${formatCents(cap.pooledBudget.spentCents)} of ${formatCents(cap.pooledBudget.amountCents)}${cap.pooledBudget.paused ? " (paused)" : ""}` : ""}
+                {caps.map((cap) => {
+                  const capName = `the cap for ${appsGatewayScopeLabel(cap.scope)}, ${cap.period}`;
+                  return (
+                    <div className={appsGatewayRowClass} key={cap.id}>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-semibold">{appsGatewayScopeLabel(cap.scope)}</div>
+                        <div className="text-muted-foreground">
+                          {appsGatewayPeriodOptions.find((option) => option.value === cap.period)?.label}
+                          {cap.pooledBudget ? `, pool ${formatCents(cap.pooledBudget.spentCents)} of ${formatCents(cap.pooledBudget.amountCents)}${cap.pooledBudget.paused ? " (paused)" : ""}` : ""}
+                        </div>
                       </div>
+                      <div>{formatCents(cap.amountCents)}</div>
+                      {confirmingId === cap.id ? (
+                        <div className="flex items-center gap-2">
+                          <span>Remove this cap?</span>
+                          <Button aria-label={`Yes, remove ${capName}`} disabled={busy} onClick={() => onRemove(cap.id)} size="sm" type="button" variant="outline">Yes</Button>
+                          <Button aria-label={`No, keep ${capName}`} onClick={() => onConfirm(undefined)} size="sm" type="button" variant="outline">No</Button>
+                        </div>
+                      ) : (
+                        <Button aria-label={`Remove ${capName}`} disabled={busy} onClick={() => onConfirm(cap.id)} size="sm" type="button" variant="outline">Remove</Button>
+                      )}
                     </div>
-                    <div>{formatCents(cap.amountCents)}</div>
-                    {confirmingId === cap.id ? (
-                      <div className="flex items-center gap-2">
-                        <span>Remove this cap?</span>
-                        <Button disabled={busy} onClick={() => onRemove(cap.id)} size="sm" type="button" variant="outline">Yes</Button>
-                        <Button onClick={() => onConfirm(undefined)} size="sm" type="button" variant="outline">No</Button>
-                      </div>
-                    ) : (
-                      <Button disabled={busy} onClick={() => onConfirm(cap.id)} size="sm" type="button" variant="outline">Remove</Button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
             <div className="space-y-2 rounded-lg border border-border bg-background p-3">
@@ -175,7 +167,7 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
                   </Field>
                 ) : null}
                 <Field label="Period">
-                  <Select aria-label="Period" onValueChange={(value) => onFormChange({ period: value as AppsGatewayCapPeriod })} options={appsGatewayPeriodOptions} value={form.period} />
+                  <Select aria-label="Cap period" onValueChange={(value) => onFormChange({ period: value as AppsGatewayCapPeriod })} options={appsGatewayPeriodOptions} value={form.period} />
                 </Field>
                 <Field label="Amount in dollars">
                   <Input aria-label="Amount" disabled={form.noLimit} inputMode="decimal" onChange={(event) => onFormChange({ amount: event.target.value })} placeholder="25.00" value={form.amount} />
@@ -190,7 +182,7 @@ export function CapsSection({ busy, confirmingId, error, form, onAdd, onConfirm,
                 <Checkbox checked={form.noLimit} onCheckedChange={(noLimit) => onFormChange({ noLimit })} />
                 No limit
               </Label>
-              {!form.noLimit && parseDollars(form.amount.trim()) === 0 ? <div>A cap of $0.00 blocks every request from the people it applies to. A narrower cap that covers a person counts instead.</div> : null}
+              <div role="status">{!form.noLimit && parseDollars(form.amount.trim()) === 0 ? "A cap of $0.00 blocks every request from the people it applies to. A narrower cap that covers a person counts instead." : null}</div>
               <Button disabled={busy} onClick={onAdd} size="sm" type="button">
                 {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
                 Add cap
@@ -222,7 +214,7 @@ export function AuditSection({ error = "", loadingOlder, onOlder, section, who }
                 {audit.events.map((event) => (
                   <div className={appsGatewayRowClass} key={event.id}>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate"><span className="font-semibold">{event.actor}</span> {event.action} <span className="font-mono">{event.targetId}</span></div>
+                      <div className="break-words"><span className="font-semibold">{event.actor}</span> {event.action} <span className="font-mono">{event.targetId}</span></div>
                       <div className="text-muted-foreground">
                         {new Date(event.at).toLocaleString()}
                         {event.before ? ` from ${formatCents(event.before.amountCents)}` : ""}
@@ -295,6 +287,16 @@ export function ServedSection({ served }: { served: AppsGatewayLoad<AppsGatewayS
   );
 }
 
+export function AppsGatewayStoredKey({ busy, gateway, onClear }: { busy: boolean; gateway: ManagedAppsGateway; onClear: () => void }) {
+  if (!gateway.adminKey) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1">{`An admin key is stored (${gateway.adminKey.access === "read" ? "read-only" : "read and write"}).`}</div>
+      <Button disabled={busy} onClick={onClear} size="sm" type="button" variant="outline">Remove key</Button>
+    </div>
+  );
+}
+
 export function AdminKeySection({ access, busy, draft, error, gateway, onAccessChange, onClear, onDraftChange, onSave, web }: {
   access: AppsGatewayAdminKeyAccess;
   busy: boolean;
@@ -310,7 +312,7 @@ export function AdminKeySection({ access, busy, draft, error, gateway, onAccessC
   return (
     <div className="space-y-2 text-[12px]">
       <SectionTitle>Admin key</SectionTitle>
-      {gateway.adminKey ? <div>{`An admin key is stored (${gateway.adminKey.access === "read" ? "read-only" : "read and write"}).`}</div> : null}
+      <AppsGatewayStoredKey busy={busy} gateway={gateway} onClear={onClear} />
       {web ? <AppsGatewayMuted>Everyone who can open this LLM Router uses this key.</AppsGatewayMuted> : null}
       <AppsGatewayMuted>LLM Router stores the key and never shows it again.</AppsGatewayMuted>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -333,19 +335,19 @@ export function AdminKeySection({ access, busy, draft, error, gateway, onAccessC
           {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
           Save key
         </Button>
-        {gateway.adminKey ? <Button disabled={busy} onClick={onClear} size="sm" type="button" variant="outline">Remove key</Button> : null}
       </div>
       {error ? <ErrorBox message={error} /> : null}
     </div>
   );
 }
 
-export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onChangeKey, onSignInEnded, web }: {
+export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onChangeKey, onSignInEnded, reads, web }: {
   adminHandle: string | undefined;
   gateway: ManagedAppsGateway;
   identity: AppsGatewayIdentity | undefined;
   onChangeKey: (write: () => Promise<ManagedAppsGateway[]>) => Promise<string | undefined>;
   onSignInEnded: () => void;
+  reads: number;
   web: boolean;
 }) {
   const [period, setPeriod] = useState<AppsGatewayCapPeriod>("monthly");
@@ -366,15 +368,26 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
   const request = { adminHandle, gatewayId: gateway.id };
   const who = identity?.state === "signed-in" ? identity.email ?? identity.sub : undefined;
   const loadKey = [gateway.id, gateway.url, gateway.adminKey?.access, gateway.adminKey?.keyRef, adminHandle].join(" ");
+  // One gate per section, since a period change reloads only spend and must not drop a cap write's caps.
+  const gates = useRef({ audit: appsGatewayLoadGate(), caps: appsGatewayLoadGate(), served: appsGatewayLoadGate(), spend: appsGatewayLoadGate() }).current;
 
-  function keep<R extends { state: string; reason?: string }>(live: () => boolean, set: (load: AppsGatewayLoad<R>) => void) {
+  function keep<R extends { state: string; reason?: string }>(live: () => boolean, gate: AppsGatewayLoadGate, set: (load: AppsGatewayLoad<R>) => void) {
+    const started = gate.next();
     return (load: AppsGatewayLoad<R>) => {
-      if (!live()) return;
+      if (!live() || !appsGatewayShowable(gate, started, load)) return;
       set(load);
       if (load.state === "loaded" && appsGatewaySignInEnded(adminHandle, load.result)) onSignInEnded();
     };
   }
 
+  function show<T>(gate: AppsGatewayLoadGate, started: number, value: T, set: (value: T) => void) {
+    if (!appsGatewayShowable(gate, started, value)) return;
+    // An older load still in flight must not replace this answer.
+    gate.next();
+    set(value);
+  }
+
+  // `reads` counts the view's loaded answers, so a re-read reloads the sections without remounting them.
   useEffect(() => {
     const api = window.llmr;
     if (!api) return;
@@ -382,41 +395,48 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     setCaps({ state: "loading" });
     setAudit({ state: "loading" });
     setServed({ state: "loading" });
-    void loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)).then(keep(() => live, setCaps));
-    void loadAppsGatewaySection(() => api.getAppsGatewayAudit(request)).then(keep(() => live, setAudit));
-    void loadAppsGatewaySection(() => api.getAppsGatewayServed(request)).then(keep(() => live, setServed));
+    setAuditError("");
+    void loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)).then(keep(() => live, gates.caps, setCaps));
+    void loadAppsGatewaySection(() => api.getAppsGatewayAudit(request)).then(keep(() => live, gates.audit, setAudit));
+    void loadAppsGatewaySection(() => api.getAppsGatewayServed(request)).then(keep(() => live, gates.served, setServed));
     return () => {
       live = false;
     };
-  }, [loadKey]);
+  }, [loadKey, reads]);
 
   useEffect(() => {
     const api = window.llmr;
     if (!api) return;
     let live = true;
     setSpend({ state: "loading" });
-    void loadAppsGatewaySection(() => api.getAppsGatewaySpend({ ...request, period })).then(keep(() => live, setSpend));
+    void loadAppsGatewaySection(() => api.getAppsGatewaySpend({ ...request, period })).then(keep(() => live, gates.spend, setSpend));
     return () => {
       live = false;
     };
-  }, [loadKey, period]);
+  }, [loadKey, reads, period]);
 
   const shown = { period, ...(caps.state === "loaded" && caps.result.state === "ok" ? { via: caps.result.via } : {}) };
 
-  function showSections(sections: AppsGatewayAdminReloaded | undefined) {
+  function sectionsStarted() {
+    return { audit: gates.audit.current(), caps: gates.caps.current(), spend: gates.spend.current() };
+  }
+
+  function showSections(sections: AppsGatewayAdminReloaded | undefined, started: ReturnType<typeof sectionsStarted>) {
     if (!sections) return;
-    setCaps(sections.caps);
-    setAudit(sections.audit);
-    setSpend(sections.spend);
+    show(gates.caps, started.caps, sections.caps, setCaps);
+    show(gates.audit, started.audit, sections.audit, setAudit);
+    show(gates.spend, started.spend, sections.spend, setSpend);
+    if (appsGatewayReloadEnded(adminHandle, sections)) onSignInEnded();
   }
 
   async function addCap() {
     const api = window.llmr;
     if (!api) return;
     setCapBusy(true);
+    const started = sectionsStarted();
     const result = await addAppsGatewayCap(api, request, capForm, shown);
     setCapBusy(false);
-    showSections(result.sections);
+    showSections(result.sections, started);
     setCapError(result.error ?? "");
     if (!result.error) setCapForm(appsGatewayEmptyCapForm);
   }
@@ -426,9 +446,10 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     if (!api) return;
     setConfirmingId(undefined);
     setCapBusy(true);
+    const started = sectionsStarted();
     const result = await removeAppsGatewayCap(api, request, capId, shown);
     setCapBusy(false);
-    showSections(result.sections);
+    showSections(result.sections, started);
     setCapError(result.error ?? "");
   }
 
@@ -436,9 +457,12 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     const api = window.llmr;
     if (!api || audit.state !== "loaded" || audit.result.state !== "ok") return;
     const shown = audit.result;
+    const started = gates.audit.current();
     setOlderBusy(true);
     try {
-      setAudit({ result: { ...shown, value: await loadOlderAppsGatewayAudit(api, request, shown.value) }, state: "loaded" });
+      const older = await loadOlderAppsGatewayAudit(api, request, shown.value);
+      // Checks the gate but does not advance it, so a cap write that began before this answer still shows its audit.
+      if (appsGatewayShowable(gates.audit, started, older)) setAudit({ result: { ...shown, value: older }, state: "loaded" });
       setAuditError("");
     } catch (error) {
       setAuditError(formatAppError(error));

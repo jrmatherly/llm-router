@@ -37,12 +37,12 @@ const largeAnswerBytes = 2 * 1024 * 1024;
 
 export async function readAppsGatewayCaps(target: () => Promise<AppsGatewayAdminTarget>): Promise<AppsGatewayAdminResult<{ caps: AppsGatewayCap[]; more: boolean }>> {
   const call: AdminCall = { label: "caps list", maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}?limit=1000`, write: false };
-  return readAnswer(await target(), call, (payload) => ({ caps: list(payload.data).map(readStampedCap), more: bool(payload.has_more) }));
+  return readAnswer(await target(), call, (payload) => ({ caps: list(payload.data).map(readCap), more: bool(payload.has_more) }));
 }
 
 export async function createAppsGatewayCap(target: () => Promise<AppsGatewayAdminTarget>, draft: unknown, via?: unknown): Promise<AppsGatewayAdminResult<AppsGatewayCap>> {
   const call: AdminCall = { body: capBody(draft), label: "cap create", method: "POST", only: namedVia(via), path: capsPath, write: true };
-  return readAnswer(await target(), call, readStampedCap);
+  return readAnswer(await target(), call, readCap);
 }
 
 export async function deleteAppsGatewayCap(target: () => Promise<AppsGatewayAdminTarget>, capId: unknown, via?: unknown): Promise<AppsGatewayAdminResult<{ deleted: true }>> {
@@ -234,11 +234,7 @@ function wholeCents(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function readStampedCap(value: unknown): AppsGatewayCap {
-  return { ...readCap(value), updatedAt: text(record(value).updated_at) };
-}
-
-function readCap(value: unknown): Omit<AppsGatewayCap, "updatedAt"> {
+function readCap(value: unknown): AppsGatewayCap {
   const cap = record(value);
   const pool = cap.pooled_budget == null ? undefined : record(cap.pooled_budget);
   return {

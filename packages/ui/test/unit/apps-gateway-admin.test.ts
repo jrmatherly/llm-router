@@ -7,6 +7,10 @@ import {
   appsGatewayCapDraft,
   appsGatewayCapDraftError,
   appsGatewayCapPoolAllowed,
+  appsGatewayLoadGate,
+  appsGatewayReloadEnded,
+  appsGatewayRereadFailed,
+  appsGatewayShowable,
   appsGatewaySignInEnded,
   appsGatewaySignInEndedRereads,
   appsGatewayUnavailableLine,
@@ -40,7 +44,7 @@ function fakeApi(overrides: Partial<AppsGatewayAdminApi> = {}) {
     },
     createAppsGatewayCap: async (input) => {
       calls.createAppsGatewayCap.push(input);
-      return { state: "ok", value: { ...input.draft, id: "cap-1", updatedAt: "2026-11-30T00:00:00Z" }, via: "bearer" };
+      return { state: "ok", value: { ...input.draft, id: "cap-1" }, via: "bearer" };
     },
     deleteAppsGatewayCap: async (input) => {
       calls.deleteAppsGatewayCap.push(input);
@@ -260,7 +264,7 @@ test("a sign-in that ended is told apart from never having signed in", () => {
   assert.equal(appsGatewaySignInEnded("handle-1", { state: "ok" }), false);
 });
 
-test("one handle re-reads the page at most once after its sign-in ended, and a new handle may re-read again", () => {
+test("one handle re-reads the page once after its sign-in ended until that re-read fails, and a new handle may re-read again", () => {
   const reread = new Set<string>();
   assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), true);
   assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), false);
@@ -268,6 +272,37 @@ test("one handle re-reads the page at most once after its sign-in ended, and a n
   assert.equal(appsGatewaySignInEndedRereads(reread, "handle-2"), true);
   assert.equal(appsGatewaySignInEndedRereads(reread, "handle-2"), false);
   assert.equal(appsGatewaySignInEndedRereads(reread, undefined), false);
+});
+
+test("an answer started before a newer load is not shown, and the newest load's answer is", () => {
+  const gate = appsGatewayLoadGate();
+  const first = gate.next();
+  const second = gate.next();
+  assert.equal(gate.current(), second);
+  assert.equal(appsGatewayShowable(gate, first, "older"), undefined);
+  assert.equal(appsGatewayShowable(gate, second, "newer"), "newer");
+});
+
+test("a reload after a cap write whose caps answer signed-out reports that the sign-in ended, and not without a handle", async () => {
+  const { api } = fakeApi({ getAppsGatewayCaps: async () => ({ reason: "signed-out", state: "unavailable" }) });
+  const result = await addAppsGatewayCap(api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
+  assert.ok(result.sections);
+  assert.equal(appsGatewayReloadEnded("handle-1", result.sections), true);
+  assert.equal(appsGatewayReloadEnded(undefined, result.sections), false);
+  const spendOnly = await addAppsGatewayCap(fakeApi({ getAppsGatewaySpend: async () => ({ reason: "signed-out", state: "unavailable" }) }).api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
+  assert.ok(spendOnly.sections);
+  assert.equal(appsGatewayReloadEnded("handle-1", spendOnly.sections), true);
+  const fine = await addAppsGatewayCap(fakeApi().api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
+  assert.ok(fine.sections);
+  assert.equal(appsGatewayReloadEnded("handle-1", fine.sections), false);
+});
+
+test("a re-read that failed lets the same handle re-read the page again", () => {
+  const reread = new Set<string>();
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), true);
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), false);
+  appsGatewayRereadFailed(reread, "handle-1");
+  assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), true);
 });
 
 test("a gateway candidate is matched to a listed gateway by its host", () => {

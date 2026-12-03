@@ -81,6 +81,11 @@ test("a gateway without a version on its landing page is ready with no version",
   assert.deepEqual(await readAppsGatewayStatus(gateway.url), { protocolVersion: 1, signIn: true, state: "ready" });
 });
 
+test("a gateway whose landing page call fails is ready with no version", async (t) => {
+  const gateway = await fakeGateway(t, { ...gatewayRoutes(), "/": (request) => request.socket.destroy() });
+  assert.deepEqual(await readAppsGatewayStatus(gateway.url), { protocolVersion: 1, signIn: true, state: "ready" });
+});
+
 test("a gateway that offers no device sign-in says so", async (t) => {
   const gateway = await fakeGateway(t, {
     ...gatewayRoutes(),

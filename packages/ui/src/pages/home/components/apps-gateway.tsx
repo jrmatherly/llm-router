@@ -1,11 +1,12 @@
 import type { AppConfig, AppsGatewayStatus, ClaudeAppsGatewayLoginStartResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import {
-  appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, type AppsGatewayViewState, loadAppsGatewayView,
+  appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, appsGatewayRereadSettled, appsGatewayViewWhileReading, type AppsGatewayViewState, loadAppsGatewayView,
   readAppsGatewayAdminHandle, writeAppsGatewayAdminHandle
 } from "../shared/apps-gateway";
-import { appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
+import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
-import { AppsGatewayAdminSections, ErrorBox, SectionTitle } from "./apps-gateway-admin";
+import { AppsGatewayAdminSections, AppsGatewayStoredKey } from "./apps-gateway-admin";
+import { ErrorBox, SectionTitle } from "./apps-gateway-parts";
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, Field, formatAppError, Globe, Input,
   LoaderCircle, motion, Plus, RefreshCw, Trash2, useEffect, useRef, useState
@@ -47,6 +48,10 @@ export function AppsGatewayView({
   const [statuses, setStatuses] = useState<Record<string, AppsGatewayStatus>>({});
   const [view, setView] = useState<AppsGatewayViewState>({ state: "loading" });
   const [identityError, setIdentityError] = useState("");
+  const [reading, setReading] = useState(false);
+  const [viewReads, setViewReads] = useState(0);
+  const [keyBusyId, setKeyBusyId] = useState<string | undefined>();
+  const [keyError, setKeyError] = useState<{ id: string; message: string } | undefined>();
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
   const login = useRef<ReturnType<typeof runClaudeAppsGatewayLogin> | undefined>(undefined);
   const statusRequest = useRef(0);
@@ -76,22 +81,29 @@ export function AppsGatewayView({
     setPageError(failure);
   }
 
-  async function readView(gateway: ManagedAppsGateway | undefined) {
+  async function readView(gateway: ManagedAppsGateway | undefined): Promise<boolean> {
     const api = window.llmr;
     // A call for a gateway no longer selected would blank the selected one's view and drop its answer.
-    if (gateway && gateway.id !== selectedGatewayId.current) return;
+    if (gateway && gateway.id !== selectedGatewayId.current) return false;
     const request = ++viewRequest.current;
-    setView({ state: "loading" });
+    // Keeping a loaded view keeps its sections mounted, so a re-read leaves what the admin typed.
+    setView((current) => (gateway ? appsGatewayViewWhileReading(current, gateway.url) : { state: "loading" }));
     setIdentityError("");
-    if (!api || !gateway) return;
+    if (!api || !gateway) return false;
+    setReading(true);
     try {
       const next = await loadAppsGatewayView(api, adminStorage(), gateway.url);
-      if (request !== viewRequest.current || gateway.id !== selectedGatewayId.current) return;
+      if (request !== viewRequest.current || gateway.id !== selectedGatewayId.current) return false;
       setView(next);
+      setViewReads((count) => count + 1);
       if (next.state === "loaded" && next.identityError) setIdentityError(next.identityError);
       if (next.state === "loaded") setStatuses((current) => ({ ...current, [gateway.id]: next.status }));
+      return appsGatewayRereadSettled(next);
     } catch (error) {
       if (request === viewRequest.current && gateway.id === selectedGatewayId.current) setIdentityError(formatAppError(error));
+      return false;
+    } finally {
+      if (request === viewRequest.current) setReading(false);
     }
   }
 
@@ -130,7 +142,17 @@ export function AppsGatewayView({
     setBusy(false);
   }
 
+  async function clearKey(gateway: ManagedAppsGateway) {
+    const api = window.llmr;
+    if (!api) return;
+    setKeyBusyId(gateway.id);
+    const error = await onChangeKey(() => api.clearAppsGatewayAdminKey(gateway.id));
+    setKeyBusyId((id) => (id === gateway.id ? undefined : id));
+    setKeyError(error ? { id: gateway.id, message: error } : undefined);
+  }
+
   function checkAgain() {
+    setKeyError(undefined);
     void readStatuses();
     void readView(selected);
   }
@@ -247,8 +269,8 @@ export function AppsGatewayView({
             <div className="space-y-4 rounded-lg border border-border p-3">
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1 truncate text-[13px] font-semibold">{selected.name}</div>
-                <Button onClick={checkAgain} size="sm" type="button" variant="outline">
-                  <RefreshCw className="h-3.5 w-3.5" />
+                <Button disabled={reading} onClick={checkAgain} size="sm" type="button" variant="outline">
+                  <RefreshCw className={reading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
                   Check again
                 </Button>
                 <Button disabled={busy} onClick={() => void removeGateway(selected)} size="sm" type="button" variant="outline">
@@ -272,11 +294,19 @@ export function AppsGatewayView({
                   </>
                 ) : null}
               </div>
-              {viewReady || (view.state === "loading" && identityError) ? (
+              {viewReady || identityError ? (
                 <div className="space-y-2 text-[12px]">
                   <SectionTitle>Signed in</SectionTitle>
                   {identityError ? <ErrorBox message={identityError} /> : null}
-                  {view.state === "loaded" ? <SignedIn gateway={selected} loginPrompt={loginPrompt} onSignIn={signIn} onSignOut={signOut} view={view} /> : null}
+                  {view.state === "loaded" && view.status.state === "ready" ? <SignedIn gateway={selected} loginPrompt={loginPrompt} onSignIn={signIn} onSignOut={signOut} view={view} /> : null}
+                </div>
+              ) : null}
+              {/* A save needs the gateway to answer, so only the clear is offered while it is not ready. */}
+              {view.state === "loaded" && view.status.state !== "ready" && selected.adminKey ? (
+                <div className="space-y-2 text-[12px]">
+                  <SectionTitle>Admin key</SectionTitle>
+                  <AppsGatewayStoredKey busy={keyBusyId === selected.id} gateway={selected} onClear={() => void clearKey(selected)} />
+                  {keyError?.id === selected.id ? <ErrorBox message={keyError.message} /> : null}
                 </div>
               ) : null}
               {view.state === "loaded" && view.status.state === "ready" ? (
@@ -286,8 +316,12 @@ export function AppsGatewayView({
                   identity={view.identity}
                   onChangeKey={onChangeKey}
                   onSignInEnded={() => {
-                    if (appsGatewaySignInEndedRereads(signInEndedRereads.current, adminHandle)) void readView(selected);
+                    if (!adminHandle || !appsGatewaySignInEndedRereads(signInEndedRereads.current, adminHandle)) return;
+                    void readView(selected).then((loaded) => {
+                      if (!loaded) appsGatewayRereadFailed(signInEndedRereads.current, adminHandle);
+                    });
                   }}
+                  reads={viewReads}
                   web={view.web}
                 />
               ) : null}

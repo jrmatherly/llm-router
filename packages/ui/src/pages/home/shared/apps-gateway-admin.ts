@@ -92,17 +92,41 @@ export function appsGatewaySignInEnded(adminHandle: string | undefined, result: 
   return Boolean(adminHandle) && (result.state === "signed-out" || (result.state === "unavailable" && result.reason === "signed-out"));
 }
 
-// The identity read can still say signed-in after the served read says signed-out, so each handle re-reads the view once, not in a loop.
+// The identity read can still say signed-in after the served read says signed-out, so a handle whose re-read loaded is not re-read again.
 export function appsGatewaySignInEndedRereads(rereadHandles: Set<string>, adminHandle: string | undefined): boolean {
   if (!adminHandle || rereadHandles.has(adminHandle)) return false;
   rereadHandles.add(adminHandle);
   return true;
 }
 
+export type AppsGatewayLoadGate = { current(): number; next(): number };
+
+export function appsGatewayLoadGate(): AppsGatewayLoadGate {
+  let newest = 0;
+  return { current: () => newest, next: () => ++newest };
+}
+
+export function appsGatewayShowable<T>(gate: AppsGatewayLoadGate, started: number, value: T): T | undefined {
+  return started === gate.current() ? value : undefined;
+}
+
+export function appsGatewayReloadEnded(adminHandle: string | undefined, sections: AppsGatewayAdminReloaded): boolean {
+  return [sections.audit, sections.caps, sections.spend].some((section) => section.state === "loaded" && appsGatewaySignInEnded(adminHandle, section.result));
+}
+
+export function appsGatewayRereadFailed(rereadHandles: Set<string>, adminHandle: string): void {
+  rereadHandles.delete(adminHandle);
+}
+
+// Mirrors claudeAppsGatewaySlug in core, which the renderer bundle cannot import. Throws on a URL that does not parse.
+export function appsGatewayCandidateId(url: string): string {
+  return `claude-apps-gateway:${new URL(url).host.toLowerCase().replace(/[^a-z0-9.-]/g, "-")}`;
+}
+
 export function appsGatewayCandidateListed(candidateId: string, gateways: ManagedAppsGateway[]): boolean {
   return gateways.some((gateway) => {
     try {
-      return candidateId === `claude-apps-gateway:${new URL(gateway.url).host.toLowerCase().replace(/[^a-z0-9.-]/g, "-")}`;
+      return candidateId === appsGatewayCandidateId(gateway.url);
     } catch {
       return false;
     }

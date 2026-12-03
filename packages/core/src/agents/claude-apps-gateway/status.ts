@@ -23,9 +23,8 @@ export async function readAppsGatewayStatus(gatewayUrl: string): Promise<AppsGat
   if (health.response.status !== 200) {
     return { reason: `health check answered ${health.response.status}`, state: "not-ready" };
   }
-  const [readiness, discovery, landing] = await Promise.allSettled([
-    get(`${url}/readyz`, "readiness check"),
-    get(`${url}/.well-known/oauth-authorization-server`, "discovery"),
+  const [[readiness, discovery], version] = await Promise.all([
+    Promise.allSettled([get(`${url}/readyz`, "readiness check"), get(`${url}/.well-known/oauth-authorization-server`, "discovery")]),
     readAppsGatewayVersion(url)
   ]);
   if (discovery.status === "rejected") {
@@ -45,7 +44,6 @@ export async function readAppsGatewayStatus(gatewayUrl: string): Promise<AppsGat
     return { reason: `readiness check answered ${readiness.value.response.status}`, state: "not-ready" };
   }
   const grants = discovery.value.payload?.grant_types_supported;
-  const version = landing.status === "fulfilled" ? landing.value : undefined;
   return {
     protocolVersion,
     signIn: Array.isArray(grants) && grants.includes(deviceCodeGrant),
