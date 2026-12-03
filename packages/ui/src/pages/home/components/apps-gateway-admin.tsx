@@ -1,16 +1,18 @@
 import type {
-  AppsGatewayAdminKeyAccess, AppsGatewayAudit, AppsGatewayCapPeriod, AppsGatewayIdentity, AppsGatewayServed, AppsGatewaySpend, ManagedAppsGateway
+  AppsGatewayAdminKeyAccess, AppsGatewayAudit, AppsGatewayCapPeriod, AppsGatewayIdentity, AppsGatewayPeople, AppsGatewayServed, AppsGatewaySpend,
+  ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import {
   addAppsGatewayCap, type AppsGatewayAdminReloaded, appsGatewayCapPoolAllowed, appsGatewayLoadGate, appsGatewayReloadEnded, appsGatewayScopeLabel,
-  appsGatewayShowable, appsGatewaySignInEnded, appsGatewayUnavailableLine, appsGatewayViaLine, type AppsGatewayCapForm, type AppsGatewayCapList,
+  appsGatewayShowable, appsGatewaySignInEnded, type AppsGatewayCapForm, type AppsGatewayCapList,
   type AppsGatewayLoad, type AppsGatewayLoadGate, type AppsGatewaySection, formatCents, formatUsd, loadAppsGatewaySection, loadOlderAppsGatewayAudit,
   parseDollars, removeAppsGatewayCap
 } from "../shared/apps-gateway-admin";
 import {
-  Button, Checkbox, Field, formatAppError, Input, Label, LoaderCircle, type ReactNode, Select, useEffect, useRef, useState
+  Button, Checkbox, Field, formatAppError, Input, Label, LoaderCircle, Select, useEffect, useRef, useState
 } from "../shared/index";
-import { ErrorBox, SectionTitle } from "./apps-gateway-parts";
+import { AppsGatewayAdminBody, AppsGatewayLoadBody, AppsGatewayMuted, AppsGatewaySpent, ErrorBox, SectionTitle } from "./apps-gateway-parts";
+import { PeopleSection } from "./apps-gateway-people";
 
 const appsGatewayPeriodOptions = [
   { label: "Monthly", value: "monthly" },
@@ -20,29 +22,6 @@ const appsGatewayPeriodOptions = [
 const appsGatewayEmptyCapForm: AppsGatewayCapForm = { amount: "", groupId: "", noLimit: false, period: "monthly", pool: "", scope: "organization", userId: "" };
 const appsGatewayRowListClass = "divide-y divide-border/60 rounded-lg border border-border";
 const appsGatewayRowClass = "flex min-w-0 items-center gap-3 px-3 py-2";
-
-function AppsGatewayMuted({ children }: { children: ReactNode }) {
-  return <div className="break-words text-muted-foreground">{children}</div>;
-}
-
-function AppsGatewayLoadBody<R>({ children, load }: { children: (result: R) => ReactNode; load: AppsGatewayLoad<R> }) {
-  if (load.state === "loading") return <LoaderCircle aria-label="Loading" className="h-3.5 w-3.5 animate-spin text-muted-foreground" />;
-  if (load.state === "failed") return <ErrorBox message={load.error} />;
-  return <>{children(load.result)}</>;
-}
-
-function AppsGatewayAdminBody<T>({ children, section, who }: { children: (value: T) => ReactNode; section: AppsGatewaySection<T>; who: string | undefined }) {
-  return (
-    <AppsGatewayLoadBody load={section}>
-      {(result) => result.state === "unavailable" ? <AppsGatewayMuted>{appsGatewayUnavailableLine(result.reason, result.message)}</AppsGatewayMuted> : (
-        <>
-          {appsGatewayViaLine(result.via, who) ? <AppsGatewayMuted>{appsGatewayViaLine(result.via, who)}</AppsGatewayMuted> : null}
-          {children(result.value)}
-        </>
-      )}
-    </AppsGatewayLoadBody>
-  );
-}
 
 export function SpendSection({ onPeriodChange, period, section, who }: {
   onPeriodChange: (period: AppsGatewayCapPeriod) => void;
@@ -72,11 +51,7 @@ export function SpendSection({ onPeriodChange, period, section, who }: {
                         </div>
                       ) : null}
                     </div>
-                    {row.capCents === null ? (
-                      <div className="text-right">{formatCents(row.spentCents)} <span className="text-muted-foreground">No limit</span></div>
-                    ) : (
-                      <div className="text-right">{`${formatCents(row.spentCents)} of ${formatCents(row.capCents)}`}</div>
-                    )}
+                    <div className="text-right"><AppsGatewaySpent capCents={row.capCents} spentCents={row.spentCents} /></div>
                   </div>
                 ))}
               </div>
@@ -352,6 +327,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
 }) {
   const [period, setPeriod] = useState<AppsGatewayCapPeriod>("monthly");
   const [spend, setSpend] = useState<AppsGatewaySection<AppsGatewaySpend>>({ state: "loading" });
+  const [people, setPeople] = useState<AppsGatewaySection<AppsGatewayPeople>>({ state: "loading" });
   const [caps, setCaps] = useState<AppsGatewaySection<AppsGatewayCapList>>({ state: "loading" });
   const [audit, setAudit] = useState<AppsGatewaySection<AppsGatewayAudit>>({ state: "loading" });
   const [served, setServed] = useState<AppsGatewayLoad<AppsGatewayServed>>({ state: "loading" });
@@ -368,8 +344,10 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
   const request = { adminHandle, gatewayId: gateway.id };
   const who = identity?.state === "signed-in" ? identity.email ?? identity.sub : undefined;
   const loadKey = [gateway.id, gateway.url, gateway.adminKey?.access, gateway.adminKey?.keyRef, adminHandle].join(" ");
-  // One gate per section, since a period change reloads only spend and must not drop a cap write's caps.
-  const gates = useRef({ audit: appsGatewayLoadGate(), caps: appsGatewayLoadGate(), served: appsGatewayLoadGate(), spend: appsGatewayLoadGate() }).current;
+  // One gate per section, since a period change reloads only spend and people and must not drop a cap write's caps.
+  const gates = useRef({
+    audit: appsGatewayLoadGate(), caps: appsGatewayLoadGate(), people: appsGatewayLoadGate(), served: appsGatewayLoadGate(), spend: appsGatewayLoadGate()
+  }).current;
 
   function keep<R extends { state: string; reason?: string }>(live: () => boolean, gate: AppsGatewayLoadGate, set: (load: AppsGatewayLoad<R>) => void) {
     const started = gate.next();
@@ -409,7 +387,9 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     if (!api) return;
     let live = true;
     setSpend({ state: "loading" });
+    setPeople({ state: "loading" });
     void loadAppsGatewaySection(() => api.getAppsGatewaySpend({ ...request, period })).then(keep(() => live, gates.spend, setSpend));
+    void loadAppsGatewaySection(() => api.getAppsGatewayPeople({ ...request, period })).then(keep(() => live, gates.people, setPeople));
     return () => {
       live = false;
     };
@@ -418,7 +398,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
   const shown = { period, ...(caps.state === "loaded" && caps.result.state === "ok" ? { via: caps.result.via } : {}) };
 
   function sectionsStarted() {
-    return { audit: gates.audit.current(), caps: gates.caps.current(), spend: gates.spend.current() };
+    return { audit: gates.audit.current(), caps: gates.caps.current(), people: gates.people.current(), spend: gates.spend.current() };
   }
 
   function showSections(sections: AppsGatewayAdminReloaded | undefined, started: ReturnType<typeof sectionsStarted>) {
@@ -426,6 +406,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     show(gates.caps, started.caps, sections.caps, setCaps);
     show(gates.audit, started.audit, sections.audit, setAudit);
     show(gates.spend, started.spend, sections.spend, setSpend);
+    show(gates.people, started.people, sections.people, setPeople);
     if (appsGatewayReloadEnded(adminHandle, sections)) onSignInEnded();
   }
 
@@ -483,6 +464,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
   return (
     <>
       <SpendSection onPeriodChange={setPeriod} period={period} section={spend} who={who} />
+      <PeopleSection section={people} who={who} />
       <CapsSection
         busy={capBusy}
         confirmingId={confirmingId}
