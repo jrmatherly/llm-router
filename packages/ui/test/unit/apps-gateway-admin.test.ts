@@ -264,7 +264,7 @@ test("a sign-in that ended is told apart from never having signed in", () => {
   assert.equal(appsGatewaySignInEnded("handle-1", { state: "ok" }), false);
 });
 
-test("one handle re-reads the page at most once after its sign-in ended, and a new handle may re-read again", () => {
+test("one handle re-reads the page once after its sign-in ended until that re-read fails, and a new handle may re-read again", () => {
   const reread = new Set<string>();
   assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), true);
   assert.equal(appsGatewaySignInEndedRereads(reread, "handle-1"), false);
@@ -283,12 +283,15 @@ test("an answer started before a newer load is not shown, and the newest load's 
   assert.equal(appsGatewayShowable(gate, second, "newer"), "newer");
 });
 
-test("a reload after a cap write whose caps answer signed-out reports that the sign-in ended, as a first load does", async () => {
+test("a reload after a cap write whose caps answer signed-out reports that the sign-in ended, and not without a handle", async () => {
   const { api } = fakeApi({ getAppsGatewayCaps: async () => ({ reason: "signed-out", state: "unavailable" }) });
   const result = await addAppsGatewayCap(api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
   assert.ok(result.sections);
   assert.equal(appsGatewayReloadEnded("handle-1", result.sections), true);
   assert.equal(appsGatewayReloadEnded(undefined, result.sections), false);
+  const spendOnly = await addAppsGatewayCap(fakeApi({ getAppsGatewaySpend: async () => ({ reason: "signed-out", state: "unavailable" }) }).api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
+  assert.ok(spendOnly.sections);
+  assert.equal(appsGatewayReloadEnded("handle-1", spendOnly.sections), true);
   const fine = await addAppsGatewayCap(fakeApi().api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
   assert.ok(fine.sections);
   assert.equal(appsGatewayReloadEnded("handle-1", fine.sections), false);

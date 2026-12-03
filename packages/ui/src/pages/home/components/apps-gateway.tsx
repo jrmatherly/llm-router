@@ -1,6 +1,6 @@
 import type { AppConfig, AppsGatewayStatus, ClaudeAppsGatewayLoginStartResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import {
-  appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, appsGatewayViewWhileReading, type AppsGatewayViewState, loadAppsGatewayView,
+  appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, appsGatewayRereadSettled, appsGatewayViewWhileReading, type AppsGatewayViewState, loadAppsGatewayView,
   readAppsGatewayAdminHandle, writeAppsGatewayAdminHandle
 } from "../shared/apps-gateway";
 import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
@@ -50,8 +50,8 @@ export function AppsGatewayView({
   const [identityError, setIdentityError] = useState("");
   const [reading, setReading] = useState(false);
   const [viewReads, setViewReads] = useState(0);
-  const [keyBusy, setKeyBusy] = useState(false);
-  const [keyError, setKeyError] = useState("");
+  const [keyBusyId, setKeyBusyId] = useState<string | undefined>();
+  const [keyError, setKeyError] = useState<{ id: string; message: string } | undefined>();
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
   const login = useRef<ReturnType<typeof runClaudeAppsGatewayLogin> | undefined>(undefined);
   const statusRequest = useRef(0);
@@ -98,7 +98,7 @@ export function AppsGatewayView({
       setViewReads((count) => count + 1);
       if (next.state === "loaded" && next.identityError) setIdentityError(next.identityError);
       if (next.state === "loaded") setStatuses((current) => ({ ...current, [gateway.id]: next.status }));
-      return next.state === "loaded" && next.identity !== undefined;
+      return appsGatewayRereadSettled(next);
     } catch (error) {
       if (request === viewRequest.current && gateway.id === selectedGatewayId.current) setIdentityError(formatAppError(error));
       return false;
@@ -115,7 +115,6 @@ export function AppsGatewayView({
     login.current?.cancel();
     login.current = undefined;
     setLoginPrompt(undefined);
-    setKeyError("");
     void readView(selected);
   }, [selected?.id, selected?.url]);
 
@@ -143,17 +142,17 @@ export function AppsGatewayView({
     setBusy(false);
   }
 
-  // A save needs the gateway to answer, so only the clear is offered while it is not ready.
   async function clearKey(gateway: ManagedAppsGateway) {
     const api = window.llmr;
     if (!api) return;
-    setKeyBusy(true);
+    setKeyBusyId(gateway.id);
     const error = await onChangeKey(() => api.clearAppsGatewayAdminKey(gateway.id));
-    setKeyBusy(false);
-    if (gateway.id === selectedGatewayId.current) setKeyError(error ?? "");
+    setKeyBusyId((id) => (id === gateway.id ? undefined : id));
+    setKeyError(error ? { id: gateway.id, message: error } : undefined);
   }
 
   function checkAgain() {
+    setKeyError(undefined);
     void readStatuses();
     void readView(selected);
   }
@@ -302,11 +301,12 @@ export function AppsGatewayView({
                   {view.state === "loaded" && view.status.state === "ready" ? <SignedIn gateway={selected} loginPrompt={loginPrompt} onSignIn={signIn} onSignOut={signOut} view={view} /> : null}
                 </div>
               ) : null}
+              {/* A save needs the gateway to answer, so only the clear is offered while it is not ready. */}
               {view.state === "loaded" && view.status.state !== "ready" && selected.adminKey ? (
                 <div className="space-y-2 text-[12px]">
                   <SectionTitle>Admin key</SectionTitle>
-                  <AppsGatewayStoredKey busy={keyBusy} gateway={selected} onClear={() => void clearKey(selected)} />
-                  {keyError ? <ErrorBox message={keyError} /> : null}
+                  <AppsGatewayStoredKey busy={keyBusyId === selected.id} gateway={selected} onClear={() => void clearKey(selected)} />
+                  {keyError?.id === selected.id ? <ErrorBox message={keyError.message} /> : null}
                 </div>
               ) : null}
               {view.state === "loaded" && view.status.state === "ready" ? (

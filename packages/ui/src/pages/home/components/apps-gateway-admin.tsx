@@ -395,7 +395,6 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     setCaps({ state: "loading" });
     setAudit({ state: "loading" });
     setServed({ state: "loading" });
-    setCapError("");
     setAuditError("");
     void loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)).then(keep(() => live, gates.caps, setCaps));
     void loadAppsGatewaySection(() => api.getAppsGatewayAudit(request)).then(keep(() => live, gates.audit, setAudit));
@@ -462,7 +461,7 @@ export function AppsGatewayAdminSections({ adminHandle, gateway, identity, onCha
     setOlderBusy(true);
     try {
       const older = await loadOlderAppsGatewayAudit(api, request, shown.value);
-      // Not a newer load: a cap write that began before this answer must still show its audit.
+      // Checks the gate but does not advance it, so a cap write that began before this answer still shows its audit.
       if (appsGatewayShowable(gates.audit, started, older)) setAudit({ result: { ...shown, value: older }, state: "loaded" });
       setAuditError("");
     } catch (error) {

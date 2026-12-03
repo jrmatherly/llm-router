@@ -14,6 +14,11 @@ export function appsGatewayViewWhileReading(current: AppsGatewayViewState, url: 
   return current.state === "loaded" && current.url === url ? current : { state: "loading" };
 }
 
+// A view whose identity read failed still reloads the sections, so re-reading for it again would repeat without end.
+export function appsGatewayRereadSettled(view: AppsGatewayViewState): boolean {
+  return view.state === "loaded" && (view.identity !== undefined || view.identityError !== undefined);
+}
+
 export function appsGatewayAdminHandleKey(url: string): string {
   return `llmr.appsGatewayAdminHandle:${url}`;
 }

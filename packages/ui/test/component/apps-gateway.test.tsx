@@ -9,6 +9,7 @@ import {
   appsGatewayAdminLine,
   appsGatewayBadge,
   appsGatewayDraftError,
+  appsGatewayRereadSettled,
   appsGatewayViewWhileReading,
   loadAppsGatewayView,
   readAppsGatewayAdminHandle,
@@ -111,6 +112,13 @@ test("an identity call that fails still gives a loaded view, with the error and 
   const view = await loadAppsGatewayView(api, storage, gatewayUrl);
   assert.deepEqual(view, { identityError: "identity read failed", signInEnded: false, state: "loaded", status: ready, url: gatewayUrl, web: true });
   assert.equal(storage.values.get(key), "h-1");
+  assert.equal(appsGatewayRereadSettled(view), true);
+});
+
+test("a re-read is settled once the identity answered, and not while the view loads or the gateway is not ready", async () => {
+  assert.equal(appsGatewayRereadSettled(await loadAppsGatewayView(fakeApi({ calls: [], desktop: true }), undefined, gatewayUrl)), true);
+  assert.equal(appsGatewayRereadSettled({ state: "loading" }), false);
+  assert.equal(appsGatewayRereadSettled({ signInEnded: false, state: "loaded", status: { error: "down", state: "unreachable" }, url: gatewayUrl, web: true }), false);
 });
 
 test("a re-read keeps the view loaded for the same address, and shows loading for another", async () => {

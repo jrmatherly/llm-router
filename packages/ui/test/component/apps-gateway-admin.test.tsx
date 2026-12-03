@@ -234,6 +234,8 @@ test("a stored key shows its access and a Remove key button, and no stored key s
   const stored = renderToStaticMarkup(<AppsGatewayStoredKey busy={false} gateway={{ ...gateway, adminKey: { access: "write", keyRef: "ref-1" } }} onClear={noop} />);
   assert.match(stored, /An admin key is stored \(read and write\)\./);
   assert.match(stored, /<button[^>]*>Remove key<\/button>/);
+  assert.doesNotMatch(stored, /<button[^>]* disabled=""/);
+  assert.match(renderToStaticMarkup(<AppsGatewayStoredKey busy gateway={{ ...gateway, adminKey: { access: "write", keyRef: "ref-1" } }} onClear={noop} />), /<button[^>]* disabled=""[^>]*>Remove key<\/button>/);
   assert.doesNotMatch(stored, /ref-1/);
   assert.equal(renderToStaticMarkup(<AppsGatewayStoredKey busy={false} gateway={gateway} onClear={noop} />), "");
 });
