@@ -16,6 +16,7 @@ import { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession } from "@
 import { addAppsGateway, removeAppsGateway, setAppsGatewayAdminKey } from "@llmr/core/config/config.ts";
 
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
+const addressRule = "Claude apps gateway URL must use https:, or http: for a loopback host.";
 
 test("a desktop sign-in start drops inMemory, so the sign-in is stored", async (t) => {
   const configDir = tempConfigDir(t);
@@ -59,6 +60,54 @@ test("desktop sign-out removes the stored session and says whether there was one
   assert.deepEqual(await signOutDesktopAppsGateway(url, { configDir }), { signedOut: true });
   assert.equal(existsSync(claudeAppsGatewaySessionFile(url, configDir)), false);
   assert.deepEqual(await signOutDesktopAppsGateway(url, { configDir }), { signedOut: false });
+});
+
+test("a desktop sign-out by an address the gateway rule tidies removes the stored session", async (t) => {
+  const configDir = tempConfigDir(t);
+  const url = "https://gw.example.test";
+  persistClaudeAppsGatewaySession({
+    accessToken: "tok",
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    gatewayUrl: url,
+    models: [],
+    sourceFile: claudeAppsGatewaySessionFile(url, configDir)
+  });
+
+  assert.deepEqual(await signOutDesktopAppsGateway(" HTTPS://GW.Example.Test/path?x=1 ", { configDir }), { signedOut: true });
+  assert.equal(existsSync(claudeAppsGatewaySessionFile(url, configDir)), false);
+});
+
+test("a desktop identity read refuses an address the gateway rule refuses", async (t) => {
+  const configDir = tempConfigDir(t);
+  const url = "https://gw.example.test";
+  persistClaudeAppsGatewaySession({
+    accessToken: "old",
+    expiresAt: Math.floor(Date.now() / 1000) - 10,
+    gatewayUrl: url,
+    models: [],
+    sourceFile: claudeAppsGatewaySessionFile(url, configDir)
+  });
+
+  for (const refused of ["http://gw.example.test", "not an address", ""]) {
+    await assert.rejects(readDesktopAppsGatewayIdentity(refused, { configDir }), { message: addressRule }, JSON.stringify(refused));
+  }
+});
+
+test("a desktop sign-out refuses an address the gateway rule refuses and removes nothing", async (t) => {
+  const configDir = tempConfigDir(t);
+  const url = "https://gw.example.test";
+  persistClaudeAppsGatewaySession({
+    accessToken: "tok",
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    gatewayUrl: url,
+    models: [],
+    sourceFile: claudeAppsGatewaySessionFile(url, configDir)
+  });
+
+  for (const refused of ["http://gw.example.test", "not an address"]) {
+    await assert.rejects(signOutDesktopAppsGateway(refused, { configDir }), { message: addressRule }, JSON.stringify(refused));
+  }
+  assert.ok(existsSync(claudeAppsGatewaySessionFile(url, configDir)));
 });
 
 test("the desktop app's admin call carries the stored session", async (t) => {
