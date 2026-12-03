@@ -10,10 +10,13 @@ import {
   claudeAppsGatewaySlug,
   fetchClaudeAppsGatewayModels,
   listClaudeAppsGatewaySessions,
+  normalizeClaudeAppsGatewayUrl,
   removeClaudeAppsGatewaySession,
   resolveClaudeAppsGatewaySession,
   type ClaudeAppsGatewaySession
 } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { readActiveAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { loadAppConfig } from "@llmr/core/config/config";
 import {
   bearerAuthPlugin,
   localAgentProviderApiKey,
@@ -37,6 +40,9 @@ export async function importClaudeAppsGatewayProvider(
   configDir?: string
 ): Promise<LocalAgentProviderImportTemplates> {
   const stored = listClaudeAppsGatewaySessions(configDir).find((item) => claudeAppsGatewayCandidateId(item.gatewayUrl) === candidate.id);
+  if (stored && await forwardsToThisRouter(stored.gatewayUrl)) {
+    throw new Error("This gateway sends its requests to this LLM Router, so it cannot also be one of its providers.");
+  }
   const signInAgain = "Claude apps gateway session was not found or is expired. Sign in again.";
   const session = stored
     ? await resolveClaudeAppsGatewaySession(stored.gatewayUrl, configDir).catch((error: unknown) => {
@@ -82,6 +88,12 @@ export async function signOutClaudeAppsGateway(
   }
   await removeClaudeAppsGatewaySession(stored.gatewayUrl, configDir);
   return { signedOut: true };
+}
+
+async function forwardsToThisRouter(gatewayUrl: string): Promise<boolean> {
+  const url = normalizeClaudeAppsGatewayUrl(gatewayUrl);
+  const gateway = (await loadAppConfig()).appsGateways.find((item) => item.url === url);
+  return gateway?.mode === "owned" && (await readActiveAppsGatewayVersion(gateway.id))?.document.upstream.kind === "llmr";
 }
 
 function claudeAppsGatewayCandidate(session: ClaudeAppsGatewaySession): LocalAgentProviderCandidate {
