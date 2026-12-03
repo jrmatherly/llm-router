@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { testTempRoot } from "../../support/test-temp-dir.mjs";
 
-const skip = process.platform === "win32";
+// This file started again as a child is a second LLM Router on the same home: its own tests are skipped.
+const child = process.env.LLMR_TEST_CREATE_CHILD;
+const skip = process.platform === "win32" || child !== undefined;
 // The modules that read the home are imported once it is set, because a bundled file is given a home of its own at load.
-const home = mkdtempSync(path.join(testTempRoot, "apps-gateway-create-"));
+const home = process.env.LLMR_TEST_CREATE_HOME ?? mkdtempSync(path.join(testTempRoot, "apps-gateway-create-"));
 Object.assign(process.env, {
   HOME: home,
   LLMR_INTERNAL_APP_DATA_DIR: path.join(home, "app-data"),
@@ -37,7 +40,7 @@ test.before(async () => {
 });
 test.after(() => database?.close());
 
-const fakeBinary = skip ? "" : writeFakeAppsGateway(path.join(testTempRoot, `apps-gateway-create-${randomUUID()}`));
+const fakeBinary = process.env.LLMR_TEST_CREATE_FAKE ?? (skip ? "" : writeFakeAppsGateway(path.join(testTempRoot, `apps-gateway-create-${randomUUID()}`)));
 
 async function draft(fields = {}) {
   return {
@@ -63,6 +66,60 @@ function storeRows() {
     secrets: database.prepare("SELECT ref FROM secrets ORDER BY ref").all(),
     versions: database.prepare("SELECT gateway_id FROM apps_gateway_versions ORDER BY gateway_id").all()
   };
+}
+
+function listedIds() {
+  return (JSON.parse(storeRows().config ?? "{}").appsGateways ?? []).map(({ id }) => id);
+}
+
+// As a child: "crash:<step>" creates and ends the process right after that write, so no undo runs. "start-and-remove:<id>"
+// and "remove:<id>" are a fresh LLM Router: its boot start, a start asked for and the Process section's read, then its Remove.
+async function runChild([act, arg]) {
+  const imported = {
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/create.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/registry.ts")),
+    ...(await import("@llmr/core/config/config.ts"))
+  };
+  if (act === "crash") {
+    await imported.createOwnedAppsGateway(await draft({ port: Number(process.env.LLMR_TEST_CREATE_PORT) }), {
+      fail: (step) => {
+        if (step === arg) process.exit(0);
+      }
+    });
+    process.exit(3);
+  }
+  const gateway = (await imported.loadAppConfig()).appsGateways.find((item) => item.id === arg);
+  const report = { listed: gateway !== undefined };
+  if (act === "start-and-remove") {
+    await imported.startOwnedAppsGateways([gateway]);
+    report.started = await imported.superviseAppsGateway(gateway.id);
+    report.view = await imported.readAppsGatewayProcess({ gatewayId: gateway.id });
+    report.processes = imported.findGatewayProcesses(path.join(gateway.stateDir, "gateway.yaml")).length;
+  }
+  await imported.deleteOwnedAppsGateway(gateway.id);
+  console.log(`child report ${JSON.stringify(report)}`);
+  process.exit(0);
+}
+if (child) {
+  runChild(child.split(":")).catch((error) => {
+    console.error(error);
+    process.exit(4);
+  });
+}
+
+function startChild(mode, env = {}) {
+  return new Promise((resolve) => {
+    const started = spawn(process.execPath, [process.argv[1]], {
+      env: { ...process.env, LLMR_TEST_CREATE_CHILD: mode, LLMR_TEST_CREATE_FAKE: fakeBinary, LLMR_TEST_CREATE_HOME: home, ...env },
+      stdio: ["ignore", "pipe", "inherit"]
+    });
+    let stdout = "";
+    started.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    started.on("exit", (code) => resolve({ code, stdout }));
+  });
 }
 
 // The gateways created here are stopped, their processes killed and their records removed.
@@ -152,6 +209,58 @@ for (const step of ["secrets", "key", "version", "record"]) {
     assert.deepEqual(storeRows(), before);
   });
 }
+
+for (const step of ["record", "secrets", "key", "version"]) {
+  test(`a crash right after the ${step} write leaves a listed gateway that a fresh LLM Router's Remove deletes whole`, { skip }, async (t) => {
+    cleanUp(t);
+    const { events: _eventsBefore, ...before } = storeRows();
+    const listedBefore = listedIds();
+
+    const crashed = await startChild(`crash:${step}`, { LLMR_TEST_CREATE_PORT: String(await reserveLoopbackPort()) });
+
+    assert.equal(crashed.code, 0, crashed.stdout);
+    const [id] = listedIds().filter((item) => !listedBefore.includes(item));
+    assert.ok(id, "the half-made gateway is listed");
+    // Until its version is written the gateway is half made. After it, only the create event is missing.
+    const halfMade = step !== "version";
+    const removed = await startChild(`${halfMade ? "start-and-remove" : "remove"}:${id}`);
+    assert.equal(removed.code, 0, removed.stdout);
+    const report = JSON.parse(/child report (.*)/.exec(removed.stdout)?.[1] ?? "{}");
+    assert.equal(report.listed, true);
+    if (halfMade) {
+      assert.equal(report.processes, 0, "no gateway process was started");
+      assert.equal(report.started.state, "crashed");
+      assert.equal(report.view.process.state, "crashed");
+      assert.deepEqual(report.view.events.slice(0, 2).map(({ action, outcome }) => [action, outcome]), [
+        ["start", "This gateway has no active version."],
+        ["start", "This gateway has no active version."]
+      ]);
+    }
+    const { events: _eventsAfter, ...after } = storeRows();
+    assert.deepEqual(after, before);
+    assert.equal(existsSync(core.appsGatewayStateDir(id)), false, "the gateway's folder is gone");
+  });
+}
+
+test("two creates at once on one port: one gateway is made, and the other create leaves nothing", { skip }, async (t) => {
+  cleanUp(t);
+  const port = await reserveLoopbackPort();
+  const drafts = [await draft({ name: "A", port }), await draft({ name: "B", port })];
+  const before = storeRows();
+
+  const results = await Promise.allSettled(drafts.map((input) => core.createOwnedAppsGateway(input)));
+
+  assert.deepEqual(results.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+  assert.match(results.find(({ status }) => status === "rejected").reason.message, /already listed/);
+  const owned = (await core.loadAppConfig()).appsGateways.filter((gateway) => gateway.mode === "owned");
+  assert.equal(owned.length, 1);
+  const [winner] = owned;
+  const after = storeRows();
+  const added = (key, field) => after[key].map((row) => row[field]).filter((value) => !before[key].some((row) => row[field] === value));
+  assert.deepEqual(added("apiKeys", "id"), [winner.forwarderKeyId]);
+  assert.deepEqual(added("versions", "gateway_id"), [winner.id]);
+  assert.ok(added("secrets", "ref").every((ref) => ref.startsWith(`apps-gateway-secret:${winner.id}:`)), "every new secret is the winner's");
+});
 
 test("a create whose gateway fails to start resolves, keeps what it wrote and lists the gateway as crashed with the reason", { skip }, async (t) => {
   cleanUp(t);

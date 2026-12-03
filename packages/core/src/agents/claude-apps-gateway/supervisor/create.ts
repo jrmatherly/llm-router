@@ -15,7 +15,7 @@ import type { ApiKeyConfig, AppConfig, AppsGatewayRemoval, OwnedAppsGatewayDraft
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 import { isLocalHostname, isLoopbackHostname, urlPort } from "@llmr/core/net/loopback";
 
-export type OwnedAppsGatewayCreateStep = "secrets" | "key" | "version" | "record";
+export type OwnedAppsGatewayCreateStep = "record" | "secrets" | "key" | "version";
 // The ports this process serves on beyond those in its config: the web page's, when it serves one.
 type HostPorts = { ownPorts?: number[] };
 
@@ -178,7 +178,9 @@ export async function checkOwnedAppsGatewayDraft(input: unknown, options: HostPo
   }
 }
 
-// Each write is undone when a later one fails. A start that fails is not: the record is whole, and the gateway lists as crashed with the reason.
+// The record is written first and names all that follows, so a crash between writes leaves a listed gateway that the
+// Process section's Remove deletes whole. Until its version is written a start refuses it. Each write is undone, the
+// record last, when a later one fails. A start that fails is not: the gateway lists as crashed with the reason.
 export async function createOwnedAppsGateway(
   input: unknown,
   options: HostPorts & { fail?: (step: OwnedAppsGatewayCreateStep) => void } = {}
@@ -191,29 +193,9 @@ export async function createOwnedAppsGateway(
   const found = await draftProblems(draft, document, config, options.ownPorts ?? []);
   if (found.length) throw new Error(found.join(" "));
   const actor = { kind: "operator" } as const;
+  const forwarderKeyId = draft.upstream.kind === "llmr" ? randomUUID() : undefined;
   const undo: Array<() => Promise<unknown>> = [];
   try {
-    undo.push(() => deleteAppsGatewaySecrets(id));
-    for (const [ref, value] of Object.entries(draftSecrets(draft, document))) await replacePersistedSecret(ref, value);
-    options.fail?.("secrets");
-    let forwarderKeyId: string | undefined;
-    if (draft.upstream.kind === "llmr") {
-      // Its value lives only in the API keys: the supervisor reads it by id at each start.
-      const key: ApiKeyConfig = {
-        createdAt: new Date().toISOString(),
-        id: randomUUID(),
-        key: `llmr-${randomBytes(24).toString("hex")}`,
-        name: `Apps gateway ${draft.name}`,
-        trustedForwarder: true
-      };
-      undo.push(() => updatePersistedApiKeys((current) => current.filter((item) => item.id !== key.id)));
-      await updatePersistedApiKeys((current) => [...current, key]);
-      forwarderKeyId = key.id;
-      options.fail?.("key");
-    }
-    undo.push(() => deleteAppsGatewayData(id));
-    await writeAppsGatewayVersion(id, document);
-    options.fail?.("version");
     undo.push(() => removeAppsGateway(id));
     await addOwnedAppsGateway({
       activeVersion: 1,
@@ -226,6 +208,25 @@ export async function createOwnedAppsGateway(
       url: `http://127.0.0.1:${draft.port}`
     });
     options.fail?.("record");
+    undo.push(() => deleteAppsGatewaySecrets(id));
+    for (const [ref, value] of Object.entries(draftSecrets(draft, document))) await replacePersistedSecret(ref, value);
+    options.fail?.("secrets");
+    if (forwarderKeyId) {
+      // Its value lives only in the API keys: the supervisor reads it by id at each start.
+      const key: ApiKeyConfig = {
+        createdAt: new Date().toISOString(),
+        id: forwarderKeyId,
+        key: `llmr-${randomBytes(24).toString("hex")}`,
+        name: `Apps gateway ${draft.name}`,
+        trustedForwarder: true
+      };
+      undo.push(() => updatePersistedApiKeys((current) => current.filter((item) => item.id !== key.id)));
+      await updatePersistedApiKeys((current) => [...current, key]);
+      options.fail?.("key");
+    }
+    undo.push(() => deleteAppsGatewayData(id));
+    await writeAppsGatewayVersion(id, document);
+    options.fail?.("version");
     await recordAppsGatewayEvent(id, { action: "create", actor, at: new Date().toISOString(), outcome: "Created version 1.", version: 1 });
   } catch (error) {
     for (const step of undo.reverse()) {
