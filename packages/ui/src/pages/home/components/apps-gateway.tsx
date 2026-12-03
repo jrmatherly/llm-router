@@ -1,11 +1,13 @@
-import type { AppConfig, AppsGatewayStatus, ClaudeAppsGatewayLoginStartResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type { AppConfig, AppsGatewayRemoval, AppsGatewayStatus, ClaudeAppsGatewayLoginStartResult, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import {
   appsGatewayAdminLine, appsGatewayBadge, appsGatewayDraftError, appsGatewayRereadSettled, appsGatewayViewWhileReading, type AppsGatewayViewState, loadAppsGatewayView,
   readAppsGatewayAdminHandle, writeAppsGatewayAdminHandle
 } from "../shared/apps-gateway";
 import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../shared/apps-gateway-admin";
+import { appsGatewayProviderNames } from "../shared/apps-gateway-process";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
 import { AppsGatewayAdminSections, AppsGatewayStoredKey } from "./apps-gateway-admin";
+import { AppsGatewayProcessPanel } from "./apps-gateway-process";
 import { ErrorBox, SectionTitle } from "./apps-gateway-parts";
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, Field, formatAppError, Globe, Input,
@@ -23,8 +25,35 @@ function adminStorage(): Storage | undefined {
 }
 
 function badgeVariant(status: AppsGatewayStatus | undefined) {
-  if (!status) return "outline";
-  return status.state === "ready" ? "success" : status.state === "not-ready" ? "warning" : "danger";
+  if (!status || status.state === "stopped") return "outline";
+  if (status.state === "ready") return "success";
+  return status.state === "not-ready" || status.state === "starting" ? "warning" : "danger";
+}
+
+function statusLine(status: Exclude<AppsGatewayStatus, { state: "ready" }>): string | undefined {
+  if (status.state === "not-ready") return status.reason;
+  return status.state === "unreachable" ? status.error : status.detail;
+}
+
+export function AppsGatewayStatusSection({ remote, status }: { remote: boolean; status: AppsGatewayStatus | undefined }) {
+  return (
+    <div className="space-y-1.5 text-[12px]">
+      <SectionTitle>Status</SectionTitle>
+      <div>{appsGatewayBadge(status)}</div>
+      {status?.state === "ready" ? (
+        <>
+          {status.version ? <div>Version {status.version}</div> : null}
+          <div>Protocol version {status.protocolVersion}</div>
+        </>
+      ) : null}
+      {status && status.state !== "ready" ? (
+        <>
+          {statusLine(status) ? <div className="break-words text-muted-foreground">{statusLine(status)}</div> : null}
+          {remote && (status.state === "not-ready" || status.state === "unreachable") ? <div className="text-muted-foreground">Check the address, or ask whoever runs the gateway.</div> : null}
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 export function AppsGatewayView({
@@ -35,7 +64,7 @@ export function AppsGatewayView({
 }: {
   config: AppConfig;
   onAddGateway: (draft: { name: string; url: string }) => Promise<string | undefined>;
-  onChangeKey: (write: () => Promise<ManagedAppsGateway[]>) => Promise<string | undefined>;
+  onChangeKey: (write: () => Promise<ManagedAppsGateway[] | AppsGatewayRemoval>) => Promise<string | undefined>;
   onRemoveGateway: (id: string) => Promise<string | undefined>;
 }) {
   const gateways = config.appsGateways;
@@ -50,6 +79,7 @@ export function AppsGatewayView({
   const [identityError, setIdentityError] = useState("");
   const [reading, setReading] = useState(false);
   const [viewReads, setViewReads] = useState(0);
+  const [processReads, setProcessReads] = useState(0);
   const [keyBusyId, setKeyBusyId] = useState<string | undefined>();
   const [keyError, setKeyError] = useState<{ id: string; message: string } | undefined>();
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
@@ -153,6 +183,7 @@ export function AppsGatewayView({
 
   function checkAgain() {
     setKeyError(undefined);
+    setProcessReads((count) => count + 1);
     void readStatuses();
     void readView(selected);
   }
@@ -273,27 +304,27 @@ export function AppsGatewayView({
                   <RefreshCw className={reading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
                   Check again
                 </Button>
-                <Button disabled={busy} onClick={() => void removeGateway(selected)} size="sm" type="button" variant="outline">
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Remove
-                </Button>
-              </div>
-              <div className="space-y-1.5 text-[12px]">
-                <SectionTitle>Status</SectionTitle>
-                <div>{appsGatewayBadge(status)}</div>
-                {status?.state === "ready" ? (
-                  <>
-                    {status.version ? <div>Version {status.version}</div> : null}
-                    <div>Protocol version {status.protocolVersion}</div>
-                  </>
-                ) : null}
-                {status && status.state !== "ready" ? (
-                  <>
-                    <div className="break-words text-muted-foreground">{status.state === "not-ready" ? status.reason : status.error}</div>
-                    <div className="text-muted-foreground">Check the address, or ask whoever runs the gateway.</div>
-                  </>
+                {selected.mode === "remote" ? (
+                  <Button disabled={busy} onClick={() => void removeGateway(selected)} size="sm" type="button" variant="outline">
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove
+                  </Button>
                 ) : null}
               </div>
+              <AppsGatewayStatusSection remote={selected.mode === "remote"} status={status} />
+              {selected.mode === "owned" ? (
+                <AppsGatewayProcessPanel
+                  adminHandle={adminHandle}
+                  gateway={selected}
+                  onActed={() => {
+                    void readStatuses();
+                    void readView(selected);
+                  }}
+                  onWrite={onChangeKey}
+                  providerNames={appsGatewayProviderNames(config.Providers, selected.url)}
+                  reads={processReads}
+                />
+              ) : null}
               {viewReady || identityError ? (
                 <div className="space-y-2 text-[12px]">
                   <SectionTitle>Signed in</SectionTitle>

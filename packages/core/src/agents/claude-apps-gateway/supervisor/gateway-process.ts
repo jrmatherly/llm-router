@@ -115,6 +115,12 @@ function hiddenStrings(secretValues: string[]): string[] {
       } catch {}
     }
   }
+  // A value can reach a URL encoded, with %20 or, in a form body, + for a space.
+  for (const value of [...hidden]) {
+    const encoded = encodeURIComponent(value);
+    hidden.add(encoded);
+    hidden.add(encoded.replaceAll("%20", "+"));
+  }
   // The gateway logs JSON, so a value holding a quote or a backslash appears escaped.
   for (const value of [...hidden]) hidden.add(JSON.stringify(value).slice(1, -1));
   // Longest first, so a secret that holds another is hidden whole.

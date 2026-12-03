@@ -481,13 +481,19 @@ export async function addAppsGateway(draft: unknown): Promise<ManagedAppsGateway
   });
 }
 
-export async function removeAppsGateway(id: unknown): Promise<ManagedAppsGateway[]> {
+// `refuseOwned` guards the plain remove, which an owned gateway must not go through: removing its record alone would
+// leave its process, key and folder.
+// It refuses only an entry that loads as owned: one the loader skips has no RPC of its own and would block its address.
+export async function removeAppsGateway(id: unknown, options: { refuseOwned?: boolean } = {}): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
     await loadAppConfig();
     let next: ManagedAppsGateway[] = [];
     let removedRefs: string[] = [];
     await updatePersistedAppConfig((current) => {
       const stored = storedAppsGateways(current);
+      if (options.refuseOwned && stored.some((gateway) => storedIdIs(gateway, id) && parseAppsGateways([gateway])[0]?.mode === "owned")) {
+        throw new Error("LLM Router runs this gateway. Remove it from its Process section.");
+      }
       const written = stored.filter((gateway) => !storedIdIs(gateway, id));
       removedRefs = stored.filter((gateway) => !written.includes(gateway)).flatMap(storedAdminKeyRef);
       next = parseAppsGateways(written);
@@ -496,6 +502,31 @@ export async function removeAppsGateway(id: unknown): Promise<ManagedAppsGateway
     for (const ref of removedRefs) await forgetSecret(ref);
     return next;
   });
+}
+
+export async function setAppsGatewayOnQuit(gatewayId: unknown, onQuit: unknown): Promise<ManagedAppsGateway[]> {
+  if (onQuit !== undefined && onQuit !== "stop" && onQuit !== "leave") {
+    throw new Error("That setting for when LLM Router quits was not accepted. Use stop, leave, or no value to follow LLM Router.");
+  }
+  return enqueueAppConfigWrite(async () => {
+    const gateway = await listedAppsGateway(gatewayId);
+    if (gateway.mode !== "owned") throw new Error("This gateway is not run by LLM Router.");
+    let next: ManagedAppsGateway[] = [];
+    await updatePersistedAppConfig((current) => {
+      const written = storedAppsGateways(current).map((stored) => {
+        if (!isObject(stored) || !storedIdIs(stored, gateway.id)) return stored;
+        const { onQuit: _previous, ...rest } = stored;
+        return onQuit ? { ...rest, onQuit } : rest;
+      });
+      next = parseAppsGateways(written);
+      return { ...(isObject(current) ? current : {}), appsGateways: written };
+    });
+    return next;
+  });
+}
+
+export async function removeApiKey(id: string): Promise<void> {
+  await enqueueAppConfigWrite(() => updatePersistedApiKeys((current) => ensureGatewayApiKeys(current.filter((apiKey) => apiKey.id !== id))));
 }
 
 export async function listedAppsGateway(id: unknown): Promise<ManagedAppsGateway> {

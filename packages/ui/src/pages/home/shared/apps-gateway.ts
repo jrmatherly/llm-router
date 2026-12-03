@@ -69,10 +69,9 @@ export function appsGatewayDraftError(gateways: ManagedAppsGateway[], draft: { n
   return undefined;
 }
 
-export function appsGatewayBadge(status: AppsGatewayStatus | undefined): "Checking" | "Not ready" | "Ready" | "Unreachable" {
+export function appsGatewayBadge(status: AppsGatewayStatus | undefined): "Checking" | "Crashed" | "Not ready" | "Ready" | "Starting" | "Stopped" | "Unreachable" {
   if (!status) return "Checking";
-  if (status.state === "ready") return "Ready";
-  return status.state === "not-ready" ? "Not ready" : "Unreachable";
+  return ({ crashed: "Crashed", "not-ready": "Not ready", ready: "Ready", starting: "Starting", stopped: "Stopped", unreachable: "Unreachable" } as const)[status.state];
 }
 
 export function appsGatewayAdminLine(admin: AppsGatewayAdmin): string {

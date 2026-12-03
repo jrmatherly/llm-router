@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
+import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { removeTestDir, testTempRoot } from "../../support/test-temp-dir.mjs";
 
@@ -39,6 +40,50 @@ test("normalizeExternalHttpTarget accepts absolute http, https, and LLMR plugin 
   assert.throws(() => normalizeExternalHttpTarget("file:///etc/passwd"), /Only http, https, and LLMR plugin URLs/);
   assert.throws(() => normalizeExternalHttpTarget("javascript:alert(1)"), /Only http, https, and LLMR plugin URLs/);
   assert.throws(() => normalizeExternalHttpTarget("example.com"), /valid absolute URL/);
+});
+
+test("a server started with startGateway: false starts no supervisor for an owned gateway at boot", { skip: process.platform === "win32" }, async (t) => {
+  const { randomUUID } = await import("node:crypto");
+  const { findGatewayProcesses } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts");
+  const { readAppsGatewayOwner } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts");
+  const { appsGatewaySecretRef, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
+  const { appsGatewayStateDir, removeAppsGateway } = await import("@llmr/core/config/config.ts");
+  const { replacePersistedSecret, updatePersistedAppConfig } = await import("@llmr/core/config/config-repository.ts");
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const id = randomUUID();
+  const port = await reserveLoopbackPort();
+  const stateDir = appsGatewayStateDir(id);
+  const configFile = path.join(stateDir, "gateway.yaml");
+  const refs = ["oidc-client-secret", "jwt-secret", "postgres-url", "upstream-api-key"].map((name) => appsGatewaySecretRef(id, name));
+  for (const ref of refs) await replacePersistedSecret(ref, `value-of-${ref}`);
+  await writeAppsGatewayVersion(id, {
+    adminGroups: ["admins"],
+    listen: { host: "127.0.0.1", port },
+    oidc: { clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
+    session: { jwtSecretRef: refs[1] },
+    store: { postgresUrlRef: refs[2] },
+    upstream: { apiKeyRef: refs[3], kind: "anthropic" }
+  });
+  const binaryPath = writeFakeAppsGateway(path.join(runtimeRoot, `fake-claude-${id}`));
+  const record = { activeVersion: 1, binaryPath, id, mode: "owned", name: "Owned", stateDir, url: `http://127.0.0.1:${port}` };
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), record] }));
+  t.after(async () => {
+    for (const { pid } of findGatewayProcesses(configFile)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+    await removeAppsGateway(id);
+  });
+
+  const runtime = await startWebManagementServer({ authToken: "test-web-auth-token-0123456789abcdef", host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(await readAppsGatewayOwner(id), undefined);
+    assert.deepEqual(findGatewayProcesses(configFile), []);
+  } finally {
+    await runtime.close();
+  }
 });
 
 test("the runtime keeps the token out of its URL", async () => {
@@ -481,6 +526,27 @@ test("web RPC reads a gateway's status", async (t) => {
   }
 });
 
+test("web RPC reads an owned gateway that is stopped as stopped", { skip: process.platform === "win32" }, async (t) => {
+  const { randomUUID } = await import("node:crypto");
+  const { appsGatewayStateDir, removeAppsGateway } = await import("@llmr/core/config/config.ts");
+  const { updatePersistedAppConfig } = await import("@llmr/core/config/config-repository.ts");
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const id = randomUUID();
+  const url = `http://127.0.0.1:${await reserveLoopbackPort()}`;
+  const record = { activeVersion: 1, id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url };
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), record] }));
+  t.after(() => removeAppsGateway(id));
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const status = await rpc(runtime.url, authToken, "getAppsGatewayStatus", [{ url }]);
+    assert.equal(status.ok, true);
+    assert.deepEqual(status.value, { state: "stopped" });
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("the web interface never answers an identity question from a stored session", async (t) => {
   const gateway = await startFakeAppsGateway(t);
   const { claudeAppsGatewaySessionFile, persistClaudeAppsGatewaySession, removeClaudeAppsGatewaySession } = await import("@llmr/core/agents/claude-apps-gateway/session-store.ts");
@@ -766,6 +832,173 @@ test("an admin read and the served read over the web whose refresh the gateway r
   assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayServed", [{ adminHandle: servedHandle, gatewayId }])).value, { state: "signed-out" });
   assert.equal(gateway.requests.filter((request) => request.path === "/oauth/token").length, 4);
 });
+
+const processMethods = ["getAppsGatewayProcess", "startAppsGateway", "stopAppsGateway", "setAppsGatewayOnQuit", "removeOwnedAppsGateway"];
+
+test("every process method refuses a gateway LLM Router does not run", async (t) => {
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, `http://127.0.0.1:${await reserveLoopbackPort()}`);
+  for (const method of processMethods) {
+    const response = await rpcResponse(runtime.url, authToken, method, [{ gatewayId }]);
+    assert.equal(response.status, 500, method);
+    assert.equal(response.body.error.message, "This gateway is not run by LLM Router.", method);
+  }
+});
+
+test("a start over the web of a gateway another LLM Router runs is refused and names its pid", { skip: process.platform === "win32" }, async (t) => {
+  const { claimAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts");
+  const { configFile, gateway } = await ownedAppsGatewayFixture(t);
+  const other = await liveSleep(t);
+  await claimAppsGateway(gateway.id, other);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  for (const method of ["startAppsGateway", "stopAppsGateway"]) {
+    const response = await rpcResponse(runtime.url, authToken, method, [{ gatewayId: gateway.id }]);
+    assert.equal(response.status, 500, method);
+    assert.match(response.body.error.message, new RegExp(`Another LLM Router, pid ${other.pid}, runs this gateway`), method);
+  }
+  const { findGatewayProcesses } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts");
+  assert.deepEqual(findGatewayProcesses(configFile), []);
+});
+
+test("the process read hides every secret's value in the log tail, the forwarding key's included", { skip: process.platform === "win32" }, async (t) => {
+  const { forwarderKey, gateway, refs } = await ownedAppsGatewayFixture(t, { llmr: true });
+  const secrets = [...refs.map((ref) => `value-of-${ref}`), forwarderKey];
+  mkdirSync(gateway.stateDir, { recursive: true });
+  const lines = Array.from({ length: 45 }, (_, index) => `{"line":${index},"seen":"${secrets[index % secrets.length]}"}`);
+  writeFileSync(path.join(gateway.stateDir, "gateway.log"), `${lines.join("\n")}\n`);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const read = await rpcResponse(runtime.url, authToken, "getAppsGatewayProcess", [{ gatewayId: gateway.id }]);
+  assert.equal(read.status, 200);
+  const view = read.body.value;
+  assert.equal(view.tail.length, 40);
+  assert.equal(view.tail[0], '{"line":5,"seen":"[hidden]"}');
+  for (const secret of secrets) assert.equal(JSON.stringify(read.body).includes(secret), false, secret);
+  assert.equal(view.loopbackAllowed, true);
+  assert.equal(view.process.state, "stopped");
+  assert.deepEqual(view.events, []);
+});
+
+test("a start over the web with a handle that holds a session records that person, and one with no handle the operator", { skip: process.platform === "win32" }, async (t) => {
+  const { keepAppsGatewayAdminSession, dropAppsGatewayAdminSession } = await import("@llmr/core/agents/claude-apps-gateway/admin-sessions.ts");
+  const { gateway } = await ownedAppsGatewayFixture(t);
+  const claims = Buffer.from(JSON.stringify({ email: "ada@example.com", sub: "user-ada" })).toString("base64url");
+  const adminHandle = keepAppsGatewayAdminSession({ accessToken: `header.${claims}.signature`, expiresAt: Math.floor(Date.now() / 1000) + 3600, gatewayUrl: gateway.url, models: [] });
+  t.after(() => dropAppsGatewayAdminSession(adminHandle, gateway.url));
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+
+  const started = await rpc(runtime.url, authToken, "startAppsGateway", [{ adminHandle, gatewayId: gateway.id }]);
+  assert.equal(started.value.state, "running");
+  assert.equal((await rpc(runtime.url, authToken, "stopAppsGateway", [{ gatewayId: gateway.id }])).value.state, "stopped");
+  assert.equal((await rpc(runtime.url, authToken, "startAppsGateway", [{ gatewayId: gateway.id }])).value.state, "running");
+
+  const view = (await rpc(runtime.url, authToken, "getAppsGatewayProcess", [{ gatewayId: gateway.id }])).value;
+  assert.equal(view.process.state, "running");
+  assert.deepEqual(view.events.map(({ action, actor }) => ({ action, actor })), [
+    { action: "start", actor: { kind: "operator" } },
+    { action: "stop", actor: { kind: "operator" } },
+    { action: "start", actor: { email: "ada@example.com", kind: "person", sub: "user-ada" } }
+  ]);
+});
+
+test("removeAppsGateway over the web refuses a gateway LLM Router runs and changes nothing", { skip: process.platform === "win32" }, async (t) => {
+  const { loadAppConfig } = await import("@llmr/core/config/config.ts");
+  const { gateway } = await ownedAppsGatewayFixture(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const response = await rpcResponse(runtime.url, authToken, "removeAppsGateway", [gateway.id]);
+  assert.equal(response.status, 500);
+  assert.equal(response.body.error.message, "LLM Router runs this gateway. Remove it from its Process section.");
+  assert.deepEqual((await loadAppConfig()).appsGateways.find(({ id }) => id === gateway.id), gateway);
+});
+
+test("removeAppsGateway over the web removes a stored owned entry the loader skips, so its address is free again", async (t) => {
+  const { randomUUID } = await import("node:crypto");
+  const { appsGatewayStateDir } = await import("@llmr/core/config/config.ts");
+  const { loadPersistedAppConfig, updatePersistedAppConfig } = await import("@llmr/core/config/config-repository.ts");
+  const id = randomUUID();
+  const skipped = { activeVersion: 0, id, mode: "owned", name: "Skipped", stateDir: appsGatewayStateDir(id), url: `http://127.0.0.1:${await reserveLoopbackPort()}` };
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), skipped] }));
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+
+  await rpc(runtime.url, authToken, "removeAppsGateway", [id]);
+
+  assert.equal((await loadPersistedAppConfig()).appsGateways.some((item) => item.id === id), false);
+});
+
+test("setAppsGatewayOnQuit answers the gateway list, and removeOwnedAppsGateway answers the keys and the gateways without either", { skip: process.platform === "win32" }, async (t) => {
+  const { forwarderKey, forwarderKeyId, gateway } = await ownedAppsGatewayFixture(t, { llmr: true });
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+
+  const set = await rpc(runtime.url, authToken, "setAppsGatewayOnQuit", [{ gatewayId: gateway.id, onQuit: "leave" }]);
+  assert.equal(set.value.find(({ id }) => id === gateway.id).onQuit, "leave");
+  const unset = await rpc(runtime.url, authToken, "setAppsGatewayOnQuit", [{ gatewayId: gateway.id }]);
+  assert.equal(unset.value.find(({ id }) => id === gateway.id).onQuit, undefined);
+  const bad = await rpcResponse(runtime.url, authToken, "setAppsGatewayOnQuit", [{ gatewayId: gateway.id, onQuit: "sometimes" }]);
+  assert.equal(bad.status, 500);
+
+  const removed = await rpcResponse(runtime.url, authToken, "removeOwnedAppsGateway", [{ gatewayId: gateway.id }]);
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.value.gateways.some(({ id }) => id === gateway.id), false);
+  assert.equal(removed.body.value.apiKeys.some(({ id }) => id === forwarderKeyId), false);
+  assert.ok(Array.isArray(removed.body.value.apiKeys));
+  assert.equal(JSON.stringify(removed.body).includes(forwarderKey), false);
+});
+
+// A listed owned gateway with its secrets and version 1. Every gateway on its config file and every supervisor here are stopped afterwards.
+async function ownedAppsGatewayFixture(t, { llmr = false } = {}) {
+  const { randomUUID } = await import("node:crypto");
+  const { findGatewayProcesses } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts");
+  const { stopOwnedAppsGateways } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/registry.ts");
+  const { appsGatewaySecretRef, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
+  const { appsGatewayStateDir, removeApiKey, removeAppsGateway } = await import("@llmr/core/config/config.ts");
+  const { replacePersistedSecret, updatePersistedApiKeys, updatePersistedAppConfig } = await import("@llmr/core/config/config-repository.ts");
+  const id = randomUUID();
+  const port = await reserveLoopbackPort();
+  const stateDir = appsGatewayStateDir(id);
+  const configFile = path.join(stateDir, "gateway.yaml");
+  const names = ["oidc-client-secret", "jwt-secret", "postgres-url", ...(llmr ? [] : ["upstream-api-key"])];
+  const refs = names.map((name) => appsGatewaySecretRef(id, name));
+  for (const ref of refs) await replacePersistedSecret(ref, `value-of-${ref}`);
+  const forwarderKeyId = randomUUID();
+  const forwarderKey = `sk-llmr-${randomUUID()}`;
+  if (llmr) {
+    await updatePersistedApiKeys((current) => [...current, { createdAt: new Date().toISOString(), id: forwarderKeyId, key: forwarderKey, name: "Forwarder" }]);
+  }
+  await writeAppsGatewayVersion(id, {
+    adminGroups: ["admins"],
+    listen: { host: "127.0.0.1", port },
+    oidc: { clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
+    session: { jwtSecretRef: refs[1] },
+    store: { postgresUrlRef: refs[2] },
+    upstream: llmr ? { kind: "llmr" } : { apiKeyRef: refs[3], kind: "anthropic" }
+  });
+  const binaryPath = writeFakeAppsGateway(path.join(runtimeRoot, `fake-claude-${id}`));
+  const gateway = { activeVersion: 1, binaryPath, ...(llmr ? { forwarderKeyId } : {}), id, mode: "owned", name: "Owned", stateDir, url: `http://127.0.0.1:${port}` };
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), gateway] }));
+  t.after(async () => {
+    await stopOwnedAppsGateways({ desktop: true });
+    for (const { pid } of findGatewayProcesses(configFile)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+    await removeAppsGateway(id);
+    if (llmr) await removeApiKey(forwarderKeyId);
+  });
+  return { configFile, forwarderKey, forwarderKeyId, gateway, refs };
+}
+
+async function liveSleep(t) {
+  const { spawn } = await import("node:child_process");
+  const { readProcessIdentity } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts");
+  const sleep = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+  t.after(() => sleep.kill("SIGKILL"));
+  for (let i = 0; i < 250; i += 1) {
+    const read = readProcessIdentity(sleep.pid);
+    if (read?.command.includes("sleep")) return { pid: sleep.pid, start: read.start };
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("timed out waiting for the sleep's command line");
+}
 
 async function webSignInKept(t, baseUrl, authToken, gatewayUrl) {
   const { dropAppsGatewayAdminSession } = await import("@llmr/core/agents/claude-apps-gateway/admin-sessions.ts");

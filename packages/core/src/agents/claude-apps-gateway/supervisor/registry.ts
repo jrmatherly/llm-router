@@ -1,0 +1,251 @@
+import { lstatSync, rmSync } from "node:fs";
+import path from "node:path";
+import type { AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
+import { dropAppsGatewayAdminSessionsFor } from "@llmr/core/agents/claude-apps-gateway/admin-sessions";
+import { claudeAppsGatewayTokenClaims, normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
+import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
+import { claimAppsGateway, readAppsGatewayOwner, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
+import { isSameProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
+import { createAppsGatewaySupervisor, readAppsGatewaySecrets, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
+import { deleteAppsGatewayData, readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { assertAppsGatewayStateDir, listedAppsGateway, loadAppConfig, removeApiKey, removeAppsGateway } from "@llmr/core/config/config";
+import type { AppsGatewayActor, AppsGatewayProcess, AppsGatewayProcessView, AppsGatewayRemoval, AppsGatewayStatus, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
+
+// `ready` settles once the supervisor this one replaced has let go of the gateway.
+type Entry = { gateway: OwnedAppsGateway; ready: Promise<unknown>; supervisor: AppsGatewaySupervisor };
+
+// One supervisor per gateway in this process: two for one gateway would each spawn one.
+const supervisors = new Map<string, Entry>();
+// Gateways a remove is working on. A start that came after the remove's stop would run with no record, folder or row.
+const removing = new Set<string>();
+// Set once a quit began: a start the boot chain or an RPC reaches after it would leave a gateway the quit never stops.
+let stopping = false;
+
+function refuseStopping(): void {
+  if (stopping) throw new Error("LLM Router is stopping.");
+}
+
+// Called with no await before the act it guards, so an act let through was queued before the remove's stop.
+function refuseRemoving(gatewayId: string): void {
+  if (removing.has(gatewayId)) throw new Error("This gateway is being removed.");
+}
+
+function isOwned(gateway: ManagedAppsGateway): gateway is OwnedAppsGateway {
+  return gateway.mode === "owned";
+}
+
+function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function addEntry(gateway: OwnedAppsGateway, ready: Promise<unknown> = Promise.resolve()): Entry {
+  refuseStopping();
+  const entry = { gateway, ready, supervisor: createAppsGatewaySupervisor(gateway) };
+  supervisors.set(gateway.id, entry);
+  return entry;
+}
+
+// The fields a supervisor starts from. A change of name or onQuit needs no new supervisor.
+function sameStart(left: OwnedAppsGateway, right: OwnedAppsGateway): boolean {
+  return left.activeVersion === right.activeVersion &&
+    left.binaryPath === right.binaryPath &&
+    left.forwarderKeyId === right.forwarderKeyId &&
+    left.stateDir === right.stateDir;
+}
+
+async function ownedRecord(gatewayId: unknown): Promise<OwnedAppsGateway> {
+  const gateway = await listedAppsGateway(gatewayId);
+  if (!isOwned(gateway)) throw new Error("This gateway is not run by LLM Router.");
+  return gateway;
+}
+
+// A supervisor keeps the record it was made with. A new one replaces it once the old one left the gateway running,
+// so the new one adopts that gateway instead of starting a second.
+function entryFor(gateway: OwnedAppsGateway): Entry {
+  const current = supervisors.get(gateway.id);
+  if (!current) return addEntry(gateway);
+  if (sameStart(current.gateway, gateway)) return current;
+  return addEntry(gateway, current.ready.then(() => current.supervisor.stop({ leaveRunning: true })).catch((error) => {
+    console.warn(`[apps-gateway] The supervisor of gateway ${gateway.id} could not let go of it: ${formatError(error)}`);
+  }));
+}
+
+// Called where the host begins serving, never in its boot chain, which a quit can overtake.
+export function markAppsGatewayHostRunning(): void {
+  stopping = false;
+}
+
+// Safe to call again: a gateway that already has a supervisor is left alone. One failed start stops no other.
+export async function startOwnedAppsGateways(gateways: ManagedAppsGateway[]): Promise<void> {
+  if (stopping) return;
+  const starts = gateways.filter(isOwned).filter(({ id }) => !supervisors.has(id) && !removing.has(id)).map((gateway) =>
+    addEntry(gateway).supervisor.start().catch((error) => {
+      console.error(`[apps-gateway] Gateway ${gateway.id} did not start: ${formatError(error)}`);
+    })
+  );
+  await Promise.all(starts);
+}
+
+// Unset onQuit follows the LLM Router that quits: the desktop app stops its gateways and a server leaves them running.
+export async function stopOwnedAppsGateways(options: { desktop: boolean }): Promise<void> {
+  stopping = true;
+  // Read now, not at boot, so a setting changed since counts. A failed read falls back to each supervisor's record.
+  const config = await loadAppConfig().catch((error) => {
+    console.error(`[apps-gateway] The config could not be read at quit: ${formatError(error)}`);
+    return undefined;
+  });
+  const records = new Map((config?.appsGateways ?? []).filter(isOwned).map((gateway) => [gateway.id, gateway]));
+  const entries = [...supervisors.entries()];
+  supervisors.clear();
+  await Promise.all(entries.map(async ([id, entry]) => {
+    const onQuit = (records.get(id) ?? entry.gateway).onQuit;
+    const leaveRunning = onQuit === "leave" || (onQuit === undefined && !options.desktop);
+    await entry.ready;
+    await entry.supervisor.stop({ leaveRunning }).catch((error) => {
+      console.error(`[apps-gateway] Gateway ${id} did not stop: ${formatError(error)}`);
+    });
+  }));
+}
+
+export async function superviseAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {
+  const entry = entryFor(await ownedRecord(gatewayId));
+  await entry.ready;
+  refuseRemoving(entry.gateway.id);
+  refuseStopping();
+  return entry.supervisor.start(actor);
+}
+
+export async function haltAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {
+  // Looked up again once the record is read: a start may have added a supervisor meanwhile.
+  const entry: Entry = supervisors.get(gatewayId) ?? await ownedRecord(gatewayId).then((gateway) => supervisors.get(gatewayId) ?? addEntry(gateway));
+  await entry.ready;
+  refuseRemoving(entry.gateway.id);
+  return entry.supervisor.stop({ actor });
+}
+
+// With no supervisor here, as under --no-gateway, the row is read and nothing is claimed.
+export async function appsGatewayProcessSnapshot(gateway: OwnedAppsGateway): Promise<AppsGatewayProcess> {
+  const entry = supervisors.get(gateway.id);
+  if (entry) return entry.supervisor.snapshot();
+  if (process.platform === "win32") return { state: "unsupported" };
+  const owner = await readAppsGatewayOwner(gateway.id);
+  if (owner && isSameProcess(owner.ownerPid, owner.ownerStart)) return { ownerPid: owner.ownerPid, state: "owned-elsewhere" };
+  return { restarts: 0, since: Date.now(), state: "stopped" };
+}
+
+// The status handlers' read: an owned gateway listed at this address that does not answer reads as its process.
+export async function readListedAppsGatewayStatus(gatewayUrl: string): Promise<AppsGatewayStatus> {
+  const status = await readAppsGatewayStatus(gatewayUrl);
+  if (status.state !== "unreachable") return status;
+  const url = normalizeClaudeAppsGatewayUrl(gatewayUrl);
+  const gateway = (await loadAppConfig()).appsGateways.filter(isOwned).find((item) => item.url === url);
+  return gateway ? ownedAppsGatewayStatus(await appsGatewayProcessSnapshot(gateway), status) : status;
+}
+
+// The assert compares paths as text, so a gateways folder that is a link to elsewhere would pass it.
+function checkStateDir(stateDir: string, outcome: string): void {
+  assertAppsGatewayStateDir(stateDir);
+  if (lstatSync(path.dirname(stateDir), { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`The gateways folder ${path.dirname(stateDir)} is a symbolic link, so ${outcome}`);
+  }
+}
+
+// Outside the config write queue: removeAppsGateway runs inside it, and the stop can take the full stop limit.
+// The record goes after all it names and each step can run again, so a remove that failed before the record went is
+// finished by the next.
+export async function deleteOwnedAppsGateway(gatewayId: string, actor: AppsGatewayActor = { kind: "operator" }): Promise<void> {
+  const gateway = await ownedRecord(gatewayId);
+  refuseRemoving(gateway.id);
+  removing.add(gateway.id);
+  try {
+    checkStateDir(gateway.stateDir, "nothing was removed.");
+    const entry = supervisors.get(gateway.id) ?? addEntry(gateway);
+    await entry.ready;
+    // The stop claims, and finds a gateway that runs with or without a row naming it, so it has a process to end.
+    const stopped = await entry.supervisor.stop({ actor });
+    if (stopped.state === "owned-elsewhere") {
+      throw new Error(`Another LLM Router, pid ${stopped.ownerPid}, runs this gateway, so it was not removed.`);
+    }
+    // Held again until the record is gone, so no other LLM Router starts it in between.
+    const claim = await claimAppsGateway(gateway.id);
+    if (!claim.owned) throw new Error(`Another LLM Router, pid ${claim.by.ownerPid}, took this gateway, so it was not removed.`);
+    await removeClaudeAppsGatewaySession(gateway.url);
+    dropAppsGatewayAdminSessionsFor(gateway.url);
+    if (gateway.forwarderKeyId) await removeApiKey(gateway.forwarderKeyId);
+    await deleteAppsGatewayData(gateway.id);
+    checkStateDir(gateway.stateDir, "the folder was not removed. The rest of the gateway was.");
+    rmSync(gateway.stateDir, { force: true, recursive: true });
+    await removeAppsGateway(gateway.id);
+    supervisors.delete(gateway.id);
+    await releaseAppsGateway(gateway.id);
+    await recordAppsGatewayEvent(gateway.id, { action: "remove", actor, at: new Date().toISOString(), outcome: "Stopped the gateway and removed its config, its secrets, its sign-in, the API key made for it, its folder and its history of events." });
+  } finally {
+    removing.delete(gateway.id);
+  }
+}
+
+type AdminTarget = () => Promise<AppsGatewayAdminTarget>;
+
+// A gateway session held for this address makes the act a person's, named by the token's unverified claims. None makes it the operator's.
+async function actorFrom(target: AdminTarget): Promise<AppsGatewayActor> {
+  const { session } = await target();
+  if (!session) return { kind: "operator" };
+  const claims = claudeAppsGatewayTokenClaims(session.accessToken);
+  const email = session.email ?? claims.email;
+  return { ...(email ? { email } : {}), kind: "person", ...(claims.sub ? { sub: claims.sub } : {}) };
+}
+
+function requestedGatewayId(request: unknown): unknown {
+  return (request as { gatewayId?: unknown } | undefined)?.gatewayId;
+}
+
+// Read from the value the act resolved with: a later snapshot could find the other owner gone.
+function refuseOwnedElsewhere(left: AppsGatewayProcess, act: string): AppsGatewayProcess {
+  if (left.state === "owned-elsewhere") {
+    throw new Error(`Another LLM Router, pid ${left.ownerPid}, runs this gateway, so it was not ${act}.`);
+  }
+  return left;
+}
+
+export async function readAppsGatewayProcess(request: unknown): Promise<AppsGatewayProcessView> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  // With no readable version, or a secret missing, a value to hide is unknown, so no log line is shown.
+  const version = await readActiveAppsGatewayVersion(gateway.id).catch(() => null);
+  let loopbackAllowed = false;
+  let tail: string[] = [];
+  let tailWithheld = version === null;
+  if (version) {
+    const llmrBaseUrl = version.document.upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
+    const { missing, values } = await readAppsGatewaySecrets(gateway, renderAppsGatewayConfig(version.document, { llmrBaseUrl }).envNames);
+    loopbackAllowed = appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl });
+    if (missing) tailWithheld = true;
+    else tail = readAppsGatewayLogTail(gateway.stateDir, 40, Object.values(values));
+  }
+  return {
+    events: await readAppsGatewayEvents(gateway.id, 10),
+    loopbackAllowed,
+    process: await appsGatewayProcessSnapshot(gateway),
+    tail,
+    ...(tailWithheld ? { tailWithheld: true as const } : {})
+  };
+}
+
+export async function startAppsGatewayProcess(request: unknown, target: AdminTarget): Promise<AppsGatewayProcess> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  return refuseOwnedElsewhere(await superviseAppsGateway(gateway.id, await actorFrom(target)), "started");
+}
+
+export async function stopAppsGatewayProcess(request: unknown, target: AdminTarget): Promise<AppsGatewayProcess> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  return refuseOwnedElsewhere(await haltAppsGateway(gateway.id, await actorFrom(target)), "stopped");
+}
+
+export async function removeOwnedAppsGatewayRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayRemoval> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  await deleteOwnedAppsGateway(gateway.id, await actorFrom(target));
+  const config = await loadAppConfig();
+  return { apiKeys: config.APIKEYS, gateways: config.appsGateways };
+}

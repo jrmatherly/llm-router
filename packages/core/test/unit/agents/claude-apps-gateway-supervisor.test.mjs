@@ -27,10 +27,12 @@ let appsGatewayStateDir;
 let claimAppsGateway;
 let createAppsGatewaySupervisor;
 let createBetterSqliteDatabase;
+let deletePersistedSecret;
 let findGatewayProcesses;
 let isSameProcess;
 let readAppsGatewayEvents;
 let readAppsGatewayOwner;
+let readAppsGatewaySecrets;
 let readProcessIdentity;
 let recordAppsGatewayProcess;
 let renderAppsGatewayConfig;
@@ -43,10 +45,10 @@ test.before(async () => {
   ({ appsGatewayEnv, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
   ({ claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts"));
   ({ findGatewayProcesses, isSameProcess, readProcessIdentity } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts"));
-  ({ createAppsGatewaySupervisor } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
+  ({ createAppsGatewaySupervisor, readAppsGatewaySecrets } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
   ({ appsGatewaySecretRef, readAppsGatewayEvents, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts"));
   ({ appsGatewayStateDir } = await import("@llmr/core/config/config.ts"));
-  ({ replacePersistedSecret } = await import("@llmr/core/config/config-repository.ts"));
+  ({ deletePersistedSecret, replacePersistedSecret } = await import("@llmr/core/config/config-repository.ts"));
   ({ APP_CONFIG_DB_FILE } = await import("@llmr/core/config/constants.ts"));
   ({ createBetterSqliteDatabase } = await import("@llmr/core/storage/sqlite-native.ts"));
   assert.ok(path.resolve(APP_CONFIG_DB_FILE).startsWith(home), "the config database lives in this file's home");
@@ -366,6 +368,22 @@ test("an unexpected error in a restart is recorded and tried again after the bac
   const again = await runningAgain(supervisor, pid);
   assert.deepEqual(gatewayPids(configFile), [again.pid]);
   assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, new RegExp(`Running, pid ${again.pid}`));
+});
+
+test("a caller's start that fails with a fault rejects and records the fault as its event", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  t.after(() => database.close());
+  database.prepare("UPDATE apps_gateway_versions SET sha256 = ? WHERE gateway_id = ?").run("0".repeat(64), gateway.id);
+
+  await assert.rejects(supervisor.start({ kind: "operator" }), /does not match its hash/);
+
+  assert.equal((await supervisor.snapshot()).state, "crashed");
+  assert.deepEqual(gatewayPids(configFile), []);
+  const [failed] = await readAppsGatewayEvents(gateway.id, 1);
+  assert.deepEqual({ action: failed.action, actor: failed.actor }, { action: "start", actor: { kind: "operator" } });
+  assert.match(failed.outcome, /does not match its hash/);
 });
 
 test("a refused supervisor's stop({ leaveRunning: true }) records nothing and stays owned-elsewhere", { skip }, async (t) => {
@@ -749,4 +767,49 @@ test("the log is cut back while the supervisor holds the gateway", { skip }, asy
   appendFileSync(log, `${"x".repeat(1023)}\n`.repeat(2048));
 
   await waitFor(() => statSync(log).size <= 1_048_576, "the log to be cut back");
+});
+
+test("a refused start resolves owned-elsewhere with the owner's pid", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const { identity, sleep } = await liveSleep(t);
+  await claimAppsGateway(gateway.id, { pid: sleep.pid, start: identity.start });
+
+  assert.deepEqual(await supervise(t, gateway).start(), { ownerPid: sleep.pid, state: "owned-elsewhere" });
+});
+
+test("a start refused before the spawn resolves crashed, and a stop resolves stopped", { skip }, async (t) => {
+  const { gateway, port } = await ownedGateway(t);
+  const server = createServer();
+  await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const supervisor = supervise(t, gateway);
+
+  const started = await supervisor.start();
+  assert.equal(started.state, "crashed");
+  assert.equal(started.nextStartAt, undefined);
+  assert.equal((await supervisor.stop()).state, "stopped");
+});
+
+test("a start that reaches running resolves running with its pid", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+
+  const started = await supervise(t, gateway).start();
+
+  assert.equal(started.state, "running");
+  assert.deepEqual(gatewayPids(configFile), [started.pid]);
+});
+
+test("the secret values skip a missing secret for the tail, and the start still refuses", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  await deletePersistedSecret(document.session.jwtSecretRef);
+  const { envNames } = renderAppsGatewayConfig(document, {});
+
+  const secrets = await readAppsGatewaySecrets(gateway, envNames);
+  assert.equal(secrets.missing, "The secret behind APPS_GATEWAY_JWT_SECRET is missing.");
+  assert.deepEqual(Object.keys(secrets.values).sort(), ["APPS_GATEWAY_OIDC_CLIENT_SECRET", "APPS_GATEWAY_POSTGRES_URL", "APPS_GATEWAY_UPSTREAM_API_KEY"]);
+  assert.equal(secrets.values.APPS_GATEWAY_POSTGRES_URL, `value-of-${document.store.postgresUrlRef}`);
+
+  assert.equal((await supervise(t, gateway).start()).state, "crashed");
+  assert.deepEqual(gatewayPids(configFile), []);
+  assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, secrets.missing);
 });

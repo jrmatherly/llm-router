@@ -14,15 +14,25 @@ import { scanBotHandoffBluetoothTargets, scanBotHandoffWifiTargets } from "@llmr
 import { cancelBotGatewayQrLogin, startBotGatewayQrLogin, waitBotGatewayQrLogin } from "@llmr/core/agents/bot-gateway/qr-login-service";
 import { dropAppsGatewayAdminSession, keepAppsGatewayAdminSession, resolveAppsGatewayAdminSession } from "@llmr/core/agents/claude-apps-gateway/admin-sessions";
 import { cancelClaudeAppsGatewayLogin, startClaudeAppsGatewayLogin, waitClaudeAppsGatewayLoginSession } from "@llmr/core/agents/claude-apps-gateway/device-login-service";
-import { readAppsGatewayIdentity, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
+import { readAppsGatewayIdentity } from "@llmr/core/agents/claude-apps-gateway/status";
 import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readAppsGatewayCaps, readAppsGatewaySpend, type AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
 import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
+import {
+  markAppsGatewayHostRunning,
+  readAppsGatewayProcess,
+  readListedAppsGatewayStatus,
+  removeOwnedAppsGatewayRecord,
+  startAppsGatewayProcess,
+  startOwnedAppsGateways,
+  stopAppsGatewayProcess,
+  stopOwnedAppsGateways
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { ClaudeAppsGatewayAuthError } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { syncClaudeAppGatewayConfig } from "@llmr/core/agents/claude-app/gateway-service";
 import { getAppInfoPaths } from "@llmr/core/agents/app-info-paths";
-import { addAppsGateway, clearAppsGatewayAdminKey, listedAppsGateway, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig } from "@llmr/core/config/config";
+import { addAppsGateway, clearAppsGatewayAdminKey, listedAppsGateway, loadAppConfig, removeAppsGateway, saveApiKeysConfig, saveAppConfig, setAppsGatewayOnQuit } from "@llmr/core/config/config";
 import {
   APP_CONFIG_DB_FILE,
   APP_NAME,
@@ -69,6 +79,7 @@ import type {
   AppsGatewayCapCreateRequest,
   AppsGatewayCapDeleteRequest,
   AppsGatewayIdentityRequest,
+  AppsGatewayOnQuitRequest,
   AppsGatewaySignOutRequest,
   AppsGatewaySpendRequest,
   AppsGatewayStatusRequest,
@@ -169,6 +180,8 @@ export async function startWebManagementServer(options: WebManagementServerOptio
   // rebuild on the next lookup when the download lands.
   void refreshModelCatalog();
   assertWebManagementStartAllowed(options);
+  // A server closed and opened again in one process starts its gateways again.
+  markAppsGatewayHostRunning();
   const host = webManagementHost(options);
   const requestedPort = options.port ?? readEnvPort("LLMR_WEB_PORT") ?? defaultWebPort;
   const suppliedToken = options.authToken?.trim() || readEnvString("LLMR_WEB_AUTH_TOKEN");
@@ -421,6 +434,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle, url);
     return identity;
   },
+  getAppsGatewayProcess: (request) => readAppsGatewayProcess(request),
   getAppsGatewayPeople: async (request) => readAppsGatewayPeople(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest | undefined)?.period),
   getAppsGatewayServed: async (request) => {
     const { session, sessionError } = await webAppsGatewayAdminTarget(request);
@@ -428,7 +442,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     return readAppsGatewayServed(session);
   },
   getAppsGatewaySpend: async (request) => readAppsGatewaySpend(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest | undefined)?.period),
-  getAppsGatewayStatus: (request) => readAppsGatewayStatus((request as AppsGatewayStatusRequest).url),
+  getAppsGatewayStatus: (request) => readListedAppsGatewayStatus((request as AppsGatewayStatusRequest).url),
   getConfig: () => loadAppConfig(),
   getGatewayStatus: () => gatewayService.getStatus(),
   getServiceIdentity: (serviceToken) => ({
@@ -524,7 +538,8 @@ const rpcHandlers: Record<string, RpcHandler> = {
     await applyProfileIfServiceRunning(config, status);
     return proxyService.getStatus();
   },
-  removeAppsGateway: (id) => removeAppsGateway(id),
+  removeAppsGateway: (id) => removeAppsGateway(id, { refuseOwned: true }),
+  removeOwnedAppsGateway: (request) => removeOwnedAppsGatewayRecord(request, () => webAppsGatewayAdminTarget(request)),
   revealProxyCertificate: async () => {
     ensureProxyCertificateAuthority();
     await revealFile(PROXY_CA_CERT_FILE);
@@ -582,6 +597,10 @@ const rpcHandlers: Record<string, RpcHandler> = {
   scanBotHandoffWifiTargets: () => scanBotHandoffWifiTargets(),
   selectPluginDirectory: (directory) => inspectPluginDirectory(readRequiredString(directory, "Plugin directory path is required.")),
   setAppsGatewayAdminKey: (request) => saveAppsGatewayAdminKey(request),
+  setAppsGatewayOnQuit: (request) => {
+    const { gatewayId, onQuit } = (request ?? {}) as Partial<AppsGatewayOnQuitRequest>;
+    return setAppsGatewayOnQuit(gatewayId, onQuit);
+  },
   setOnboardingFinished: async () => {
     await markOnboardingFinished();
     return true;
@@ -592,6 +611,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     return { signedOut: dropAppsGatewayAdminSession(adminHandle, url) };
   },
   signOutClaudeAppsGateway: (request) => signOutClaudeAppsGateway(request as ClaudeAppsGatewaySignOutRequest),
+  startAppsGateway: (request) => startAppsGatewayProcess(request, () => webAppsGatewayAdminTarget(request)),
   startBotGatewayQrLogin: (request) => startBotGatewayQrLogin(request as BotGatewayQrLoginStartRequest),
   startClaudeAppsGatewayLogin: (request) => startClaudeAppsGatewayLogin(request as ClaudeAppsGatewayLoginStartRequest),
   startGateway: async () => {
@@ -602,6 +622,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     await applyProfileIfServiceRunning(config, status);
     return status;
   },
+  stopAppsGateway: (request) => stopAppsGatewayProcess(request, () => webAppsGatewayAdminTarget(request)),
   stopGateway: async () => {
     const status = await gatewayService.stop();
     await restoreTakeoversWhenNoGatewayServes();
@@ -652,6 +673,8 @@ async function startConfiguredServices(reason: string): Promise<void> {
     if (status.state === "error") {
       console.error(`Failed to start gateway during ${reason}: ${status.lastError}`);
     }
+    // Not awaited: a gateway can take its whole readiness limit, and the server answers meanwhile.
+    void startOwnedAppsGateways(config.appsGateways);
     if (status.state === "running") {
       const profileResult = await applyProfileConfig(config, { excludeAgents: ["zcode"] });
       logProfileApplyResult(profileResult);
@@ -671,6 +694,10 @@ async function startConfiguredServices(reason: string): Promise<void> {
 
 async function stopConfiguredServices(): Promise<void> {
   stopProviderModelAutoRefreshService();
+  // First, because a gateway that forwards here still has requests to finish through LLM Router's own gateway.
+  await stopOwnedAppsGateways({ desktop: false }).catch((error) => {
+    console.error(`Failed to stop the Claude apps gateways: ${formatError(error)}`);
+  });
   await gatewayService.stop({ proxyRestoreTimeoutMs: 30_000 }).catch((error) => {
     console.error(`Failed to stop gateway: ${formatError(error)}`);
   });

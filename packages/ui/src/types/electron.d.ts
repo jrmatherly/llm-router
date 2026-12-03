@@ -25,7 +25,12 @@ import type {
   AppsGatewayCapDeleteRequest,
   AppsGatewayIdentity,
   AppsGatewayIdentityRequest,
+  AppsGatewayOnQuitRequest,
   AppsGatewayPeople,
+  AppsGatewayProcess,
+  AppsGatewayProcessRequest,
+  AppsGatewayProcessView,
+  AppsGatewayRemoval,
   AppsGatewayServed,
   AppsGatewaySignOutRequest,
   AppsGatewaySpend,
@@ -142,6 +147,7 @@ declare global {
       getAppsGatewayCaps: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayAdminResult<{ caps: AppsGatewayCap[]; more: boolean }>>;
       getAppsGatewayIdentity: (request: AppsGatewayIdentityRequest) => Promise<AppsGatewayIdentity>;
       getAppsGatewayPeople: (request: AppsGatewaySpendRequest) => Promise<AppsGatewayAdminResult<AppsGatewayPeople>>;
+      getAppsGatewayProcess: (request: AppsGatewayProcessRequest) => Promise<AppsGatewayProcessView>;
       getAppsGatewayServed: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayServed>;
       getAppsGatewaySpend: (request: AppsGatewaySpendRequest) => Promise<AppsGatewayAdminResult<AppsGatewaySpend>>;
       getAppsGatewayStatus: (request: AppsGatewayStatusRequest) => Promise<AppsGatewayStatus>;
@@ -182,6 +188,7 @@ declare global {
       quitApp: () => Promise<void>;
       recoverGlobalProfile: (profileId: string) => Promise<GlobalProfileRecoveryResult>;
       removeAppsGateway: (id: string) => Promise<ManagedAppsGateway[]>;
+      removeOwnedAppsGateway: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayRemoval>;
       revealProxyCertificate: () => Promise<void>;
       renderHtmlPng?: (request: AppRenderHtmlPngRequest) => Promise<AppRenderHtmlPngResult>;
       resetCodexRateLimitCredit: (request: ProviderAccountResetRequest) => Promise<ProviderAccountResetResult>;
@@ -194,6 +201,7 @@ declare global {
       saveConfig: (config: AppConfig, options?: AppSaveConfigOptions) => Promise<AppSaveResult>;
       selectPluginDirectory: () => Promise<PluginDirectorySelection | undefined>;
       setAppsGatewayAdminKey: (request: AppsGatewayAdminKeyRequest) => Promise<ManagedAppsGateway[]>;
+      setAppsGatewayOnQuit: (request: AppsGatewayOnQuitRequest) => Promise<ManagedAppsGateway[]>;
       setOnboardingFinished: () => Promise<boolean>;
       setProxyNetworkCaptureEnabled: (enabled: boolean) => Promise<ProxyNetworkSnapshot>;
       setThemePreference?: (theme: AppConfig["theme"]) => Promise<AppConfig["theme"]>;
@@ -201,10 +209,12 @@ declare global {
       showMainWindow: () => Promise<void>;
       signOutAppsGateway: (request: AppsGatewaySignOutRequest) => Promise<ClaudeAppsGatewaySignOutResult>;
       signOutClaudeAppsGateway: (request: ClaudeAppsGatewaySignOutRequest) => Promise<ClaudeAppsGatewaySignOutResult>;
+      startAppsGateway: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayProcess>;
       startChromeLoginImport?: (request: ChromeLoginImportRequest) => Promise<ChromeLoginImportJob>;
       startGateway: () => Promise<GatewayStatus>;
       startBotGatewayQrLogin: (request: BotGatewayQrLoginStartRequest) => Promise<BotGatewayQrLoginStartResult>;
       startClaudeAppsGatewayLogin: (request: ClaudeAppsGatewayLoginStartRequest) => Promise<ClaudeAppsGatewayLoginStartResult>;
+      stopAppsGateway: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayProcess>;
       stopGateway: () => Promise<GatewayStatus>;
       stopProfile: (request: ProfileOpenRequest) => Promise<ProfileStopResult>;
       scanBotHandoffBluetoothTargets: () => Promise<BotHandoffScanTarget[]>;

@@ -196,6 +196,22 @@ test("the tail hides a secret the gateway wrote JSON-escaped, and a secret that 
   ]);
 });
 
+test("the tail hides a secret the gateway wrote URL-encoded, with %20 or + for a space", () => {
+  const stateDir = tempDir();
+  mkdirSync(stateDir, { recursive: true });
+  const secret = "a b/c&d";
+  writeFileSync(path.join(stateDir, "gateway.log"), [
+    "query key=a%20b%2Fc%26d",
+    "form key=a+b%2Fc%26d",
+    ""
+  ].join("\n"));
+
+  assert.deepEqual(readAppsGatewayLogTail(stateDir, 2, [secret]), [
+    "query key=[hidden]",
+    "form key=[hidden]"
+  ]);
+});
+
 test("a log whose kept half holds no line start keeps that half rather than emptying the file", () => {
   const stateDir = tempDir();
   mkdirSync(stateDir, { recursive: true });

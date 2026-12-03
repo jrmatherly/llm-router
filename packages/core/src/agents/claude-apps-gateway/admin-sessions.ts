@@ -79,6 +79,13 @@ export function dropAppsGatewayAdminSession(handle: string | undefined, gatewayU
   return adminSessions.delete(handle);
 }
 
+export function dropAppsGatewayAdminSessionsFor(gatewayUrl: string): void {
+  const url = normalizeClaudeAppsGatewayUrl(gatewayUrl);
+  for (const [handle, entry] of adminSessions) {
+    if (entry.session.gatewayUrl === url) adminSessions.delete(handle);
+  }
+}
+
 function markAdminSessionUsed(handle: string, entry: AdminSessionEntry, nowMs: number): void {
   entry.lastUsedAtMs = nowMs;
   adminSessions.delete(handle);

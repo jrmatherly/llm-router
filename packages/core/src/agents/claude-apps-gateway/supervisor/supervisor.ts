@@ -32,8 +32,9 @@ export type AppsGatewaySupervisorTimings = {
 
 export type AppsGatewaySupervisor = {
   snapshot(): Promise<AppsGatewayProcess>;
-  start(actor?: AppsGatewayActor): Promise<void>;
-  stop(options?: { actor?: AppsGatewayActor; leaveRunning?: boolean }): Promise<void>;
+  // Each resolves with the state its act left, so a caller never reads a refusal from a later snapshot.
+  start(actor?: AppsGatewayActor): Promise<AppsGatewayProcess>;
+  stop(options?: { actor?: AppsGatewayActor; leaveRunning?: boolean }): Promise<AppsGatewayProcess>;
 };
 
 type Held = { pid: number; start: string };
@@ -86,16 +87,21 @@ async function answers(url: string, timeoutMs: number): Promise<boolean> {
 }
 
 // The values the rendered file's ${VAR} names stand for. An llmr upstream's key is read from the API keys at each start.
-async function readGatewaySecrets(gateway: OwnedAppsGateway, envNames: Record<string, string>): Promise<Record<string, string>> {
-  const secrets: Record<string, string> = {};
+// A missing one is skipped, and `missing` is the reason for the first: the log tail hides what it finds, a start refuses.
+export async function readAppsGatewaySecrets(
+  gateway: OwnedAppsGateway,
+  envNames: Record<string, string>
+): Promise<{ missing?: string; values: Record<string, string> }> {
+  const values: Record<string, string> = {};
+  let missing: string | undefined;
   for (const [name, ref] of Object.entries(envNames)) {
     const value = ref === "forwarder-key"
       ? (await loadPersistedApiKeys()).find((key) => key.id === gateway.forwarderKeyId)?.key
       : await loadPersistedSecret(ref);
-    if (value === undefined) throw new StartRefused(ref === "forwarder-key" ? forwarderKeyGone : `The secret behind ${name} is missing.`);
-    secrets[name] = value;
+    if (value === undefined) missing ??= ref === "forwarder-key" ? forwarderKeyGone : `The secret behind ${name} is missing.`;
+    else values[name] = value;
   }
-  return secrets;
+  return missing === undefined ? { values } : { missing, values };
 }
 
 function every(ms: number, task: () => void): NodeJS.Timeout {
@@ -118,8 +124,8 @@ export function createAppsGatewaySupervisor(
   const configFile = path.join(gateway.stateDir, "gateway.yaml");
   let state: AppsGatewayProcess = process.platform === "win32" ? { state: "unsupported" } : { restarts: 0, since: Date.now(), state: "stopped" };
   let held: Held | undefined;
-  let queue: Promise<void> = Promise.resolve();
-  let pendingStart: Promise<void> | undefined;
+  let queue: Promise<unknown> = Promise.resolve();
+  let pendingStart: Promise<AppsGatewayProcess> | undefined;
   let lastExit: { code: number | null; signal: string | null } | undefined;
   let restarts = 0;
   // Restarts since the gateway last stayed up backoffResetMs or was stopped, the n of the backoff.
@@ -144,9 +150,10 @@ export function createAppsGatewaySupervisor(
     };
   }
 
-  function refuse(by: Marker) {
+  function refuse(by: Marker): AppsGatewayProcess {
     state = { ownerPid: by.ownerPid, state: "owned-elsewhere" };
     refusedAt = Date.now();
+    return { ...state };
   }
 
   function record(action: AppsGatewayEvent["action"], actor: AppsGatewayActor, outcome: string, version?: number): Promise<void> {
@@ -206,11 +213,13 @@ export function createAppsGatewaySupervisor(
     restartTimer.unref();
   }
 
-  async function adopt(found: Held, actor: AppsGatewayActor, gen: number): Promise<void> {
+  async function adopt(found: Held, actor: AppsGatewayActor, gen: number): Promise<AppsGatewayProcess> {
     await recordAppsGatewayProcess(gateway.id, found.pid, found.start);
     watch(found, gen);
     setState("running", { pid: found.pid });
+    const result = { ...state };
     await record("adopt", actor, `Adopted the running gateway, pid ${found.pid}.`);
+    return result;
   }
 
   async function waitForIdentity(child: ChildProcess, failed: () => string | undefined, deadline: number): Promise<Held> {
@@ -236,7 +245,7 @@ export function createAppsGatewaySupervisor(
     if (late) throw new StartRefused(late);
   }
 
-  async function spawnGateway(actor: AppsGatewayActor, action: "start" | "restart", gen: number): Promise<void> {
+  async function spawnGateway(actor: AppsGatewayActor, action: "start" | "restart", gen: number): Promise<AppsGatewayProcess> {
     const binary = findAppsGatewayBinary(gateway);
     if (!binary) throw new StartRefused("No claude command was found, on PATH or in ~/.local/bin.");
     const version = await readActiveAppsGatewayVersion(gateway.id);
@@ -245,8 +254,9 @@ export function createAppsGatewaySupervisor(
     if (await portAccepts(listen.host, listen.port)) throw new StartRefused(`The port ${listen.port} is in use by another process.`);
     const llmrBaseUrl = upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
     const { envNames, yaml } = renderAppsGatewayConfig(version.document, { llmrBaseUrl });
-    const secrets = await readGatewaySecrets(gateway, envNames);
-    const env = appsGatewayEnv(gateway, secrets, process.env, { loopback: appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl }) });
+    const secrets = await readAppsGatewaySecrets(gateway, envNames);
+    if (secrets.missing) throw new StartRefused(secrets.missing);
+    const env = appsGatewayEnv(gateway, secrets.values, process.env, { loopback: appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl }) });
     mkdirSync(gateway.stateDir, { mode: 0o700, recursive: true });
     writeFileSync(configFile, yaml, { mode: 0o600 });
     chmodSync(configFile, 0o600);
@@ -281,15 +291,17 @@ export function createAppsGatewaySupervisor(
     writeFileSync(path.join(gateway.stateDir, "gateway.last-good.yaml"), yaml, { mode: 0o600 });
     watch(held, gen, child);
     setState("running", { pid: held.pid });
+    const result = { ...state };
     await record(action, actor, `Running, pid ${held.pid}.`, version.number);
+    return result;
   }
 
-  async function runStart(actor: AppsGatewayActor, action: "start" | "restart"): Promise<void> {
+  async function runStart(actor: AppsGatewayActor, action: "start" | "restart"): Promise<AppsGatewayProcess> {
     if (process.platform === "win32") {
       state = { state: "unsupported" };
-      return;
+      return { ...state };
     }
-    if (state.state === "running" && held && isGatewayProcess(held.pid, held.start, configFile)) return;
+    if (state.state === "running" && held && isGatewayProcess(held.pid, held.start, configFile)) return { ...state };
     // A poll of a gateway held before would otherwise call it gone during this start and schedule a second restart.
     unwatch();
     held = undefined;
@@ -304,14 +316,16 @@ export function createAppsGatewaySupervisor(
         throw new StartRefused(`${found.length} gateway processes run this config file (pids ${found.map(({ pid }) => pid).join(", ")}). None was signalled.`);
       }
       if (found.length === 1) return await adopt(found[0], actor, gen);
-      await spawnGateway(actor, action, gen);
+      return await spawnGateway(actor, action, gen);
     } catch (error) {
       setState("crashed");
       const refused = error instanceof StartRefused;
-      // A caller's start rejects with a fault. A restart has no caller, so it records the fault and is tried again.
-      if (!refused && action !== "restart") throw error;
-      if (!refused || error instanceof GatewayFailed) scheduleRestart(gen);
+      // A caller's start rejects with a fault. A restart has no caller, so it is tried again. Both record the fault.
+      if ((!refused && action === "restart") || error instanceof GatewayFailed) scheduleRestart(gen);
+      const result = { ...state };
       await record(action, actor, error instanceof Error ? error.message : String(error), gateway.activeVersion);
+      if (!refused && action !== "restart") throw error;
+      return result;
     }
   }
 
@@ -333,8 +347,8 @@ export function createAppsGatewaySupervisor(
     if (isSameProcess(target.pid, target.start)) throw new Error(`The gateway, pid ${target.pid}, did not end after SIGKILL.`);
   }
 
-  async function runStop(actor: AppsGatewayActor, leaveRunning: boolean): Promise<void> {
-    if (process.platform === "win32") return;
+  async function runStop(actor: AppsGatewayActor, leaveRunning: boolean): Promise<AppsGatewayProcess> {
+    if (process.platform === "win32") return { ...state };
     // A start that was in flight when the stop began may have taken a gateway since.
     unwatch();
     failures = 0;
@@ -343,9 +357,10 @@ export function createAppsGatewaySupervisor(
       held = undefined;
       lastExit = undefined;
       if (state.state !== "owned-elsewhere") setState("stopped");
+      const result = { ...state };
       // A supervisor that holds no gateway leaves nothing running, and the gateway may be another LLM Router's.
       if (pid !== undefined) await record("stop", actor, `Left running, pid ${pid}.`);
-      return;
+      return result;
     }
     const claim = await claimAppsGateway(gateway.id);
     if (!claim.owned) return refuse(claim.by);
@@ -356,20 +371,22 @@ export function createAppsGatewaySupervisor(
     // Ending the held child fired its exit, which is not an exit to show once stopped.
     lastExit = undefined;
     setState("stopped");
+    const result = { ...state };
     await record("stop", actor, targets.length === 0 ? "No gateway was running." : `Stopped pid ${targets.map(({ pid }) => pid).join(", ")}.`);
+    return result;
   }
 
   // Every start and stop runs once the act called before it has finished, so a start never meets a stop half done.
-  function enqueue(act: () => Promise<void>): Promise<void> {
+  function enqueue(act: () => Promise<AppsGatewayProcess>): Promise<AppsGatewayProcess> {
     const run = queue.then(act);
     queue = run.catch(() => {});
     return run;
   }
 
   // A start queued or running that no stop follows is the one promise a second start() returns.
-  function begin(actor: AppsGatewayActor, action: "start" | "restart"): Promise<void> {
+  function begin(actor: AppsGatewayActor, action: "start" | "restart"): Promise<AppsGatewayProcess> {
     if (pendingStart) return pendingStart;
-    const started: Promise<void> = enqueue(() => runStart(actor, action)).finally(() => {
+    const started: Promise<AppsGatewayProcess> = enqueue(() => runStart(actor, action)).finally(() => {
       if (pendingStart === started) pendingStart = undefined;
     });
     pendingStart = started;
