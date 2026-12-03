@@ -26,7 +26,7 @@ after(() => {
   setOptionalEnv("LLMR_INTERNAL_HOME_DIR", previousRuntimeEnv.home);
   setOptionalEnv("LLMR_MODEL_CATALOG_PATH", previousRuntimeEnv.modelCatalog);
   setOptionalEnv("LLMR_INTERNAL_USER_DATA_DIR", previousRuntimeEnv.userData);
-  removeTestDir(runtimeRoot, ["config.sqlite"]);
+  removeTestDir(runtimeRoot, ["config.sqlite", "request-logs.sqlite", "usage.sqlite"]);
 });
 
 test("normalizeExternalHttpTarget accepts absolute http, https, and LLMR plugin URLs only", async () => {
@@ -643,6 +643,28 @@ test("a spend read over the web with a bad period is refused for the period befo
   assert.equal(response.body.error.message, "A spend period is daily, weekly or monthly.");
 });
 
+test("the people read over the web answers for a listed gateway with a stored read key and refuses one that is not listed", async (t) => {
+  const { preloadUsagePriceCatalog } = await import("@llmr/core/models/pricing-service.ts");
+  const loopbackFetch = globalThis.fetch;
+  // The usage read warms the remote price catalog, so it is loaded first from empty answers.
+  t.mock.method(globalThis, "fetch", (input, init) => new URL(input instanceof Request ? input.url : String(input)).hostname === "127.0.0.1" ? loopbackFetch(input, init) : Promise.resolve(Response.json({})));
+  await preloadUsagePriceCatalog({ forceRefresh: true });
+  const gateway = await startFakeAppsGateway(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gateway.url);
+  await rpc(runtime.url, authToken, "setAppsGatewayAdminKey", [{ access: "read", gatewayId, key: "key-value-4" }]);
+  const people = await rpc(runtime.url, authToken, "getAppsGatewayPeople", [{ gatewayId, period: "monthly" }]);
+  assert.equal(people.value.state, "ok");
+  assert.equal(people.value.via, "key");
+  assert.deepEqual(people.value.value.rows, []);
+  assert.equal(people.value.value.period, "monthly");
+  const weekly = await rpc(runtime.url, authToken, "getAppsGatewayPeople", [{ gatewayId, period: "weekly" }]);
+  assert.equal(weekly.value.value.period, "weekly");
+  const unlisted = await rpcResponse(runtime.url, authToken, "getAppsGatewayPeople", [{ gatewayId: "not-listed", period: "monthly" }]);
+  assert.equal(unlisted.status, 500);
+  assert.equal(unlisted.body.error.message, "This gateway is not listed.");
+});
+
 test("an admin call over the web with no request is refused for its arguments or its gateway", async (t) => {
   const { authToken, runtime } = await startAppsGatewayWebServer(t);
   const spend = await rpcResponse(runtime.url, authToken, "getAppsGatewaySpend", []);
@@ -814,6 +836,8 @@ async function startFakeAppsGateway(t, { adminStatus = 200, refresh, settingsSta
         sendJson(response, 200, { access_token: "web-token", expires_in: tokenExpiresIn, refresh_token: "web-refresh", token_type: "Bearer" });
       } else if (pathname === "/v1/organizations/spend_limits") {
         sendJson(response, adminStatus, adminStatus === 200 ? { data: [], has_more: false } : { error: "missing or invalid admin credentials" });
+      } else if (pathname === "/v1/organizations/spend_limits/effective" && adminStatus === 200) {
+        sendJson(response, 200, { data: [], next_page: null });
       } else if (pathname === "/managed/settings") {
         sendJson(response, settingsStatus, { error: settingsStatus === 401 ? "invalid token" : "not configured" });
       } else {

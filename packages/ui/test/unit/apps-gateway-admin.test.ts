@@ -35,7 +35,7 @@ function event(id: string): AppsGatewayAuditEvent {
 function fakeApi(overrides: Partial<AppsGatewayAdminApi> = {}) {
   const calls: Record<string, any[]> = {
     clearAppsGatewayAdminKey: [], createAppsGatewayCap: [], deleteAppsGatewayCap: [], getAppsGatewayAudit: [], getAppsGatewayCaps: [],
-    getAppsGatewayServed: [], getAppsGatewaySpend: [], setAppsGatewayAdminKey: []
+    getAppsGatewayPeople: [], getAppsGatewayServed: [], getAppsGatewaySpend: [], setAppsGatewayAdminKey: []
   };
   const api: AppsGatewayAdminApi = {
     clearAppsGatewayAdminKey: async (gatewayId) => {
@@ -57,6 +57,10 @@ function fakeApi(overrides: Partial<AppsGatewayAdminApi> = {}) {
     getAppsGatewayCaps: async (input) => {
       calls.getAppsGatewayCaps.push(input);
       return { state: "ok", value: { caps: [], more: false }, via: "bearer" };
+    },
+    getAppsGatewayPeople: async (input) => {
+      calls.getAppsGatewayPeople.push(input);
+      return { state: "ok", value: { identitySeen: true, more: false, period: input.period, rows: [], since: "2026-12-01T00:00:00.000Z" }, via: "bearer" };
     },
     getAppsGatewayServed: async (input) => {
       calls.getAppsGatewayServed.push(input);
@@ -156,7 +160,7 @@ test("a stored key whose secret is gone says to add it again", () => {
   assert.equal(appsGatewayUnavailableLine("key-missing"), "The stored admin key is missing. Remove it and add it again.");
 });
 
-test("adding a cap sends cents with the credential the caps section showed, and reloads caps, audit and spend", async () => {
+test("adding a cap sends cents with the credential the caps section showed, and reloads caps, audit, spend and people", async () => {
   const { api, calls } = fakeApi();
   const result = await addAppsGatewayCap(api, request, { ...form, amount: "500", groupId: "authors", period: "monthly", scope: "group" }, { period: "weekly", via: "key" });
   assert.equal(calls.createAppsGatewayCap[0].draft.amountCents, 50000);
@@ -167,10 +171,12 @@ test("adding a cap sends cents with the credential the caps section showed, and 
   assert.equal(calls.getAppsGatewayAudit.length, 1);
   assert.equal(calls.getAppsGatewayAudit[0].afterId, undefined);
   assert.deepEqual(calls.getAppsGatewaySpend, [{ ...request, period: "weekly" }]);
+  assert.deepEqual(calls.getAppsGatewayPeople, [{ ...request, period: "weekly" }]);
   assert.equal(result.error, undefined);
   assert.equal(result.sections?.caps.state, "loaded");
   assert.equal(result.sections?.audit.state, "loaded");
   assert.equal(result.sections?.spend.state, "loaded");
+  assert.equal(result.sections?.people.state, "loaded");
 });
 
 test("a form the check refuses sends nothing", async () => {
@@ -202,7 +208,7 @@ test("a create that is unavailable gives back its line and reloads the sections,
   assert.equal(result.sections?.caps.state, "loaded");
 });
 
-test("removing a cap sends the credential the caps section showed, and reloads caps, audit and spend", async () => {
+test("removing a cap sends the credential the caps section showed, and reloads caps, audit, spend and people", async () => {
   const { api, calls } = fakeApi();
   const result = await removeAppsGatewayCap(api, request, "cap-9", { period: "daily", via: "bearer" });
   assert.equal(calls.deleteAppsGatewayCap[0].capId, "cap-9");
@@ -211,6 +217,7 @@ test("removing a cap sends the credential the caps section showed, and reloads c
   assert.equal(calls.getAppsGatewayAudit.length, 1);
   assert.equal(calls.getAppsGatewayAudit[0].afterId, undefined);
   assert.deepEqual(calls.getAppsGatewaySpend, [{ ...request, period: "daily" }]);
+  assert.deepEqual(calls.getAppsGatewayPeople, [{ ...request, period: "daily" }]);
   assert.equal(result.sections.caps.state, "loaded");
   assert.equal(result.sections.audit.state, "loaded");
   assert.equal(result.sections.spend.state, "loaded");
@@ -292,6 +299,9 @@ test("a reload after a cap write whose caps answer signed-out reports that the s
   const spendOnly = await addAppsGatewayCap(fakeApi({ getAppsGatewaySpend: async () => ({ reason: "signed-out", state: "unavailable" }) }).api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
   assert.ok(spendOnly.sections);
   assert.equal(appsGatewayReloadEnded("handle-1", spendOnly.sections), true);
+  const peopleOnly = await addAppsGatewayCap(fakeApi({ getAppsGatewayPeople: async () => ({ reason: "signed-out", state: "unavailable" }) }).api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
+  assert.ok(peopleOnly.sections);
+  assert.equal(appsGatewayReloadEnded("handle-1", peopleOnly.sections), true);
   const fine = await addAppsGatewayCap(fakeApi().api, request, { ...form, amount: "5" }, { period: "monthly", via: "bearer" });
   assert.ok(fine.sections);
   assert.equal(appsGatewayReloadEnded("handle-1", fine.sections), false);

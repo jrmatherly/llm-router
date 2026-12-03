@@ -1932,6 +1932,7 @@ export type AppsGatewayCapDraft = {
   pooledBudgetCents?: number;
   scope: AppsGatewayCapScope;
 };
+export type AppsGatewayPersonUsage = { costUsd: number; models: string[]; providers: string[]; requests: number; totalTokens: number; unpricedRequests: number };
 export type AppsGatewaySpendRow = {
   capCents: number | null;
   email?: string;
@@ -1957,6 +1958,8 @@ export type AppsGatewayAuditEvent = {
   id: string;
   targetId: string;
 };
+export type AppsGatewayPerson = AppsGatewaySpendRow & { usage?: AppsGatewayPersonUsage; usageBy?: "email" | "id" };
+export type AppsGatewayPeople = { identitySeen: boolean; more: boolean; period: AppsGatewayCapPeriod; rows: AppsGatewayPerson[]; since: string };
 export type AppsGatewayAudit = { events: AppsGatewayAuditEvent[]; more: boolean };
 export type AppsGatewayAdminUnavailable = "key-missing" | "key-refused" | "no-admin-api" | "not-admin" | "read-only-key" | "signed-out";
 export type AppsGatewayAdminVia = "bearer" | "key";

@@ -189,6 +189,7 @@ const webClientBridge: LlmrApi = {
   getAppsGatewayAudit: (request) => rpc("getAppsGatewayAudit", [request]) as ReturnType<LlmrApi["getAppsGatewayAudit"]>,
   getAppsGatewayCaps: (request) => rpc("getAppsGatewayCaps", [request]) as ReturnType<LlmrApi["getAppsGatewayCaps"]>,
   getAppsGatewayIdentity: (request) => rpc("getAppsGatewayIdentity", [request]) as ReturnType<LlmrApi["getAppsGatewayIdentity"]>,
+  getAppsGatewayPeople: (request) => rpc("getAppsGatewayPeople", [request]) as ReturnType<LlmrApi["getAppsGatewayPeople"]>,
   getAppsGatewayServed: (request) => rpc("getAppsGatewayServed", [request]) as ReturnType<LlmrApi["getAppsGatewayServed"]>,
   getAppsGatewaySpend: (request) => rpc("getAppsGatewaySpend", [request]) as ReturnType<LlmrApi["getAppsGatewaySpend"]>,
   getAppsGatewayStatus: (request) => rpc("getAppsGatewayStatus", [request]) as ReturnType<LlmrApi["getAppsGatewayStatus"]>,

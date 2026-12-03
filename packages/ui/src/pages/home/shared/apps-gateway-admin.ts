@@ -1,11 +1,11 @@
 import type {
   AppsGatewayAdminRequest, AppsGatewayAdminResult, AppsGatewayAdminUnavailable, AppsGatewayAdminVia, AppsGatewayAudit, AppsGatewayCap,
-  AppsGatewayCapDraft, AppsGatewayCapPeriod, AppsGatewayCapScope, AppsGatewaySpend, ManagedAppsGateway
+  AppsGatewayCapDraft, AppsGatewayCapPeriod, AppsGatewayCapScope, AppsGatewayPeople, AppsGatewaySpend, ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import { formatAppError } from "./i18n";
 
 export type AppsGatewayAdminApi = Pick<NonNullable<Window["llmr"]>,
-  "clearAppsGatewayAdminKey" | "createAppsGatewayCap" | "deleteAppsGatewayCap" | "getAppsGatewayAudit" | "getAppsGatewayCaps" | "getAppsGatewayServed" | "getAppsGatewaySpend" | "setAppsGatewayAdminKey">;
+  "clearAppsGatewayAdminKey" | "createAppsGatewayCap" | "deleteAppsGatewayCap" | "getAppsGatewayAudit" | "getAppsGatewayCaps" | "getAppsGatewayPeople" | "getAppsGatewayServed" | "getAppsGatewaySpend" | "setAppsGatewayAdminKey">;
 export type AppsGatewayCapForm = { amount: string; groupId: string; noLimit: boolean; period: AppsGatewayCapPeriod; pool: string; scope: "group" | "organization" | "user"; userId: string };
 export type AppsGatewayLoad<R> = { state: "loading" } | { error: string; state: "failed" } | { result: R; state: "loaded" };
 export type AppsGatewaySection<T> = AppsGatewayLoad<AppsGatewayAdminResult<T>>;
@@ -13,6 +13,7 @@ export type AppsGatewayCapList = { caps: AppsGatewayCap[]; more: boolean };
 export type AppsGatewayAdminReloaded = {
   audit: AppsGatewaySection<AppsGatewayAudit>;
   caps: AppsGatewaySection<AppsGatewayCapList>;
+  people: AppsGatewaySection<AppsGatewayPeople>;
   spend: AppsGatewaySection<AppsGatewaySpend>;
 };
 export type AppsGatewayAdminShown = { period: AppsGatewayCapPeriod; via?: AppsGatewayAdminVia };
@@ -111,7 +112,7 @@ export function appsGatewayShowable<T>(gate: AppsGatewayLoadGate, started: numbe
 }
 
 export function appsGatewayReloadEnded(adminHandle: string | undefined, sections: AppsGatewayAdminReloaded): boolean {
-  return [sections.audit, sections.caps, sections.spend].some((section) => section.state === "loaded" && appsGatewaySignInEnded(adminHandle, section.result));
+  return [sections.audit, sections.caps, sections.people, sections.spend].some((section) => section.state === "loaded" && appsGatewaySignInEnded(adminHandle, section.result));
 }
 
 export function appsGatewayRereadFailed(rereadHandles: Set<string>, adminHandle: string): void {
@@ -146,12 +147,13 @@ async function reloadAppsGatewayAdminSections(
   request: AppsGatewayAdminRequest,
   period: AppsGatewayCapPeriod
 ): Promise<AppsGatewayAdminReloaded> {
-  const [caps, audit, spend] = await Promise.all([
+  const [caps, audit, spend, people] = await Promise.all([
     loadAppsGatewaySection(() => api.getAppsGatewayCaps(request)),
     loadAppsGatewaySection(() => api.getAppsGatewayAudit(request)),
-    loadAppsGatewaySection(() => api.getAppsGatewaySpend({ ...request, period }))
+    loadAppsGatewaySection(() => api.getAppsGatewaySpend({ ...request, period })),
+    loadAppsGatewaySection(() => api.getAppsGatewayPeople({ ...request, period }))
   ]);
-  return { audit, caps, spend };
+  return { audit, caps, people, spend };
 }
 
 export async function addAppsGatewayCap(

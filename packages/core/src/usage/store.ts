@@ -37,6 +37,7 @@ import {
   listedCostSources,
   pricedLateFor,
   type AppConfig,
+  type AppsGatewayPersonUsage,
   type CostBasis,
   type GatewayProviderProtocol,
   type UsageComparisonRow,
@@ -62,6 +63,8 @@ type UsageNumbers = {
   serviceTier?: string;
   totalTokens?: number;
 };
+
+export type ForwardedUserUsage = AppsGatewayPersonUsage & { email: string; userId: string };
 
 export type UsageEventInput = {
   client?: string;
@@ -566,6 +569,50 @@ export class UsageStore {
     return readUsageTotals(database, buildUsageWhereClause(since, filter, options));
   }
 
+  async getUsageByForwardedUser(since: Date): Promise<ForwardedUserUsage[]> {
+    const database = await this.getDatabase();
+    this.priceAfterRead(database, this.backfillFromRequestLogs(database, since));
+    const query = buildUsageWhereClause(since, {});
+    // The prefix keeps an id from ever grouping with an e-mail.
+    const rows = queryRows(
+      database,
+      `
+        WITH forwarded AS (
+          SELECT *, CASE WHEN forwarded_user_id <> '' THEN 'id:' || forwarded_user_id ELSE 'email:' || lower(forwarded_user_email) END AS person
+          FROM usage_events
+          WHERE ${query.where} AND (forwarded_user_id <> '' OR forwarded_user_email <> '')
+        ),
+        ranked AS (
+          SELECT *, FIRST_VALUE(forwarded_user_email) OVER (PARTITION BY person ORDER BY created_at DESC, id DESC) AS newest_email
+          FROM forwarded
+        )
+        SELECT
+          MAX(forwarded_user_id) AS user_id,
+          MAX(newest_email) AS email,
+          json_group_array(DISTINCT model) AS models,
+          json_group_array(DISTINCT provider) AS providers,
+          ${usageTotalsSelect}
+        FROM ranked
+        GROUP BY person
+        ORDER BY person
+      `,
+      query.params
+    );
+    return rows.map((row) => {
+      const totals = usageTotalsFromRow(row);
+      return {
+        costUsd: totals.costUsd,
+        email: String(row.email ?? ""),
+        models: (JSON.parse(String(row.models)) as string[]).sort(),
+        providers: (JSON.parse(String(row.providers)) as string[]).sort(),
+        requests: totals.requestCount,
+        totalTokens: totals.totalTokens,
+        unpricedRequests: totals.unpricedRequestCount,
+        userId: String(row.user_id ?? "")
+      };
+    });
+  }
+
   async resetStatistics(): Promise<UsageStatsResetResult> {
     const database = await this.getDatabase();
     const resetAt = new Date().toISOString();
@@ -888,6 +935,15 @@ export async function getUsageTotalsSince(since: Date, filter?: UsageStatsFilter
   } catch (error) {
     console.warn(`[usage] Failed to read usage totals: ${formatError(error)}`);
     return { ...emptyTotals };
+  }
+}
+
+export async function getUsageByForwardedUser(since: Date): Promise<ForwardedUserUsage[]> {
+  try {
+    return await usageStore.getUsageByForwardedUser(since);
+  } catch (error) {
+    console.warn(`[usage] Failed to read usage by forwarded user: ${formatError(error)}`);
+    return [];
   }
 }
 
