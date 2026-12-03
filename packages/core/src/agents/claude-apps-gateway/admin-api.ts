@@ -62,16 +62,21 @@ export async function readAppsGatewaySpend(target: () => Promise<AppsGatewayAdmi
   if (!isPeriod(period)) {
     throw new Error("A spend period is daily, weekly or monthly.");
   }
-  const query = new URLSearchParams({ "period[]": period, sort: "spend_desc", limit: "200" });
-  const call: AdminCall = { label: "spend", maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}/effective?${query}`, write: false };
   const resolved = await target();
-  const [spend, version] = await Promise.all([
-    readAnswer(resolved, call, (payload) => ({ more: "next_page" in payload ? payload.next_page !== null : malformed(), rows: list(payload.data).map(readSpendRow) })),
-    readAppsGatewayVersion(resolved.gateway.url)
-  ]);
+  const [spend, version] = await Promise.all([readAppsGatewayEffective(resolved, period, 200), readAppsGatewayVersion(resolved.gateway.url)]);
   if (spend.state !== "ok") return spend;
   const cost = await readCostByDay(resolved, spend.via, version, nowMs);
   return { state: "ok", value: { ...cost, more: spend.value.more, period, rows: spend.value.rows }, via: spend.via };
+}
+
+export async function readAppsGatewayEffective(
+  target: AppsGatewayAdminTarget,
+  period: AppsGatewayCapPeriod,
+  limit: number
+): Promise<AppsGatewayAdminResult<{ more: boolean; rows: AppsGatewaySpendRow[] }>> {
+  const query = new URLSearchParams({ "period[]": period, sort: "spend_desc", limit: String(limit) });
+  const call: AdminCall = { label: "spend", maxBytes: largeAnswerBytes, method: "GET", path: `${capsPath}/effective?${query}`, write: false };
+  return readAnswer(target, call, (payload) => ({ more: "next_page" in payload ? payload.next_page !== null : malformed(), rows: list(payload.data).map(readSpendRow) }));
 }
 
 export async function readAppsGatewayAudit(target: () => Promise<AppsGatewayAdminTarget>, afterId?: unknown): Promise<AppsGatewayAdminResult<AppsGatewayAudit>> {
@@ -300,7 +305,7 @@ function spentCents(value: unknown): number {
   return typeof value === "string" && /^\d+(?:\.\d{1,3})?$/.test(value) ? Number(value) : malformed();
 }
 
-function isPeriod(value: unknown): value is AppsGatewayCapPeriod {
+export function isPeriod(value: unknown): value is AppsGatewayCapPeriod {
   return value === "daily" || value === "monthly" || value === "weekly";
 }
 
