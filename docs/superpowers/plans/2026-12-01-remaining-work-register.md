@@ -29,11 +29,11 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-ZCODE: Parked: ZCode | 8 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
-| LIMIT: Stated limits | 37 | 13 | 4 | 0 |
+| LIMIT: Stated limits | 38 | 13 | 4 | 0 |
 | CLOSE: Close | 39 | 28 | 1 | 0 |
-| Total | 297 | | | |
+| Total | 298 | | | |
 
-Rows that are work to build: 187. Rows that are not: 110.
+Rows that are work to build: 187. Rows that are not: 111.
 
 ## S0: Before the VM pass
 
@@ -446,6 +446,7 @@ No work planned. Accepted by the owner unless the row says proposed.
 | F-GATEWAY-57 | An address whose health check answers a redirect or a 404, or whose discovery document is not a gateway's, gets the Not ready badge, which reads as a gateway that is starting. | open | Limit as stated | apps-gateway-page | S |
 | F-GATEWAY-82 | What the redirect rule of PR 244 leaves. | open | The guide sentences are in `guides/provider.md` and `configuration/toolhub.md` since 2026-12-02 UTC. Left as a limit: resolve the `endpoint` event against the address reached if a user meets it | redirect-followups | S |
 | F-TEST-105 | The commit gate reads the commit's folder from the command with a pattern, and some shapes are outside it. | open | No work planned. Accepted as a limit by the owner, 2026-12-02 UTC. Confirmed by a run on 2026-12-02 UTC of the hook's folder reader alone over 14 command shapes: every shape runs the gate, and six read the session's folder or a wrong one. The Tests workflow is the check that binds a merge | commit-gate | S |
+| F-TEST-125 | Sixteen more Dependabot alerts on `tar` stay open, by the owner's decision of 2026-12-03 UTC to leave them and watch. | open | Limit, watch upstream | dep-alerts | - |
 
 ## CLOSE: Close
 
