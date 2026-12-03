@@ -91,7 +91,7 @@ export async function signOutClaudeAppsGateway(
   return { signedOut: true };
 }
 
-// `localhost`, `[::1]` and `127.0.0.1` are one machine, so an owned gateway is matched by its port, as the create form does.
+// `localhost`, `[::1]` and `127.0.0.1` are one machine, so an owned gateway is matched by its port, as the create check does.
 async function forwardsToThisRouter(gatewayUrl: string): Promise<boolean> {
   const url = new URL(normalizeClaudeAppsGatewayUrl(gatewayUrl));
   if (!isLocalHostname(url.hostname)) return false;

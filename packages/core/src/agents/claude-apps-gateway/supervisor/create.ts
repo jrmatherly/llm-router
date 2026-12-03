@@ -8,7 +8,7 @@ import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig, type AppsGat
 import { appsGatewayEnv, findAppsGatewayBinary, hideAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { superviseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { portAccepts } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
-import { appsGatewaySecretRef, deleteAppsGatewayData, deleteAppsGatewaySecrets, recordAppsGatewayEvent, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { appsGatewaySecretRef, deleteAppsGatewayData, deleteAppsGatewaySecrets, readAppsGatewayEvents, recordAppsGatewayEvent, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { addOwnedAppsGateway, appsGatewayStateDir, loadAppConfig, removeAppsGateway } from "@llmr/core/config/config";
 import { replacePersistedSecret, updatePersistedApiKeys } from "@llmr/core/config/config-repository";
 import type { ApiKeyConfig, AppConfig, AppsGatewayRemoval, OwnedAppsGatewayDraft, OwnedAppsGatewayDraftCheck } from "@llmr/core/contracts/app";
@@ -18,6 +18,7 @@ import { isLocalHostname, isLoopbackHostname, urlPort } from "@llmr/core/net/loo
 export type OwnedAppsGatewayCreateStep = "record" | "secrets" | "key" | "version";
 // The ports this process serves on beyond those in its config: the web page's, when it serves one.
 type HostPorts = { ownPorts?: number[] };
+type CheckOptions = HostPorts & { runLimitMs?: number };
 
 const execFileAsync = promisify(execFile);
 const runLimitMs = 10_000;
@@ -27,7 +28,7 @@ function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// The draft arrives over RPC, so every field is read as unknown. Secrets are kept as typed, other strings trimmed.
+// The draft arrives over RPC, so every field is read as unknown. The client secret is kept as typed, other strings trimmed.
 function readDraft(input: unknown): { draft?: OwnedAppsGatewayDraft; problems: string[] } {
   const record: Record<string, unknown> = typeof input === "object" && input !== null ? { ...input } : {};
   const problems: string[] = [];
@@ -41,11 +42,11 @@ function readDraft(input: unknown): { draft?: OwnedAppsGatewayDraft; problems: s
   const issuer = read("issuer", "The issuer");
   const clientId = read("clientId", "The client id");
   const clientSecret = read("clientSecret", "The client secret", false);
-  const postgresUrl = read("postgresUrl", "The Postgres address", false);
-  if (issuer && !issuerAllowed(issuer)) problems.push("The issuer must be an https address, or an http address on this machine.");
+  const postgresUrl = read("postgresUrl", "The Postgres address");
+  if (issuer && !issuerAllowed(issuer)) problems.push("The issuer must be an https address, or an http address on localhost, 127.0.0.1 or ::1.");
   // The gateway's own config check passes such an address, and the gateway then exits at every start.
-  if (postgresUrl.trim() && !postgresUrlReadable(postgresUrl.trim())) {
-    problems.push("The Postgres address must read postgres://user:password@host/database. Write a / ? # or % in the password percent-encoded, a # as %23.");
+  if (postgresUrl && !postgresUrlReadable(postgresUrl)) {
+    problems.push("The Postgres address must be a postgres:// address with a host, such as postgres://user:password@host/database. Write a / ? # or % in the password percent-encoded, a # as %23.");
   }
   const { port } = record;
   if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) problems.push("The port must be a whole number from 1 to 65535.");
@@ -64,7 +65,7 @@ function readUpstream(value: unknown): OwnedAppsGatewayDraft["upstream"] | undef
   if (typeof value !== "object" || value === null) return undefined;
   const { apiKey, kind } = value as Record<string, unknown>;
   if (kind === "llmr") return { kind };
-  return kind === "anthropic" && typeof apiKey === "string" && apiKey.trim() ? { apiKey, kind } : undefined;
+  return kind === "anthropic" && typeof apiKey === "string" && apiKey.trim() ? { apiKey: apiKey.trim(), kind } : undefined;
 }
 
 function issuerAllowed(issuer: string): boolean {
@@ -90,7 +91,7 @@ function draftDocument(draft: OwnedAppsGatewayDraft, id: string): AppsGatewayDoc
   };
 }
 
-// By ref. The signing secret is generated: nothing else has to know it.
+// Keyed by secret ref. The signing secret is generated: nothing else has to know it.
 function draftSecrets(draft: OwnedAppsGatewayDraft, document: AppsGatewayDocument): Record<string, string> {
   return {
     [document.oidc.clientSecretRef]: draft.clientSecret,
@@ -126,13 +127,15 @@ async function draftProblems(draft: OwnedAppsGatewayDraft, document: AppsGateway
   return problems;
 }
 
-async function run(file: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ ok: boolean; output: string }> {
+async function run(file: string, args: string[], env: NodeJS.ProcessEnv, limitMs: number): Promise<{ ok: boolean; output: string }> {
   try {
-    const { stdout, stderr } = await execFileAsync(file, args, { encoding: "utf8", env, timeout: runLimitMs });
+    const { stdout, stderr } = await execFileAsync(file, args, { encoding: "utf8", env, timeout: limitMs });
     return { ok: true, output: `${stdout}${stderr}` };
   } catch (error) {
-    const { stderr = "", stdout = "" } = error as { stderr?: string; stdout?: string };
-    return { ok: false, output: `${stdout}${stderr}` || formatError(error) };
+    const { killed, stderr = "", stdout = "" } = error as { killed?: boolean; stderr?: string; stdout?: string };
+    const output = `${stdout}${stderr}`;
+    if (killed) return { ok: false, output: `Stopped after ${limitMs / 1000} s.${output ? ` ${output}` : ""}` };
+    return { ok: false, output: output || formatError(error) };
   }
 }
 
@@ -142,9 +145,13 @@ function draftBinary(draft: OwnedAppsGatewayDraft): string | undefined {
   return draft.binaryPath === undefined || found === draft.binaryPath ? found : undefined;
 }
 
+function binaryMissing(draft: OwnedAppsGatewayDraft): string {
+  return draft.binaryPath ? `No executable file is at ${draft.binaryPath}.` : "No claude command was found, on PATH or in ~/.local/bin.";
+}
+
 // Writes nothing outside a temp folder. Its config file is never the gateway's own `<stateDir>/gateway.yaml`, so a check
 // running when a supervisor looks for gateway processes by that path is never adopted or signalled.
-export async function checkOwnedAppsGatewayDraft(input: unknown, options: HostPorts = {}): Promise<OwnedAppsGatewayDraftCheck> {
+export async function checkOwnedAppsGatewayDraft(input: unknown, options: CheckOptions = {}): Promise<OwnedAppsGatewayDraftCheck> {
   const { draft, problems } = readDraft(input);
   if (!draft) return { problems };
   const config = await loadAppConfig();
@@ -153,20 +160,25 @@ export async function checkOwnedAppsGatewayDraft(input: unknown, options: HostPo
   if (process.platform === "win32") return { problems };
   const binary = draftBinary(draft);
   if (!binary) {
-    problems.push(draft.binaryPath ? `No executable file is at ${draft.binaryPath}.` : "No claude command was found, on PATH or in ~/.local/bin.");
+    problems.push(binaryMissing(draft));
     return { problems };
   }
   const scratch = mkdtempSync(path.join(os.tmpdir(), "llmr-apps-gateway-check-"));
   try {
     for (const folder of ["home", "claude"]) mkdirSync(path.join(scratch, folder), { mode: 0o700 });
     const plainEnv = appsGatewayEnv({ stateDir: scratch }, {}, process.env, { loopback: false });
-    const version = await run(binary, ["--version"], plainEnv);
+    const limitMs = options.runLimitMs ?? runLimitMs;
+    const version = await run(binary, ["--version"], plainEnv, limitMs);
     if (!version.ok) {
       problems.push(`${binary} --version failed: ${version.output.trim()}`);
       return { problems };
     }
     const found = { binary: { path: binary, version: version.output.trim() } };
-    const help = await run(binary, ["gateway", "--help"], plainEnv);
+    const help = await run(binary, ["gateway", "--help"], plainEnv, limitMs);
+    if (!help.ok) {
+      problems.push(`${binary} gateway --help failed: ${help.output.trim()}`);
+      return { ...found, problems };
+    }
     if (!help.output.includes("--check")) return { ...found, problems };
     const llmrBaseUrl = publicGatewayEndpoint(config);
     let rendered: ReturnType<typeof renderAppsGatewayConfig>;
@@ -181,7 +193,7 @@ export async function checkOwnedAppsGatewayDraft(input: unknown, options: HostPo
     const configFile = path.join(scratch, "gateway.yaml");
     writeFileSync(configFile, rendered.yaml, { mode: 0o600 });
     const env = appsGatewayEnv({ stateDir: scratch }, values, process.env, { loopback: appsGatewayDocumentNeedsLoopback(document, { llmrBaseUrl }) });
-    const check = await run(binary, ["gateway", "--config", configFile, "--check", "config"], env);
+    const check = await run(binary, ["gateway", "--config", configFile, "--check", "config"], env, limitMs);
     return { ...found, check: { ok: check.ok, output: hideAppsGatewaySecrets(Object.values(values))(check.output) }, problems };
   } finally {
     rmSync(scratch, { force: true, recursive: true });
@@ -190,10 +202,11 @@ export async function checkOwnedAppsGatewayDraft(input: unknown, options: HostPo
 
 // The record is written first and names all that follows, so a crash between writes leaves a listed gateway that the
 // Process section's Remove deletes whole. Until its version is written a start refuses it. Each write is undone, the
-// record last, when a later one fails. A start that fails is not: the gateway lists as crashed with the reason.
+// record last, when a later one fails, and an undo that fails stops there so the record still names what is left. A
+// start that fails is not undone: the gateway lists as crashed with the reason.
 export async function createOwnedAppsGateway(
   input: unknown,
-  options: HostPorts & { fail?: (step: OwnedAppsGatewayCreateStep) => void } = {}
+  options: HostPorts & { fail?: (step: OwnedAppsGatewayCreateStep | `undo ${OwnedAppsGatewayCreateStep}`) => void } = {}
 ): Promise<AppsGatewayRemoval> {
   const { draft, problems } = readDraft(input);
   if (!draft) throw new Error(problems.join(" "));
@@ -201,12 +214,14 @@ export async function createOwnedAppsGateway(
   const id = randomUUID();
   const document = draftDocument(draft, id);
   const found = await draftProblems(draft, document, config, options.ownPorts ?? []);
+  // A named path is the only one the supervisor should run, and it falls back to PATH when that path is not executable.
+  if (!found.length && draft.binaryPath && !draftBinary(draft)) found.push(binaryMissing(draft));
   if (found.length) throw new Error(found.join(" "));
   const actor = { kind: "operator" } as const;
   const forwarderKeyId = draft.upstream.kind === "llmr" ? randomUUID() : undefined;
-  const undo: Array<() => Promise<unknown>> = [];
+  const undo: Array<[OwnedAppsGatewayCreateStep, () => Promise<unknown>]> = [];
   try {
-    undo.push(() => removeAppsGateway(id));
+    undo.push(["record", () => removeAppsGateway(id)]);
     await addOwnedAppsGateway({
       activeVersion: 1,
       ...(draft.binaryPath ? { binaryPath: draft.binaryPath } : {}),
@@ -218,7 +233,7 @@ export async function createOwnedAppsGateway(
       url: `http://127.0.0.1:${draft.port}`
     });
     options.fail?.("record");
-    undo.push(() => deleteAppsGatewaySecrets(id));
+    undo.push(["secrets", () => deleteAppsGatewaySecrets(id)]);
     for (const [ref, value] of Object.entries(draftSecrets(draft, document))) await replacePersistedSecret(ref, value);
     options.fail?.("secrets");
     if (forwarderKeyId) {
@@ -230,22 +245,38 @@ export async function createOwnedAppsGateway(
         name: `Apps gateway ${draft.name}`,
         trustedForwarder: true
       };
-      undo.push(() => updatePersistedApiKeys((current) => current.filter((item) => item.id !== key.id)));
+      undo.push(["key", () => updatePersistedApiKeys((current) => current.filter((item) => item.id !== key.id))]);
       await updatePersistedApiKeys((current) => [...current, key]);
       options.fail?.("key");
     }
-    undo.push(() => deleteAppsGatewayData(id));
+    undo.push(["version", () => deleteAppsGatewayData(id)]);
     await writeAppsGatewayVersion(id, document);
     options.fail?.("version");
     await recordAppsGatewayEvent(id, { action: "create", actor, at: new Date().toISOString(), outcome: "Created version 1.", version: 1 });
   } catch (error) {
-    for (const step of undo.reverse()) {
-      await step().catch((undoError) => console.error(`[apps-gateway] A step of the failed create of gateway ${id} was not undone: ${formatError(undoError)}`));
+    for (const [step, undoStep] of undo.reverse()) {
+      try {
+        options.fail?.(`undo ${step}`);
+        await undoStep();
+      } catch (undoError) {
+        throw new Error(`${formatError(error)} Undoing it failed too: ${formatError(undoError)} The gateway ${draft.name} is still listed. Remove it from its Process section.`);
+      }
     }
     throw error;
   }
-  await superviseAppsGateway(id, actor).catch((error) => {
-    console.warn(`[apps-gateway] The new gateway ${id} did not start: ${formatError(error)}`);
+  await superviseAppsGateway(id, actor).catch(async (error) => {
+    const outcome = formatError(error);
+    console.warn(`[apps-gateway] The new gateway ${id} did not start: ${outcome}`);
+    try {
+      // A fault in the supervisor has recorded its event already. A refusal before it ran has not, and the Process
+      // section shows a crashed gateway's reason from that event.
+      const [newest] = await readAppsGatewayEvents(id, 1);
+      if (newest?.action !== "start" || newest.outcome !== outcome) {
+        await recordAppsGatewayEvent(id, { action: "start", actor, at: new Date().toISOString(), outcome, version: 1 });
+      }
+    } catch (eventError) {
+      console.warn(`[apps-gateway] The start event of gateway ${id} was not recorded: ${formatError(eventError)}`);
+    }
   });
   const after = await loadAppConfig();
   return { apiKeys: after.APIKEYS, gateways: after.appsGateways };

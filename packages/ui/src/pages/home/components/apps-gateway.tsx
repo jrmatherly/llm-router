@@ -58,6 +58,15 @@ export function AppsGatewayStatusSection({ remote, status }: { remote: boolean; 
   );
 }
 
+export function AppsGatewayAddButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return (
+    <Button disabled={disabled} onClick={onClick} type="button">
+      <Plus className="h-4 w-4" />
+      Add gateway
+    </Button>
+  );
+}
+
 export function AppsGatewayView({
   config,
   onAddGateway,
@@ -78,6 +87,7 @@ export function AppsGatewayView({
   const [addKind, setAddKind] = useState<AppsGatewayKind>("remote");
   const [platform, setPlatform] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [ownedBusy, setOwnedBusy] = useState(false);
   const [pageError, setPageError] = useState("");
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [statuses, setStatuses] = useState<Record<string, AppsGatewayStatus>>({});
@@ -258,17 +268,14 @@ export function AppsGatewayView({
             <CardTitle>Apps gateway</CardTitle>
             <div className="mt-0.5 text-[12px] text-muted-foreground">Manage Anthropic's Claude apps gateway from here.</div>
           </div>
-          <Button onClick={() => setAddOpen((open) => !open)} type="button">
-            <Plus className="h-4 w-4" />
-            Add gateway
-          </Button>
+          <AppsGatewayAddButton disabled={ownedBusy} onClick={() => setAddOpen((open) => !open)} />
         </CardHeader>
         <CardContent className="min-h-0 flex-1 space-y-4 overflow-auto p-4">
           {pageError ? <ErrorBox message={pageError} /> : null}
           {formShown ? (
             <div className="space-y-2 rounded-lg border border-border bg-background p-3">
-              <AppsGatewayKindChoice kind={addKind} onKind={setAddKind} platform={platform} />
-              {addKind === "owned" && platform !== "win32" ? <OwnedAppsGatewayFormPanel onCreate={onCreateOwnedGateway} onCreated={() => setAddOpen(false)} /> : (
+              <AppsGatewayKindChoice disabled={ownedBusy} kind={addKind} onKind={setAddKind} platform={platform} />
+              {addKind === "owned" && platform !== "win32" ? <OwnedAppsGatewayFormPanel onBusy={setOwnedBusy} onCreate={onCreateOwnedGateway} onCreated={() => setAddOpen(false)} /> : (
                 <>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field label="Name">

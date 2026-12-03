@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -507,6 +508,32 @@ test("web RPC adds and removes a managed apps gateway", async () => {
     const removed = await rpc(runtime.url, authToken, "removeAppsGateway", [added.value[0].id]);
     assert.equal(removed.ok, true);
     assert.deepEqual(removed.value, []);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("web RPC's check of an owned gateway draft on the server's own web port answers that the port is LLM Router's own", { skip: process.platform === "win32" }, async () => {
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false });
+  try {
+    const port = Number(new URL(runtime.url).port);
+    const draft = {
+      adminGroups: ["admins"],
+      // A path that names nothing, so no claude is run.
+      binaryPath: path.join(os.tmpdir(), `no-claude-${randomUUID()}`),
+      clientId: "llmr",
+      clientSecret: "client-secret",
+      issuer: "https://idp.example.com",
+      name: "Team",
+      port,
+      postgresUrl: "postgres://gw:pw@127.0.0.1:5432/gateway",
+      upstream: { kind: "llmr" }
+    };
+    const checked = await rpc(runtime.url, authToken, "checkOwnedAppsGatewayDraft", [draft]);
+    assert.equal(checked.ok, true);
+    assert.ok(checked.value.problems.includes(`Port ${port} is LLM Router's own: its web page uses it.`), checked.value.problems.join("\n"));
   } finally {
     await runtime.close();
   }

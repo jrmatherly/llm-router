@@ -12,12 +12,12 @@ const upstreamOptions: Array<{ label: string; value: OwnedAppsGatewayForm["upstr
   { label: "An Anthropic API key", value: "anthropic" }
 ];
 
-export function AppsGatewayKindChoice({ kind, onKind, platform }: { kind: AppsGatewayKind; onKind: (kind: AppsGatewayKind) => void; platform: string | undefined }) {
+export function AppsGatewayKindChoice({ disabled, kind, onKind, platform }: { disabled?: boolean; kind: AppsGatewayKind; onKind: (kind: AppsGatewayKind) => void; platform: string | undefined }) {
   const { note, options } = appsGatewayKindOptions(platform);
   return (
     <div className="space-y-1.5">
       <Field label="Which gateway">
-        <Select aria-label="Which gateway" onValueChange={(value) => onKind(value as AppsGatewayKind)} options={options} value={kind} />
+        <Select aria-label="Which gateway" disabled={disabled} onValueChange={(value) => onKind(value as AppsGatewayKind)} options={options} value={kind} />
       </Field>
       {note ? <AppsGatewayMuted>{note}</AppsGatewayMuted> : null}
     </div>
@@ -89,7 +89,12 @@ export function OwnedAppsGatewayFields({ busy, check, error, form, onChange, onC
   );
 }
 
-export function OwnedAppsGatewayFormPanel({ onCreate, onCreated }: { onCreate: (draft: OwnedAppsGatewayDraft) => Promise<string | undefined>; onCreated: () => void }) {
+// `onBusy` lets the view lock what would unmount this panel while a create is in flight and drop its answer.
+export function OwnedAppsGatewayFormPanel({ onBusy, onCreate, onCreated }: {
+  onBusy: (busy: boolean) => void;
+  onCreate: (draft: OwnedAppsGatewayDraft) => Promise<string | undefined>;
+  onCreated: () => void;
+}) {
   const [state, dispatch] = useReducer(ownedAppsGatewayFormReducer, initialOwnedAppsGatewayFormState);
 
   async function runCheck() {
@@ -104,7 +109,9 @@ export function OwnedAppsGatewayFormPanel({ onCreate, onCreated }: { onCreate: (
   async function create() {
     if (!ownedAppsGatewayCreateAllowed(state)) return;
     dispatch({ type: "create-start" });
+    onBusy(true);
     const done = await createOwnedAppsGatewayFromForm(onCreate, state.form);
+    onBusy(false);
     dispatch({ error: done.error, form: done.error ? done.form : emptyOwnedAppsGatewayForm, type: "create-done" });
     if (!done.error) onCreated();
   }

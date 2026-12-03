@@ -25,6 +25,7 @@ export const emptyOwnedAppsGatewayForm: OwnedAppsGatewayForm = {
 
 export function ownedAppsGatewayDraft(form: OwnedAppsGatewayForm): OwnedAppsGatewayDraft {
   const binaryPath = form.binaryPath.trim();
+  const port = form.port.trim();
   return {
     adminGroups: form.adminGroups.split(/[,\n]/).map((group) => group.trim()).filter(Boolean),
     ...(binaryPath ? { binaryPath } : {}),
@@ -32,7 +33,8 @@ export function ownedAppsGatewayDraft(form: OwnedAppsGatewayForm): OwnedAppsGate
     clientSecret: form.clientSecret,
     issuer: form.issuer.trim(),
     name: form.name.trim(),
-    port: Number(form.port.trim()),
+    // Number() reads "1e3" and "0x1f90" as ports. NaN reaches the core, which answers its problem line.
+    port: /^\d+$/.test(port) ? Number(port) : Number.NaN,
     postgresUrl: form.postgresUrl.trim(),
     upstream: form.upstream === "anthropic" ? { apiKey: form.anthropicKey.trim(), kind: "anthropic" } : { kind: "llmr" }
   };
@@ -42,7 +44,7 @@ export function ownedAppsGatewayCreateReady(check: OwnedAppsGatewayFormCheck): b
   return check.state === "checked" && check.result.problems.length === 0 && check.result.check?.ok !== false;
 }
 
-// `request` counts edits and checks: a check's answer counts only while nothing came after the check began.
+// `request` counts edits, checks and creates: a check's answer counts only while nothing came after the check began.
 export type OwnedAppsGatewayFormState = { busy: boolean; check: OwnedAppsGatewayFormCheck; error: string; form: OwnedAppsGatewayForm; request: number };
 export type OwnedAppsGatewayFormAction =
   | { form: OwnedAppsGatewayForm; type: "edit" }
@@ -93,7 +95,8 @@ export async function createOwnedAppsGatewayFromForm(
 export function ownedAppsGatewayCheckLines(result: OwnedAppsGatewayDraftCheck): string[] {
   if (!result.binary) return [];
   const found = `Found claude ${result.binary.version} at ${result.binary.path}.`;
-  return result.check ? [found] : [found, "This claude cannot check a config file, so LLM Router did not check it."];
+  if (!result.check) return [found, "This claude cannot check a config file, so LLM Router did not check it."];
+  return result.check.ok ? [found, "The gateway accepted this config."] : [found];
 }
 
 export function appsGatewayKindOptions(platform: string | undefined): { note?: string; options: Array<{ label: string; value: AppsGatewayKind }> } {

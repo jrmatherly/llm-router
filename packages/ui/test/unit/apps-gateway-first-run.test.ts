@@ -39,6 +39,11 @@ test("a form becomes a draft with trimmed values, a numeric port and the groups 
   assert.equal(anthropic.binaryPath, "/opt/claude");
 });
 
+test("only digits are a port: anything else is sent as NaN so the core's problem line shows", () => {
+  for (const port of ["1e3", "0x1f90", "80.5", "-1", ""]) assert.ok(Number.isNaN(ownedAppsGatewayDraft({ ...form, port }).port), port);
+  assert.equal(ownedAppsGatewayDraft({ ...form, port: " 8080 " }).port, 8080);
+});
+
 test("Create is allowed only after a check that found no problem and a file that passed or was not checked", () => {
   const checked = (result: OwnedAppsGatewayDraftCheck) => ({ result, state: "checked" as const });
   assert.equal(ownedAppsGatewayCreateReady({ state: "idle" }), false);
@@ -133,7 +138,8 @@ test("the check names the binary it found, and says when the file was not checke
     "Found claude 2.1.400 at /usr/local/bin/claude.",
     "This claude cannot check a config file, so LLM Router did not check it."
   ]);
-  assert.deepEqual(ownedAppsGatewayCheckLines({ binary: { path: "/c", version: "1" }, check: { ok: true, output: "" }, problems: [] }), ["Found claude 1 at /c."]);
+  assert.deepEqual(ownedAppsGatewayCheckLines({ binary: { path: "/c", version: "1" }, check: { ok: true, output: "" }, problems: [] }), ["Found claude 1 at /c.", "The gateway accepted this config."]);
+  assert.deepEqual(ownedAppsGatewayCheckLines({ binary: { path: "/c", version: "1" }, check: { ok: false, output: "" }, problems: [] }), ["Found claude 1 at /c."]);
   assert.deepEqual(ownedAppsGatewayCheckLines({ problems: ["No claude was found."] }), []);
 });
 

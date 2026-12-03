@@ -182,10 +182,32 @@ test("a listed remote gateway imports as a provider", async (t) => {
   assert.equal(result.provider.baseUrl, gateway.url);
 });
 
-async function listOwnedGateway(t, url, upstream) {
+test("a session on another host whose port is an owned gateway's is not refused", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t);
+  await listOwnedGateway(t, gateway.url, { kind: "llmr" });
+  // Expired with no refresh token, so the import stops at the sign-in and opens no connection to that host.
+  persistClaudeAppsGatewaySession(session(configDir, `https://gw.example.test:${gateway.port}`, { expiresAt: 1 }));
+
+  const [candidate] = claudeAppsGatewayCandidates(configDir);
+  await assert.rejects(importClaudeAppsGatewayProvider(candidate, [], configDir), /Sign in again/);
+});
+
+test("an owned gateway with no active version on the session's port does not refuse the import", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t);
+  await listOwnedGateway(t, gateway.url, { kind: "llmr" }, { version: false });
+  persistClaudeAppsGatewaySession(session(configDir, gateway.url, { accessToken: "session-access-token-7f3a" }));
+
+  const [candidate] = claudeAppsGatewayCandidates(configDir);
+  const result = await importClaudeAppsGatewayProvider(candidate, [], configDir);
+  assert.equal(result.provider.baseUrl, gateway.url);
+});
+
+async function listOwnedGateway(t, url, upstream, { version = true } = {}) {
   const id = randomUUID();
   const ref = (name) => appsGatewaySecretRef(id, name);
-  await writeAppsGatewayVersion(id, {
+  if (version) await writeAppsGatewayVersion(id, {
     adminGroups: ["admins"],
     listen: { host: "127.0.0.1", port: Number(new URL(url).port) },
     oidc: { clientId: "llmr", clientSecretRef: ref("oidc-client-secret"), issuer: "https://idp.example.com" },

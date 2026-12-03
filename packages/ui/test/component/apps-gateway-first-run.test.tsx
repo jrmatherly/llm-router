@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AppsGatewayView } from "@llmr/ui/pages/home/components/apps-gateway.tsx";
+import { AppsGatewayAddButton, AppsGatewayView } from "@llmr/ui/pages/home/components/apps-gateway.tsx";
 import { AppsGatewayKindChoice, OwnedAppsGatewayFields } from "@llmr/ui/pages/home/components/apps-gateway-first-run.tsx";
 import { emptyOwnedAppsGatewayForm, type OwnedAppsGatewayFormCheck } from "@llmr/ui/pages/home/shared/apps-gateway-first-run.ts";
 import { appConfigFixture } from "../fixtures/index.ts";
@@ -88,4 +88,12 @@ test("the check's output shows as the gateway wrote it, and a file not checked s
   assert.match(html, /Found claude 2\.1\.400 at \/bin\/claude\./);
   const unchecked = renderFields({ check: { result: { binary: { path: "/bin/claude", version: "2.1.400" }, problems: [] }, state: "checked" } });
   assert.match(unchecked, /This claude cannot check a config file, so LLM Router did not check it\./);
+});
+
+test("while an owned create is in flight the Add gateway toggle and the kind choice are disabled", () => {
+  const kind = (disabled: boolean) => renderToStaticMarkup(<AppsGatewayKindChoice disabled={disabled} kind="owned" onKind={noop} platform="darwin" />).match(/<select[^>]*aria-label="Which gateway"[^>]*>/)?.[0] ?? "";
+  assert.match(kind(true), / disabled=""/);
+  assert.doesNotMatch(kind(false), / disabled=""/);
+  assert.match(button(renderToStaticMarkup(<AppsGatewayAddButton disabled onClick={noop} />), "Add gateway") ?? "", / disabled=""/);
+  assert.doesNotMatch(button(renderToStaticMarkup(<AppsGatewayAddButton disabled={false} onClick={noop} />), "Add gateway") ?? "", / disabled=""/);
 });
