@@ -78,6 +78,15 @@ test("findGatewayProcesses finds the child started on its file and not one start
   assert.ok(!findGatewayProcesses(`${file}.old`).length);
 });
 
+test("a gateway whose config path holds a non-ASCII character is found", { skip }, async (t) => {
+  const file = path.join(os.tmpdir(), `llmr café ${randomUUID()}`, "gateway.yaml");
+  const child = startFakeGateway(t, file);
+  const identity = await identityOnceExeced(child.pid, "gateway");
+
+  assert.deepEqual(findGatewayProcesses(file), [{ pid: child.pid, start: identity.start }]);
+  assert.ok(isGatewayProcess(child.pid, identity.start, file));
+});
+
 test("a child that has exited answers undefined", { skip }, async (t) => {
   const file = configFile();
   const child = startFakeGateway(t, file);

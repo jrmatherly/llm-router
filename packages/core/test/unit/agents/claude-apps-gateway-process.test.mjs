@@ -177,3 +177,32 @@ test("the tail hides each secret value and the password of a secret that is a UR
   ]);
   assert.deepEqual(readAppsGatewayLogTail(tempDir(), 3, secrets), []);
 });
+
+test("the tail hides a secret the gateway wrote JSON-escaped, and a secret that holds another is hidden whole", () => {
+  const stateDir = tempDir();
+  mkdirSync(stateDir, { recursive: true });
+  const escaped = 'pa"ss\\word';
+  writeFileSync(path.join(stateDir, "gateway.log"), [
+    JSON.stringify({ msg: `password ${escaped}` }),
+    "x outer-inner-outer",
+    ""
+  ].join("\n"));
+
+  assert.deepEqual(readAppsGatewayLogTail(stateDir, 2, [escaped, "inner", "outer-inner-outer"]), [
+    '{"msg":"password [hidden]"}',
+    "x [hidden]"
+  ]);
+});
+
+test("a log whose kept half holds no line start keeps that half rather than emptying the file", () => {
+  const stateDir = tempDir();
+  mkdirSync(stateDir, { recursive: true });
+  const log = path.join(stateDir, "gateway.log");
+  const cap = 4096;
+  writeFileSync(log, `a\n${"x".repeat(cap + 100)}\n`);
+
+  trimAppsGatewayLog(stateDir, cap);
+
+  const size = statSync(log).size;
+  assert.ok(size > 0 && size <= cap, `size ${size}`);
+});

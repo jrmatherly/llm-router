@@ -1,23 +1,57 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
 import test from "node:test";
-import { renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document.ts";
-import { appsGatewayEnv, spawnAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts";
-import { claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts";
-import { findGatewayProcesses, isSameProcess, readProcessIdentity } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts";
-import { createAppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts";
-import { appsGatewaySecretRef, readAppsGatewayEvents, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts";
-import { appsGatewayStateDir } from "@llmr/core/config/config.ts";
-import { replacePersistedSecret } from "@llmr/core/config/config-repository.ts";
 import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { testTempRoot } from "../../support/test-temp-dir.mjs";
 
 const skip = process.platform === "win32";
+// The home's path holds a non-ASCII character, so every start and stop here reads a command line that holds one. The
+// modules that read the home are imported once it is set, because a bundled file is given a home of its own at load.
+const home = mkdtempSync(path.join(testTempRoot, "apps-gateway-supervisor-café-"));
+Object.assign(process.env, {
+  HOME: home,
+  LLMR_INTERNAL_APP_DATA_DIR: path.join(home, "app-data"),
+  LLMR_INTERNAL_HOME_DIR: home,
+  LLMR_INTERNAL_USER_DATA_DIR: path.join(home, "user-data"),
+  USERPROFILE: home
+});
+let APP_CONFIG_DB_FILE;
+let appsGatewayEnv;
+let appsGatewaySecretRef;
+let appsGatewayStateDir;
+let claimAppsGateway;
+let createAppsGatewaySupervisor;
+let createBetterSqliteDatabase;
+let findGatewayProcesses;
+let isSameProcess;
+let readAppsGatewayEvents;
+let readAppsGatewayOwner;
+let readProcessIdentity;
+let recordAppsGatewayProcess;
+let renderAppsGatewayConfig;
+let replacePersistedSecret;
+let spawnAppsGateway;
+let writeAppsGatewayVersion;
+
+test.before(async () => {
+  ({ renderAppsGatewayConfig } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/document.ts"));
+  ({ appsGatewayEnv, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
+  ({ claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts"));
+  ({ findGatewayProcesses, isSameProcess, readProcessIdentity } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts"));
+  ({ createAppsGatewaySupervisor } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
+  ({ appsGatewaySecretRef, readAppsGatewayEvents, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts"));
+  ({ appsGatewayStateDir } = await import("@llmr/core/config/config.ts"));
+  ({ replacePersistedSecret } = await import("@llmr/core/config/config-repository.ts"));
+  ({ APP_CONFIG_DB_FILE } = await import("@llmr/core/config/constants.ts"));
+  ({ createBetterSqliteDatabase } = await import("@llmr/core/storage/sqlite-native.ts"));
+  assert.ok(path.resolve(APP_CONFIG_DB_FILE).startsWith(home), "the config database lives in this file's home");
+  assert.ok(appsGatewayStateDir(randomUUID()).includes("é"));
+});
 const timings = { adoptedPollMs: 50, backoffBaseMs: 50, pollMs: 20, readinessLimitMs: 10_000, stopLimitMs: 5_000 };
 const fakeBinary = skip ? "" : writeFakeAppsGateway(path.join(testTempRoot, `apps-gateway-supervisor-${randomUUID()}`));
 // An owner pid with a start time no process has, so a claim over it takes the row.
@@ -255,10 +289,118 @@ test("a port another server holds ends in crashed, and nothing is spawned", { sk
 
   await supervisor.start();
 
-  assert.equal((await supervisor.snapshot()).state, "crashed");
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "crashed");
+  assert.equal(snapshot.nextStartAt, undefined);
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal(existsSync(path.join(gateway.stateDir, "gateway.log")), false);
   assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, /port .*in use/i);
+  // A refusal before the spawn is not tried again: several backoff periods later there is still one try.
+  await pause(10 * timings.backoffBaseMs);
+  assert.equal((await readAppsGatewayEvents(gateway.id, 10)).length, 1);
+  assert.equal((await supervisor.snapshot()).nextStartAt, undefined);
+});
+
+for (const ignoresSigterm of [false, true]) {
+  test(`a start() called while stop() runs begins once the stop has finished and ends running${ignoresSigterm ? ", with a gateway that ignores SIGTERM" : ""}`, { skip }, async (t) => {
+    const { configFile, gateway } = await ownedGateway(t);
+    if (ignoresSigterm) setMode(gateway, "fake-ignores-sigterm");
+    const supervisor = supervise(t, gateway, { stopLimitMs: 300 });
+    await supervisor.start();
+    const { pid } = await supervisor.snapshot();
+
+    const stopping = supervisor.stop();
+    await pause(5);
+    await Promise.all([stopping, supervisor.start()]);
+
+    const snapshot = await supervisor.snapshot();
+    assert.equal(snapshot.state, "running");
+    assert.notEqual(snapshot.pid, pid);
+    assert.deepEqual(gatewayPids(configFile), [snapshot.pid]);
+    const owner = await readAppsGatewayOwner(gateway.id);
+    assert.equal(owner.ownerPid, process.pid);
+    assert.equal(owner.gatewayPid, snapshot.pid);
+  });
+}
+
+test("a start() called in the same tick as stop() runs after it and ends running", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+  await supervisor.start();
+  const { pid } = await supervisor.snapshot();
+
+  await Promise.all([supervisor.stop(), supervisor.start()]);
+
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "running");
+  assert.notEqual(snapshot.pid, pid);
+  assert.deepEqual(gatewayPids(configFile), [snapshot.pid]);
+  assert.equal((await readAppsGatewayOwner(gateway.id)).gatewayPid, snapshot.pid);
+});
+
+test("an unexpected error in a restart is recorded and tried again after the backoff, and the gateway runs again once it clears", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+  await supervisor.start();
+  const { pid } = await supervisor.snapshot();
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  t.after(() => database.close());
+  const setHash = database.prepare("UPDATE apps_gateway_versions SET sha256 = ? WHERE gateway_id = ?");
+  const { sha256 } = database.prepare("SELECT sha256 FROM apps_gateway_versions WHERE gateway_id = ?").get(gateway.id);
+  setHash.run("0".repeat(64), gateway.id);
+
+  process.kill(pid, "SIGKILL");
+  await waitFor(async () => (await readAppsGatewayEvents(gateway.id, 10)).filter(({ action }) => action === "restart").length >= 2, "two failed restarts");
+
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "crashed");
+  assert.ok(snapshot.nextStartAt > snapshot.since);
+  assert.deepEqual(gatewayPids(configFile), []);
+  const [failed] = await readAppsGatewayEvents(gateway.id, 1);
+  assert.deepEqual(failed.actor, { kind: "supervisor" });
+  assert.match(failed.outcome, /does not match its hash/);
+
+  setHash.run(sha256, gateway.id);
+  const again = await runningAgain(supervisor, pid);
+  assert.deepEqual(gatewayPids(configFile), [again.pid]);
+  assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, new RegExp(`Running, pid ${again.pid}`));
+});
+
+test("a refused supervisor's stop({ leaveRunning: true }) records nothing and stays owned-elsewhere", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const { identity, sleep } = await liveSleep(t);
+  await claimAppsGateway(gateway.id, { pid: sleep.pid, start: identity.start });
+  const supervisor = supervise(t, gateway);
+  await supervisor.start();
+  const before = await readAppsGatewayEvents(gateway.id, 10);
+
+  await supervisor.stop({ leaveRunning: true });
+
+  assert.deepEqual(await readAppsGatewayEvents(gateway.id, 10), before);
+  assert.deepEqual(await supervisor.snapshot(), { ownerPid: sleep.pid, state: "owned-elsewhere" });
+  assert.equal((await readAppsGatewayOwner(gateway.id)).ownerPid, sleep.pid);
+});
+
+test("a held gateway that became another program, with the same pid and start time, gets no signal from stop()", { skip }, async (t) => {
+  const { gateway, port } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+  await supervisor.start();
+  const { pid } = await supervisor.snapshot();
+  const { start } = readProcessIdentity(pid);
+  t.after(() => {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {}
+  });
+
+  await fetch(`http://127.0.0.1:${port}/become-sleep`).then((response) => response.text());
+  await waitFor(() => readProcessIdentity(pid)?.command.startsWith("sleep"), "the gateway to become a sleep");
+  assert.equal(readProcessIdentity(pid).start, start);
+
+  await supervisor.stop();
+
+  await pause(100);
+  assert.ok(isSameProcess(pid, start));
 });
 
 test("two start() calls spawn once", { skip }, async (t) => {

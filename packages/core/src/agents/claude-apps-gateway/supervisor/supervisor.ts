@@ -53,7 +53,7 @@ const readinessPaths = ["/healthz", "/readyz", "/.well-known/oauth-authorization
 const forwarderKeyGone = "The API key this gateway forwards with was deleted.";
 const ownActor: AppsGatewayActor = { kind: "supervisor" };
 
-// A start that cannot go on, with the reason its event records. Any other error is a fault and propagates.
+// A start that cannot go on, with the reason its event records, and not tried again. Any other error is a fault.
 class StartRefused extends Error {}
 // A gateway that was spawned and failed. Unlike a refusal before the spawn, it is tried again after the backoff.
 class GatewayFailed extends StartRefused {}
@@ -118,7 +118,8 @@ export function createAppsGatewaySupervisor(
   const configFile = path.join(gateway.stateDir, "gateway.yaml");
   let state: AppsGatewayProcess = { restarts: 0, since: Date.now(), state: "stopped" };
   let held: Held | undefined;
-  let inFlight: Promise<void> | undefined;
+  let queue: Promise<void> = Promise.resolve();
+  let pendingStart: Promise<void> | undefined;
   let lastExit: { code: number | null; signal: string | null } | undefined;
   let restarts = 0;
   // Consecutive tries that failed, the n of the backoff.
@@ -289,10 +290,10 @@ export function createAppsGatewaySupervisor(
     }
     if (state.state === "running" && held && isGatewayProcess(held.pid, held.start, configFile)) return;
     const gen = generation;
-    // A restart claims too: a claim by the owner itself owns again, so it never reads its own row as another owner's.
-    const claim = await claimAppsGateway(gateway.id);
-    if (!claim.owned) return refuse(claim.by);
     try {
+      // A restart claims too: a claim by the owner itself owns again, so it never reads its own row as another owner's.
+      const claim = await claimAppsGateway(gateway.id);
+      if (!claim.owned) return refuse(claim.by);
       const found = liveGateways(claim.previous);
       if (found.length > 1) {
         throw new StartRefused(`${found.length} gateway processes run this config file (pids ${found.map(({ pid }) => pid).join(", ")}). None was signalled.`);
@@ -301,9 +302,11 @@ export function createAppsGatewaySupervisor(
       await spawnGateway(actor, action, gen);
     } catch (error) {
       setState("crashed");
-      if (!(error instanceof StartRefused)) throw error;
-      await record(action, actor, error.message, gateway.activeVersion);
-      if (error instanceof GatewayFailed) scheduleRestart(gen);
+      const refused = error instanceof StartRefused;
+      // A caller's start rejects with a fault. A restart has no caller, so it records the fault and is tried again.
+      if (!refused && action !== "restart") throw error;
+      if (!refused || error instanceof GatewayFailed) scheduleRestart(gen);
+      await record(action, actor, error instanceof Error ? error.message : String(error), gateway.activeVersion);
     }
   }
 
@@ -326,8 +329,9 @@ export function createAppsGatewaySupervisor(
     if (leaveRunning) {
       const pid = held?.pid;
       held = undefined;
-      setState("stopped");
-      await record("stop", actor, pid === undefined ? "Left as it was." : `Left running, pid ${pid}.`);
+      if (state.state !== "owned-elsewhere") setState("stopped");
+      // A supervisor that holds no gateway leaves nothing running, and the gateway may be another LLM Router's.
+      if (pid !== undefined) await record("stop", actor, `Left running, pid ${pid}.`);
       return;
     }
     const claim = await claimAppsGateway(gateway.id);
@@ -340,11 +344,21 @@ export function createAppsGatewaySupervisor(
     await record("stop", actor, targets.length === 0 ? "No gateway was running." : `Stopped pid ${targets.map(({ pid }) => pid).join(", ")}.`);
   }
 
+  // Every start and stop runs once the act called before it has finished, so a start never meets a stop half done.
+  function enqueue(act: () => Promise<void>): Promise<void> {
+    const run = queue.then(act);
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  // A start queued or running that no stop follows is the one promise a second start() returns.
   function begin(actor: AppsGatewayActor, action: "start" | "restart"): Promise<void> {
-    inFlight ??= runStart(actor, action).finally(() => {
-      inFlight = undefined;
+    if (pendingStart) return pendingStart;
+    const started: Promise<void> = enqueue(() => runStart(actor, action)).finally(() => {
+      if (pendingStart === started) pendingStart = undefined;
     });
-    return inFlight;
+    pendingStart = started;
+    return started;
   }
 
   function cancelRestart() {
@@ -365,10 +379,10 @@ export function createAppsGatewaySupervisor(
       if (restartTimer) cancelRestart();
       return begin(actor, "start");
     },
-    async stop({ actor = ownActor, leaveRunning = false } = {}) {
+    stop({ actor = ownActor, leaveRunning = false } = {}) {
       cancelRestart();
-      await inFlight?.catch(() => {});
-      await runStop(actor, leaveRunning);
+      pendingStart = undefined;
+      return enqueue(() => runStop(actor, leaveRunning));
     }
   };
 }

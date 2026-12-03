@@ -4,6 +4,8 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { configRepository } from "@llmr/core/config/config-repository.ts";
+import { APP_CONFIG_DB_FILE } from "@llmr/core/config/constants.ts";
+import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
 import { readProcessIdentity } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts";
 import {
   claimAppsGateway,
@@ -102,6 +104,17 @@ test("a claim over an owner pid that lives with another start time owns", { skip
   const result = await claimAppsGateway(id);
   assert.equal(result.owned, true);
   assert.deepEqual(result.previous, { ownerPid: reused.pid, ownerStart: reused.start });
+});
+
+test("a claim over a row that is not JSON owns", { skip }, async (t) => {
+  const id = randomUUID();
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  t.after(() => database.close());
+  await configRepository.readRuntimeState(`apps-gateway:${id}`);
+  database.prepare("INSERT INTO runtime_state (key, value_json, updated_at) VALUES (?, ?, ?)").run(`apps-gateway:${id}`, "not json", new Date().toISOString());
+
+  assert.deepEqual(await claimAppsGateway(id), { owned: true });
+  assert.equal((await configRepository.readRuntimeState(`apps-gateway:${id}`)).ownerPid, process.pid);
 });
 
 test("record and release by a process that is not the owner throw and change nothing", { skip }, async (t) => {

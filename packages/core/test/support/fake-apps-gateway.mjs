@@ -4,7 +4,8 @@ import path from "node:path";
 // Stands in for `claude`: --version, `gateway --help`, `gateway --config <file> --check config`, and a gateway that
 // listens on 127.0.0.1 at the port its config file names. It writes a "started" line with the time, then one line per
 // request. A file beside the config file sets a mode: fake-ignores-sigterm ignores SIGTERM, fake-exits-at-once exits
-// with code 1 before it listens, and fake-never-ready answers /readyz with 503.
+// with code 1 before it listens, and fake-never-ready answers /readyz with 503. A request to /become-sleep makes it exec
+// /bin/sleep: the same pid and start time with another command line.
 const fakeSource = String.raw`
 const { existsSync, readFileSync } = require("node:fs");
 const { createServer } = require("node:http");
@@ -60,6 +61,8 @@ const server = createServer((request, response) => {
   } else if (request.url === "/.well-known/oauth-authorization-server") {
     response.setHeader("content-type", "application/json");
     response.end(discovery);
+  } else if (request.url === "/become-sleep") {
+    response.end("ok", () => process.execve("/bin/sleep", ["sleep", "60"]));
   } else {
     response.statusCode = 404;
     response.end();

@@ -3,8 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 
 export type ProcessIdentity = { command: string; pid: number; start: string };
 
-// ps prints lstart in the reader's zone and language, so every reader pins both.
-const psEnv = { LC_ALL: "C", PATH: "/bin:/usr/bin", TZ: "UTC" };
+// ps prints lstart in the reader's zone and language, so every reader pins both. LC_ALL stays unset: under it ps
+// prints a non-ASCII byte of a command line as M-x, and a gateway in a folder named with one would never match.
+const psEnv = { LANG: "C", LC_CTYPE: "UTF-8", PATH: "/bin:/usr/bin", TZ: "UTC" };
 const psLine = /^\s*(\d+)\s+(\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}) +(.*)$/;
 
 // The command name in field 2 may hold spaces and ")", so the fields are counted from the last ")".

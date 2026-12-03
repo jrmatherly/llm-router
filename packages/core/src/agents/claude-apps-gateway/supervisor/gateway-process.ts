@@ -92,7 +92,9 @@ export function trimAppsGatewayLog(stateDir: string, capBytes = 1_048_576): void
     const from = size - Math.floor(capBytes / 2) - 1;
     const tail = Buffer.alloc(size - from);
     readSync(fd, tail, 0, tail.length, from);
-    const kept = tail.subarray(tail.indexOf(10) + 1 || tail.length);
+    // With no line start inside the tail, the tail is kept whole rather than emptying the file.
+    const lineStart = tail.indexOf(10) + 1;
+    const kept = tail.subarray(lineStart < tail.length ? lineStart : 0);
     writeSync(fd, kept, 0, kept.length, 0);
     ftruncateSync(fd, kept.length);
   } finally {
@@ -113,6 +115,8 @@ function hiddenStrings(secretValues: string[]): string[] {
       } catch {}
     }
   }
+  // The gateway logs JSON, so a value holding a quote or a backslash appears escaped.
+  for (const value of [...hidden]) hidden.add(JSON.stringify(value).slice(1, -1));
   // Longest first, so a secret that holds another is hidden whole.
   return [...hidden].sort((a, b) => b.length - a.length);
 }
