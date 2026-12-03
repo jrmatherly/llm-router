@@ -69,11 +69,19 @@ export async function loadAppsGatewayProcess(api: AppsGatewayProcessApi, gateway
   });
 }
 
+type AppsGatewayProcessAnswer = { error?: string; load: AppsGatewayLoad<AppsGatewayProcessLoaded> };
+
+// Only the newest read sets the section. An act's error is shown even from an older answer, so a Check again sent
+// while the act ran does not drop it, and a plain read leaves the error as it is.
+export function appsGatewayProcessUpdate(answer: AppsGatewayProcessAnswer, { act, latest }: { act: boolean; latest: boolean }): Partial<AppsGatewayProcessAnswer> {
+  return { ...(act ? { error: answer.error ?? "" } : {}), ...(latest ? { load: answer.load } : {}) };
+}
+
 export async function runAppsGatewayProcessAct(
   api: AppsGatewayProcessApi,
   act: "start" | "stop",
   request: AppsGatewayAdminRequest
-): Promise<{ error?: string; load: AppsGatewayLoad<AppsGatewayProcessLoaded> }> {
+): Promise<AppsGatewayProcessAnswer> {
   let error: string | undefined;
   try {
     await (act === "start" ? api.startAppsGateway(request) : api.stopAppsGateway(request));

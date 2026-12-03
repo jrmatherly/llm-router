@@ -482,6 +482,7 @@ export async function addAppsGateway(draft: unknown): Promise<ManagedAppsGateway
 }
 
 // `refuseOwned` is the old remove's guard: removing an owned record alone would leave its process, key and folder.
+// It refuses only an entry that loads as owned: one the loader skips has no RPC of its own and would block its address.
 export async function removeAppsGateway(id: unknown, options: { refuseOwned?: boolean } = {}): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
     await loadAppConfig();
@@ -489,7 +490,7 @@ export async function removeAppsGateway(id: unknown, options: { refuseOwned?: bo
     let removedRefs: string[] = [];
     await updatePersistedAppConfig((current) => {
       const stored = storedAppsGateways(current);
-      if (options.refuseOwned && stored.some((gateway) => storedIdIs(gateway, id) && isObject(gateway) && gateway.mode === "owned")) {
+      if (options.refuseOwned && stored.some((gateway) => storedIdIs(gateway, id) && parseAppsGateways([gateway])[0]?.mode === "owned")) {
         throw new Error("LLM Router runs this gateway. Remove it from its Process section.");
       }
       const written = stored.filter((gateway) => !storedIdIs(gateway, id));

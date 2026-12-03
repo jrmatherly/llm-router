@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import path from "node:path";
 import test from "node:test";
 import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
@@ -251,12 +252,62 @@ test("a changed record gets a new supervisor, which adopts the running gateway i
   assert.equal((await core.readAppsGatewayEvents(owned.gateway.id, 1))[0].action, "adopt");
 });
 
-test("deleteOwnedAppsGateway leaves no process, record, key, version, secret, row, sign-in or folder", { skip }, async (t) => {
+// A supervisor whose gateway exits restarts it 1 s later. The registry gives its supervisors no timings, so a test
+// that shows no supervisor is left watching waits past that.
+function pastFirstRestart() {
+  return new Promise((resolve) => setTimeout(resolve, 1500));
+}
+
+test("with no supervisor here, a row whose owner is dead reads as stopped", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  await core.claimAppsGateway(gateway.id, deadOwner);
+
+  assert.equal((await core.appsGatewayProcessSnapshot(gateway)).state, "stopped");
+});
+
+test("haltAppsGateway stops through the supervisor that started the gateway, so none restarts it", { skip }, async (t) => {
   cleanRegistry(t);
+  const owned = await ownedGateway(t);
+  await core.superviseAppsGateway(owned.gateway.id);
+
+  await core.haltAppsGateway(owned.gateway.id);
+  await pastFirstRestart();
+
+  assert.deepEqual(gatewayPids(owned.configFile), []);
+  assert.equal(launches(owned.gateway.stateDir), 1);
+});
+
+test("deleteOwnedAppsGateway stops through the supervisor that started the gateway, so none restarts it", { skip }, async (t) => {
+  cleanRegistry(t);
+  const removable = await removableGateway(t);
+
+  await core.deleteOwnedAppsGateway(removable.gateway.id, { kind: "operator" });
+  await pastFirstRestart();
+
+  await assertNothingLeft(removable);
+});
+
+test("a changed record's old supervisor lets go before the new one starts, so a stop leaves nothing to restart", { skip }, async (t) => {
+  cleanRegistry(t);
+  const owned = await ownedGateway(t);
+  await core.superviseAppsGateway(owned.gateway.id);
+  const otherBinary = writeFakeAppsGateway(path.join(testTempRoot, `apps-gateway-registry-${randomUUID()}`));
+  await replaceRecord({ ...owned.gateway, binaryPath: otherBinary });
+  await core.superviseAppsGateway(owned.gateway.id);
+
+  await core.haltAppsGateway(owned.gateway.id);
+  await pastFirstRestart();
+
+  assert.deepEqual(gatewayPids(owned.configFile), []);
+  assert.equal(launches(owned.gateway.stateDir), 1);
+});
+
+// A running gateway with a forwarding key, a stored sign-in and a web admin session.
+async function removableGateway(t) {
   const forwarderKeyId = randomUUID();
   await core.updatePersistedApiKeys((current) => [...current, { createdAt: new Date().toISOString(), id: forwarderKeyId, key: `sk-llmr-${randomUUID()}`, name: "Forwarder" }]);
   const owned = await ownedGateway(t, { forwarderKeyId });
-  const { gateway, refs } = owned;
+  const { gateway } = owned;
   await core.superviseAppsGateway(gateway.id);
   core.persistClaudeAppsGatewaySession({
     accessToken: "stored-token",
@@ -266,10 +317,11 @@ test("deleteOwnedAppsGateway leaves no process, record, key, version, secret, ro
     sourceFile: core.claudeAppsGatewaySessionFile(gateway.url)
   });
   const handle = core.keepAppsGatewayAdminSession({ accessToken: "web-token", expiresAt: Math.floor(Date.now() / 1000) + 3600, gatewayUrl: gateway.url, models: [] });
+  return { ...owned, forwarderKeyId, handle };
+}
 
-  await core.deleteOwnedAppsGateway(gateway.id, { kind: "operator" });
-
-  assert.deepEqual(gatewayPids(owned.configFile), []);
+async function assertNothingLeft({ configFile, forwarderKeyId, gateway, handle, refs }) {
+  assert.deepEqual(gatewayPids(configFile), []);
   assert.equal((await core.loadAppConfig()).appsGateways.some(({ id }) => id === gateway.id), false);
   assert.equal((await core.loadPersistedApiKeys()).some(({ id }) => id === forwarderKeyId), false);
   assert.equal(await core.readActiveAppsGatewayVersion(gateway.id), undefined);
@@ -279,6 +331,116 @@ test("deleteOwnedAppsGateway leaves no process, record, key, version, secret, ro
   assert.equal(core.readClaudeAppsGatewaySession(gateway.url), undefined);
   assert.equal(await core.resolveAppsGatewayAdminSession(handle, gateway.url), undefined);
   assert.deepEqual((await core.readAppsGatewayEvents(gateway.id, 10)).map(({ action, actor }) => ({ action, actor })), [{ action: "remove", actor: { kind: "operator" } }]);
+}
+
+test("deleteOwnedAppsGateway leaves no process, record, key, version, secret, row, sign-in or folder", { skip }, async (t) => {
+  cleanRegistry(t);
+  const removable = await removableGateway(t);
+
+  await core.deleteOwnedAppsGateway(removable.gateway.id, { kind: "operator" });
+
+  await assertNothingLeft(removable);
+});
+
+test("a remove that failed after the sign-in was removed is finished by a second remove", { skip }, async (t) => {
+  cleanRegistry(t);
+  const removable = await removableGateway(t);
+  const database = core.createBetterSqliteDatabase(core.APP_CONFIG_DB_FILE);
+  database.exec("CREATE TRIGGER planted_fault BEFORE DELETE ON apps_gateway_versions BEGIN SELECT RAISE(ABORT, 'planted fault'); END");
+  t.after(() => {
+    database.exec("DROP TRIGGER IF EXISTS planted_fault");
+    database.close();
+  });
+
+  await assert.rejects(core.deleteOwnedAppsGateway(removable.gateway.id, { kind: "operator" }), /planted fault/);
+  assert.equal(core.readClaudeAppsGatewaySession(removable.gateway.url), undefined);
+  database.exec("DROP TRIGGER planted_fault");
+  await core.deleteOwnedAppsGateway(removable.gateway.id, { kind: "operator" });
+
+  await assertNothingLeft(removable);
+});
+
+test("a remove that failed at the folder delete is finished by a second remove", { skip: skip || process.getuid?.() === 0 }, async (t) => {
+  cleanRegistry(t);
+  const removable = await removableGateway(t);
+  const gatewaysDir = path.dirname(removable.gateway.stateDir);
+  chmodSync(gatewaysDir, 0o500);
+  t.after(() => chmodSync(gatewaysDir, 0o700));
+
+  await assert.rejects(core.deleteOwnedAppsGateway(removable.gateway.id, { kind: "operator" }), /EACCES|permission denied/i);
+  chmodSync(gatewaysDir, 0o700);
+  await core.deleteOwnedAppsGateway(removable.gateway.id, { kind: "operator" });
+
+  await assertNothingLeft(removable);
+});
+
+// The remove sets its flag once its own read of the record resolves, which is before the start's read resolves.
+test("a start or a second remove called in the same tick as a remove is refused, and no gateway is left running", { skip }, async (t) => {
+  cleanRegistry(t);
+  const removable = await removableGateway(t);
+  const { id } = removable.gateway;
+
+  const removed = core.deleteOwnedAppsGateway(id, { kind: "operator" });
+  const acts = [core.superviseAppsGateway(id), core.deleteOwnedAppsGateway(id)];
+
+  for (const act of acts) await assert.rejects(act, /This gateway is being removed\./);
+  await removed;
+  await assertNothingLeft(removable);
+});
+
+// The remove waits in its sign-in step for a token refresh of the gateway's session file, which this server holds.
+async function holdSignInStep(t, gateway) {
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  let arrived;
+  const requested = new Promise((resolve) => {
+    arrived = resolve;
+  });
+  const server = createServer(async (_request, response) => {
+    arrived();
+    await held;
+    response.statusCode = 400;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ error: "invalid_grant" }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    release();
+    server.close();
+  });
+  core.persistClaudeAppsGatewaySession({
+    accessToken: "expired-token",
+    expiresAt: 1,
+    gatewayUrl: `http://127.0.0.1:${server.address().port}`,
+    models: [],
+    refreshToken: "refresh-token",
+    sourceFile: core.claudeAppsGatewaySessionFile(gateway.url)
+  });
+  const refresh = core.resolveClaudeAppsGatewaySession(gateway.url).catch(() => undefined);
+  await requested;
+  return async () => {
+    release();
+    await refresh;
+  };
+}
+
+test("a start or a stop called while a remove is past its stop is refused, and no gateway is left running", { skip }, async (t) => {
+  cleanRegistry(t);
+  const removable = await removableGateway(t);
+  const { id } = removable.gateway;
+  const release = await holdSignInStep(t, removable.gateway);
+
+  const removed = core.deleteOwnedAppsGateway(id, { kind: "operator" });
+  await waitFor(async () => (await core.readAppsGatewayEvents(id, 1))[0]?.action === "stop", "the remove's stop");
+  await waitFor(async () => (await core.readAppsGatewayOwner(id))?.ownerPid === process.pid, "the remove's claim");
+  const outcomes = await Promise.allSettled([core.superviseAppsGateway(id), core.haltAppsGateway(id)]);
+  await release();
+  await removed;
+
+  for (const outcome of outcomes) assert.match(String(outcome.reason?.message), /This gateway is being removed\./);
+  await assertNothingLeft(removable);
 });
 
 test("deleteOwnedAppsGateway is refused for a gateway another LLM Router owns, and deletes nothing", { skip }, async (t) => {

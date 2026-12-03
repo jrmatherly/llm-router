@@ -3,7 +3,7 @@ import test from "node:test";
 import type { AppInfo, AppsGatewayEvent, AppsGatewayProcessView, GatewayProviderConfig, ManagedAppsGateway } from "@llmr/core/contracts/app.ts";
 import { appsGatewayBadge } from "@llmr/ui/pages/home/shared/apps-gateway.ts";
 import {
-  appsGatewayActorLabel, appsGatewayOnQuitChoice, appsGatewayProcessLines, appsGatewayProviderNames, appsGatewayRemoveLines, appsGatewayRestartsLine,
+  appsGatewayActorLabel, appsGatewayOnQuitChoice, appsGatewayProcessLines, appsGatewayProcessUpdate, appsGatewayProviderNames, appsGatewayRemoveLines, appsGatewayRestartsLine,
   type AppsGatewayProcessApi, loadAppsGatewayProcess, removeOwnedAppsGateway, runAppsGatewayProcessAct, setAppsGatewayOnQuit
 } from "@llmr/ui/pages/home/shared/apps-gateway-process.ts";
 
@@ -116,6 +116,15 @@ test("a Start that is refused gives its error and still reads the section again"
   assert.match(result.error ?? "", /process 77/);
   assert.deepEqual(calls, ["read:g-1"]);
   assert.equal(result.load.state, "loaded");
+});
+
+test("only the newest read sets the section, an act's error survives a newer read, and a plain read leaves the error alone", () => {
+  const load = { result: { platform: "darwin", view }, state: "loaded" } as const;
+  assert.deepEqual(appsGatewayProcessUpdate({ error: "refused", load }, { act: true, latest: false }), { error: "refused" });
+  assert.deepEqual(appsGatewayProcessUpdate({ error: "refused", load }, { act: true, latest: true }), { error: "refused", load });
+  assert.deepEqual(appsGatewayProcessUpdate({ load }, { act: true, latest: true }), { error: "", load });
+  assert.deepEqual(appsGatewayProcessUpdate({ load }, { act: false, latest: true }), { load });
+  assert.deepEqual(appsGatewayProcessUpdate({ load }, { act: false, latest: false }), {});
 });
 
 test("the quit choice maps to the stored setting, and follow clears it", async () => {

@@ -910,6 +910,20 @@ test("removeAppsGateway over the web refuses a gateway LLM Router runs and chang
   assert.deepEqual((await loadAppConfig()).appsGateways.find(({ id }) => id === gateway.id), gateway);
 });
 
+test("removeAppsGateway over the web removes a stored owned entry the loader skips, so its address is free again", async (t) => {
+  const { randomUUID } = await import("node:crypto");
+  const { appsGatewayStateDir } = await import("@llmr/core/config/config.ts");
+  const { loadPersistedAppConfig, updatePersistedAppConfig } = await import("@llmr/core/config/config-repository.ts");
+  const id = randomUUID();
+  const skipped = { activeVersion: 0, id, mode: "owned", name: "Skipped", stateDir: appsGatewayStateDir(id), url: `http://127.0.0.1:${await reserveLoopbackPort()}` };
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), skipped] }));
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+
+  await rpc(runtime.url, authToken, "removeAppsGateway", [id]);
+
+  assert.equal((await loadPersistedAppConfig()).appsGateways.some((item) => item.id === id), false);
+});
+
 test("setAppsGatewayOnQuit answers the gateway list, and removeOwnedAppsGateway answers the keys and the gateways without either", { skip: process.platform === "win32" }, async (t) => {
   const { forwarderKey, forwarderKeyId, gateway } = await ownedAppsGatewayFixture(t, { llmr: true });
   const { authToken, runtime } = await startAppsGatewayWebServer(t);

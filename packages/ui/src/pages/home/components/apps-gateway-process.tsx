@@ -2,7 +2,7 @@ import type { AppsGatewayRemoval, ManagedAppsGateway } from "@llmr/core/contract
 import type { AppsGatewayLoad } from "../shared/apps-gateway-admin";
 import {
   appsGatewayActorLabel, appsGatewayOnQuitChoice, type AppsGatewayOnQuitChoice, appsGatewayProcessLines, type AppsGatewayProcessLoaded, appsGatewayRemoveLines,
-  appsGatewayRestartsLine, loadAppsGatewayProcess, removeOwnedAppsGateway, runAppsGatewayProcessAct, setAppsGatewayOnQuit
+  appsGatewayProcessUpdate, appsGatewayRestartsLine, loadAppsGatewayProcess, removeOwnedAppsGateway, runAppsGatewayProcessAct, setAppsGatewayOnQuit
 } from "../shared/apps-gateway-process";
 import { Button, Field, LoaderCircle, Play, Power, Select, Trash2, useEffect, useRef, useState } from "../shared/index";
 import { AppsGatewayLoadBody, AppsGatewayMuted, ErrorBox, SectionTitle } from "./apps-gateway-parts";
@@ -114,29 +114,33 @@ export function AppsGatewayProcessPanel({ adminHandle, gateway, onActed, onWrite
   const [error, setError] = useState("");
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const readRequest = useRef(0);
+  // Two clicks in one frame both see the same `busy`, so the act in flight is held here.
+  const acting = useRef(false);
   const request = { adminHandle, gatewayId: gateway.id };
 
-  async function read(next: () => Promise<{ error?: string; load: AppsGatewayLoad<AppsGatewayProcessLoaded> }>) {
+  async function read(next: () => Promise<{ error?: string; load: AppsGatewayLoad<AppsGatewayProcessLoaded> }>, act: boolean) {
     const started = ++readRequest.current;
-    const answer = await next();
-    if (started !== readRequest.current) return;
-    setLoad(answer.load);
-    setError(answer.error ?? "");
+    const update = appsGatewayProcessUpdate(await next(), { act, latest: started === readRequest.current });
+    if (update.load) setLoad(update.load);
+    if (update.error !== undefined) setError(update.error);
   }
 
   useEffect(() => {
     const api = window.llmr;
     if (!api) return;
     setConfirmingRemove(false);
+    setError("");
     setLoad({ state: "loading" });
-    void read(async () => ({ load: await loadAppsGatewayProcess(api, gateway.id) }));
+    void read(async () => ({ load: await loadAppsGatewayProcess(api, gateway.id) }), false);
   }, [gateway.id, reads]);
 
   async function act(which: "start" | "stop") {
     const api = window.llmr;
-    if (!api || busy) return;
+    if (!api || busy || acting.current) return;
+    acting.current = true;
     setBusy(true);
-    await read(() => runAppsGatewayProcessAct(api, which, request));
+    await read(() => runAppsGatewayProcessAct(api, which, request), true);
+    acting.current = false;
     setBusy(false);
     onActed();
   }

@@ -19,6 +19,13 @@ type Entry = { gateway: OwnedAppsGateway; ready: Promise<unknown>; supervisor: A
 
 // One supervisor per gateway in this process: two for one gateway would each spawn one.
 const supervisors = new Map<string, Entry>();
+// Gateways a remove is working on. A start that came after the remove's stop would run with no record, folder or row.
+const removing = new Set<string>();
+
+// Called with no await before the act it guards, so an act let through was queued before the remove's stop.
+function refuseRemoving(gatewayId: string): void {
+  if (removing.has(gatewayId)) throw new Error("This gateway is being removed.");
+}
 
 function isOwned(gateway: ManagedAppsGateway): gateway is OwnedAppsGateway {
   return gateway.mode === "owned";
@@ -61,7 +68,7 @@ function entryFor(gateway: OwnedAppsGateway): Entry {
 
 // Safe to call again: a gateway that already has a supervisor is left alone. One failed start stops no other.
 export async function startOwnedAppsGateways(gateways: ManagedAppsGateway[]): Promise<void> {
-  const starts = gateways.filter(isOwned).filter(({ id }) => !supervisors.has(id)).map((gateway) =>
+  const starts = gateways.filter(isOwned).filter(({ id }) => !supervisors.has(id) && !removing.has(id)).map((gateway) =>
     addEntry(gateway).supervisor.start().catch((error) => {
       console.error(`[apps-gateway] Gateway ${gateway.id} did not start: ${formatError(error)}`);
     })
@@ -88,12 +95,14 @@ export async function stopOwnedAppsGateways(options: { desktop: boolean }): Prom
 export async function superviseAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {
   const entry = entryFor(await ownedRecord(gatewayId));
   await entry.ready;
+  refuseRemoving(entry.gateway.id);
   return entry.supervisor.start(actor);
 }
 
 export async function haltAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {
   const entry = supervisors.get(gatewayId) ?? addEntry(await ownedRecord(gatewayId));
   await entry.ready;
+  refuseRemoving(entry.gateway.id);
   return entry.supervisor.stop({ actor });
 }
 
@@ -125,29 +134,36 @@ function checkStateDir(stateDir: string): void {
 }
 
 // Outside the config write queue: removeAppsGateway runs inside it, and the stop can take the full stop limit.
+// The record goes after all it names and each step can run again, so a remove that failed part way is finished by the next.
 export async function deleteOwnedAppsGateway(gatewayId: string, actor: AppsGatewayActor = { kind: "operator" }): Promise<void> {
   const gateway = await ownedRecord(gatewayId);
-  checkStateDir(gateway.stateDir);
-  const entry = supervisors.get(gateway.id) ?? addEntry(gateway);
-  await entry.ready;
-  // The stop claims, and adopts a gateway that runs with or without a row naming it, so it has a process to end.
-  const stopped = await entry.supervisor.stop({ actor });
-  if (stopped.state === "owned-elsewhere") {
-    throw new Error(`Another LLM Router, pid ${stopped.ownerPid}, runs this gateway, so it was not removed.`);
+  refuseRemoving(gateway.id);
+  removing.add(gateway.id);
+  try {
+    checkStateDir(gateway.stateDir);
+    const entry = supervisors.get(gateway.id) ?? addEntry(gateway);
+    await entry.ready;
+    // The stop claims, and adopts a gateway that runs with or without a row naming it, so it has a process to end.
+    const stopped = await entry.supervisor.stop({ actor });
+    if (stopped.state === "owned-elsewhere") {
+      throw new Error(`Another LLM Router, pid ${stopped.ownerPid}, runs this gateway, so it was not removed.`);
+    }
+    // Held again until the record is gone, so no other LLM Router starts it in between.
+    const claim = await claimAppsGateway(gateway.id);
+    if (!claim.owned) throw new Error(`Another LLM Router, pid ${claim.by.ownerPid}, took this gateway, so it was not removed.`);
+    await removeClaudeAppsGatewaySession(gateway.url);
+    dropAppsGatewayAdminSessionsFor(gateway.url);
+    if (gateway.forwarderKeyId) await removeApiKey(gateway.forwarderKeyId);
+    await deleteAppsGatewayData(gateway.id);
+    checkStateDir(gateway.stateDir);
+    rmSync(gateway.stateDir, { force: true, recursive: true });
+    await removeAppsGateway(gateway.id);
+    supervisors.delete(gateway.id);
+    await releaseAppsGateway(gateway.id);
+    await recordAppsGatewayEvent(gateway.id, { action: "remove", actor, at: new Date().toISOString(), outcome: "Removed the gateway, its config, its secrets and its folder." });
+  } finally {
+    removing.delete(gateway.id);
   }
-  // Held again until the folder is gone, so no other LLM Router starts it in between.
-  const claim = await claimAppsGateway(gateway.id);
-  if (!claim.owned) throw new Error(`Another LLM Router, pid ${claim.by.ownerPid}, took this gateway, so it was not removed.`);
-  supervisors.delete(gateway.id);
-  await removeAppsGateway(gateway.id);
-  await removeClaudeAppsGatewaySession(gateway.url);
-  dropAppsGatewayAdminSessionsFor(gateway.url);
-  if (gateway.forwarderKeyId) await removeApiKey(gateway.forwarderKeyId);
-  await deleteAppsGatewayData(gateway.id);
-  await releaseAppsGateway(gateway.id);
-  checkStateDir(gateway.stateDir);
-  rmSync(gateway.stateDir, { force: true, recursive: true });
-  await recordAppsGatewayEvent(gateway.id, { action: "remove", actor, at: new Date().toISOString(), outcome: "Removed the gateway, its config, its secrets and its folder." });
 }
 
 type AdminTarget = () => Promise<AppsGatewayAdminTarget>;
