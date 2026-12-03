@@ -13,7 +13,7 @@ import { addOwnedAppsGateway, appsGatewayStateDir, loadAppConfig, removeAppsGate
 import { replacePersistedSecret, updatePersistedApiKeys } from "@llmr/core/config/config-repository";
 import type { ApiKeyConfig, AppConfig, AppsGatewayRemoval, OwnedAppsGatewayDraft, OwnedAppsGatewayDraftCheck } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
-import { isLocalHostname, isLoopbackHostname } from "@llmr/core/net/loopback";
+import { isLocalHostname, isLoopbackHostname, urlPort } from "@llmr/core/net/loopback";
 
 export type OwnedAppsGatewayCreateStep = "secrets" | "key" | "version" | "record";
 // The ports this process serves on beyond those in its config: the web page's, when it serves one.
@@ -88,10 +88,6 @@ function draftSecrets(draft: OwnedAppsGatewayDraft, document: AppsGatewayDocumen
     [document.store.postgresUrlRef]: draft.postgresUrl,
     ...(document.upstream.kind === "anthropic" && draft.upstream.kind === "anthropic" ? { [document.upstream.apiKeyRef]: draft.upstream.apiKey } : {})
   };
-}
-
-function urlPort(url: URL): number {
-  return Number(url.port || (url.protocol === "https:" ? 443 : 80));
 }
 
 // `localhost` and `127.0.0.1` are two addresses to the gateway list, so a listed gateway on this machine is matched by its port.

@@ -67,6 +67,19 @@ test("Create is disabled until a check passed, and a draft's problems show besid
   assert.ok(button(renderFields(), "Check"));
 });
 
+test("while a create is in flight every field and both buttons are disabled", () => {
+  const form = { ...emptyOwnedAppsGatewayForm, upstream: "anthropic" as const };
+  const busy = renderFields({ busy: true, check: { result: { problems: [] }, state: "checked" }, form });
+  for (const label of ["Name", "Port", "Issuer", "Client ID", "Client secret", "Postgres address", "Admin groups", "Path to claude", "Anthropic API key"]) {
+    assert.match(input(busy, label) ?? "", / disabled=""/, label);
+  }
+  assert.match(busy.match(/<select[^>]*aria-label="Upstream"[^>]*>/)?.[0] ?? "", / disabled=""/);
+  for (const label of ["Check", "Create"]) assert.match(button(busy, label) ?? "", / disabled=""/, label);
+  const idle = renderFields({ form });
+  assert.doesNotMatch(input(idle, "Name") ?? "", / disabled=""/);
+  assert.doesNotMatch(idle.match(/<select[^>]*aria-label="Upstream"[^>]*>/)?.[0] ?? "", / disabled=""/);
+});
+
 test("the check's output shows as the gateway wrote it, and a file not checked says so", () => {
   const output = "line one\n  indented: ${CLAUDE_GATEWAY_SIGNING_SECRET}\nerror: bad";
   const html = renderFields({ check: { result: { binary: { path: "/bin/claude", version: "2.1.400" }, check: { ok: false, output }, problems: [] }, state: "checked" } });

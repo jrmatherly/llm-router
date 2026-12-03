@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { OwnedAppsGatewayDraft, OwnedAppsGatewayDraftCheck } from "@llmr/core/contracts/app.ts";
 import {
-  appsGatewayKindOptions, checkOwnedAppsGatewayForm, createOwnedAppsGatewayFromForm, emptyOwnedAppsGatewayForm, type OwnedAppsGatewayForm, ownedAppsGatewayCheckLines,
-  ownedAppsGatewayCreateReady, ownedAppsGatewayDraft
+  appsGatewayKindOptions, checkOwnedAppsGatewayForm, createOwnedAppsGatewayFromForm, emptyOwnedAppsGatewayForm, initialOwnedAppsGatewayFormState, type OwnedAppsGatewayForm,
+  type OwnedAppsGatewayFormCheck, ownedAppsGatewayCheckLines, ownedAppsGatewayCreateAllowed, ownedAppsGatewayCreateReady, ownedAppsGatewayDraft, ownedAppsGatewayFormReducer
 } from "@llmr/ui/pages/home/shared/apps-gateway-first-run.ts";
 
 const form: OwnedAppsGatewayForm = {
@@ -83,6 +83,49 @@ test("Create sends the draft and clears every secret field, whether it worked or
     assert.equal(after.name, form.name);
     assert.equal(after.issuer, form.issuer);
   }
+});
+
+const passed: OwnedAppsGatewayFormCheck = { result: { problems: [] }, state: "checked" };
+
+test("an edit resets a passed check to idle", () => {
+  const checked = ownedAppsGatewayFormReducer({ ...initialOwnedAppsGatewayFormState, check: passed }, { form, type: "edit" });
+  assert.deepEqual(checked.check, { state: "idle" });
+  assert.equal(checked.form, form);
+});
+
+test("a check answer that arrives after an edit is dropped", () => {
+  const checking = ownedAppsGatewayFormReducer(initialOwnedAppsGatewayFormState, { type: "check-start" });
+  const request = checking.request;
+  const edited = ownedAppsGatewayFormReducer(checking, { form, type: "edit" });
+  const answered = ownedAppsGatewayFormReducer(edited, { check: passed, request, type: "check-done" });
+  assert.deepEqual(answered.check, { state: "idle" });
+  assert.equal(ownedAppsGatewayCreateAllowed(answered), false);
+});
+
+test("a second check started before the first answers wins", () => {
+  const first = ownedAppsGatewayFormReducer(initialOwnedAppsGatewayFormState, { type: "check-start" });
+  const second = ownedAppsGatewayFormReducer(first, { type: "check-start" });
+  const failedFirst: OwnedAppsGatewayFormCheck = { error: "stale", state: "failed" };
+  const afterSecond = ownedAppsGatewayFormReducer(second, { check: passed, request: second.request, type: "check-done" });
+  const afterFirst = ownedAppsGatewayFormReducer(afterSecond, { check: failedFirst, request: first.request, type: "check-done" });
+  assert.deepEqual(afterFirst.check, passed);
+});
+
+test("create is refused unless the check passed, and while one is in flight", () => {
+  assert.equal(ownedAppsGatewayCreateAllowed(initialOwnedAppsGatewayFormState), false);
+  assert.equal(ownedAppsGatewayCreateAllowed({ ...initialOwnedAppsGatewayFormState, check: { state: "checking" } }), false);
+  const ready = { ...initialOwnedAppsGatewayFormState, check: passed };
+  assert.equal(ownedAppsGatewayCreateAllowed(ready), true);
+  assert.equal(ownedAppsGatewayCreateAllowed(ownedAppsGatewayFormReducer(ready, { type: "create-start" })), false);
+});
+
+test("a create that ends resets the check and keeps the form it was given and its error", () => {
+  const busy = ownedAppsGatewayFormReducer({ ...initialOwnedAppsGatewayFormState, check: passed }, { type: "create-start" });
+  assert.equal(busy.busy, true);
+  const failed = ownedAppsGatewayFormReducer(busy, { error: "The key could not be written.", form, type: "create-done" });
+  assert.deepEqual({ busy: failed.busy, check: failed.check, error: failed.error, form: failed.form }, { busy: false, check: { state: "idle" }, error: "The key could not be written.", form });
+  const done = ownedAppsGatewayFormReducer(busy, { form: emptyOwnedAppsGatewayForm, type: "create-done" });
+  assert.equal(done.error, "");
 });
 
 test("the check names the binary it found, and says when the file was not checked", () => {

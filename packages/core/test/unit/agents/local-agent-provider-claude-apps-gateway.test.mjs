@@ -132,6 +132,32 @@ test("an owned gateway that forwards to this LLM Router is not imported as its p
   });
 });
 
+for (const host of ["localhost", "[::1]"]) {
+  test(`a session stored under ${host} on an owned gateway's port is not imported as its provider`, async (t) => {
+    const configDir = tempConfigDir(t);
+    const gateway = await fakeGateway(t);
+    await listOwnedGateway(t, gateway.url, { kind: "llmr" });
+    persistClaudeAppsGatewaySession(session(configDir, `http://${host}:${gateway.port}`, { accessToken: "session-access-token-7f3a" }));
+
+    const [candidate] = claudeAppsGatewayCandidates(configDir);
+    await assert.rejects(importClaudeAppsGatewayProvider(candidate, [], configDir), {
+      message: "This gateway sends its requests to this LLM Router, so it cannot also be one of its providers."
+    });
+  });
+}
+
+test("a session on another port of this machine than an owned gateway's imports as a provider", async (t) => {
+  const configDir = tempConfigDir(t);
+  const gateway = await fakeGateway(t);
+  const other = await fakeGateway(t);
+  await listOwnedGateway(t, other.url, { kind: "llmr" });
+  persistClaudeAppsGatewaySession(session(configDir, gateway.url, { accessToken: "session-access-token-7f3a" }));
+
+  const [candidate] = claudeAppsGatewayCandidates(configDir);
+  const result = await importClaudeAppsGatewayProvider(candidate, [], configDir);
+  assert.equal(result.provider.baseUrl, gateway.url);
+});
+
 test("an owned gateway with an anthropic upstream imports as a provider", async (t) => {
   const configDir = tempConfigDir(t);
   const gateway = await fakeGateway(t);

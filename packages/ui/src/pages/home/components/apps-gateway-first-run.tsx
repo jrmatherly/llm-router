@@ -1,9 +1,10 @@
+import { useReducer } from "react";
 import type { OwnedAppsGatewayDraft } from "@llmr/core/contracts/app";
 import {
-  appsGatewayKindOptions, type AppsGatewayKind, checkOwnedAppsGatewayForm, createOwnedAppsGatewayFromForm, emptyOwnedAppsGatewayForm, type OwnedAppsGatewayForm,
-  type OwnedAppsGatewayFormCheck, ownedAppsGatewayCheckLines, ownedAppsGatewayCreateReady
+  appsGatewayKindOptions, type AppsGatewayKind, checkOwnedAppsGatewayForm, createOwnedAppsGatewayFromForm, emptyOwnedAppsGatewayForm, initialOwnedAppsGatewayFormState,
+  type OwnedAppsGatewayForm, type OwnedAppsGatewayFormCheck, ownedAppsGatewayCheckLines, ownedAppsGatewayCreateAllowed, ownedAppsGatewayCreateReady, ownedAppsGatewayFormReducer
 } from "../shared/apps-gateway-first-run";
-import { Button, Field, Input, LoaderCircle, Plus, Select, useRef, useState } from "../shared/index";
+import { Button, Field, Input, LoaderCircle, Plus, Select } from "../shared/index";
 import { AppsGatewayMuted, ErrorBox } from "./apps-gateway-parts";
 
 const upstreamOptions: Array<{ label: string; value: OwnedAppsGatewayForm["upstream"] }> = [
@@ -23,7 +24,8 @@ export function AppsGatewayKindChoice({ kind, onKind, platform }: { kind: AppsGa
   );
 }
 
-function TextField({ label, onChange, optional, placeholder, secret, value }: {
+function TextField({ disabled, label, onChange, optional, placeholder, secret, value }: {
+  disabled: boolean;
   label: string;
   onChange: (value: string) => void;
   optional?: boolean;
@@ -33,7 +35,7 @@ function TextField({ label, onChange, optional, placeholder, secret, value }: {
 }) {
   return (
     <Field label={label} requirement={optional ? "optional" : undefined}>
-      <Input aria-label={label} autoComplete={secret ? "off" : undefined} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={secret ? "password" : "text"} value={value} />
+      <Input aria-label={label} autoComplete={secret ? "off" : undefined} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={secret ? "password" : "text"} value={value} />
     </Field>
   );
 }
@@ -52,18 +54,18 @@ export function OwnedAppsGatewayFields({ busy, check, error, form, onChange, onC
   return (
     <div className="space-y-2 text-[12px]">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <TextField label="Name" onChange={set("name")} value={form.name} />
-        <TextField label="Port" onChange={set("port")} placeholder="18080" value={form.port} />
-        <TextField label="Issuer" onChange={set("issuer")} placeholder="https://login.example.com" value={form.issuer} />
-        <TextField label="Client ID" onChange={set("clientId")} value={form.clientId} />
-        <TextField label="Client secret" onChange={set("clientSecret")} secret value={form.clientSecret} />
-        <TextField label="Postgres address" onChange={set("postgresUrl")} placeholder="postgres://user:password@host/db" secret value={form.postgresUrl} />
-        <TextField label="Admin groups" onChange={set("adminGroups")} placeholder="Separated by commas" value={form.adminGroups} />
-        <TextField label="Path to claude" onChange={set("binaryPath")} optional placeholder="Found on PATH when empty" value={form.binaryPath} />
+        <TextField disabled={busy} label="Name" onChange={set("name")} value={form.name} />
+        <TextField disabled={busy} label="Port" onChange={set("port")} placeholder="18080" value={form.port} />
+        <TextField disabled={busy} label="Issuer" onChange={set("issuer")} placeholder="https://login.example.com" value={form.issuer} />
+        <TextField disabled={busy} label="Client ID" onChange={set("clientId")} value={form.clientId} />
+        <TextField disabled={busy} label="Client secret" onChange={set("clientSecret")} secret value={form.clientSecret} />
+        <TextField disabled={busy} label="Postgres address" onChange={set("postgresUrl")} placeholder="postgres://user:password@host/db" secret value={form.postgresUrl} />
+        <TextField disabled={busy} label="Admin groups" onChange={set("adminGroups")} placeholder="Separated by commas" value={form.adminGroups} />
+        <TextField disabled={busy} label="Path to claude" onChange={set("binaryPath")} optional placeholder="Found on PATH when empty" value={form.binaryPath} />
         <Field label="Upstream">
-          <Select aria-label="Upstream" onValueChange={(value) => onChange({ ...form, upstream: value as OwnedAppsGatewayForm["upstream"] })} options={upstreamOptions} value={form.upstream} />
+          <Select aria-label="Upstream" disabled={busy} onValueChange={(value) => onChange({ ...form, upstream: value as OwnedAppsGatewayForm["upstream"] })} options={upstreamOptions} value={form.upstream} />
         </Field>
-        {form.upstream === "anthropic" ? <TextField label="Anthropic API key" onChange={set("anthropicKey")} secret value={form.anthropicKey} /> : null}
+        {form.upstream === "anthropic" ? <TextField disabled={busy} label="Anthropic API key" onChange={set("anthropicKey")} secret value={form.anthropicKey} /> : null}
       </div>
       {form.upstream === "llmr" ? <AppsGatewayMuted>LLM Router creates a key for this gateway and trusts the user it names on each request. Use that key for nothing else.</AppsGatewayMuted> : null}
       <div className="flex items-center gap-2">
@@ -88,37 +90,34 @@ export function OwnedAppsGatewayFields({ busy, check, error, form, onChange, onC
 }
 
 export function OwnedAppsGatewayFormPanel({ onCreate, onCreated }: { onCreate: (draft: OwnedAppsGatewayDraft) => Promise<string | undefined>; onCreated: () => void }) {
-  const [form, setForm] = useState(emptyOwnedAppsGatewayForm);
-  const [check, setCheck] = useState<OwnedAppsGatewayFormCheck>({ state: "idle" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  // An edit makes a check in flight stale, so its answer must not enable Create.
-  const checkRequest = useRef(0);
-
-  function change(next: OwnedAppsGatewayForm) {
-    checkRequest.current += 1;
-    setForm(next);
-    setCheck({ state: "idle" });
-  }
+  const [state, dispatch] = useReducer(ownedAppsGatewayFormReducer, initialOwnedAppsGatewayFormState);
 
   async function runCheck() {
     const api = window.llmr;
     if (!api) return;
-    const request = ++checkRequest.current;
-    setCheck({ state: "checking" });
-    const next = await checkOwnedAppsGatewayForm(api, form);
-    if (request === checkRequest.current) setCheck(next);
+    // The number check-start gives this check: React has rendered every earlier click's and keystroke's actions by now.
+    const request = state.request + 1;
+    dispatch({ type: "check-start" });
+    dispatch({ check: await checkOwnedAppsGatewayForm(api, state.form), request, type: "check-done" });
   }
 
   async function create() {
-    if (busy || !ownedAppsGatewayCreateReady(check)) return;
-    setBusy(true);
-    const done = await createOwnedAppsGatewayFromForm(onCreate, form);
-    setBusy(false);
-    change(done.error ? done.form : emptyOwnedAppsGatewayForm);
-    setError(done.error ?? "");
+    if (!ownedAppsGatewayCreateAllowed(state)) return;
+    dispatch({ type: "create-start" });
+    const done = await createOwnedAppsGatewayFromForm(onCreate, state.form);
+    dispatch({ error: done.error, form: done.error ? done.form : emptyOwnedAppsGatewayForm, type: "create-done" });
     if (!done.error) onCreated();
   }
 
-  return <OwnedAppsGatewayFields busy={busy} check={check} error={error} form={form} onChange={change} onCheck={() => void runCheck()} onCreate={() => void create()} />;
+  return (
+    <OwnedAppsGatewayFields
+      busy={state.busy}
+      check={state.check}
+      error={state.error}
+      form={state.form}
+      onChange={(form) => dispatch({ form, type: "edit" })}
+      onCheck={() => void runCheck()}
+      onCreate={() => void create()}
+    />
+  );
 }

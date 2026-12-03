@@ -17,6 +17,7 @@ import {
 } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { readActiveAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { loadAppConfig } from "@llmr/core/config/config";
+import { isLocalHostname, urlPort } from "@llmr/core/net/loopback";
 import {
   bearerAuthPlugin,
   localAgentProviderApiKey,
@@ -90,10 +91,17 @@ export async function signOutClaudeAppsGateway(
   return { signedOut: true };
 }
 
+// `localhost`, `[::1]` and `127.0.0.1` are one machine, so an owned gateway is matched by its port, as the create form does.
 async function forwardsToThisRouter(gatewayUrl: string): Promise<boolean> {
-  const url = normalizeClaudeAppsGatewayUrl(gatewayUrl);
-  const gateway = (await loadAppConfig()).appsGateways.find((item) => item.url === url);
-  return gateway?.mode === "owned" && (await readActiveAppsGatewayVersion(gateway.id))?.document.upstream.kind === "llmr";
+  const url = new URL(normalizeClaudeAppsGatewayUrl(gatewayUrl));
+  if (!isLocalHostname(url.hostname)) return false;
+  for (const gateway of (await loadAppConfig()).appsGateways) {
+    if (gateway.mode !== "owned") continue;
+    const listed = new URL(gateway.url);
+    if (!isLocalHostname(listed.hostname) || urlPort(listed) !== urlPort(url)) continue;
+    if ((await readActiveAppsGatewayVersion(gateway.id))?.document.upstream.kind === "llmr") return true;
+  }
+  return false;
 }
 
 function claudeAppsGatewayCandidate(session: ClaudeAppsGatewaySession): LocalAgentProviderCandidate {

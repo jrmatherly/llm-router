@@ -153,6 +153,34 @@ for (const step of ["secrets", "key", "version", "record"]) {
   });
 }
 
+test("a create whose gateway fails to start resolves, keeps what it wrote and lists the gateway as crashed with the reason", { skip }, async (t) => {
+  cleanUp(t);
+
+  const answer = await core.createOwnedAppsGateway(await draft({ binaryPath: "/usr/bin/false" }));
+
+  const gateway = answer.gateways.find((item) => item.mode === "owned");
+  assert.ok(gateway, "the gateway is listed");
+  assert.ok(answer.apiKeys.some((key) => key.id === gateway.forwarderKeyId), "the forwarding key is kept");
+  const version = await core.readActiveAppsGatewayVersion(gateway.id);
+  assert.equal(version.number, 1);
+  assert.ok(await core.loadPersistedSecret(version.document.oidc.clientSecretRef), "the secrets are kept");
+  assert.equal((await core.appsGatewayProcessSnapshot(gateway)).state, "crashed");
+  const [start] = (await core.readAppsGatewayEvents(gateway.id, 10)).filter((event) => event.action === "start");
+  assert.match(start?.outcome ?? "", /exited with code 1/);
+});
+
+test("a create whose start is refused because LLM Router is stopping resolves and leaves the gateway listed", { skip }, async (t) => {
+  cleanUp(t);
+  await core.stopOwnedAppsGateways({ desktop: true });
+
+  const answer = await core.createOwnedAppsGateway(await draft());
+
+  const gateway = answer.gateways.find((item) => item.mode === "owned");
+  assert.ok(gateway, "the gateway is listed");
+  assert.ok((await core.loadAppConfig()).appsGateways.some((item) => item.id === gateway.id));
+  assert.equal((await core.readActiveAppsGatewayVersion(gateway.id)).number, 1);
+});
+
 test("a draft on LLM Router's own port is a problem line and nothing is written", { skip }, async (t) => {
   cleanUp(t);
   const config = await core.loadAppConfig();

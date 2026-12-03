@@ -42,6 +42,35 @@ export function ownedAppsGatewayCreateReady(check: OwnedAppsGatewayFormCheck): b
   return check.state === "checked" && check.result.problems.length === 0 && check.result.check?.ok !== false;
 }
 
+// `request` counts edits and checks: a check's answer counts only while nothing came after the check began.
+export type OwnedAppsGatewayFormState = { busy: boolean; check: OwnedAppsGatewayFormCheck; error: string; form: OwnedAppsGatewayForm; request: number };
+export type OwnedAppsGatewayFormAction =
+  | { form: OwnedAppsGatewayForm; type: "edit" }
+  | { type: "check-start" | "create-start" }
+  | { check: OwnedAppsGatewayFormCheck; request: number; type: "check-done" }
+  | { error?: string; form: OwnedAppsGatewayForm; type: "create-done" };
+
+export const initialOwnedAppsGatewayFormState: OwnedAppsGatewayFormState = { busy: false, check: { state: "idle" }, error: "", form: emptyOwnedAppsGatewayForm, request: 0 };
+
+export function ownedAppsGatewayFormReducer(state: OwnedAppsGatewayFormState, action: OwnedAppsGatewayFormAction): OwnedAppsGatewayFormState {
+  switch (action.type) {
+    case "edit":
+      return { ...state, check: { state: "idle" }, form: action.form, request: state.request + 1 };
+    case "check-start":
+      return { ...state, check: { state: "checking" }, request: state.request + 1 };
+    case "check-done":
+      return action.request === state.request ? { ...state, check: action.check } : state;
+    case "create-start":
+      return { ...state, busy: true };
+    case "create-done":
+      return { ...state, busy: false, check: { state: "idle" }, error: action.error ?? "", form: action.form, request: state.request + 1 };
+  }
+}
+
+export function ownedAppsGatewayCreateAllowed(state: OwnedAppsGatewayFormState): boolean {
+  return !state.busy && ownedAppsGatewayCreateReady(state.check);
+}
+
 export async function checkOwnedAppsGatewayForm(
   api: Pick<NonNullable<Window["llmr"]>, "checkOwnedAppsGatewayDraft">,
   form: OwnedAppsGatewayForm
