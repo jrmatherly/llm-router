@@ -7,6 +7,7 @@ import { appsGatewayRereadFailed, appsGatewaySignInEndedRereads } from "../share
 import { appsGatewayProviderNames } from "../shared/apps-gateway-process";
 import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
 import type { AppsGatewayKind } from "../shared/apps-gateway-first-run";
+import { AppsGatewayActivityPanel } from "./apps-gateway-activity";
 import { AppsGatewayAdminSections, AppsGatewayStoredKey } from "./apps-gateway-admin";
 import { AppsGatewayKindChoice, OwnedAppsGatewayFormPanel } from "./apps-gateway-first-run";
 import { AppsGatewayProcessPanel } from "./apps-gateway-process";
@@ -96,6 +97,7 @@ export function AppsGatewayView({
   const [reading, setReading] = useState(false);
   const [viewReads, setViewReads] = useState(0);
   const [processReads, setProcessReads] = useState(0);
+  const [activityReads, setActivityReads] = useState(0);
   const [keyBusyId, setKeyBusyId] = useState<string | undefined>();
   const [keyError, setKeyError] = useState<{ id: string; message: string } | undefined>();
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
@@ -205,6 +207,7 @@ export function AppsGatewayView({
   function checkAgain() {
     setKeyError(undefined);
     setProcessReads((count) => count + 1);
+    setActivityReads((count) => count + 1);
     void readStatuses();
     void readView(selected);
   }
@@ -336,17 +339,21 @@ export function AppsGatewayView({
               </div>
               <AppsGatewayStatusSection remote={selected.mode === "remote"} status={status} />
               {selected.mode === "owned" ? (
-                <AppsGatewayProcessPanel
-                  adminHandle={adminHandle}
-                  gateway={selected}
-                  onActed={() => {
-                    void readStatuses();
-                    void readView(selected);
-                  }}
-                  onWrite={onChangeKey}
-                  providerNames={appsGatewayProviderNames(config.Providers, selected.url)}
-                  reads={processReads}
-                />
+                <>
+                  <AppsGatewayProcessPanel
+                    adminHandle={adminHandle}
+                    gateway={selected}
+                    onActed={() => {
+                      setActivityReads((count) => count + 1);
+                      void readStatuses();
+                      void readView(selected);
+                    }}
+                    onWrite={onChangeKey}
+                    providerNames={appsGatewayProviderNames(config.Providers, selected.url)}
+                    reads={processReads}
+                  />
+                  <AppsGatewayActivityPanel gateway={selected} reads={activityReads} />
+                </>
               ) : null}
               {viewReady || identityError ? (
                 <div className="space-y-2 text-[12px]">

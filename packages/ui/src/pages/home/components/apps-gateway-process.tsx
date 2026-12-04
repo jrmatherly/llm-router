@@ -12,8 +12,8 @@ const onQuitOptions: Array<{ label: string; value: AppsGatewayOnQuitChoice }> = 
   { label: "Always stop", value: "stop" },
   { label: "Always keep running", value: "leave" }
 ];
-const rowListClass = "divide-y divide-border/60 rounded-lg border border-border";
-const rowClass = "flex min-w-0 items-center gap-3 px-3 py-2";
+export const rowListClass = "divide-y divide-border/60 rounded-lg border border-border";
+export const rowClass ="flex min-w-0 items-center gap-3 px-3 py-2";
 
 export function ProcessSection({ busy, confirmingRemove, error, gateway, load, onAct, onConfirmRemove, onQuitChange, onRemove, providerNames }: {
   busy: boolean;
@@ -53,7 +53,7 @@ export function ProcessSection({ busy, confirmingRemove, error, gateway, load, o
                   </Button>
                 </div>
               ) : null}
-              {view.tailWithheld ? <AppsGatewayMuted>The log is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : view.tail.length === 0 ? <AppsGatewayMuted>The gateway has written no log lines yet.</AppsGatewayMuted> : (
+              {view.tailWithheld ? <AppsGatewayMuted>The log is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : view.tail.length === 0 ? <AppsGatewayMuted>The gateway has written no messages of its own yet.</AppsGatewayMuted> : (
                 <pre aria-label="Gateway log" className="max-h-60 overflow-auto rounded-lg border border-border bg-muted/30 p-2 font-mono text-[11px]" role="region" tabIndex={0}>{view.tail.join("\n")}</pre>
               )}
               {view.events.length === 0 ? <AppsGatewayMuted>No events yet.</AppsGatewayMuted> : (
