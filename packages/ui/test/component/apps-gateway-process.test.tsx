@@ -92,13 +92,13 @@ test("on Windows the section says the gateway is not offered there", () => {
 test("the log tail is in a named region that scrolls and takes focus", () => {
   const html = render(loaded(running));
   assert.match(html, /<pre aria-label="Gateway log" class="[^"]*\boverflow-auto\b[^"]*" role="region" tabindex="0">first line\nsecond line<\/pre>/);
-  assert.match(render(loaded(running, { tail: [] })), /The gateway has written no log lines yet\./);
+  assert.match(render(loaded(running, { tail: [] })), /No messages of its own in the log\./);
 });
 
 test("a log tail withheld for a secret that could not be read says so, not that the log is empty", () => {
   const html = render(loaded(running, { tail: [], tailWithheld: true }));
   assert.match(html, /The log is not shown, because a secret to hide in it could not be read\./);
-  assert.doesNotMatch(html, /no log lines yet/);
+  assert.doesNotMatch(html, /no messages of its own yet/);
 });
 
 test("the loopback line shows only when the guard is off", () => {

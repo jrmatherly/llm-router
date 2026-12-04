@@ -100,7 +100,7 @@ The config cannot be changed yet. Until a later release adds editing, a wrong va
 
 ### The Process section
 
-For a gateway LLM Router runs, the page has a **Process** section: whether it is running, starting, stopped or crashed, its pid, how often it was restarted, the last lines of its log with secrets hidden, and the last ten things done to it with who did each. **Start** and **Stop** act on the process. A gateway that dies is started again after a wait that grows with each failure.
+For a gateway LLM Router runs, the page has a **Process** section: whether it is running, starting, stopped or crashed, its pid, how often it was restarted, the gateway's own last messages from its log (start-up lines, warnings and errors) with secrets hidden, and the last ten things done to it with who did each. The sign-ins, requests and refusals the gateway records are in **Activity** instead. **Start** and **Stop** act on the process. A gateway that dies is started again after a wait that grows with each failure.
 
 Two LLM Routers on one data folder see the same gateway, and only one of them runs it. The other shows which process runs it, offers no Start or Stop, and has Remove disabled. An LLM Router started with `--no-gateway` runs no gateway of its own: once the one that ran the gateway has quit and left it running, that page reads **Stopped** for a gateway that still answers.
 
@@ -113,7 +113,17 @@ A quit that stops the gateway waits for it to finish its open requests, up to 30
 
 **Remove** stops the process and deletes the gateway's config, its secrets, its sign-in, the key made for it, its folder and its history of events, after showing that list and asking. A provider that was imported from the gateway is left in place.
 
-The gateway's files are in `~/.llm-router/app-data/apps-gateways/<id>`: the rendered `gateway.yaml`, which holds `${NAME}` placeholders and no secret, `gateway.log`, cut back when it passes 1 MiB, and the gateway's own home and Claude config folder, so it never reads or writes your Claude files.
+The gateway's files are in `~/.llm-router/app-data/apps-gateways/<id>`: the rendered `gateway.yaml`, which holds `${NAME}` placeholders and no secret, `gateway.log`, and the gateway's own home and Claude config folder, so it never reads or writes your Claude files. The log is cut back to its newer half when it passes 8 MiB, only while an LLM Router is running the gateway. A gateway left running after its LLM Router quit, or watched by one started with `--no-gateway`, keeps adding to the log until an LLM Router runs it again.
+
+### The Activity section
+
+For a gateway LLM Router runs, the **Activity** section lists what the gateway itself recorded, newest first: sign-ins and renewed sign-ins, each request it served with the model, the upstream, the status and the time it took, what it refused and why, and caps that were set or removed, each with its time and the person when the gateway names one. An event LLM Router has no words for is shown by its name and its fields. **Show** narrows the list to **Sign-ins**, **Requests**, **Refused** or **Cap changes**. It lists only the newest 200 events and says so when there are more. It re-reads on **Check again** and after a **Start** or **Stop**, and does not update on its own.
+
+The events come from the gateway's own log, so Activity reaches back only as far as that log does, and the section says how far: with the 8 MiB cap, roughly the last 12,000 to 25,000 requests. Every secret's value is hidden in the values of an event before it reaches the page, while the keys, the event's name and its time are shown as written, and when a secret cannot be read, the section shows nothing and says so.
+
+Activity shows each person's e-mail and the address they connected from. Unlike **People**, it needs no gateway sign-in: everyone who can open this LLM Router's page can read it, as they can read the Process section. Cost per request is not in it: the gateway records it only when its config sets `admin.billing_group_tag`, which LLM Router does not set. Spend per person is under **Spend** and **People**.
+
+A gateway that LLM Router does not run has no Activity section.
 
 ## Claude Code profiles on a gateway-pinned machine
 

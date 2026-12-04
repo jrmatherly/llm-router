@@ -22,6 +22,7 @@ import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/ser
 import { checkOwnedAppsGatewayDraft, createOwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import {
   markAppsGatewayHostRunning,
+  readAppsGatewayActivity,
   readAppsGatewayProcess,
   readListedAppsGatewayStatus,
   removeOwnedAppsGatewayRecord,
@@ -442,6 +443,7 @@ const rpcHandlers: Record<string, RpcHandler> = {
     if (identity.state === "signed-out" && identity.rejected) dropAppsGatewayAdminSession(adminHandle, url);
     return identity;
   },
+  getAppsGatewayActivity: (request) => readAppsGatewayActivity(request),
   getAppsGatewayProcess: (request) => readAppsGatewayProcess(request),
   getAppsGatewayPeople: async (request) => readAppsGatewayPeople(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest | undefined)?.period),
   getAppsGatewayServed: async (request) => {

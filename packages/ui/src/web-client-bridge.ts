@@ -188,6 +188,7 @@ const webClientBridge: LlmrApi = {
   getAgentAnalysis: (filter) => rpc("getAgentAnalysis", [filter]) as ReturnType<LlmrApi["getAgentAnalysis"]>,
   getAgentTracePayload: (request) => rpc("getAgentTracePayload", [request]) as ReturnType<LlmrApi["getAgentTracePayload"]>,
   getAppInfo: () => rpc("getAppInfo") as ReturnType<LlmrApi["getAppInfo"]>,
+  getAppsGatewayActivity: (request) => rpc("getAppsGatewayActivity", [request]) as ReturnType<LlmrApi["getAppsGatewayActivity"]>,
   getAppsGatewayAudit: (request) => rpc("getAppsGatewayAudit", [request]) as ReturnType<LlmrApi["getAppsGatewayAudit"]>,
   getAppsGatewayCaps: (request) => rpc("getAppsGatewayCaps", [request]) as ReturnType<LlmrApi["getAppsGatewayCaps"]>,
   getAppsGatewayIdentity: (request) => rpc("getAppsGatewayIdentity", [request]) as ReturnType<LlmrApi["getAppsGatewayIdentity"]>,
