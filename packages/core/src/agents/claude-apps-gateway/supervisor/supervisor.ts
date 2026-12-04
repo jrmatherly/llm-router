@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig, type AppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   appsGatewayEnv,
   findAppsGatewayBinary,
@@ -16,7 +16,7 @@ import { findGatewayProcesses, isGatewayProcess, isSameProcess, readProcessIdent
 import { readActiveAppsGatewayVersion, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { loadAppConfig } from "@llmr/core/config/config";
 import { loadPersistedApiKeys, loadPersistedSecret } from "@llmr/core/config/config-repository";
-import type { AppsGatewayActor, AppsGatewayEvent, AppsGatewayProcess } from "@llmr/core/contracts/app";
+import type { AppsGatewayActor, AppsGatewayDocument, AppsGatewayEvent, AppsGatewayProcess } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
 export type AppsGatewaySupervisorTimings = {

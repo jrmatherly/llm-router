@@ -22,9 +22,12 @@ import {
 function documentFor(gatewayId) {
   return {
     adminGroups: ["authors"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
     listen: { host: "127.0.0.1", port: 8787 },
-    oidc: { clientId: "llmr-client", clientSecretRef: appsGatewaySecretRef(gatewayId, "oidc-client-secret"), issuer: "https://id.example.com" },
-    session: { jwtSecretRef: appsGatewaySecretRef(gatewayId, "jwt-secret") },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr-client", clientSecretRef: appsGatewaySecretRef(gatewayId, "oidc-client-secret"), issuer: "https://id.example.com" },
+    session: { jwtSecretRefs: [appsGatewaySecretRef(gatewayId, "jwt-secret")], ttlHours: 8 },
     store: { postgresUrlRef: appsGatewaySecretRef(gatewayId, "postgres-url") },
     upstream: { kind: "llmr" }
   };
@@ -186,7 +189,7 @@ test("a version is refused when a secret ref is not one of this gateway's own, n
   const otherRef = appsGatewaySecretRef(randomUUID(), "x");
   const fields = [
     ["oidc.clientSecretRef", (document, ref) => ({ ...document, oidc: { ...document.oidc, clientSecretRef: ref } })],
-    ["session.jwtSecretRef", (document, ref) => ({ ...document, session: { jwtSecretRef: ref } })],
+    ["session.jwtSecretRefs[0]", (document, ref) => ({ ...document, session: { jwtSecretRefs: [ref], ttlHours: 8 } })],
     ["store.postgresUrlRef", (document, ref) => ({ ...document, store: { postgresUrlRef: ref } })],
     ["upstream.apiKeyRef", (document, ref) => ({ ...document, upstream: { apiKeyRef: ref, kind: "anthropic" } })]
   ];

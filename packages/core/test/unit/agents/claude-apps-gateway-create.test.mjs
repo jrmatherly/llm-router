@@ -168,7 +168,13 @@ test("a good draft with this LLM Router as the upstream leaves one record, one v
   assert.deepEqual(version.document.upstream, { kind: "llmr" });
   assert.equal(await core.loadPersistedSecret(version.document.oidc.clientSecretRef), input.clientSecret);
   assert.equal(await core.loadPersistedSecret(version.document.store.postgresUrlRef), input.postgresUrl);
-  assert.match(await core.loadPersistedSecret(version.document.session.jwtSecretRef), /^.{32,}$/);
+  assert.match(await core.loadPersistedSecret(version.document.session.jwtSecretRefs[0]), /^.{32,}$/);
+  const { adminGroups, autoIncludeBuiltinModels, drainSeconds, extra, oidc, session } = version.document;
+  assert.deepEqual({ adminGroups, autoIncludeBuiltinModels, drainSeconds, extra }, { adminGroups: input.adminGroups, autoIncludeBuiltinModels: true, drainSeconds: 25, extra: {} });
+  assert.deepEqual([oidc.allowedEmailDomains, oidc.allowedGroups, oidc.groupsClaim, session.jwtSecretRefs.length, session.ttlHours], [[], [], undefined, 1, 8]);
+  for (const [name, ref] of [["oidc-client-secret", oidc.clientSecretRef], ["jwt-secret", session.jwtSecretRefs[0]], ["postgres-url", version.document.store.postgresUrlRef]]) {
+    assert.match(ref, new RegExp(`^apps-gateway-secret:${gateway.id}:${name}-[0-9a-f]{16}$`));
+  }
   const secretValues = database.prepare("SELECT value FROM secrets").all().map(({ value }) => value);
   assert.ok(!secretValues.includes(added[0].key), "the forwarding key's value is stored in no secret");
 

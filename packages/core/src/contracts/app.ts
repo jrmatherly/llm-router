@@ -1915,6 +1915,18 @@ export type ManagedAppsGateway = {
   | { activeVersion: number; binaryPath?: string; forwarderKeyId?: string; mode: "owned"; onQuit?: "stop" | "leave"; stateDir: string }
 );
 
+export type AppsGatewayDocument = {
+  adminGroups: string[];
+  autoIncludeBuiltinModels: boolean;
+  drainSeconds: number;
+  extra: Record<string, unknown>;
+  listen: { host: string; port: number };
+  oidc: { allowedEmailDomains: string[]; allowedGroups: string[]; clientId: string; clientSecretRef: string; groupsClaim?: string; issuer: string };
+  session: { jwtSecretRefs: string[]; ttlHours: number };
+  store: { postgresUrlRef: string };
+  upstream: { apiKeyRef: string; kind: "anthropic" } | { kind: "llmr" };
+};
+
 export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor" };
 
 export type AppsGatewayEvent = {

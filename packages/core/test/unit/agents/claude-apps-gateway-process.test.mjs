@@ -53,9 +53,12 @@ async function startFake(t) {
   const port = await reserveLoopbackPort();
   const { yaml } = renderAppsGatewayConfig({
     adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
     listen: { host: "127.0.0.1", port },
-    oidc: { clientId: "llmr", clientSecretRef: "ref-oidc", issuer: "https://idp.example.com" },
-    session: { jwtSecretRef: "ref-jwt" },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "ref-oidc", issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: ["ref-jwt"], ttlHours: 8 },
     store: { postgresUrlRef: "ref-pg" },
     upstream: { apiKeyRef: "ref-key", kind: "anthropic" }
   }, {});

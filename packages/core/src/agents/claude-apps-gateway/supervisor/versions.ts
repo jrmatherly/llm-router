@@ -1,4 +1,4 @@
-import { appsGatewayVersionSha256, pickAppsGatewayDocument, type AppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayVersionSha256, pickAppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   deletePersistedAppsGatewayData,
   deletePersistedSecretsWithPrefix,
@@ -7,7 +7,7 @@ import {
   loadPersistedAppsGatewayEvents,
   loadPersistedAppsGatewayVersionInState
 } from "@llmr/core/config/config-repository";
-import type { AppsGatewayEvent } from "@llmr/core/contracts/app";
+import type { AppsGatewayDocument, AppsGatewayEvent } from "@llmr/core/contracts/app";
 
 // The trailing colon stops id "a" from matching id "ab"; a colon inside an id would let "a" match "a:b", so it is refused.
 function appsGatewaySecretPrefix(gatewayId: string): string {
@@ -25,7 +25,7 @@ function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): 
   const prefix = appsGatewaySecretPrefix(gatewayId);
   const refs: Array<[string, unknown]> = [
     ["oidc.clientSecretRef", document.oidc.clientSecretRef],
-    ["session.jwtSecretRef", document.session.jwtSecretRef],
+    ...document.session.jwtSecretRefs.map((ref, index): [string, unknown] => [`session.jwtSecretRefs[${index}]`, ref]),
     ["store.postgresUrlRef", document.store.postgresUrlRef]
   ];
   if (document.upstream.kind === "anthropic") refs.push(["upstream.apiKeyRef", document.upstream.apiKeyRef]);

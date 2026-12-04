@@ -86,9 +86,12 @@ async function ownedGateway(t, { forwarderKeyId, upstream } = {}) {
   for (const ref of refs) await replacePersistedSecret(ref, `value-of-${ref}`);
   const document = {
     adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
     listen: { host: "127.0.0.1", port },
-    oidc: { clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
-    session: { jwtSecretRef: refs[1] },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
     upstream: upstream ?? { apiKeyRef: refs[3], kind: "anthropic" }
   };
@@ -803,11 +806,11 @@ test("a start that reaches running resolves running with its pid", { skip }, asy
 
 test("the secret values skip a missing secret for the tail, and the start still refuses", { skip }, async (t) => {
   const { configFile, document, gateway } = await ownedGateway(t);
-  await deletePersistedSecret(document.session.jwtSecretRef);
+  await deletePersistedSecret(document.session.jwtSecretRefs[0]);
   const { envNames } = renderAppsGatewayConfig(document, {});
 
   const secrets = await readAppsGatewaySecrets(gateway, envNames);
-  assert.equal(secrets.missing, "The secret behind APPS_GATEWAY_JWT_SECRET is missing.");
+  assert.equal(secrets.missing, "The secret behind APPS_GATEWAY_JWT_SECRET_1 is missing.");
   assert.deepEqual(Object.keys(secrets.values).sort(), ["APPS_GATEWAY_OIDC_CLIENT_SECRET", "APPS_GATEWAY_POSTGRES_URL", "APPS_GATEWAY_UPSTREAM_API_KEY"]);
   assert.equal(secrets.values.APPS_GATEWAY_POSTGRES_URL, `value-of-${document.store.postgresUrlRef}`);
 
