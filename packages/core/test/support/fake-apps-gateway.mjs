@@ -11,8 +11,9 @@ import path from "node:path";
 // A trial's folder is emptied before it starts, so a mode also comes from the config file itself, as a top-level
 // `"fake": {"mode": "exit" | "exit-after-ready" | "never-ready" | "ready", "exitAfterMs": N}` that a test renders
 // through `extra`. "exit" first writes the value of each ${VAR} it was given, so a test sees that its lines are hidden.
-// exitAfterMs is how long it takes to exit on SIGTERM. Each signal it gets is appended to fake-signals beside the config
-// file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its lines to stderr, as the real one does.
+// exitAfterMs is how long it takes to exit on SIGTERM, with a "drained" line as it does. Each signal it gets is appended
+// to fake-signals beside the config file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its
+// lines to stderr, as the real one does.
 const fakeSource = String.raw`
 const { spawn } = require("node:child_process");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
@@ -105,7 +106,10 @@ const signalled = (signal) => appendFileSync(join(dirname(configFile), "fake-sig
 process.on("SIGTERM", () => {
   signalled("SIGTERM");
   if (ignoresSigterm) line({ msg: "ignored SIGTERM" });
-  else if (configured.exitAfterMs !== undefined) setTimeout(() => process.exit(0), configured.exitAfterMs);
+  else if (configured.exitAfterMs !== undefined) setTimeout(() => {
+    line({ msg: "drained" });
+    process.exit(0);
+  }, configured.exitAfterMs);
   else server.close(() => process.exit(0));
 });
 process.on("SIGHUP", () => {

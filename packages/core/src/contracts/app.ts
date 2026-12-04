@@ -1986,6 +1986,8 @@ export type AppsGatewayProcess =
       restarts: number;
       since: number;
       state: "starting" | "running" | "stopped" | "crashed";
+      // Running with no LLM Router watching it, so nothing restarts it if it exits.
+      unwatched?: true;
     };
 
 export type AppsGatewayProcessRequest = { gatewayId: string };

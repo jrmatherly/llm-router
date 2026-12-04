@@ -13,6 +13,7 @@ import {
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { findGatewayProcesses, isGatewayProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
 import {
+  appsGatewayStopWaitMs,
   type AppsGatewaySupervisorTimings,
   defaultAppsGatewayTimings,
   endAppsGateway,
@@ -54,7 +55,8 @@ export async function trialAppsGateway(
   const trialDir = path.join(gateway.stateDir, "trial");
   const files = appsGatewayFiles(trialDir);
   const { configFile } = files;
-  for (const left of findGatewayProcesses(configFile)) await endAppsGateway(left, configFile, timings);
+  // A trial left behind ran a document of its own, so its drain is unknown.
+  for (const left of findGatewayProcesses(configFile)) await endAppsGateway(left, configFile, appsGatewayStopWaitMs(timings), timings.pollMs);
   rmSync(trialDir, { force: true, recursive: true });
   mkdirSync(trialDir, { mode: 0o700, recursive: true });
   chmodSync(trialDir, 0o700);
@@ -97,6 +99,6 @@ export async function trialAppsGateway(
   } catch (error) {
     return failedWith(error instanceof Error ? error.message : String(error));
   } finally {
-    for (const left of findGatewayProcesses(configFile)) await endAppsGateway(left, configFile, timings);
+    for (const left of findGatewayProcesses(configFile)) await endAppsGateway(left, configFile, appsGatewayStopWaitMs(timings, document.drainSeconds), timings.pollMs);
   }
 }

@@ -147,7 +147,8 @@ function hiddenStrings(secretValues: string[]): string[] {
 }
 
 // A log nothing cuts can grow past the cap, so only its last capBytes are read, less the line the start cut through.
-function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapBytes): string[] {
+// `since` is a byte offset at a line start, of a log not cut since.
+function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapBytes, since = 0): string[] {
   let fd: number;
   try {
     fd = openSync(path.join(stateDir, logName), "r");
@@ -158,11 +159,12 @@ function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapB
   try {
     const size = fstatSync(fd).size;
     // One byte before the window, so a window that starts at a line start keeps that line.
-    const from = size > capBytes ? size - capBytes - 1 : 0;
+    const start = since > size ? 0 : since;
+    const from = Math.max(start, size > capBytes ? size - capBytes - 1 : 0);
     const buffer = Buffer.alloc(size - from);
     const read = readSync(fd, buffer, 0, buffer.length, from);
     const lines = buffer.subarray(0, read).toString("utf8").split("\n");
-    if (from > 0) lines.shift();
+    if (from > start) lines.shift();
     return lines.filter(Boolean);
   } finally {
     closeSync(fd);
@@ -219,7 +221,7 @@ export function readAppsGatewayLogEvents(
 }
 
 // The audit lines are shown by Activity, so the tail keeps the gateway's own messages.
-export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[]): string[] {
-  const own = readAppsGatewayLogLines(stateDir).filter((line) => !parseAppsGatewayAuditLine(line));
+export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[], since?: number): string[] {
+  const own = readAppsGatewayLogLines(stateDir, appsGatewayLogCapBytes, since).filter((line) => !parseAppsGatewayAuditLine(line));
   return own.slice(Math.max(0, own.length - lines)).map(hideAppsGatewaySecrets(secretValues));
 }

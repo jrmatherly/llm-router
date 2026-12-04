@@ -5,10 +5,9 @@ import { dropAppsGatewayAdminSessionsFor } from "@llmr/core/agents/claude-apps-g
 import { claudeAppsGatewayTokenClaims, normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
-import { readAppsGatewayLogEvents, readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
-import { claimAppsGateway, readAppsGatewayOwner, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
-import { isSameProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
-import { createAppsGatewaySupervisor, readAppsGatewaySecrets, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
+import { appsGatewayFiles, readAppsGatewayLogEvents, readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
+import { claimAppsGateway, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
+import { createAppsGatewaySupervisor, readAppsGatewaySecrets, readUnwatchedAppsGateway, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
 import { deleteAppsGatewayData, readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { assertAppsGatewayStateDir, listedAppsGateway, loadAppConfig, removeApiKey, removeAppsGateway } from "@llmr/core/config/config";
 import {
@@ -140,9 +139,7 @@ export async function appsGatewayProcessSnapshot(gateway: OwnedAppsGateway): Pro
   const entry = supervisors.get(gateway.id);
   if (entry) return entry.supervisor.snapshot();
   if (process.platform === "win32") return { state: "unsupported" };
-  const owner = await readAppsGatewayOwner(gateway.id);
-  if (owner && isSameProcess(owner.ownerPid, owner.ownerStart)) return { ownerPid: owner.ownerPid, state: "owned-elsewhere" };
-  return { restarts: 0, since: Date.now(), state: "stopped" };
+  return readUnwatchedAppsGateway(gateway.id, appsGatewayFiles(gateway.stateDir).configFile);
 }
 
 // The status handlers' read: an owned gateway listed at this address that does not answer reads as its process.
