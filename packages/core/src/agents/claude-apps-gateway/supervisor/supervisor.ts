@@ -323,7 +323,7 @@ export function createAppsGatewaySupervisor(
       // A caller's start rejects with a fault. A restart has no caller, so it is tried again. Both record the fault.
       if ((!refused && action === "restart") || error instanceof GatewayFailed) scheduleRestart(gen);
       const result = { ...state };
-      await record(action, actor, error instanceof Error ? error.message : String(error), gateway.activeVersion);
+      await record(action, actor, error instanceof Error ? error.message : String(error));
       if (!refused && action !== "restart") throw error;
       return result;
     }

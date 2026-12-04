@@ -218,7 +218,7 @@ async function listOwnedGateway(t, url, upstream, { version = true } = {}) {
     store: { postgresUrlRef: ref("postgres-url") },
     upstream: upstream.kind === "anthropic" ? { apiKeyRef: ref("upstream-api-key"), kind: "anthropic" } : upstream
   });
-  await addOwnedAppsGateway({ activeVersion: 1, id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url });
+  await addOwnedAppsGateway({ id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url });
   t.after(() => removeAppsGateway(id));
 }
 

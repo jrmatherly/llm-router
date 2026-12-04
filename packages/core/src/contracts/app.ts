@@ -1912,7 +1912,7 @@ export type ManagedAppsGateway = {
   url: string;
 } & (
   | { mode: "remote" }
-  | { activeVersion: number; binaryPath?: string; forwarderKeyId?: string; mode: "owned"; onQuit?: "stop" | "leave"; stateDir: string }
+  | { binaryPath?: string; forwarderKeyId?: string; mode: "owned"; onQuit?: "stop" | "leave"; stateDir: string }
 );
 
 export type AppsGatewayDocument = {
@@ -1925,6 +1925,36 @@ export type AppsGatewayDocument = {
   session: { jwtSecretRefs: string[]; ttlHours: number };
   store: { postgresUrlRef: string };
   upstream: { apiKeyRef: string; kind: "anthropic" } | { kind: "llmr" };
+};
+
+export type AppsGatewayVersionState = "draft" | "candidate" | "active" | "superseded" | "failed";
+
+export type AppsGatewayVersion = {
+  author?: AppsGatewayActor;
+  binaryVersion?: string;
+  createdAt: string;
+  document: AppsGatewayDocument;
+  failure?: string[];
+  note?: string;
+  number: number;
+  sha256: string;
+  state: AppsGatewayVersionState;
+  updatedAt: string;
+};
+
+// A draft cannot change listen or the kind of its upstream, so neither is a field. `updatedAt` is absent when the caller saw no draft.
+export type AppsGatewayDraftRequest = {
+  fields: {
+    adminGroups: string[];
+    autoIncludeBuiltinModels: boolean;
+    drainSeconds: number;
+    extra: Record<string, unknown>;
+    oidc: { allowedEmailDomains: string[]; allowedGroups: string[]; clientId: string; groupsClaim?: string; issuer: string };
+    ttlHours: number;
+  };
+  gatewayId: string;
+  note?: string;
+  updatedAt?: string;
 };
 
 export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor" };

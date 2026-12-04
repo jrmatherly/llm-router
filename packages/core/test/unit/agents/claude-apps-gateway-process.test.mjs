@@ -23,7 +23,7 @@ const skip = process.platform === "win32";
 
 function ownedGateway(overrides = {}) {
   const id = randomUUID();
-  return { activeVersion: 1, id, mode: "owned", name: "Test", stateDir: appsGatewayStateDir(id), url: "http://127.0.0.1:1", ...overrides };
+  return { id, mode: "owned", name: "Test", stateDir: appsGatewayStateDir(id), url: "http://127.0.0.1:1", ...overrides };
 }
 
 function tempDir() {

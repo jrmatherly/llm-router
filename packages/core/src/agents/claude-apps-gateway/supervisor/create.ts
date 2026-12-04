@@ -228,7 +228,6 @@ export async function createOwnedAppsGateway(
   try {
     undo.push(["record", () => removeAppsGateway(id)]);
     await addOwnedAppsGateway({
-      activeVersion: 1,
       ...(draft.binaryPath ? { binaryPath: draft.binaryPath } : {}),
       ...(forwarderKeyId ? { forwarderKeyId } : {}),
       id,

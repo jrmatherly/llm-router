@@ -64,7 +64,6 @@ async function ownedGateway(t, fields = {}) {
   const id = randomUUID();
   const port = await reserveLoopbackPort();
   const gateway = {
-    activeVersion: 1,
     binaryPath: fakeBinary,
     id,
     mode: "owned",

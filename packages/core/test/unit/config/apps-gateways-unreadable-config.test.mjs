@@ -122,14 +122,14 @@ test("a theme saved while a load writes the settings back stays stored", { timeo
 
 test("a load warns once for each stored owned entry it skips, naming the id and the check, and not for good entries", async (t) => {
   const badId = "Team";
-  const badVersionId = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f63";
+  const badQuitId = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f63";
   const { appsGatewayStateDir } = config;
   await repository.updatePersistedAppConfig((current) => ({
     ...current,
     appsGateways: [
       good,
-      { activeVersion: 1, adminKey: { access: "read", keyRef: "apps-gateway-admin-key:planted" }, id: badId, mode: "owned", name: "Bad id", stateDir: appsGatewayStateDir(badId), url: "http://127.0.0.1:18084" },
-      { activeVersion: 0, id: badVersionId, mode: "owned", name: "Bad version", stateDir: appsGatewayStateDir(badVersionId), url: "http://127.0.0.1:18085" }
+      { adminKey: { access: "read", keyRef: "apps-gateway-admin-key:planted" }, id: badId, mode: "owned", name: "Bad id", stateDir: appsGatewayStateDir(badId), url: "http://127.0.0.1:18084" },
+      { id: badQuitId, mode: "owned", name: "Bad quit rule", onQuit: "never", stateDir: appsGatewayStateDir(badQuitId), url: "http://127.0.0.1:18085" }
     ]
   }));
   const warn = t.mock.method(console, "warn", () => {});
@@ -137,7 +137,7 @@ test("a load warns once for each stored owned entry it skips, naming the id and 
   const messages = warn.mock.calls.map((call) => call.arguments.join(" "));
   assert.equal(messages.length, 2, messages.join("\n"));
   assert.match(messages[0], /"Team".*UUID/);
-  assert.match(messages[1], new RegExp(`"${badVersionId}".*version`));
+  assert.match(messages[1], new RegExp(`"${badQuitId}".*onQuit`));
   assert.ok(messages.every((message) => !message.includes("apps-gateway-admin-key")));
 
   warn.mock.resetCalls();

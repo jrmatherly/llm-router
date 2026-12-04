@@ -58,7 +58,6 @@ if (contender) {
     const id = randomUUID();
     const port = await reserveLoopbackPort();
     const gateway = {
-      activeVersion: 1,
       binaryPath: writeFakeAppsGateway(path.join(process.env.HOME, `fake-claude-${id}`)),
       id,
       mode: "owned",

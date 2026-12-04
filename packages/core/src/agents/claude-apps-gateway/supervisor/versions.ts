@@ -1,13 +1,26 @@
 import { appsGatewayVersionSha256, pickAppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
+  type AppsGatewayVersionRow,
+  changePersistedAppsGatewayVersionState,
   deletePersistedAppsGatewayData,
   deletePersistedSecretsWithPrefix,
+  discardPersistedAppsGatewayDraft,
   insertPersistedAppsGatewayEvent,
   insertPersistedAppsGatewayVersion,
   loadPersistedAppsGatewayEvents,
-  loadPersistedAppsGatewayVersionInState
+  loadPersistedAppsGatewayVersion,
+  loadPersistedAppsGatewayVersionInState,
+  loadPersistedAppsGatewayVersions,
+  savePersistedAppsGatewayDraft
 } from "@llmr/core/config/config-repository";
-import type { AppsGatewayDocument, AppsGatewayEvent } from "@llmr/core/contracts/app";
+import type {
+  AppsGatewayActor,
+  AppsGatewayDocument,
+  AppsGatewayDraftRequest,
+  AppsGatewayEvent,
+  AppsGatewayVersion,
+  AppsGatewayVersionState
+} from "@llmr/core/contracts/app";
 
 // The trailing colon stops id "a" from matching id "ab"; a colon inside an id would let "a" match "a:b", so it is refused.
 function appsGatewaySecretPrefix(gatewayId: string): string {
@@ -40,24 +53,34 @@ function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): 
 export async function writeAppsGatewayVersion(gatewayId: string, document: AppsGatewayDocument): Promise<{ number: number; sha256: string }> {
   assertOwnSecretRefs(gatewayId, document);
   const written = { number: 1, sha256: appsGatewayVersionSha256(document) };
+  const createdAt = new Date().toISOString();
   await insertPersistedAppsGatewayVersion({
-    createdAt: new Date().toISOString(),
+    createdAt,
     documentJson: JSON.stringify(pickAppsGatewayDocument(document)),
     gatewayId,
     ...written,
-    state: "active"
+    state: "active",
+    updatedAt: createdAt
   });
   return written;
 }
 
-export async function readActiveAppsGatewayVersion(
-  gatewayId: string
-): Promise<{ document: AppsGatewayDocument; number: number; sha256: string } | undefined> {
-  const row = await loadPersistedAppsGatewayVersionInState(gatewayId, "active");
-  if (!row) return undefined;
+const appsGatewayVersionStates: ReadonlySet<string> = new Set<AppsGatewayVersionState>(["draft", "candidate", "active", "superseded", "failed"]);
+
+function parseJsonOr<T>(json: string | undefined, fallback: T): T {
+  if (json === undefined) return fallback;
+  try {
+    return JSON.parse(json) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function toAppsGatewayVersion(gatewayId: string, row: AppsGatewayVersionRow): AppsGatewayVersion {
   let document: AppsGatewayDocument;
   let sha256: string;
   try {
+    if (!appsGatewayVersionStates.has(row.state)) throw new Error(`Its state ${JSON.stringify(row.state)} is unknown.`);
     document = pickAppsGatewayDocument(JSON.parse(row.documentJson));
     sha256 = appsGatewayVersionSha256(document);
   } catch (error) {
@@ -66,7 +89,128 @@ export async function readActiveAppsGatewayVersion(
   if (sha256 !== row.sha256) {
     throw new Error(`The stored version ${row.number} of the gateway ${gatewayId} does not match its hash.`);
   }
-  return { document, number: row.number, sha256 };
+  const author = parseJsonOr<AppsGatewayActor | undefined>(row.author, undefined);
+  const failure = parseJsonOr<string[] | undefined>(row.failureJson, undefined);
+  return {
+    ...(author === undefined ? {} : { author }),
+    ...(row.binaryVersion === undefined ? {} : { binaryVersion: row.binaryVersion }),
+    createdAt: row.createdAt,
+    document,
+    ...(failure === undefined ? {} : { failure }),
+    ...(row.note === undefined ? {} : { note: row.note }),
+    number: row.number,
+    sha256,
+    state: row.state as AppsGatewayVersionState,
+    updatedAt: row.updatedAt ?? row.createdAt
+  };
+}
+
+async function readAppsGatewayVersionInState(gatewayId: string, state: AppsGatewayVersionState): Promise<AppsGatewayVersion | undefined> {
+  const row = await loadPersistedAppsGatewayVersionInState(gatewayId, state);
+  return row ? toAppsGatewayVersion(gatewayId, row) : undefined;
+}
+
+export async function readActiveAppsGatewayVersion(
+  gatewayId: string
+): Promise<{ document: AppsGatewayDocument; number: number; sha256: string } | undefined> {
+  const version = await readAppsGatewayVersionInState(gatewayId, "active");
+  return version && { document: version.document, number: version.number, sha256: version.sha256 };
+}
+
+export async function readAppsGatewayVersion(gatewayId: string, number: number): Promise<AppsGatewayVersion | undefined> {
+  const row = await loadPersistedAppsGatewayVersion(gatewayId, number);
+  return row ? toAppsGatewayVersion(gatewayId, row) : undefined;
+}
+
+// Newest first. One version that cannot be read makes the list fail, as a read of that version does.
+export async function listAppsGatewayVersions(gatewayId: string): Promise<AppsGatewayVersion[]> {
+  return (await loadPersistedAppsGatewayVersions(gatewayId)).map((row) => toAppsGatewayVersion(gatewayId, row));
+}
+
+async function readChanged(gatewayId: string, number: number): Promise<AppsGatewayVersion> {
+  const version = await readAppsGatewayVersion(gatewayId, number);
+  if (!version) throw new Error(`The gateway ${gatewayId} has no version ${number}.`);
+  return version;
+}
+
+// listen and the upstream's kind are not fields, but the request arrives over RPC, so a caller that sends them is told why.
+function refuseFixedFields(fields: object): void {
+  if ("listen" in fields) throw new Error("A version cannot change listen. To move the gateway, remove it and create it again.");
+  if ("upstream" in fields) throw new Error("A version cannot change the kind of its upstream.");
+}
+
+// Built from the draft when there is one, else from the active version.
+export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, author?: AppsGatewayActor): Promise<AppsGatewayVersion> {
+  const { fields, gatewayId } = request;
+  refuseFixedFields(fields);
+  const base = (await readAppsGatewayVersionInState(gatewayId, "draft")) ?? (await readAppsGatewayVersionInState(gatewayId, "active"));
+  if (!base) throw new Error(`The gateway ${gatewayId} has no active version.`);
+  const { oidc } = fields;
+  const document: AppsGatewayDocument = {
+    ...base.document,
+    adminGroups: fields.adminGroups,
+    autoIncludeBuiltinModels: fields.autoIncludeBuiltinModels,
+    drainSeconds: fields.drainSeconds,
+    extra: fields.extra,
+    oidc: {
+      allowedEmailDomains: oidc.allowedEmailDomains,
+      allowedGroups: oidc.allowedGroups,
+      clientId: oidc.clientId,
+      clientSecretRef: base.document.oidc.clientSecretRef,
+      ...(oidc.groupsClaim === undefined ? {} : { groupsClaim: oidc.groupsClaim }),
+      issuer: oidc.issuer
+    },
+    session: { ...base.document.session, ttlHours: fields.ttlHours }
+  };
+  const number = await saveDraft(gatewayId, document, { author, loaded: { updatedAt: request.updatedAt }, note: request.note });
+  return readChanged(gatewayId, number);
+}
+
+async function saveDraft(
+  gatewayId: string,
+  document: AppsGatewayDocument,
+  { author, loaded, note }: { author?: AppsGatewayActor; loaded: { updatedAt?: string } | "replace"; note?: string }
+): Promise<number> {
+  assertOwnSecretRefs(gatewayId, document);
+  const picked = pickAppsGatewayDocument(document);
+  return savePersistedAppsGatewayDraft({
+    ...(author === undefined ? {} : { author: JSON.stringify(author) }),
+    documentJson: JSON.stringify(picked),
+    gatewayId,
+    loaded,
+    ...(note === undefined ? {} : { note }),
+    sha256: appsGatewayVersionSha256(picked)
+  });
+}
+
+export async function discardAppsGatewayDraft(gatewayId: string): Promise<void> {
+  await discardPersistedAppsGatewayDraft(gatewayId);
+}
+
+// A failed or superseded version is published again through the draft, so a candidate always came from the draft.
+export async function copyAppsGatewayVersionToDraft(gatewayId: string, number: number, note?: string, author?: AppsGatewayActor): Promise<AppsGatewayVersion> {
+  const source = await readChanged(gatewayId, number);
+  return readChanged(gatewayId, await saveDraft(gatewayId, source.document, { author, loaded: "replace", note }));
+}
+
+export async function markAppsGatewayCandidate(gatewayId: string, number: number): Promise<AppsGatewayVersion> {
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "draft", to: "candidate" });
+  return readChanged(gatewayId, number);
+}
+
+export async function promoteAppsGatewayVersion(gatewayId: string, number: number): Promise<AppsGatewayVersion> {
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "candidate", to: "active" });
+  return readChanged(gatewayId, number);
+}
+
+export async function failAppsGatewayVersion(gatewayId: string, number: number, lines: string[]): Promise<AppsGatewayVersion> {
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { failureJson: JSON.stringify(lines), from: "candidate", to: "failed" });
+  return readChanged(gatewayId, number);
+}
+
+export async function returnAppsGatewayDraft(gatewayId: string, number: number): Promise<AppsGatewayVersion> {
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "candidate", to: "draft" });
+  return readChanged(gatewayId, number);
 }
 
 export async function deleteAppsGatewaySecrets(gatewayId: string): Promise<void> {

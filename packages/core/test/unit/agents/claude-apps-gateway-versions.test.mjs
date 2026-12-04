@@ -11,11 +11,20 @@ import {
 import { appsGatewayVersionSha256, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document.ts";
 import {
   appsGatewaySecretRef,
+  copyAppsGatewayVersionToDraft,
   deleteAppsGatewayData,
   deleteAppsGatewaySecrets,
+  discardAppsGatewayDraft,
+  failAppsGatewayVersion,
+  listAppsGatewayVersions,
+  markAppsGatewayCandidate,
+  promoteAppsGatewayVersion,
   readActiveAppsGatewayVersion,
   readAppsGatewayEvents,
+  readAppsGatewayVersion,
   recordAppsGatewayEvent,
+  returnAppsGatewayDraft,
+  saveAppsGatewayDraft,
   writeAppsGatewayVersion
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts";
 
@@ -238,4 +247,148 @@ test("an empty prefix deletes no secret", async () => {
   await replacePersistedSecret(ref, "kept");
   await assert.rejects(deletePersistedSecretsWithPrefix(""), /prefix/);
   assert.equal(await loadPersistedSecret(ref), "kept");
+});
+
+// The draft's editable fields, as an editor would send them back from a loaded document.
+function fieldsOf(document, overrides = {}) {
+  const { allowedEmailDomains, allowedGroups, clientId, groupsClaim, issuer } = document.oidc;
+  return {
+    adminGroups: document.adminGroups,
+    autoIncludeBuiltinModels: document.autoIncludeBuiltinModels,
+    drainSeconds: document.drainSeconds,
+    extra: document.extra,
+    oidc: { allowedEmailDomains, allowedGroups, clientId, ...(groupsClaim === undefined ? {} : { groupsClaim }), issuer },
+    ttlHours: document.session.ttlHours,
+    ...overrides
+  };
+}
+
+async function gatewayWithVersion1() {
+  const gatewayId = randomUUID();
+  const document = documentFor(gatewayId);
+  await writeAppsGatewayVersion(gatewayId, document);
+  return { document, gatewayId };
+}
+
+test("versions list newest first with their author, note and time of last change, and a row with no change time reads as made", async () => {
+  const gatewayId = randomUUID();
+  const document = documentFor(gatewayId);
+  await plantVersion(gatewayId, JSON.stringify(document), appsGatewayVersionSha256(document));
+  const person = { email: "a@example.com", kind: "person", sub: "s-1" };
+  const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document, { adminGroups: ["editors"] }), gatewayId, note: "editors in" }, person);
+
+  const versions = await listAppsGatewayVersions(gatewayId);
+  assert.deepEqual(versions.map(({ number, state }) => ({ number, state })), [{ number: 2, state: "draft" }, { number: 1, state: "active" }]);
+  assert.deepEqual(versions[0], draft);
+  assert.deepEqual(versions[0].author, person);
+  assert.equal(versions[0].note, "editors in");
+  assert.deepEqual(versions[0].document, { ...document, adminGroups: ["editors"] });
+  assert.equal(versions[1].updatedAt, versions[1].createdAt);
+  assert.equal(versions[1].author, undefined);
+  assert.deepEqual(await listAppsGatewayVersions(randomUUID()), []);
+});
+
+test("one version is read by its number, and one whose document no longer gives its hash cannot be read", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  assert.deepEqual((await readAppsGatewayVersion(gatewayId, 1)).document, document);
+  assert.equal(await readAppsGatewayVersion(gatewayId, 2), undefined);
+  const plantedId = randomUUID();
+  await plantVersion(plantedId, JSON.stringify({ ...documentFor(plantedId), adminGroups: ["intruders"] }), appsGatewayVersionSha256(documentFor(plantedId)));
+  await assert.rejects(readAppsGatewayVersion(plantedId, 1), /does not match its hash/);
+});
+
+test("a draft is made from the active version with the next number, and a save that carries a stale time fails", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const first = await saveAppsGatewayDraft({ fields: fieldsOf(document, { ttlHours: 12 }), gatewayId });
+  assert.equal(first.number, 2);
+  assert.equal(first.state, "draft");
+  assert.deepEqual(first.document, { ...document, session: { ...document.session, ttlHours: 12 } });
+
+  const second = await saveAppsGatewayDraft({ fields: fieldsOf(document, { drainSeconds: 40 }), gatewayId, updatedAt: first.updatedAt });
+  assert.equal(second.number, 2);
+  assert.ok(Date.parse(second.updatedAt) > Date.parse(first.updatedAt));
+  assert.equal(second.document.session.ttlHours, 8);
+
+  for (const updatedAt of [first.updatedAt, undefined]) {
+    await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, updatedAt }), /^Error: The draft changed since you opened it\.$/);
+  }
+  await discardAppsGatewayDraft(gatewayId);
+  await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, updatedAt: second.updatedAt }), /The draft changed since you opened it\./);
+  assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number }) => number), [1]);
+  await discardAppsGatewayDraft(gatewayId);
+});
+
+test("a second draft, and a second candidate, written straight to the store fail on the index", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const row = (number, state) => ({ createdAt: new Date().toISOString(), documentJson: JSON.stringify(document), gatewayId, number, sha256: appsGatewayVersionSha256(document), state });
+  for (const state of ["draft", "candidate"]) {
+    const base = state === "draft" ? 2 : 4;
+    await insertPersistedAppsGatewayVersion(row(base, state));
+    await assert.rejects(insertPersistedAppsGatewayVersion(row(base + 1, state)), /UNIQUE/);
+  }
+});
+
+test("each state change takes only the version it may change, and writes the time it changed", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const stateOf = async (number) => (await readAppsGatewayVersion(gatewayId, number)).state;
+  const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document, { adminGroups: ["two"] }), gatewayId });
+
+  await assert.rejects(markAppsGatewayCandidate(gatewayId, 1), /Version 1 is not the draft/);
+  await assert.rejects(markAppsGatewayCandidate(gatewayId, 9), /Version 9 is not the draft/);
+  for (const change of [promoteAppsGatewayVersion, (id, number) => failAppsGatewayVersion(id, number, ["x"]), returnAppsGatewayDraft]) {
+    for (const number of [1, 2]) await assert.rejects(change(gatewayId, number), new RegExp(`Version ${number} is not being published`));
+  }
+
+  const marked = await markAppsGatewayCandidate(gatewayId, 2);
+  assert.equal(marked.state, "candidate");
+  assert.ok(Date.parse(marked.updatedAt) > Date.parse(draft.updatedAt));
+  const returned = await returnAppsGatewayDraft(gatewayId, 2);
+  assert.equal(returned.state, "draft");
+  assert.ok(Date.parse(returned.updatedAt) > Date.parse(marked.updatedAt));
+  await markAppsGatewayCandidate(gatewayId, 2);
+  const failed = await failAppsGatewayVersion(gatewayId, 2, ["the gateway exited with code 1", "bad issuer"]);
+  assert.equal(failed.state, "failed");
+  assert.deepEqual(failed.failure, ["the gateway exited with code 1", "bad issuer"]);
+
+  const before = await readAppsGatewayVersion(gatewayId, 1);
+  const third = await saveAppsGatewayDraft({ fields: fieldsOf(document, { adminGroups: ["three"] }), gatewayId });
+  assert.equal(third.number, 3);
+  await markAppsGatewayCandidate(gatewayId, 3);
+  const promoted = await promoteAppsGatewayVersion(gatewayId, 3);
+  assert.equal(promoted.state, "active");
+  assert.equal(await stateOf(1), "superseded");
+  assert.ok(Date.parse((await readAppsGatewayVersion(gatewayId, 1)).updatedAt) > Date.parse(before.updatedAt));
+  assert.equal(await stateOf(2), "failed");
+  assert.equal((await readActiveAppsGatewayVersion(gatewayId)).number, 3);
+  assert.deepEqual((await readActiveAppsGatewayVersion(gatewayId)).document.adminGroups, ["three"]);
+});
+
+test("a draft save that changes listen, or the kind of the upstream, is refused by name and stores nothing", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  await assert.rejects(saveAppsGatewayDraft({ fields: { ...fieldsOf(document), listen: { host: "127.0.0.1", port: 9999 } }, gatewayId }), /listen/);
+  await assert.rejects(saveAppsGatewayDraft({ fields: { ...fieldsOf(document), upstream: { kind: "anthropic" } }, gatewayId }), /upstream/);
+  assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number }) => number), [1]);
+});
+
+test("a draft save, a discard and a copy are refused while a version is a candidate", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document, { ttlHours: 4 }), gatewayId });
+  const candidate = await markAppsGatewayCandidate(gatewayId, draft.number);
+  await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, updatedAt: candidate.updatedAt }), /^Error: A publish is running\.$/);
+  await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId }), /^Error: A publish is running\.$/);
+  await assert.rejects(discardAppsGatewayDraft(gatewayId), /^Error: A publish is running\.$/);
+  await assert.rejects(copyAppsGatewayVersionToDraft(gatewayId, 1, "back"), /^Error: A publish is running\.$/);
+  assert.deepEqual(await readAppsGatewayVersion(gatewayId, draft.number), candidate);
+});
+
+test("a copy of an earlier version replaces the draft and keeps the copied references", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document, { adminGroups: ["changed"] }), gatewayId });
+  const copy = await copyAppsGatewayVersionToDraft(gatewayId, 1, "back to one");
+  assert.equal(copy.state, "draft");
+  assert.equal(copy.number, draft.number);
+  assert.equal(copy.note, "back to one");
+  assert.deepEqual(copy.document, document);
+  assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number, state }) => ({ number, state })), [{ number: 2, state: "draft" }, { number: 1, state: "active" }]);
+  await assert.rejects(copyAppsGatewayVersionToDraft(gatewayId, 7, "none"), /no version 7/);
 });

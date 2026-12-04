@@ -154,7 +154,7 @@ test("a good draft with this LLM Router as the upstream leaves one record, one v
   assert.equal(gateway.url, `http://127.0.0.1:${input.port}`);
   assert.equal(gateway.name, "Team gateway");
   assert.equal(gateway.binaryPath, fakeBinary);
-  assert.equal(gateway.activeVersion, 1);
+  assert.equal("activeVersion" in gateway, false);
   const added = answer.apiKeys.filter((key) => !keysBefore.some((before) => before.id === key.id));
   assert.equal(added.length, 1);
   assert.equal(added[0].trustedForwarder, true);

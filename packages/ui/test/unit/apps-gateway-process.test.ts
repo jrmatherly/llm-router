@@ -9,7 +9,7 @@ import {
 
 const since = Date.UTC(2026, 11, 3, 9, 0, 0);
 const at = "2026-12-03T09:05:00.000Z";
-const owned: ManagedAppsGateway = { activeVersion: 1, id: "g-1", mode: "owned", name: "Team", stateDir: "/data/apps-gateways/g-1", url: "http://127.0.0.1:18080" };
+const owned: ManagedAppsGateway = { id: "g-1", mode: "owned", name: "Team", stateDir: "/data/apps-gateways/g-1", url: "http://127.0.0.1:18080" };
 const view: AppsGatewayProcessView = { events: [], loopbackAllowed: false, process: { restarts: 0, since, state: "stopped" }, tail: [] };
 
 function event(action: AppsGatewayEvent["action"], outcome: string): AppsGatewayEvent {

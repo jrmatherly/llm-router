@@ -606,8 +606,14 @@ async function writeAppsGatewayAdminKey(
 }
 
 // An entry this version cannot read may come from a newer one, so every write of the list writes it back as it was.
+// An owned entry it reads loses activeVersion, which the versions table's active row replaced.
 function storedAppsGateways(current: unknown): unknown[] {
-  return isObject(current) && Array.isArray(current.appsGateways) ? current.appsGateways : [];
+  const stored = isObject(current) && Array.isArray(current.appsGateways) ? current.appsGateways : [];
+  return stored.map((gateway) => {
+    if (!isObject(gateway) || !("activeVersion" in gateway) || parseAppsGateways([gateway])[0]?.mode !== "owned") return gateway;
+    const { activeVersion: _replaced, ...rest } = gateway;
+    return rest;
+  });
 }
 
 // The loader trims a stored id, so every match by id trims both sides.
@@ -676,15 +682,13 @@ function withAppsGatewayMode(item: Record<string, unknown>, base: AppsGatewayBas
 
 // A string answer is the check the entry failed.
 function parseOwnedAppsGateway(item: Record<string, unknown>, id: string): OwnedAppsGatewayFields | string {
-  const { activeVersion, binaryPath, forwarderKeyId, onQuit, stateDir } = item;
+  const { binaryPath, forwarderKeyId, onQuit, stateDir } = item;
   if (!uuidPattern.test(id)) return "its id is not a lower-case UUID";
   if (typeof stateDir !== "string" || stateDir !== appsGatewayStateDir(id)) return "its state folder is not the one its id names";
-  if (typeof activeVersion !== "number" || !Number.isInteger(activeVersion) || activeVersion < 1) return "its version is not an integer from 1";
   if (binaryPath !== undefined && (typeof binaryPath !== "string" || !binaryPath)) return "its binaryPath is not a non-empty string";
   if (forwarderKeyId !== undefined && (typeof forwarderKeyId !== "string" || !forwarderKeyId)) return "its forwarderKeyId is not a non-empty string";
   if (onQuit !== undefined && onQuit !== "stop" && onQuit !== "leave") return "its onQuit is neither \"stop\" nor \"leave\"";
   return {
-    activeVersion,
     ...(typeof binaryPath === "string" ? { binaryPath } : {}),
     ...(typeof forwarderKeyId === "string" ? { forwarderKeyId } : {}),
     mode: "owned",
