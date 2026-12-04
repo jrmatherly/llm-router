@@ -14,6 +14,7 @@ export const IPC_CHANNELS = {
   appCreateAppsGatewayCap: "llmr:app:create-apps-gateway-cap",
   appCreateOwnedAppsGateway: "llmr:app:create-owned-apps-gateway",
   appDeleteAppsGatewayCap: "llmr:app:delete-apps-gateway-cap",
+  appGetAppsGatewayActivity: "llmr:app:get-apps-gateway-activity",
   appGetAppsGatewayAudit: "llmr:app:get-apps-gateway-audit",
   appGetAppsGatewayCaps: "llmr:app:get-apps-gateway-caps",
   appGetAppsGatewayIdentity: "llmr:app:get-apps-gateway-identity",

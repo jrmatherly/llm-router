@@ -15,6 +15,8 @@ import type {
   AppSaveConfigOptions,
   AppSaveResult,
   AppUpdateStatus,
+  AppsGatewayActivity,
+  AppsGatewayActivityRequest,
   AppsGatewayAdminKeyRequest,
   AppsGatewayAdminRequest,
   AppsGatewayAdminResult,
@@ -147,6 +149,7 @@ declare global {
       getAgentTracePayload: (request: AgentAnalysisTracePayloadRequest) => Promise<AgentAnalysisTracePayloadFullResult>;
       getAppInfo: () => Promise<AppInfo>;
       getChromeLoginImport?: (id: string) => Promise<ChromeLoginImportJob | undefined>;
+      getAppsGatewayActivity: (request: AppsGatewayActivityRequest) => Promise<AppsGatewayActivity>;
       getAppsGatewayAudit: (request: AppsGatewayAuditRequest) => Promise<AppsGatewayAdminResult<AppsGatewayAudit>>;
       getAppsGatewayCaps: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayAdminResult<{ caps: AppsGatewayCap[]; more: boolean }>>;
       getAppsGatewayIdentity: (request: AppsGatewayIdentityRequest) => Promise<AppsGatewayIdentity>;

@@ -17,6 +17,7 @@ import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/peo
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import { checkOwnedAppsGatewayDraft, createOwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import {
+  readAppsGatewayActivity,
   readAppsGatewayProcess,
   readListedAppsGatewayStatus,
   removeOwnedAppsGatewayRecord,
@@ -301,6 +302,9 @@ handle(IPC_CHANNELS.appCreateOwnedAppsGateway, (_event, draft: unknown) => {
 });
 handle(IPC_CHANNELS.appRemoveAppsGateway, (_event, id: unknown) => {
   return removeAppsGateway(id, { refuseOwned: true });
+});
+handle(IPC_CHANNELS.appGetAppsGatewayActivity, (_event, request: unknown) => {
+  return readAppsGatewayActivity(request);
 });
 handle(IPC_CHANNELS.appGetAppsGatewayProcess, (_event, request: unknown) => {
   return readAppsGatewayProcess(request);

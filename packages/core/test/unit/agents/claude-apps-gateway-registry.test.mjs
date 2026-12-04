@@ -580,6 +580,35 @@ test("the process read answers no loopback for a document that needs none, and t
   assert.equal(view.events.length, 10);
 });
 
+test("the activity read refuses a remote gateway whatever the kind, and an unknown kind of an owned one", { skip }, async (t) => {
+  const remote = { id: randomUUID(), mode: "remote", name: "Remote", url: `http://127.0.0.1:${await reserveLoopbackPort()}` };
+  await storeRecord(remote);
+  t.after(() => core.removeAppsGateway(remote.id));
+  await assert.rejects(core.readAppsGatewayActivity({ gatewayId: remote.id, kind: "nonsense" }), { message: "This gateway is not run by LLM Router." });
+
+  const { gateway } = await ownedGateway(t);
+  await assert.rejects(core.readAppsGatewayActivity({ gatewayId: gateway.id, kind: "nonsense" }), { message: "The kind must be one of sign-in, request, refused, caps." });
+});
+
+test("the activity read hides each secret, and withholds every event when a secret to hide is missing", { skip }, async (t) => {
+  const { gateway, refs } = await ownedGateway(t);
+  mkdirSync(gateway.stateDir, { recursive: true });
+  writeFileSync(path.join(gateway.stateDir, "gateway.log"), [
+    '{"severity":"INFO","time":"2026-12-03T20:03:43.119Z","message":"migration 1 applied"}',
+    `{"ts":"2026-12-03T20:07:51.567Z","evt":"session.refresh","result":"fail","err":"seen value-of-${refs[1]}"}`,
+    ""
+  ].join("\n"));
+
+  assert.deepEqual(await core.readAppsGatewayActivity({ gatewayId: gateway.id, kind: "refused" }), {
+    events: [{ at: "2026-12-03T20:07:51.567Z", evt: "session.refresh", fields: { err: "seen [hidden]", result: "fail" } }],
+    oldestAt: "2026-12-03T20:07:51.567Z"
+  });
+  assert.deepEqual((await core.readAppsGatewayActivity({ gatewayId: gateway.id, kind: "sign-in" })).events, []);
+
+  await core.deletePersistedSecret(refs[1]);
+  assert.deepEqual(await core.readAppsGatewayActivity({ gatewayId: gateway.id }), { events: [], withheld: true });
+});
+
 test("an owned gateway asked for with a trailing slash on its address still reads as its process", { skip }, async (t) => {
   const { gateway } = await ownedGateway(t);
   assert.deepEqual(await core.readListedAppsGatewayStatus(`${gateway.url}/`), { state: "stopped" });

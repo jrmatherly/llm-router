@@ -860,7 +860,7 @@ test("an admin read and the served read over the web whose refresh the gateway r
   assert.equal(gateway.requests.filter((request) => request.path === "/oauth/token").length, 4);
 });
 
-const processMethods = ["getAppsGatewayProcess", "startAppsGateway", "stopAppsGateway", "setAppsGatewayOnQuit", "removeOwnedAppsGateway"];
+const processMethods = ["getAppsGatewayActivity", "getAppsGatewayProcess", "startAppsGateway", "stopAppsGateway", "setAppsGatewayOnQuit", "removeOwnedAppsGateway"];
 
 test("every process method refuses a gateway LLM Router does not run", async (t) => {
   const { authToken, runtime } = await startAppsGatewayWebServer(t);
@@ -903,6 +903,30 @@ test("the process read hides every secret's value in the log tail, the forwardin
   assert.equal(view.loopbackAllowed, true);
   assert.equal(view.process.state, "stopped");
   assert.deepEqual(view.events, []);
+});
+
+test("the activity read over the web answers the log's audit events, newest first, with each secret hidden", { skip: process.platform === "win32" }, async (t) => {
+  const { gateway, refs } = await ownedAppsGatewayFixture(t);
+  mkdirSync(gateway.stateDir, { recursive: true });
+  writeFileSync(path.join(gateway.stateDir, "gateway.log"), [
+    '{"severity":"INFO","time":"2026-12-03T20:03:43.119Z","message":"migration 1 applied"}',
+    '{"ts":"2026-12-03T20:07:49.793Z","evt":"session.mint","result":"success","sub":"sub-test-1","email":"kilgore@kilgore.trout","client_ip":"127.0.0.1"}',
+    `{"ts":"2026-12-03T20:07:50.580Z","evt":"inference","email":"kilgore@kilgore.trout","model":"claude-sonnet-4-5-20250929","status":200,"seen":"value-of-${refs[0]}"}`,
+    ""
+  ].join("\n"));
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+
+  const read = await rpcResponse(runtime.url, authToken, "getAppsGatewayActivity", [{ gatewayId: gateway.id }]);
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.body.value, {
+    events: [
+      { at: "2026-12-03T20:07:50.580Z", evt: "inference", fields: { email: "kilgore@kilgore.trout", model: "claude-sonnet-4-5-20250929", seen: "[hidden]", status: 200 } },
+      { at: "2026-12-03T20:07:49.793Z", evt: "session.mint", fields: { client_ip: "127.0.0.1", email: "kilgore@kilgore.trout", result: "success", sub: "sub-test-1" } }
+    ],
+    oldestAt: "2026-12-03T20:07:49.793Z"
+  });
+  const signIns = await rpc(runtime.url, authToken, "getAppsGatewayActivity", [{ gatewayId: gateway.id, kind: "sign-in" }]);
+  assert.deepEqual(signIns.value.events.map(({ evt }) => evt), ["session.mint"]);
 });
 
 test("a start over the web with a handle that holds a session records that person, and one with no handle the operator", { skip: process.platform === "win32" }, async (t) => {

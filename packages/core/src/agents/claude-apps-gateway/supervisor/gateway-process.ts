@@ -8,19 +8,25 @@ import {
   ftruncateSync,
   mkdirSync,
   openSync,
-  readFileSync,
   readSync,
   statSync,
   writeSync
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ManagedAppsGateway } from "@llmr/core/contracts/app";
+import {
+  type AppsGatewayActivityEvent,
+  type AppsGatewayActivityKind,
+  type AppsGatewayActivityValue,
+  appsGatewayActivityKind,
+  type ManagedAppsGateway
+} from "@llmr/core/contracts/app";
 
 export type OwnedAppsGateway = Extract<ManagedAppsGateway, { mode: "owned" }>;
 
 const proxyNames = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
 const logName = "gateway.log";
+export const appsGatewayLogCapBytes = 8 * 1_048_576;
 
 export function appsGatewayEnv(
   gateway: Pick<OwnedAppsGateway, "stateDir">,
@@ -77,7 +83,7 @@ export function spawnAppsGateway(binary: string, gateway: OwnedAppsGateway, env:
 
 // Cut in place, not by rename: the gateway holds the file open for append, so its next line lands at the new end.
 // shortcut: a line the gateway writes between the read and the truncate is lost, acceptable for a log.
-export function trimAppsGatewayLog(stateDir: string, capBytes = 1_048_576): void {
+export function trimAppsGatewayLog(stateDir: string, capBytes = appsGatewayLogCapBytes): void {
   let fd: number;
   try {
     fd = openSync(path.join(stateDir, logName), "r+");
@@ -133,14 +139,67 @@ function hiddenStrings(secretValues: string[]): string[] {
   return [...hidden].sort((a, b) => b.length - a.length);
 }
 
-export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[]): string[] {
-  let text: string;
+// A log nothing cuts can grow past the cap, so only its last capBytes are read, less the line the start cut through.
+function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapBytes): string[] {
+  let fd: number;
   try {
-    text = readFileSync(path.join(stateDir, logName), "utf8");
+    fd = openSync(path.join(stateDir, logName), "r");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  const all = text.split("\n").filter(Boolean);
-  return all.slice(Math.max(0, all.length - lines)).map(hideAppsGatewaySecrets(secretValues));
+  try {
+    const size = fstatSync(fd).size;
+    const from = Math.max(0, size - capBytes);
+    const buffer = Buffer.alloc(size - from);
+    const read = readSync(fd, buffer, 0, buffer.length, from);
+    const lines = buffer.subarray(0, read).toString("utf8").split("\n");
+    if (from > 0) lines.shift();
+    return lines.filter(Boolean);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function parseAppsGatewayLogEvent(line: string): AppsGatewayActivityEvent | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { evt, ts, ...rest } = value as Record<string, unknown>;
+  if (typeof ts !== "string" || typeof evt !== "string") return undefined;
+  const fields = Object.fromEntries(Object.entries(rest).map(([key, field]) => [key, field !== null && typeof field === "object" ? JSON.stringify(field) : field as AppsGatewayActivityValue]));
+  return { at: ts, evt, fields };
+}
+
+// Hidden after the parse and in values only: hiding in the raw line could rewrite a key, a name or a time.
+export function readAppsGatewayLogEvents(
+  stateDir: string,
+  options: { capBytes?: number; kind?: AppsGatewayActivityKind; limit: number },
+  secretValues: string[]
+): { events: AppsGatewayActivityEvent[]; oldestAt?: string } {
+  const lines = readAppsGatewayLogLines(stateDir, options.capBytes);
+  const hide = hideAppsGatewaySecrets(secretValues);
+  const events: AppsGatewayActivityEvent[] = [];
+  for (let index = lines.length - 1; index >= 0 && events.length < options.limit; index -= 1) {
+    const event = parseAppsGatewayLogEvent(lines[index]);
+    if (!event || (options.kind && appsGatewayActivityKind(event) !== options.kind)) continue;
+    const fields = Object.fromEntries(Object.entries(event.fields).map(([key, field]) => [key, typeof field === "string" ? hide(field) : field]));
+    events.push({ ...event, fields });
+  }
+  let oldestAt: string | undefined;
+  for (const line of lines) {
+    oldestAt = parseAppsGatewayLogEvent(line)?.at;
+    if (oldestAt) break;
+  }
+  return { events, ...(oldestAt ? { oldestAt } : {}) };
+}
+
+// The audit lines are shown by Activity, so the tail keeps the gateway's own messages.
+export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[]): string[] {
+  const own = readAppsGatewayLogLines(stateDir).filter((line) => !parseAppsGatewayLogEvent(line));
+  return own.slice(Math.max(0, own.length - lines)).map(hideAppsGatewaySecrets(secretValues));
 }

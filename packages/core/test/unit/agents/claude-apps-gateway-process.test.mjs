@@ -8,6 +8,7 @@ import { renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/s
 import {
   appsGatewayEnv,
   findAppsGatewayBinary,
+  readAppsGatewayLogEvents,
   readAppsGatewayLogTail,
   spawnAppsGateway,
   trimAppsGatewayLog
@@ -223,4 +224,119 @@ test("a log whose kept half holds no line start keeps that half rather than empt
 
   const size = statSync(log).size;
   assert.ok(size > 0 && size <= cap, `size ${size}`);
+});
+
+const email = "kilgore@kilgore.trout";
+const sub = "sub-test-1";
+
+function auditLine(fields) {
+  return JSON.stringify(fields);
+}
+
+function ordinaryLine(index) {
+  return JSON.stringify({ message: `migration ${index} applied`, severity: "INFO", time: "2026-12-03T20:03:43.119Z" });
+}
+
+function sessionMint(ts) {
+  return auditLine({ client_ip: "127.0.0.1", email, evt: "session.mint", request_id: randomUUID(), result: "success", sub, ts, ttl_hours: 8 });
+}
+
+function inference(ts) {
+  return auditLine({ email, evt: "inference", ms: 21, model: "claude-sonnet-4-5-20250929", path: "/v1/messages", request_id: randomUUID(), status: 200, sub, ts, upstream: "anthropic", upstream_cloud_request_id: null, upstream_request_id: null });
+}
+
+function writeLog(lines) {
+  const stateDir = tempDir();
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(path.join(stateDir, "gateway.log"), `${lines.join("\n")}\n`);
+  return stateDir;
+}
+
+test("the events are the audit lines of the log, newest first, with every other line skipped", () => {
+  const stateDir = writeLog([
+    '0.000Z","evt":"inference","status":200}',
+    ordinaryLine(1),
+    sessionMint("2026-12-03T20:07:49.793Z"),
+    ordinaryLine(2),
+    inference("2026-12-03T20:07:50.580Z"),
+    "not json",
+    '{"ts":1,"evt":"inference"}',
+    "[1,2]",
+    auditLine({ evt: "config.load", nested: { a: [1] }, path: "/tmp/gateway.yaml", ts: "2026-12-03T20:07:51.000Z" })
+  ]);
+
+  const read = readAppsGatewayLogEvents(stateDir, { limit: 200 }, []);
+  assert.deepEqual(read.events.map(({ at, evt }) => ({ at, evt })), [
+    { at: "2026-12-03T20:07:51.000Z", evt: "config.load" },
+    { at: "2026-12-03T20:07:50.580Z", evt: "inference" },
+    { at: "2026-12-03T20:07:49.793Z", evt: "session.mint" }
+  ]);
+  assert.deepEqual(read.events[0].fields, { nested: '{"a":[1]}', path: "/tmp/gateway.yaml" });
+  assert.equal(read.events[1].fields.upstream_request_id, null);
+  assert.equal(read.events[1].fields.status, 200);
+  assert.equal("ts" in read.events[2].fields || "evt" in read.events[2].fields, false);
+  assert.deepEqual(read.events[2].fields, { client_ip: "127.0.0.1", email, request_id: read.events[2].fields.request_id, result: "success", sub, ttl_hours: 8 });
+  assert.equal(read.oldestAt, "2026-12-03T20:07:49.793Z");
+
+  assert.deepEqual(readAppsGatewayLogEvents(stateDir, { limit: 2 }, []).events.map(({ evt }) => evt), ["config.load", "inference"]);
+});
+
+test("a kind walks back past any number of other events, to the limit of that kind", () => {
+  const lines = [sessionMint("2026-12-03T20:00:00.000Z")];
+  for (let index = 0; index < 300; index += 1) lines.push(inference(new Date(Date.UTC(2026, 11, 3, 21, 0, index)).toISOString()));
+  const stateDir = writeLog(lines);
+
+  const read = readAppsGatewayLogEvents(stateDir, { kind: "sign-in", limit: 200 }, []);
+  assert.deepEqual(read.events.map(({ evt }) => evt), ["session.mint"]);
+  assert.equal(read.oldestAt, "2026-12-03T20:00:00.000Z");
+  assert.equal(readAppsGatewayLogEvents(stateDir, { kind: "request", limit: 200 }, []).events.length, 200);
+});
+
+test("a failed renewal and a denied sign-in are refused, not sign-ins, and an unknown event has no kind", () => {
+  const stateDir = writeLog([
+    auditLine({ answer: "invalid_grant", client_ip: "127.0.0.1", err: "invalid_grant", evt: "session.refresh", result: "fail", step: "token_endpoint", ts: "2026-12-03T20:07:51.567Z" }),
+    auditLine({ client_ip: "127.0.0.1", evt: "device.deny", result: "denied", ts: "2026-12-03T20:07:52.589Z" }),
+    auditLine({ evt: "gateway.new_thing", ts: "2026-12-03T20:07:53.000Z", what: "x" })
+  ]);
+  const evts = (kind) => readAppsGatewayLogEvents(stateDir, { kind, limit: 200 }, []).events.map(({ evt }) => evt);
+
+  assert.deepEqual(evts("refused"), ["device.deny", "session.refresh"]);
+  assert.deepEqual(evts("sign-in"), []);
+  assert.deepEqual(evts(undefined), ["gateway.new_thing", "device.deny", "session.refresh"]);
+  for (const kind of ["sign-in", "request", "refused", "caps"]) assert.equal(evts(kind).includes("gateway.new_thing"), false, kind);
+});
+
+test("oldestAt is absent for a log with no event and for no log", () => {
+  assert.deepEqual(readAppsGatewayLogEvents(writeLog([ordinaryLine(1)]), { limit: 200 }, []), { events: [] });
+  assert.deepEqual(readAppsGatewayLogEvents(tempDir(), { limit: 200 }, []), { events: [] });
+});
+
+test("the events hide a secret's value in each field, after the parse, so a key or a name holding its letters is kept", () => {
+  const stateDir = writeLog([
+    auditLine({ evt: "proof.plant", note: "jwt is jwt-secret-value", pwd: "pwned", ts: "2026-12-03T20:07:53.000Z" })
+  ]);
+
+  const [event] = readAppsGatewayLogEvents(stateDir, { limit: 200 }, ["jwt-secret-value", "postgres://gw:pw@127.0.0.1/db"]).events;
+  assert.deepEqual(event, { at: "2026-12-03T20:07:53.000Z", evt: "proof.plant", fields: { note: "jwt is [hidden]", pwd: "[hidden]ned" } });
+});
+
+test("the events come from the last capBytes of the log only, and the cut line there is dropped", () => {
+  const lines = [];
+  for (let index = 0; lines.join("\n").length < 3 * 4096; index += 1) lines.push(inference(new Date(Date.UTC(2026, 11, 3, 21, 0, 0, index)).toISOString()));
+  const stateDir = writeLog(lines);
+  const text = readFileSync(path.join(stateDir, "gateway.log"), "utf8");
+  const tail = text.slice(text.length - 4096);
+  const whole = tail.split("\n").slice(1).filter(Boolean);
+
+  const read = readAppsGatewayLogEvents(stateDir, { capBytes: 4096, limit: 200 }, []);
+  assert.equal(read.events.length, whole.length);
+  assert.equal(read.oldestAt, JSON.parse(whole[0]).ts);
+});
+
+test("the tail shows the gateway's ordinary lines only, once the audit lines move to Activity", () => {
+  const lines = [];
+  for (let index = 0; index < 30; index += 1) lines.push(ordinaryLine(index));
+  for (let index = 0; index < 100; index += 1) lines.push(inference(new Date(Date.UTC(2026, 11, 3, 21, 0, index)).toISOString()));
+
+  assert.deepEqual(readAppsGatewayLogTail(writeLog(lines), 40, []), lines.slice(0, 30));
 });

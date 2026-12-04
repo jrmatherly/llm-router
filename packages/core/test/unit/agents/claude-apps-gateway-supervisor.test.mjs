@@ -22,6 +22,7 @@ Object.assign(process.env, {
 });
 let APP_CONFIG_DB_FILE;
 let appsGatewayEnv;
+let appsGatewayLogCapBytes;
 let appsGatewaySecretRef;
 let appsGatewayStateDir;
 let claimAppsGateway;
@@ -42,7 +43,7 @@ let writeAppsGatewayVersion;
 
 test.before(async () => {
   ({ renderAppsGatewayConfig } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/document.ts"));
-  ({ appsGatewayEnv, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
+  ({ appsGatewayEnv, appsGatewayLogCapBytes, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
   ({ claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts"));
   ({ findGatewayProcesses, isSameProcess, readProcessIdentity } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts"));
   ({ createAppsGatewaySupervisor, readAppsGatewaySecrets } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
@@ -765,9 +766,9 @@ test("the log is cut back while the supervisor holds the gateway", { skip }, asy
   await supervisor.start();
   const log = path.join(gateway.stateDir, "gateway.log");
 
-  appendFileSync(log, `${"x".repeat(1023)}\n`.repeat(2048));
+  appendFileSync(log, `${"x".repeat(1023)}\n`.repeat(9 * 1024));
 
-  await waitFor(() => statSync(log).size <= 1_048_576, "the log to be cut back");
+  await waitFor(() => statSync(log).size <= appsGatewayLogCapBytes, "the log to be cut back");
 });
 
 test("a refused start resolves owned-elsewhere with the owner's pid", { skip }, async (t) => {

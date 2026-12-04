@@ -5,13 +5,13 @@ import { dropAppsGatewayAdminSessionsFor } from "@llmr/core/agents/claude-apps-g
 import { claudeAppsGatewayTokenClaims, normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
-import { readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
+import { readAppsGatewayLogEvents, readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { claimAppsGateway, readAppsGatewayOwner, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
 import { isSameProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
 import { createAppsGatewaySupervisor, readAppsGatewaySecrets, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
 import { deleteAppsGatewayData, readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { assertAppsGatewayStateDir, listedAppsGateway, loadAppConfig, removeApiKey, removeAppsGateway } from "@llmr/core/config/config";
-import type { AppsGatewayActor, AppsGatewayProcess, AppsGatewayProcessView, AppsGatewayRemoval, AppsGatewayStatus, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type { AppsGatewayActivity, AppsGatewayActivityKind, AppsGatewayActor, AppsGatewayProcess, AppsGatewayProcessView, AppsGatewayRemoval, AppsGatewayStatus, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
 // `ready` settles once the supervisor this one replaced has let go of the gateway.
@@ -210,27 +210,42 @@ function refuseOwnedElsewhere(left: AppsGatewayProcess, act: string): AppsGatewa
   return left;
 }
 
+// With no readable version, or a secret missing, a value to hide is unknown, so no secretValues: nothing from the log is shown.
+async function appsGatewaySecretsToHide(gateway: OwnedAppsGateway): Promise<{ loopbackAllowed: boolean; secretValues?: string[] }> {
+  const version = await readActiveAppsGatewayVersion(gateway.id).catch(() => null);
+  if (!version) return { loopbackAllowed: false };
+  const llmrBaseUrl = version.document.upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
+  const { missing, values } = await readAppsGatewaySecrets(gateway, renderAppsGatewayConfig(version.document, { llmrBaseUrl }).envNames);
+  return {
+    loopbackAllowed: appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl }),
+    ...(missing ? {} : { secretValues: Object.values(values) })
+  };
+}
+
 export async function readAppsGatewayProcess(request: unknown): Promise<AppsGatewayProcessView> {
   const gateway = await ownedRecord(requestedGatewayId(request));
-  // With no readable version, or a secret missing, a value to hide is unknown, so no log line is shown.
-  const version = await readActiveAppsGatewayVersion(gateway.id).catch(() => null);
-  let loopbackAllowed = false;
-  let tail: string[] = [];
-  let tailWithheld = version === null;
-  if (version) {
-    const llmrBaseUrl = version.document.upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
-    const { missing, values } = await readAppsGatewaySecrets(gateway, renderAppsGatewayConfig(version.document, { llmrBaseUrl }).envNames);
-    loopbackAllowed = appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl });
-    if (missing) tailWithheld = true;
-    else tail = readAppsGatewayLogTail(gateway.stateDir, 40, Object.values(values));
-  }
+  const { loopbackAllowed, secretValues } = await appsGatewaySecretsToHide(gateway);
   return {
     events: await readAppsGatewayEvents(gateway.id, 10),
     loopbackAllowed,
     process: await appsGatewayProcessSnapshot(gateway),
-    tail,
-    ...(tailWithheld ? { tailWithheld: true as const } : {})
+    tail: secretValues ? readAppsGatewayLogTail(gateway.stateDir, 40, secretValues) : [],
+    ...(secretValues ? {} : { tailWithheld: true as const })
   };
+}
+
+const activityKinds: AppsGatewayActivityKind[] = ["sign-in", "request", "refused", "caps"];
+
+// No admin sign-in: Activity shows whoever can open the page what the Process log already shows them.
+export async function readAppsGatewayActivity(request: unknown): Promise<AppsGatewayActivity> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  const kind = (request as { kind?: unknown } | undefined)?.kind;
+  if (kind !== undefined && !activityKinds.includes(kind as AppsGatewayActivityKind)) {
+    throw new Error(`The kind must be one of ${activityKinds.join(", ")}.`);
+  }
+  const { secretValues } = await appsGatewaySecretsToHide(gateway);
+  if (!secretValues) return { events: [], withheld: true };
+  return readAppsGatewayLogEvents(gateway.stateDir, { kind: kind as AppsGatewayActivityKind | undefined, limit: 200 }, secretValues);
 }
 
 export async function startAppsGatewayProcess(request: unknown, target: AdminTarget): Promise<AppsGatewayProcess> {
