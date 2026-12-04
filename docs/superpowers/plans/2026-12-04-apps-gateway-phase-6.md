@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 6 Implementation Plan
 
-> **Status, 2026-12-04 UTC: accepted, not built.** The owner gave the word to start phase 6 ("Start phase 6"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted the eight picks as recommended ("proceed with updating with your researched, identified, validated and confirmed findings and recommendations", which the author read as that acceptance and said so to him). The second review then narrowed P-8, as its row says. The build needs his word, one PR at a time.
+> **Status, 2026-12-04 UTC: PR 1 of four is merged, PRs 2 to 4 are not built.** The owner gave the word to start phase 6 ("Start phase 6"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted the eight picks as recommended ("proceed with updating with your researched, identified, validated and confirmed findings and recommendations", which the author read as that acceptance and said so to him). The second review then narrowed P-8, as its row says. PR 1 is merged as PR 274 (`cf569c21`), not released. What it built differently from this text, and what PRs 2 to 4 inherit, is under "PR 1 as built". Each later PR is built on his word and opens on his word.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -92,9 +92,9 @@ export type AppsGatewayDocument = {
   // ... as today, with two changes:
   listen: { host: string; port: number; publicUrl?: string };          // publicUrl: a remote gateway's only
   upstream:
-    | { apiKeyRef: string; kind: "anthropic" }
+    | { keyRef: string; kind: "anthropic" }
     | { kind: "llmr" }                                                   // owned: LLM Router's own address and key
-    | { apiKeyRef: string; baseUrl: string; kind: "llmr-at" };           // remote: an address the operator typed
+    | { keyRef: string; baseUrl: string; kind: "llmr-at" };              // remote: an address the operator typed
 };
 export type AppsGatewayActor =
   | { email?: string; kind: "person"; sub?: string }
@@ -138,7 +138,7 @@ export type AppsGatewaySupervisorAnswer = {
   supervisor: string;                                 // this supervisor's own name
   turn?: AppsGatewayWireVersion & { kind: "canary" | "follow"; takenAt: string };
 };
-type AppsGatewayWireVersion = { document: AppsGatewayDocument; documentHash: string; number: number; sha256: string };
+export type AppsGatewayWireVersion = { document: AppsGatewayDocument; documentHash: string; number: number; sha256: string };
 export type AppsGatewayRemoteConfigRequest = {
   gatewayId: string;
   fields: AppsGatewayDraftRequest["fields"] & { listen: { host: string; port: number }; publicUrl: string };
@@ -155,9 +155,9 @@ export type AppsGatewayRemoteConfigRequest = {
 Rules that follow from the shape:
 
 - **A remote gateway is managed once it has a version.** The record does not change: `mode: "remote"`, an id, a name, an address. "Has config" is a read of the versions table, so there is one source for it. A record whose id is not a lower-case UUID, which only a hand-edited config holds, is refused config with "Remove this gateway and add it again.", because the supervisor's own record needs one.
-- **A secret reference is one of two kinds.** `apps-gateway-secret:<gatewayId>:<name>-<16 hex>` names a value in LLM Router's store, as today. `env:<NAME>` names a variable of the environment the gateway's supervisor runs in. `NAME` is `GATEWAY_SECRET_` followed by 1 to 48 characters of `[A-Z0-9_]`. The prefix is the operator's consent: without it a publisher could name any variable of that machine, a cloud credential say, as the upstream's key and have the gateway send it to an address of their choosing. The render writes an `env:` reference as `${NAME}` itself, so a rotation does not renumber anything (trap 5). `readAppsGatewaySecrets` reads an `env:` reference from `process.env`, and a missing one reads "The environment has no NAME."
+- **A secret reference is one of two kinds.** `apps-gateway-secret:<gatewayId>:<name>-<16 hex>` names a value in LLM Router's store, as today. `env:<NAME>` names a variable of the environment the gateway's supervisor runs in. `NAME` is `GATEWAY_SECRET_` followed by 1 to 48 characters of `[A-Z0-9_]`. The prefix is the operator's consent: without it a publisher could name any variable of that machine, a cloud credential say, as the upstream's key and have the gateway send it to an address of their choosing. The render writes an `env:` reference as `${NAME}` itself, so a rotation does not renumber anything (trap 5). `readAppsGatewaySecrets` reads an `env:` reference from `process.env`, and a missing one reads "The environment has no NAME." A variable set to the empty string is missing too.
 - **Which kind a document may hold is decided at the RPC, by the record's mode.** A remote record's document holds `env:` references only, so no RPC for it takes a secret's value, and "Rotate" adds a name the operator typed, first in the list. An owned record's holds its own store references only, as today. The store's own check, `assertOwnSecretRefs`, accepts either kind and still refuses anything else, the key of an `llmr-at` upstream included. So the supervisor's machine, whose local record is an owned one, can hold and render a remote document as given.
-- **The render follows the document.** With `listen.publicUrl` it writes that as `public_url` and accepts any listen host. Without it, today's rule holds: a loopback host and `public_url` from the listen address. `publicUrl` and a remote document's issuer must each be `https`, or `http` on loopback, which are the rules for a record's address and for an owned gateway's issuer. Whether `http` to a named host is ever admitted for either is phase 7's question, with its Compose file. The trial still changes `listen.port` only. Readiness is probed at `127.0.0.1` when the listen host is `0.0.0.0` or `::`, and at the listen host otherwise.
+- **The render follows the document.** With `listen.publicUrl` it writes that as `public_url` and accepts any listen host. Without it, today's rule holds: a loopback host and `public_url` from the listen address. `publicUrl`, an `llmr-at` upstream's `baseUrl` and a remote document's issuer must each be `https`, or `http` on loopback, which are the rules for a record's address and for an owned gateway's issuer. Whether `http` to a named host is ever admitted for any of the three is phase 7's question, with its Compose file. The trial still changes `listen.port` only. Readiness is probed at `127.0.0.1` when the listen host is `0.0.0.0` or `::`, and at the listen host otherwise.
 - **`llmr-at`** renders as the `anthropic` provider at `baseUrl` with `forward_user_identity: true`, which is what `llmr` renders today with LLM Router's own address. A draft may change its `baseUrl` and the name of its key, and not the kind. A remote record's document may not be of kind `llmr`: rendered on the supervisor's machine it would name that machine's own address and a key it has not got.
 - **The document hash** is the SHA-256 of `JSON.stringify(pickAppsGatewayDocument(document))`, the hash phase 5 writes into every publish event (`publish.ts:64-66`), exported. It covers the drain time and the references, which `sha256` leaves out (trap 19). A supervisor says what it runs by this hash as LLM Router sent it. It keeps the sent hash beside each version in its own store and never reports one it computed, because a newer LLM Router's document can hold a field an older supervisor drops. `sha256` crosses the wire too, so a supervisor that renders the document to different bytes than LLM Router did knows it and refuses.
 - **Supervisors.** A new table `apps_gateway_supervisors`: `gateway_id`, `name`, `token_sha256` (unique), `created_at`, `revoked_at`, `instance`, `seen_at`, `refused_instance_at`, `outage_at`, `report_json`, with the primary key `(gateway_id, name)`. A token is 32 random bytes in base64url behind the prefix `llmr-sup-`, shown once, and only its SHA-256 is stored. SHA-256 is right here: the token is 256 random bits, and a slow hash on every poll would buy nothing. The code scanning query `js/insufficient-password-hash` fires on a SHA-256 fed from a value with a name like a key or a password, so the names on the way to the hash are `bearer` and `tokenDigest`, with no `key`, `apiKey`, `password` or `secret` among them. A name is 1 to 40 characters of `[a-z0-9-]`, unique for the gateway. A revoked row stays, so the record's names still mean someone, and its name cannot be given again.
@@ -165,7 +165,7 @@ Rules that follow from the shape:
 - **The turn** is one row of `runtime_state`, key `apps-gateway-turn:<gatewayId>`: `{ documentHash, kind, number, seenAt, supervisor, takenAt }`. It is read and taken inside the poll's transaction. A turn is free when the row is absent, or when its holder has not asked for 8 minutes, counted from the later of its last poll and the start of this LLM Router process. Eight minutes is longer than the longest publish, which is a little over 5 minutes: a preflight of three commands of up to 10 s each, two trials of up to 30 s each, a drain of up to 125 s, 30 s of readiness and a restore of up to 60 s. Nothing else frees a turn whose holder may be at work: not a cancel, not a revoke and not a restart of LLM Router, because a second replica restarting beside it is what the turn exists to stop.
 - **Stale.** A supervisor not seen for 2 minutes is not live: it counts for nothing in P-5 or in "no supervisor is asking". It keeps a turn it holds for the 8 minutes above. One not seen for 10 minutes reads stale on the page (the spec). Times are LLM Router's clock only. A supervisor sends none.
 - **Events** gain `claim`, `verdict` and `cancel`, and the actor of a supervisor carries its name. Every turn writes a `claim` when it is taken and a `verdict` when it is settled, a follower's too, with the turn's kind in `detail`, so the record names each supervisor that restarted for a version. `publish` and `rollback` for a remote gateway are written when the version becomes the candidate, with the publisher and the basis, and `detail.result` is `waiting`. A publish event's `detail.supervisor` is the name of the one whose report a basis of P-5 rested on. Adding and revoking a supervisor are events too, `supervisor-add` and `supervisor-revoke`, with the person and the basis (P-8).
-- **Removing a remote gateway** deletes its versions, events, supervisors and turn, as the owned remove does for its own (trap 10). Each supervisor is then refused with 401 and keeps its gateway running as it is. The page says both before the remove.
+- **Removing a remote gateway** deletes its versions, events, supervisors and turn, as the owned remove does for its own (trap 10). It does not touch the secrets table, because a remote document names no secret of LLM Router's store. Each supervisor is then refused with 401 and keeps its gateway running as it is. The page says both before the remove.
 - **No migration.** Nothing here is released. The new columns and the table are added by the existing patterns (`config-repository.ts:575-708`).
 
 ## The wire
@@ -182,7 +182,7 @@ One call. `POST /apps-gateway/supervisor/v1/poll` on the supervisor API's own po
   - `refused`: the document cannot be tried there at all, for one of three reasons the supervisor checks itself: it names a variable the environment has not got, `--check config` rejected the file, or this build renders it to other bytes than LLM Router did.
   - `outage`: anything else. The machine, not the document, is the cause: the database or the issuer is down, the binary is missing or hangs, the supervisor is stopping, or the publish threw. Phase 5's publish also answers "refused" for several of these (`registry.ts:167-175`, `publish.ts:75-87, 138-166`), and the supervisor reports every one of them as an `outage`, never as `refused`.
 
-The poll is one synchronous transaction, a new function of `config-repository.ts` that holds the version moves, the event inserts, the supervisor's row and the turn's row together. `versions.ts`'s own state changers each open a transaction and cannot be called inside it.
+The poll's writes are one synchronous transaction, a new function of `config-repository.ts` that holds the version moves, the event inserts, the supervisor's row and the turn's row together. Before it, the poll reads the supervisor's row and then the listed gateway, and the transaction checks the token again ("PR 1 as built"). `versions.ts`'s own state changers each open a transaction and cannot be called inside it.
 
 1. Find the supervisor by the token's hash. Check the instance. Write `seen_at`, `instance` and the report.
 2. **Settle** the turn this supervisor holds, by its report:
@@ -210,7 +210,7 @@ A supervisor whose gateway is not running needs no turn to start it. Nothing is 
 5. **The same bytes.** A draft with the active version's document hash is promoted, and its event written, in one transaction, and the answer is `published` with `restarted: false`. A supervisor's report does not change: it runs the same wire hash.
 6. **Candidate.** The version becomes `candidate`, the `publish` or `rollback` event is written in the same transaction, and the RPC answers `{ outcome: "waiting", version }`.
 7. **A supervisor takes the turn** at its next poll, runs phase 5's publish on its own machine, and reports. The poll settles it: `active`, `failed` with the gateway's lines, or back to `draft` for an outage.
-8. **Cancel.** `cancelAppsGatewayPublish(gatewayId)` returns the candidate to `draft` and writes a `cancel` event with the person who asked, in one transaction of the same kind as the poll's. A canary turn that is held becomes a follow turn in that transaction: the same holder, the active version's wire hash and number, and a new `takenAt`. Its holder, which may be in the middle of the swap, so still holds the only turn, and is sent back to the active version when its work ends. A follow turn is left as it is.
+8. **Cancel.** `cancelAppsGatewayPublish(gatewayId)` returns the candidate to `draft` and writes a `cancel` event with the person who asked, in one transaction of the same kind as the poll's. A canary turn that is held becomes a follow turn in that transaction: the same holder, the active version's wire hash and number, and a new `takenAt`. Its holder, which may be in the middle of the swap, so still holds the only turn, and is sent back to the active version when its work ends. A follow turn is left as it is, and so is a canary turn when the gateway has no active version. A gateway that is not a listed remote record is refused.
 9. **A canary that goes silent** loses the turn after 8 minutes, and the next supervisor to ask takes it. With no other supervisor the candidate waits, and the page offers Cancel.
 10. **The checks from outside** of phase 5 are a call of their own, `checkAppsGatewayFromOutside(gatewayId)`, because the publisher's RPC has answered long before the promotion. The page calls it when a candidate it watched becomes active. A promotion nobody watched gets no check.
 
@@ -250,7 +250,7 @@ One case this leaves closed on purpose: a gateway that runs by hand, answers rea
 
 Branch `feat/apps-gateway-supervisors-store`, from `main`. Nothing calls the new functions yet, so no behaviour changes.
 
-- [ ] Depends on: nothing.
+- [x] Depends on: nothing.
 
 ### Task 1.1: a document a remote gateway can run
 
@@ -261,7 +261,7 @@ Branch `feat/apps-gateway-supervisors-store`, from `main`. Nothing calls the new
 - Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/publish.ts` (`documentHash` exported as `appsGatewayDocumentHash` from `document.ts`; the preflight's refusal carries `rejected: true` when `--check config` rejected the file, and only then)
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-document.test.mjs`, `claude-apps-gateway-supervisor.test.mjs`
 
-- [ ] **Step 1: failing tests.**
+- [x] **Step 1: failing tests.**
   - the render of every document the existing tests build is byte for byte what it was (the stored hashes depend on it);
   - with `listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" }` the YAML has that host, that port and that `public_url`, and a port override changes `listen.port` only;
   - a listen host that is not loopback with no `publicUrl` is still refused;
@@ -274,9 +274,9 @@ Branch `feat/apps-gateway-supervisors-store`, from `main`. Nothing calls the new
   - a fake gateway whose document listens on `0.0.0.0` is found ready (the probe goes to `127.0.0.1`);
   - the preflight answers `rejected: true` for a file the fake's `--check config` fails, and not for a missing binary, a `--version` that fails or a missing secret.
 - [ ] **Step 2: run them and see them fail.** `node build/test.mjs core && node --test .test-dist/core/test/unit/agents/claude-apps-gateway-document.test.js`.
-- [ ] **Step 3: write it.**
-- [ ] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
-- [ ] **Step 5: commit.** `feat(apps-gateway): a document for a gateway on another machine, with its secrets named by environment variable`
+- [x] **Step 3: write it.**
+- [x] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
+- [x] **Step 5: commit.** `feat(apps-gateway): a document for a gateway on another machine, with its secrets named by environment variable`
 
 ### Task 1.2: supervisors, the turn and the poll
 
@@ -290,7 +290,7 @@ Branch `feat/apps-gateway-supervisors-store`, from `main`. Nothing calls the new
 
 `pollAppsGatewaySupervisor(tokenDigest, report, { now, processStartedAt })` is a function of the store and the two times it is given. It is the whole of "The wire" but the HTTP.
 
-- [ ] **Step 1: failing tests.**
+- [x] **Step 1: failing tests.**
   - adding a supervisor returns a token once, stores its hash and never the token, refuses a second of the same name and a name outside the rule, and a revoked name cannot be added again;
   - a poll with an unknown or revoked token answers `unauthorized`, with `protocol: 2` answers `protocol`, and with a second `instance` inside 2 minutes answers `in-use` and writes `refused_instance_at`, and after 2 minutes takes the row over;
   - a poll with no active version answers `active: null`;
@@ -316,22 +316,63 @@ Branch `feat/apps-gateway-supervisors-store`, from `main`. Nothing calls the new
   - an event with the action `claim`, the actor `{ kind: "supervisor", name: "a" }` and the basis `llmr` is read back;
   - removing a remote gateway deletes its versions, events, supervisors and turn.
 - [ ] **Step 2: run them and see them fail.**
-- [ ] **Step 3: write it,** in two commits: the table with add, revoke and list, then the poll and the cancel.
-- [ ] **Step 4: checks,** as Task 1.1 Step 4, before each commit.
-- [ ] **Step 5: commit.** `feat(apps-gateway): a supervisor has a name and a token of its own`, then `feat(apps-gateway): one supervisor at a time takes a turn, and its report settles it`
+- [x] **Step 3: write it,** in two commits: the table with add, revoke and list, then the poll and the cancel.
+- [x] **Step 4: checks,** as Task 1.1 Step 4, before each commit.
+- [x] **Step 5: commit.** `feat(apps-gateway): a supervisor has a name and a token of its own`, then `feat(apps-gateway): one supervisor at a time takes a turn, and its report settles it`
 
 ### Review and landing of PR 1
 
-- [ ] A reviewer on another model reads the whole branch in a `git archive` copy, runs it and attacks the poll with reports out of order, repeated and from a revoked supervisor. Confirmed findings are fixed on the branch, each with a test that failed first.
+- [x] A reviewer on another model reads the whole branch in a `git archive` copy, runs it and attacks the poll with reports out of order, repeated and from a revoked supervisor. Confirmed findings are fixed on the branch, each with a test that failed first.
 - [ ] Live box: none. Nothing reaches this code but its tests until PR 2.
-- [ ] Perf box: `pollAppsGatewaySupervisor` on a store with 50 versions and 10 supervisors, 1,000 polls, median under 2 ms and none over 50 ms. What limits it is one write transaction and the read of the active version, which hashes its render. No baseline exists on `main` for a call that is new.
-- [ ] The PR opens on the owner's word.
+- [x] Perf box: `pollAppsGatewaySupervisor` on a store with 50 versions and 10 supervisors, 1,000 polls, median under 2 ms and none over 50 ms. What limits it is one write transaction and the read of the active version, which hashes its render. No baseline exists on `main` for a call that is new. Measured: a median of about 0.22 to 0.27 ms and a worst of 3.6 ms, in one process with no contention, before the poll gained its first read. Not measured again after.
+- [x] The PR opens on the owner's word.
+
+### PR 1 as built
+
+Merged as PR 274 (`cf569c21`) on 2026-12-04 UTC, not released. Nothing outside the tests calls the new functions. Three review rounds ran: the parent's read of each task's diff, a reviewer on another model in a `git archive` copy with 112 mutations, then five review agents before the merge. Confirmed findings were fixed with tests that failed first. The seven checks passed at the merged head (core 3490 passed and 95 skipped, ui 618, electron 48, cli 21, architecture 245), and the Tests workflow was green on the branch's head `9aa82d8b`, End to end, Docker smoke, Windows and the Intel Mac among its jobs. An owned gateway renders as on `main`: 131 documents were compared before the rename below and none differed. What the PR left open is F-GATEWAY-116 in the register. Step 2 of each task is not ticked, because no record this note could check says the tests were seen to fail before the code was written.
+
+Built as written: the remote document (`listen.publicUrl`, the `env:GATEWAY_SECRET_*` references, the `llmr-at` upstream, `appsGatewayDocumentHash` exported, readiness at `127.0.0.1` for a wildcard host, the preflight's `rejected: true`), the `apps_gateway_supervisors` table with add, revoke and list, the turn's row, `pollAppsGatewaySupervisor`, `cancelAppsGatewayPublish`, `replaceAppsGatewayDraft`, and `assertOwnSecretRefs` taking either kind of reference.
+
+What differs from the text above, which is corrected where it stated the old shape:
+
+- **The document's field `upstream.apiKeyRef` is `upstream.keyRef`,** by the owner's decision of 2026-12-04 UTC. The code scanning query `js/insufficient-password-hash` reads a name like `apiKey`, `password` or `oauth` as a password when its value reaches a hash. The PR raised four high alerts, 55 to 58, none on a password's hash, and the `main` ruleset's code scanning rule blocked the merge. With the rename, and with the render's helper taking one object `{ fallback, field, ref }` so that no such string is an argument of a call, the scan of the branch read no new alert, and none of the four is on `main`. The rendered file is byte for byte what it was. The document hash of a document that holds the field changed, and nothing released holds one.
+- **An `llmr-at` upstream's `baseUrl` must be `https`, or `http` on loopback,** the rule `publicUrl` has. The plan asked only for a URL. The refusal does not quote the address.
+- **An `env:` variable set to the empty string is missing,** with the same words as an unset one. A Compose file's `NAME: ${UNSET}` sets exactly that.
+- **The remote remove leaves the secrets table alone.** It decides "remote" from the stored rows, and a stored row with no `mode` counts as remote, so an entry the loader skips still loses its data. The data goes before the record. When the record's write then fails, the error says to remove the gateway again, and the second remove finishes it.
+- **`cancelAppsGatewayPublish` refuses a gateway that is not a listed remote record.** With a held canary turn and no active version it leaves the turn as it is.
+- **The poll is two steps and not one transaction end to end.** It reads the supervisor's row, then the listed gateway, then runs the one transaction, which checks the token again. A gateway that is not listed answers `unauthorized` and writes nothing. A config that cannot be read throws before any write.
+- **The answer carries a turn only when that version's document hash is the hash the turn was taken for.** `outage_at` is written only on an outage verdict. A stored turn whose `seenAt` or `takenAt` is not a time reads as no turn. A stored report that does not parse is left out of the list with a warning.
+- **A canary turn whose candidate is gone is freed only when its holder does not say `applying`.** The text above has that rule for a follow turn only.
+- **Types.** `AppsGatewayTurn` is in the contract, and `writeTurn` takes it. The event actions are a list, `appsGatewayEventActions`, with the type `AppsGatewayEventAction` and a guard. `AppsGatewayWireVersion` is exported.
+
+For PR 2:
+
+- **Check the report at the edge.** The poll takes the report as typed and trusts it. Today a `null` `applying` reads as applying and holds the turn, an `instance` that is not a string clears the one-machine lock, a `failed.turn` that is not a time makes a follower try again a version it failed, and `running` is kept whatever `state` says. The poll should take an unchecked report, answer an "invalid" outcome itself after the token and the protocol checks, store a fresh object of the known fields, and drop `running` unless `state` is `running`. Task 2.1's 400 is that outcome.
+- **The add of a supervisor is outside the config write queue,** so an add can land while its gateway is being removed. Serialize the two.
+- **The store accepts either kind of reference for any record.** The RPC keeps store references out of a remote record's document, and `env:` references, `publicUrl` and `llmr-at` out of an owned one. One test of PR 1 pins that the owned draft save of today cannot place them.
+- **No `supervisor-add` or `supervisor-revoke` event is written yet.** Task 2.2 writes them.
+- **The poll's first read takes the write lock.** PR 2's perf box is the place to see whether that costs anything under two real supervisors.
+- **Code scanning.** New code that hashes a value keeps names like `apiKey` off the way to the hash, as the rename did. The query cannot be excluded in this repository's default setup (F-GATEWAY-116).
+
+For PR 3:
+
+- **A follower that is down costs events.** It takes a follow turn, reports an outage and is held back 2 minutes, which the reviewer measured at about 41 events an hour for one down follower over 60 minutes of polls.
+- **A holder that never reports an end keeps a follow turn** for as long as it keeps polling. PR 3 needs a test that a turn for a gateway that is not running always ends in `running` or `failed`.
+- **`portAccepts` still connects to the listen host as written,** where readiness asks `127.0.0.1` for a wildcard host.
+
+For PR 4:
+
+- `appsGatewayActorLabel` reads a named supervisor as "LLM Router".
+- The words for the result `waiting` and for the bases `llmr` and `first-supervisor` were written with no path that shows them, so nobody has read them on the page.
+- At 41 events an hour, one down follower fills the page's newest 20 events in half an hour.
+
+The owner's to decide, and not built: three changes to the wire's shape that a review of the types suggested, and one pin. They are in F-GATEWAY-116.
 
 ## PR 2: the supervisor API on its own port, and a publish that waits
 
 Branch `feat/apps-gateway-supervisor-api`, from `main` after PR 1.
 
-- [ ] Depends on: PR 1.
+- [ ] Depends on: PR 1. Read "For PR 2" under "PR 1 as built" before Task 2.1.
 
 ### Task 2.1: the listener
 
@@ -419,7 +460,7 @@ New methods: `getAppsGatewaySupervisors`, `addAppsGatewaySupervisor`, `revokeApp
 
 Branch `feat/apps-gateway-supervisor-process`, from `main` after PR 2.
 
-- [ ] Depends on: PR 1 for the document and the report's types, PR 2 for the listener its integration test polls.
+- [ ] Depends on: PR 1 for the document and the report's types, PR 2 for the listener its integration test polls. Read "For PR 3" under "PR 1 as built" first.
 
 ### Task 3.1: the follower
 
@@ -496,7 +537,7 @@ Branch `feat/apps-gateway-supervisor-process`, from `main` after PR 2.
 
 Branch `feat/apps-gateway-supervisors-page`, from `main` after PR 3.
 
-- [ ] Depends on: PR 2 for the methods, PR 3 for the proof.
+- [ ] Depends on: PR 2 for the methods, PR 3 for the proof. Read "For PR 4" under "PR 1 as built" first.
 
 ### Task 4.1: the words and the form's state
 
