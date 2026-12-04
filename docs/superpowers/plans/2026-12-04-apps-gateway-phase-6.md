@@ -1,0 +1,546 @@
+# Claude Apps Gateway Management, Phase 6 Implementation Plan
+
+> **Status, 2026-12-04 UTC: a draft. Not accepted and not built.** The owner gave the word to start phase 6 ("Start phase 6"). The prototype below ran the same day, and an audit on another model is applied. Eight picks wait for his word, and so does the build, one PR at a time.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A gateway that runs on another machine takes its config from LLM Router. An operator drafts and publishes a version on the Apps gateway page, one supervisor beside the gateway tries it and reports, the others follow one at a time, a version that fails is taken back with no one touching that machine, and the gateway keeps serving when LLM Router is down.
+
+**Architecture:** Four PRs. The first lets the store hold a remote gateway's document, its supervisors and whose turn it is to restart. The second opens the supervisor API on its own port and makes a publish to a remote gateway a candidate that waits. The third is the supervisor's process: a headless LLM Router that owns one gateway on its own machine and follows the versions it pulls. The fourth is the page, the guide and the proof in containers.
+
+**Tech Stack:** TypeScript, React, `node:test` with `node:assert/strict`, SQLite through the existing config repository, `node:http`.
+
+**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md). Gap G-12 and the "Build order" row for phase 6 come from it. Read "Owner's decisions" (D-1 to D-6), "One supervisor, in two places", "The config control plane", "Who may change a gateway" and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
+
+**Evidence status.** Two notes in [`../research/2026-12-04-apps-gateway-phase-6/`](../research/2026-12-04-apps-gateway-phase-6/). [`README.md`](../research/2026-12-04-apps-gateway-phase-6/README.md) is the prototype, run on 2026-12-04 UTC in `linux/arm64` containers against `claude gateway` 2.1.336. [`code-facts.md`](../research/2026-12-04-apps-gateway-phase-6/code-facts.md) is the code at `f52d96e3` by file and line, read and not run, with 22 traps. The author also had the owner's work deployment of this pattern read for its behaviour and its recorded lessons. That note is private and nothing of it is copied here. The lessons that shaped this plan are named where they apply as "the work pattern". The author read `runtime/app-paths.ts`, `config/constants.ts` and `supervisor.ts:170-250` himself. No production code was written.
+
+**Audit, 2026-12-04 UTC.** A reviewer on another model read the draft against the code, the spec and the prototype, bundled two probe entries with the repo's own build, and walked the wire through its failures. It found 8 wrong, 12 missing, 11 unclear, 3 design and 2 scope points. The author checked the largest against the code (`publish.ts:70-131`, `registry.ts:104-190`, `versions.ts:45-62, 210-216`, `config.ts:385-392`, `app-paths.ts:46`, the spec's section table) and each held. All are applied here. The ones that would have broken a build or a gateway: a publish the supervisor's machine refuses was never reported, so a candidate hung for good; the supervisor's own store refused the document it was meant to hold; the entry point's import order read, and then removed, a config file outside its state folder; a turn could be freed while its holder was still restarting; and nothing said who may add a supervisor, which opened a way round the admin rule (now pick P-8). Not checked by it: PR 4's page tasks line by line, the name list of the code scanning query, and no test was run. Its findings are in [`plan-audit.md`](../research/2026-12-04-apps-gateway-phase-6/plan-audit.md).
+
+**This phase is not small.** The spec's build order calls phase 6 "small by comparison, because the loop it ships is the one phases 4a and 5 already built". The code says otherwise, for four reasons. Phase 5 built the publish as one act inside LLM Router's own process, so a candidate that waits for another machine is new (trap 2). Phase 5 left "a Config section for a remote gateway, and authoring a version for one" to this phase. A remote gateway's secrets may never pass through LLM Router, so its document names them another way (traps 4 and 5). And the render refuses a listen address that another machine can reach (trap 6). The plan keeps the spec's promise where it can: the supervisor's machine runs phase 5's publish unchanged.
+
+## Facts this plan rests on
+
+| Fact | How it is known |
+|---|---|
+| The Linux binary runs on `node:24-bookworm-slim` as uid 10001 with no added package. `ps` is absent and `/proc` is readable. | Measured. README. |
+| A supervisor as a container's first process gets SIGTERM, ends its gateway in 242 ms idle and exits 0. No orphan was left after 13 starts. | Measured. |
+| Two gateways on one database, one signing secret and one `public_url` boot together on an empty database in about 0.3 s each. | Measured. |
+| A trial beside the live gateway takes 345 ms in a container, a swap refuses connections for 125 to 188 ms, and a failed swap is back on the previous file after 225 ms. | Measured, four publishes. |
+| With LLM Router gone both gateways keep serving, a killed gateway is restarted, and a restarted container boots from what it kept. | Measured. |
+| A report that is lost and sent again is accepted once, and the version is applied once. | Measured on the prototype's loop. The plan gets it another way, by content (see "The wire"). |
+| The gateway accepts `http` to a named host for its issuer, its upstream and its `public_url`. | Measured. |
+| A container reaches a listener on the Mac's `127.0.0.1` through `host.docker.internal`. | Measured. |
+| The supervisor has no poll for versions. It learns of one only inside its own publish act. | `supervisor.ts:311-323, 633-647`. Trap 1. |
+| The publish is one synchronous act that trials, swaps and answers in the same RPC, and its preflight runs a local `claude`. | `publish.ts:75-95, 198-232`. Traps 2 and 3. |
+| `gateway-process.ts`, `process-identity.ts` and `document.ts` import nothing of the store. Every other file of the module does, through module imports with no injection point. | `code-facts.md`, section 1. |
+| The store's paths come from three environment variables. `config/constants.ts` reads them when it is first imported, and `runtime/app-paths.ts` reads the home for the legacy config folder when it is itself first imported. A fresh store loads a `config.json` from that legacy folder and then removes it. | `runtime/app-paths.ts:7-9, 46, 66-75`, `config/constants.ts:10-14`, `config.ts:385-392, 1043-1068`. The audit bundled a probe: with `app-paths` imported before the variables are set, the legacy folder is the real home's. |
+| The publish answers `refused` for a missing secret and for a file `--check config` rejects, and both functions reach the store only through `publishThroughAppsGatewaySupervisor`, whose first call refuses a remote record. A publish for a gateway with no supervisor in the registry's map makes one there. | `publish.ts:75-95, 104-131`, `registry.ts:104-119, 178-190`. |
+| `assertOwnSecretRefs` refuses any reference that is not the gateway's own store reference, in `writeAppsGatewayVersion` and in every draft write. | `versions.ts:45-62, 210-216`. |
+| Secret values are read in one function, `readAppsGatewaySecrets`, by reference. | `supervisor.ts:173-187`. |
+| The render refuses a listen host that is not loopback and writes `public_url` from the listen address. Readiness is probed at the listen address. | `document.ts:53-55, 99`, `supervisor.ts:205-212`. |
+| A record's address must be `https`, or `http` on loopback. | `session-store.ts:39-51`. |
+| `updatePersistedRuntimeState` runs a synchronous update inside `BEGIN IMMEDIATE`. `runTransaction` is synchronous. | `config-repository.ts:143-170, 1298-1311`. |
+| All eight Config RPC methods refuse a remote record, and the page mounts Process, Config and Activity for an owned gateway only. | `registry.ts:104-108, 356-412`, `apps-gateway.tsx:348-373`. |
+| Removing a remote gateway deletes its record and its admin key and nothing else. | `config.ts:499-517`. Trap 10. |
+| An event's actor for a supervisor has no name, and an event with an unknown action or basis is skipped on read. | `contracts/app.ts:1988-1992`, `versions.ts:296-325`. |
+| `listenWithFallback` moves to the next port, and the web server refuses a Host header that is not its own. | `management-server.ts:875-878, 1026-1040`. Trap 15. |
+| The CLI reads an unknown first word as a profile name. Its `bin` is pinned to `llmr` alone. | `cli.ts:269-303`, `tests/architecture/cli-identity.test.mjs`. |
+| A new entry of the core server build is one more path in `createCoreServerBuildOptions`. A new build factory is built by a test. | `build/esbuild.config.mjs:351-370`, `tests/architecture/package-boundaries.test.mjs:98-120`. |
+| `hideAppsGatewaySecrets` hides by value. LLM Router holds no value of a remote gateway's secrets. | `gateway-process.ts:135-150`. |
+| Phases 4a to 5 are not released, so no released build has written a version, a document or an event. | `git tag`: the latest is `v9.4.0`. |
+
+Not measured, and each is a step of PR 3's tests or PR 4's proof: phase 5's publish run by the supervisor process in its own store, the supervisor API under two real supervisors, the page in a browser, `linux/amd64`, and more than two supervisors.
+
+## Picks, for the owner
+
+No run could settle these. Each row has the option the plan is written for and the other one.
+
+| # | Pick | Recommended | The other option | Why |
+|---|---|---|---|---|
+| P-1 | What the supervisor on the other machine is. The spec says it pulls versions, writes the file and keeps a last good file. | A headless LLM Router with a store of its own in its state folder. It pulls the version's document, keeps it in that store, and runs phase 5's publish on its own machine: the trial, the trial of the running version that tells an outage from a bad file, the swap, the restore and the recovery after a kill. Its "last good file" is its own store's active version. | A thin agent. LLM Router sends rendered files, and a new loop of its own writes, trials, swaps and restores them. | Phase 5's publish took four PRs and some 200 mutations to get right, and every case it handles exists on the other machine too. Running it there unchanged is the spec's "one module, in two places" taken at its word. The cost: the supervisor carries LLM Router's core and SQLite, which the Docker image and the CLI already hold, and the document crosses the wire, not the file. Its store also makes what any fresh LLM Router store makes at first load, a default config and an API key nothing uses, and phase 5's check with no token writes one `auth.denied` line into the gateway's log at each publish that restarts. A supervisor from a release that renders a document differently is caught by the hash and refuses, where a thin agent would have run LLM Router's bytes as given. |
+| P-2 | Plain `http` between a supervisor and LLM Router. The spec says the address must be `https` unless it is loopback. Its "Deployment" section has the supervisor pull from the LLM Router service of a Compose file, which is `http` to a service name. | The rule stays, with one stated way out: `--allow-http` on the supervisor (`LLMR_SUPERVISOR_ALLOW_HTTP=1`), which warns on every start. | No way out. A Compose network then needs a TLS proxy in front of LLM Router and its certificate in the supervisor's container, in this phase's proof and in phase 7. | What crosses is the supervisor's token and documents, which hold no secret. On a private container network that is the trust the Compose file already places in Postgres's password. The gateway has the same kind of switch, `CLAUDE_GATEWAY_ALLOW_LOOPBACK`. Against: a flag that someone sets on a real network sends the token in the clear, and a stolen token can report a false verdict. |
+| P-3 | How replicas take turns. The spec has one supervisor canary and the others follow after a random delay of up to 20 s, safe for two, with a lease beyond two. | One rule for any number. A supervisor restarts its gateway for a version only when LLM Router gives it the turn, and one supervisor per gateway holds the turn at a time. The canary is the first turn of a candidate. A holder that stops asking loses it after 6 minutes, which is longer than the longest publish. | The spec's two rules: a random delay for two, and the lease only for three or more. | The prototype's two replicas never restarted together only because the follower's delay was longer than the canary's work. A turn costs one row and is the lease the spec asks for anyway, so two rules would be more code than one. The work pattern has the delay and records the lease as needed and not built. The cost: a fleet follows a promotion one replica per poll, 30 s each, so ten replicas take five minutes. |
+| P-4 | Which upstreams a remote gateway's document can name. LLM Router cannot know its own address as another machine sees it (trap 7). | Two: Anthropic's API with a key, and LLM Router at an address the operator types, with a client key the operator makes on the API Keys page and marks as a trusted forwarder. Both keys are named by environment variable. | Anthropic's API only. LLM Router as the upstream of a remote gateway waits for phase 7. | Phase 7's Compose file has LLM Router as the gateway's upstream, so it needs the second kind, and the render of it is four lines. The one-action wiring of phase 4a cannot be offered, because it would put the key's value in a version. |
+| P-5 | When a publish to a remote gateway needs no signed-in admin. Phase 5's P-3 has three cases for an owned gateway, two of them read from the local process and its log. | The same three, told by the supervisors. The active version names no admin group. Or LLM Router's own read of the address is not ready and no supervisor that asked in the last 2 minutes reports a running gateway. Or a supervisor whose log reaches back to when its version went live reports a failed sign-in since then, and none reports a successful sign-in or refresh since. | The first two only. A wrong client secret on a remote gateway is then repaired while the publisher's session still lasts, or by hand on that machine. | The spec's reason for the rule is that a broken `oidc` block must be repairable from LLM Router. The supervisor runs the same log reader, so reporting two booleans is small. Against: a stolen supervisor token can now claim that sign-in is failing, which with the web token opens a publish with no admin. Both are needed, the record names the supervisor whose report it rested on, and P-8 keeps a holder of the web token alone from adding a supervisor of their own. |
+| P-6 | Where the supervisor API is turned on. The spec says its own port, off until the operator turns it on. | A flag and an environment variable of `llmr serve` and of the Docker image: `--supervisor-api-port` and `--supervisor-api-host` (`LLMR_SUPERVISOR_API_PORT`, `LLMR_SUPERVISOR_API_HOST`, loopback by default). The page shows whether it is on and where. Nothing about it is stored. | A setting on the Apps gateway page, stored in the config, that starts and stops the listener while LLM Router runs. | A listening port is a deployment fact, like the web server's own host and port, which are flags too. A stored setting would let anyone with the web token open a port on the machine. The desktop app runs no server (the spec), so it has nowhere to show a switch. |
+| P-7 | What a supervisor does when it is told to stop. O-7 keeps an owned gateway running when LLM Router runs as a server, and adopts it at the next start. | It stops its gateway with the version's drain and exits. | It leaves the gateway running and adopts it at its next start, as O-7 does for a server. | In a container the gateway dies with the first process whatever is chosen, so stopping it first is the only way it drains. On a plain host a gateway with no supervisor takes no version, restarts after no crash and cuts no log. The cost on a plain host: restarting the supervisor to upgrade it interrupts the gateway for a fraction of a second idle, and up to the drain with a stream open. |
+| P-8 | Who may add or revoke a supervisor. A supervisor's reports settle a candidate and feed P-5, so whoever can add one can forge them. | The rule of a publish: a signed-in gateway admin, or one of P-5's cases, each written into the record. A gateway that does not exist yet is "not ready with no supervisor", so its first supervisor needs no admin. | The web token alone, as for adding a gateway or an admin key. | For a remote gateway the admin rule is a stronger wall than for an owned one, because removing the gateway and creating it again does not reach the other machines. With the web token alone a holder could add a supervisor, have it take the canary's turn and report a candidate as running, and so promote a version no gateway ever tried. The cost: one more act that needs a sign-in. |
+
+P-1 changes the spec's words for the loop on the other machine (a store's active version where it says a last good file, a document where it says a version's file). P-2 adds a way out of its address rule. P-3 replaces its random delay. P-5 gives P-3 of phase 5 a reading for a remote gateway. P-8 adds a rule the spec does not have. One more line of the spec changes with no pick: a supervisor says what it runs by the document's hash, where the spec says by LLM Router's own hash of the file, because that hash leaves out the drain time (trap 19). Each is marked in the spec with "2026-12-04, phase 6" once accepted.
+
+## Decided already, and not open here
+
+- **LLM Router builds this supervisor, as the same module that runs an owned gateway** (D-6, O-5 revised), with a trial boot before the canary, the supervisor API on its own port, one revocable token per supervisor and a protocol version on every call.
+- **Pull, never push.** LLM Router holds no credential for the other machine.
+- **Secrets never enter a version, and a remote gateway's values never pass through LLM Router** (the spec, "The config control plane"). They live in the supervisor's environment.
+- **Every publish needs a signed-in gateway admin** (P-2 of phase 5), with the stated cases where none is needed (P-3 of phase 5, read for a remote gateway by P-5 here). A static admin key is not enough.
+- **A version cannot change the listen port or host** (P-4 of phase 5). For a remote gateway they are set when its config is first written.
+- **A stopped owned gateway refuses a publish** (P-7 of phase 5). The supervisor's machine keeps that rule, and a supervisor always tries to run its gateway, so the case does not arise there.
+- **The remote supervisor is for Linux, and needs `llmr serve` or Docker on LLM Router's side.** The desktop app runs no server.
+- **No Activity for a remote gateway** (O-6), and its Process section is the row per supervisor (the spec's section table: "remote when a supervisor runs beside it"). PR 4's Supervisors section is that row. The supervisor sends the lines of a failure and nothing else of the log.
+- **No `claude` binary in any image LLM Router publishes** (O-2). The proof's image is built on the machine that runs it.
+- **No test imports the gateway binary or needs Docker.** The fake gateway is used, and a test that needs two homes spawns a child process.
+- **Fork pushes, tags and releases need the owner's word, and security detail stays in `private/`.**
+
+## The data shape
+
+```ts
+// contracts/app.ts
+export type AppsGatewayDocument = {
+  // ... as today, with two changes:
+  listen: { host: string; port: number; publicUrl?: string };          // publicUrl: a remote gateway's only
+  upstream:
+    | { apiKeyRef: string; kind: "anthropic" }
+    | { kind: "llmr" }                                                   // owned: LLM Router's own address and key
+    | { apiKeyRef: string; baseUrl: string; kind: "llmr-at" };           // remote: an address the operator typed
+};
+export type AppsGatewayActor =
+  | { email?: string; kind: "person"; sub?: string }
+  | { kind: "operator" }
+  | { kind: "supervisor"; name?: string };
+export type AppsGatewayEventAction = /* today's eight */ | "claim" | "verdict" | "cancel" | "supervisor-add" | "supervisor-revoke";
+export type AppsGatewayPublishBasis = /* today's four */ | "llmr";      // on the supervisor's machine: LLM Router sent it
+export type AppsGatewayPublishResult = /* today's four */ | { outcome: "waiting"; version: number };
+
+export type AppsGatewaySupervisor = {
+  createdAt: string; name: string; revokedAt?: string;
+  report?: AppsGatewaySupervisorReport; seenAt?: string;
+};
+export type AppsGatewaySupervisorReport = {
+  applying?: string;                                  // a document hash, while a turn's work runs
+  binary?: string;
+  failed?: { document: string; lines: string[]; outcome: "failed" | "outage" | "refused"; turn: string };
+  instance: string;
+  protocol: 1;
+  running?: string;                                   // the wire hash of the version the gateway runs, absent unless state is "running"
+  signIns?: { failed: boolean; reachesBack: boolean; succeeded: boolean };  // since the running version went live
+  state: AppsGatewayProcessState;
+};
+export type AppsGatewaySupervisorAnswer = {
+  active: null | AppsGatewayWireVersion;
+  gatewayId: string;
+  name: string;
+  turn?: AppsGatewayWireVersion & { kind: "canary" | "follow"; takenAt: string };
+};
+type AppsGatewayWireVersion = { document: AppsGatewayDocument; documentHash: string; number: number; sha256: string };
+```
+
+Rules that follow from the shape:
+
+- **A remote gateway is managed once it has a version.** The record does not change: `mode: "remote"`, an id, a name, an address. "Has config" is a read of the versions table, so there is one source for it.
+- **A secret reference is one of two kinds.** `apps-gateway-secret:<gatewayId>:<name>-<16 hex>` names a value in LLM Router's store, as today. `env:<NAME>` names a variable of the environment the gateway's supervisor runs in. `NAME` is `GATEWAY_SECRET_` followed by 1 to 48 characters of `[A-Z0-9_]`. The prefix is the operator's consent: without it a publisher could name any variable of that machine, a cloud credential say, as the upstream's key and have the gateway send it to an address of their choosing. The render writes an `env:` reference as `${NAME}` itself, so a rotation does not renumber anything (trap 5). `readAppsGatewaySecrets` reads an `env:` reference from `process.env`, and a missing one reads "The environment has no NAME."
+- **Which kind a document may hold is decided at the RPC, by the record's mode.** A remote record's document holds `env:` references only, so no RPC for it takes a secret's value, and "Rotate" adds a name the operator typed, first in the list. An owned record's holds its own store references only, as today. The store's own check, `assertOwnSecretRefs`, accepts either kind and still refuses anything else, the key of an `llmr-at` upstream included. So the supervisor's machine, whose local record is an owned one, can hold and render a remote document as given.
+- **The render follows the document.** With `listen.publicUrl` it writes that as `public_url` and accepts any listen host. Without it, today's rule holds: a loopback host and `public_url` from the listen address. `publicUrl` must be `https`, or `http` on loopback, which is the rule for a record's address. Whether `http` to a named host is ever admitted for a gateway's own address is phase 7's question, with its Compose file. The trial still changes `listen.port` only. Readiness is probed at `127.0.0.1` when the listen host is `0.0.0.0` or `::`.
+- **`llmr-at`** renders as the `anthropic` provider at `baseUrl` with `forward_user_identity: true`, which is what `llmr` renders today with LLM Router's own address. A draft may change its `baseUrl` and the name of its key, and not the kind. A remote record's document may not be of kind `llmr`: rendered on the supervisor's machine it would name that machine's own address and a key it has not got.
+- **The document hash** is the SHA-256 of `JSON.stringify(pickAppsGatewayDocument(document))`, the hash phase 5 writes into every publish event (`publish.ts:64-66`), exported. It covers the drain time and the references, which `sha256` leaves out (trap 19). A supervisor says what it runs by this hash as LLM Router sent it. It keeps the sent hash beside each version in its own store and never reports one it computed, because a newer LLM Router's document can hold a field an older supervisor drops. `sha256` crosses the wire too, so a supervisor that renders the document to different bytes than LLM Router did knows it and refuses.
+- **Supervisors.** A new table `apps_gateway_supervisors`: `gateway_id`, `name`, `token_sha256` (unique), `created_at`, `revoked_at`, `instance`, `seen_at`, `report_json`, with the primary key `(gateway_id, name)`. A token is 32 random bytes in base64url behind the prefix `llmr-sup-`, shown once, and only its SHA-256 is stored. SHA-256 is right here: the token is 256 random bits, and a slow hash on every poll would buy nothing. The code scanning query `js/insufficient-password-hash` fires on a SHA-256 fed from a value with a name like a key or a password, so the names on the way to the hash are `bearer` and `tokenDigest`, with no `key`, `apiKey`, `password` or `secret` among them. A name is 1 to 40 characters of `[a-z0-9-]`, unique for the gateway. A revoked row stays, so the record's names still mean someone, and its name cannot be given again.
+- **One token, one machine.** A supervisor makes a random `instance` id once and keeps it in its state folder. A poll whose `instance` differs from the row's, while the row's was seen in the last 2 minutes, is refused with 409 and "Another supervisor is using this token." So a replica set that shares one token runs one supervisor, and says why.
+- **The turn** is one row of `runtime_state`, key `apps-gateway-turn:<gatewayId>`: `{ document, kind, number, seenAt, supervisor, takenAt }`. It is read and taken inside the poll's transaction. A turn is free when the row is absent, or when its holder has not asked for 6 minutes, counted from the later of its last poll and the start of this LLM Router process. Six minutes is longer than the longest publish (two trials of 30 s, a drain of up to 125 s, 30 s of readiness and a restore of 60 s). Nothing else frees a held turn: not a cancel, not a revoke and not a restart of LLM Router, because the holder may be in the middle of a swap, and a second replica restarting beside it is what the turn exists to stop.
+- **Stale.** A supervisor not seen for 2 minutes is not live: it counts for nothing in P-5 or in "no supervisor is asking". It keeps a turn it holds for the 6 minutes above. One not seen for 10 minutes reads stale on the page (the spec). Times are LLM Router's clock only. A supervisor sends none.
+- **Events** gain `claim`, `verdict` and `cancel`, and the actor of a supervisor carries its name. `publish` and `rollback` for a remote gateway are written when the version becomes the candidate, with the publisher and the basis, and `detail.result` is `waiting`. The `verdict` event carries the outcome and names the supervisor. A publish event's `detail` gains `supervisor`, the name of the one whose report a basis of P-5 rested on. Adding and revoking a supervisor are events too, `supervisor-add` and `supervisor-revoke`, with the person and the basis (P-8).
+- **Removing a remote gateway** deletes its versions, events, supervisors and turn, as the owned remove does for its own (trap 10).
+- **No migration.** Nothing here is released. The new columns and the table are added by the existing patterns (`config-repository.ts:575-708`).
+
+## The wire
+
+One call. `POST /apps-gateway/supervisor/v1/poll` on the supervisor API's own port, with `Authorization: Bearer <token>` and a JSON body that is the supervisor's report. The answer is `AppsGatewaySupervisorAnswer`.
+
+- **401** for a token that is unknown or revoked. **409** with `{ protocol: 1 }` for a report whose `protocol` is not 1, and for a token another instance holds. **413** for a body over 256 KiB. **503** when the store cannot be read. `{ active: null }` only when the gateway truly has no active version. The work pattern learned the difference the hard way: a console with a dead database once answered "no config".
+- **The supervisor treats any 4xx as an answer,** keeps its gateway as it is, logs the answer once and goes on polling. That holds for a 409 too: a container restarted with a fresh state folder is a new instance, is refused for up to 2 minutes and then takes the row over. Only a network failure, a timeout or a 5xx means LLM Router cannot be reached.
+- **One poll at a time.** A poll has a limit of 10 s, a supervisor never has two in flight, and the poll loop does not wait for a publish. A supervisor also polls at once when a turn's work ends, so a result is not held back for up to 30 s.
+- **A report is the whole truth each time, so nothing is lost with one call.** The supervisor says what its gateway runs, what it is applying, and the last thing that failed, on every poll until something newer replaces it. LLM Router settles a turn from whatever report arrives first. A report sent twice changes nothing the second time, because the version is no longer the candidate or the turn is no longer held.
+- **A version is applied again only when the supervisor that applied it lost the result.** The supervisor decides by content: a turn whose hash is the hash it already runs is answered with a report and no restart, and a turn it has already failed, the same `takenAt`, is not tried again. A new turn for the same document, after a republish, is tried. A supervisor killed in the middle of a publish comes back on its old version (phase 5's recovery), is given the same turn again and tries again, which is right.
+
+The poll, in one synchronous transaction on LLM Router:
+
+1. Find the supervisor by the token's hash. Check the instance. Write `seen_at`, `instance` and the report.
+2. **Settle** the turn this supervisor holds, by its report:
+   - a canary whose document the report runs, with the state `running`: the candidate becomes `active` and the old active `superseded`, a `verdict` event is written, the turn is freed. This also promotes a candidate the canary ran before the publish, a rollback to a version it never left, with no trial and no restart. That is intended, since the document runs on that machine, and the event says the supervisor already ran it;
+   - a canary the report names in `failed` for this turn's `takenAt`, with `outcome: "failed"` or `"refused"`: the candidate is `failed` with the report's lines, a `verdict` event, the turn freed. A `refused` is what phase 5's publish answers before it touches anything, for a variable that machine has not got or a file `--check config` rejects, and it means the version cannot run there;
+   - the same with `outcome: "outage"`: the candidate goes back to `draft`, a `verdict` event, the turn freed;
+   - a follow turn whose document the report runs or names in `failed` for this turn: the turn is freed. A follower's failure changes no version. It shows on its row;
+   - a report that says `applying`, or none of the above (a holder that restarted and has not started on the turn yet): the turn is kept, `seenAt` is renewed, and the answer carries the turn again.
+3. **Give a turn**, when it is free:
+   - a candidate exists: this supervisor takes the canary turn, and a `claim` event is written;
+   - no candidate, and the report does not run the active document and does not name it in `failed` with `failed` or `refused`: this supervisor takes a follow turn. An outage never blocks a turn, so a follower whose database blinked tries again. A follower that failed the active version stays on its old one until it restarts or a newer version is active, and its row says so.
+4. Answer the active version, and the turn when this supervisor now holds one.
+
+A supervisor whose gateway is not running needs no turn to start it. Nothing is serving there to interrupt. It starts the version its own store holds as active, never a candidate.
+
+## The publish to a remote gateway
+
+`publishAppsGatewayVersion` and `rollbackAppsGatewayVersion` branch on the record's mode first, before `publishThroughAppsGatewaySupervisor`, whose first call refuses a remote record. The remote branch is a new `runRemotePublish` that repeats the three refusals of step 1, and its publisher comes from a resolver of its own over the supervisors' rows, because `resolveAppsGatewayPublisher` takes an owned record and reads a local log.
+
+1. **Refuse** unless the version is the `draft`, its `updatedAt` is the one the caller loaded, and no version is `candidate`. As today.
+2. **Refuse** when no supervisor has asked in the last 2 minutes: "No supervisor is asking for versions. Start one, or check its address and token."
+3. **The publisher and the basis,** by P-2 of phase 5 and P-5 here. A refusal changes nothing and writes no event.
+4. **Preflight without a binary.** The document renders. Nothing else is asked, because the gateway that would judge it is on another machine, and the canary's trial there is the judge.
+5. **The same bytes.** A draft with the active version's document hash is promoted in one transaction and answers `published` with `restarted: false`. A supervisor sees a new number over the document it runs and reports as before.
+6. **Candidate.** The version becomes `candidate`, the `publish` or `rollback` event is written, and the RPC answers `{ outcome: "waiting", version }`.
+7. **A supervisor takes the turn** at its next poll, runs phase 5's publish on its own machine, and reports. The poll settles it: `active`, `failed` with the gateway's lines, or back to `draft` for an outage.
+8. **Cancel.** `cancelAppsGatewayPublish(gatewayId)` returns the candidate to `draft` and writes a `cancel` event with the person who asked. A canary turn that is held becomes a follow turn for the active version in the same transaction, so its holder, which may be in the middle of the swap, still holds the only turn and is sent back at its next poll. A follow turn is left as it is.
+9. **A canary that goes silent** loses the turn after 6 minutes, and the next supervisor to ask takes it. With no other supervisor the candidate waits, and the page offers Cancel.
+10. **The checks from outside** of phase 5 are a call of their own, `checkAppsGatewayFromOutside(gatewayId)`, because the publisher's RPC has answered long before the promotion. The page calls it when a candidate it watched becomes active.
+
+## The supervisor's process
+
+`runAppsGatewayFollower(options)` in a new `supervisor/follower.ts`, started by a new core entry point and by `llmr apps-gateway-supervisor`.
+
+- **Its own store.** The entry point sets `process.env.LLMR_INTERNAL_HOME_DIR`, `LLMR_INTERNAL_APP_DATA_DIR` and `LLMR_INTERNAL_USER_DATA_DIR` to its state folder by their literal names, and imports nothing of LLM Router's core statically, `runtime/app-paths` included. Everything comes through one dynamic `import()` after that. The order matters: `app-paths` fixes the legacy config folder when it is imported, and a fresh store loads a `config.json` from that folder and removes it. LLM Router's own image writes exactly that file before it runs a command. So the supervisor never opens, reads or removes the config of an LLM Router on the same machine. A test starts it with a planted `.llm-router/config.sqlite` and `.llm-router/config.json` in a scratch home and asserts no byte of either changed.
+- **Its options.** `--llmr-url`, `--state-dir`, `--claude <path>` (else the binary on `PATH`), `--allow-http` (P-2). The token is read from `LLMR_SUPERVISOR_TOKEN`, which is then deleted from the process's environment as the web server deletes its own, and never from the command line. Each option has an environment variable for a container: `LLMR_SUPERVISOR_URL`, `LLMR_SUPERVISOR_STATE_DIR`, `LLMR_SUPERVISOR_CLAUDE`, `LLMR_SUPERVISOR_ALLOW_HTTP`.
+- **Its record.** At the first answer it writes an owned record of its own for the gateway, when its store lists none: the id LLM Router sent, the state folder the store derives, `onQuit: "stop"` (P-7), the binary's path, and an address of `http://127.0.0.1:<listen.port>`. A store that already lists a gateway of another id is another gateway's state folder: the supervisor says so and exits 2, and deletes nothing.
+- **One supervisor in the process.** It starts its gateway with the registry's `superviseAppsGateway`, publishes with `publishAppsGatewayVersion` and stops with `stopOwnedAppsGateways`, so the registry holds the only supervisor of the gateway. One it built for itself would be a second: the publish would make its own in the registry, the swap would end the process the first one watches, and that one would start another gateway beside the new one.
+- **Boot.**
+  - LLM Router answers, and the local store has no version: the active document is written as version 1 and the gateway is started.
+  - The local store has an active version: it is started first, whatever LLM Router says. A difference is then followed like any other, with a turn.
+  - LLM Router cannot be reached and the local store has an active version: it is started. This is the spec's "boot from the last good file".
+  - LLM Router cannot be reached and there is none, or it answers `active: null`: nothing is started, and the poll goes on.
+- **Every 30 s** it polls with its report, and once more when a turn's work ends. A dead gateway is restarted by the supervisor it already is, with phase 4a's backoff. The log is cut as for any owned gateway, which closes the growing log of F-GATEWAY-111 for this case.
+- **A turn.** When the turn's document hash is the one it runs, it only reports. When its own render of the document does not give the `sha256` LLM Router sent, it records a failure, "This supervisor renders version N differently from LLM Router. Their releases differ.", and touches nothing. Otherwise it replaces its local draft with the document and calls `publishAppsGatewayVersion` on its own store, with a publisher of `{ kind: "supervisor", name }` and the basis `llmr`. The outcome becomes its report: `published` is the new `running`; `failed`, `outage` and `refused` go into `failed` with the lines or the problems, already cleared of the secret values this machine holds, and with the turn's `takenAt`; a publish that throws is reported as an `outage` with the error's message. It keeps polling while the publish runs, with `applying` set.
+- **Its local numbers are its own.** A supervisor's store numbers versions as it meets them, so they can differ from LLM Router's. Nothing compares them. The report speaks in the hashes LLM Router sent, which the supervisor keeps beside its own numbers in one `runtime_state` row.
+- **Told to stop** (SIGTERM or SIGINT), it stops its gateway with the drain and exits 0. A stop waits behind a publish that is running, which can take minutes, so the guide gives a container's grace period as the longest publish and not as the drain. Told twice, it exits at once.
+- **What it is not.** It opens no web server, no model gateway and no port of its own. It reads no Claude or Codex file.
+
+## PR 1: the store holds a remote gateway's document, its supervisors and the turn
+
+Branch `feat/apps-gateway-supervisors-store`, from `main`. Nothing calls the new functions yet, so no behaviour changes.
+
+- [ ] Depends on: nothing.
+
+### Task 1.1: a document a remote gateway can run
+
+**Files:**
+- Modify: `packages/core/src/contracts/app.ts` (the document, the actor, the actions, the basis, the result)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/document.ts` (`pickAppsGatewayDocument`, the render, `appsGatewayDocumentNeedsLoopback`)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/supervisor.ts` (`readAppsGatewaySecrets`, the readiness base for a wildcard host)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/publish.ts` (`documentHash` exported as `appsGatewayDocumentHash` from `document.ts`)
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-document.test.mjs`, `claude-apps-gateway-supervisor.test.mjs`
+
+- [ ] **Step 1: failing tests.**
+  - the render of every document the existing tests build is byte for byte what it was (the stored hashes depend on it);
+  - with `listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" }` the YAML has that host, that port and that `public_url`, and a port override changes `listen.port` only;
+  - a listen host that is not loopback with no `publicUrl` is still refused;
+  - an `env:GATEWAY_SECRET_JWT_A` reference renders as `${GATEWAY_SECRET_JWT_A}`, a list of two renders two items in order, and `envNames` maps each name to its reference;
+  - `env:` with a name that lacks the `GATEWAY_SECRET_` prefix (`PATH`, `AWS_SECRET_ACCESS_KEY`, `CLAUDE_X`), a lower-case name, the bare prefix and a name over the length is refused by name;
+  - `llmr-at` renders the `anthropic` provider at its `baseUrl` with `forward_user_identity: true` and its key as `${NAME}`, and a `baseUrl` that is not a URL is refused;
+  - `pickAppsGatewayDocument` keeps `publicUrl` and the `llmr-at` fields and drops unknown ones;
+  - `appsGatewayDocumentNeedsLoopback` is true for an `llmr-at` whose `baseUrl` is loopback;
+  - `readAppsGatewaySecrets` reads an `env:` reference from the environment, and reports "The environment has no GATEWAY_SECRET_JWT_A." for a missing one;
+  - a fake gateway whose document listens on `0.0.0.0` is found ready (the probe goes to `127.0.0.1`).
+- [ ] **Step 2: run them and see them fail.** `node build/test.mjs core && node --test .test-dist/core/test/unit/agents/claude-apps-gateway-document.test.js`.
+- [ ] **Step 3: write it.**
+- [ ] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
+- [ ] **Step 5: commit.** `feat(apps-gateway): a document for a gateway on another machine, with its secrets named by environment variable`
+
+### Task 1.2: supervisors, the turn and the poll
+
+**Files:**
+- Modify: `packages/core/src/config/config-repository.ts` (the table, and one function that runs the poll in a transaction)
+- Create: `packages/core/src/agents/claude-apps-gateway/supervisor/supervisors.ts` (add, revoke, list, `pollAppsGatewaySupervisor`, `cancelAppsGatewayPublish`)
+- Modify: `packages/core/src/contracts/app.ts` (`AppsGatewaySupervisor`, the report, the answer, the detail's `supervisor`)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/versions.ts` (`assertOwnSecretRefs` takes either kind of reference and checks an `llmr-at` key, `replaceAppsGatewayDraft`, the new actions, basis and actor name in the event read and write)
+- Modify: `packages/core/src/config/config.ts` (the remote remove deletes the gateway's data)
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-supervisors.test.mjs` (new), `claude-apps-gateway-versions.test.mjs`, the config tests of `removeAppsGateway`
+
+`pollAppsGatewaySupervisor(tokenSha256, report, now)` is a pure function of the store and the clock it is given. It is the whole of "The wire" but the HTTP.
+
+- [ ] **Step 1: failing tests.**
+  - adding a supervisor returns a token once, stores its hash and never the token, refuses a second of the same name and a name outside the rule, and a revoked name cannot be added again;
+  - a poll with an unknown or revoked token answers `unauthorized`, with `protocol: 2` answers `protocol`, and with a second `instance` inside 2 minutes answers `in-use`, and after 2 minutes takes the row over;
+  - a poll with no active version answers `active: null`;
+  - a candidate and two supervisors: the first poll takes the canary turn and writes one `claim` event with its name, the second gets no turn, and the first asked again gets the same turn and no second event;
+  - the canary reports it runs the candidate's document: the version is `active`, the old one `superseded`, a `verdict` event names it, the turn is free, and the same report again changes nothing;
+  - the canary reports `failed`: the version is `failed` with the lines. It reports `outage`: the version is the `draft` again;
+  - after a promotion with three supervisors, one follow turn is given at a time, in the order they ask, and a follower's `failed` frees its turn and changes no version;
+  - a follower that reported the active document `failed` is given no turn for it;
+  - a canary that last asked 5 minutes ago still holds the turn, one that last asked 6 minutes and 1 second ago has lost it, and the next to ask takes it with a second `claim` event;
+  - with LLM Router's process started 1 minute ago, a turn last seen 10 minutes ago is still held;
+  - a revoked holder's turn is not free until the same 6 minutes have passed;
+  - a holder whose report neither runs the turn's document, nor names it failed, nor says `applying`, keeps the turn and is answered it again;
+  - a report that names the candidate's hash as running with the state `crashed` promotes nothing;
+  - a canary's `refused` fails the version with the problems, and a `failed` that names an earlier turn's `takenAt` changes nothing;
+  - a canary that already runs the candidate's document promotes it at its first report, and the `verdict` event says it already ran it;
+  - a follower's `outage` frees its turn and it is given the turn again, and a follower's `failed` is given none until its report no longer names it;
+  - `cancelAppsGatewayPublish` returns the candidate to `draft` and writes `cancel`. A held canary turn becomes a follow turn for the active version with the same holder, no other supervisor is given a turn meanwhile, and the canary's late report that it runs the cancelled document changes no version. A held follow turn is unchanged by a cancel;
+  - two contenders in two processes on one store, each polling for the turn in a loop, never both hold it (the pattern of `claude-apps-gateway-two-supervisors.test.mjs`);
+  - `writeAppsGatewayVersion` and `replaceAppsGatewayDraft` take a document of `env:` references for any record, refuse a reference of neither kind, and refuse an `llmr-at` whose key is not a reference;
+  - `replaceAppsGatewayDraft` replaces a draft that exists, takes the next number when none does, and is refused while a version is a candidate;
+  - an event with the action `claim`, the actor `{ kind: "supervisor", name: "a" }` and the basis `llmr` is read back;
+  - removing a remote gateway deletes its versions, events, supervisors and turn.
+- [ ] **Step 2: run them and see them fail.**
+- [ ] **Step 3: write it,** in two commits: the table with add, revoke and list, then the poll and the cancel.
+- [ ] **Step 4: checks,** as Task 1.1 Step 4, before each commit.
+- [ ] **Step 5: commit.** `feat(apps-gateway): a supervisor has a name and a token of its own`, then `feat(apps-gateway): one supervisor at a time takes a turn, and its report settles it`
+
+### Review and landing of PR 1
+
+- [ ] A reviewer on another model reads the whole branch in a `git archive` copy, runs it and attacks the poll with reports out of order, repeated and from a revoked supervisor. Confirmed findings are fixed on the branch, each with a test that failed first.
+- [ ] Live box: none. Nothing reaches this code but its tests until PR 2.
+- [ ] Perf box: `pollAppsGatewaySupervisor` on a store with 50 versions and 10 supervisors, 1,000 polls, median under 2 ms and none over 50 ms. What limits it is one write transaction and the read of the active version, which hashes its render. No baseline exists on `main` for a call that is new.
+- [ ] The PR opens on the owner's word.
+
+## PR 2: the supervisor API on its own port, and a publish that waits
+
+Branch `feat/apps-gateway-supervisor-api`, from `main` after PR 1.
+
+- [ ] Depends on: PR 1.
+
+### Task 2.1: the listener
+
+**Files:**
+- Create: `packages/core/src/agents/claude-apps-gateway/supervisor-api.ts` (`startAppsGatewaySupervisorApi({ host, port })`, which returns `{ address, close }`)
+- Modify: `packages/core/src/web/management-server.ts` (start it when asked, close it in `close()` before the services stop, and one read for the page)
+- Modify: `packages/core/src/entrypoints/server.ts`, `packages/cli/src/cli.ts` (the two flags and their environment variables, in the help too)
+- Modify: `docker/entrypoint.sh`, `docker/pm2.config.cjs` (pass the two variables through)
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-supervisor-api.test.mjs` (new), the CLI's argument tests, `tests/architecture/dockerfile.test.mjs` only if a pinned line changes
+
+- [ ] **Step 1: failing tests.**
+  - with no port given nothing listens;
+  - it listens on exactly the port given, and a held port is an error that names the port, not a move to the next one;
+  - a poll with a good token answers 200 with the answer of PR 1's function, and a second listener path, any other method and a `GET` answer 404 or 405;
+  - 401 with no token, a malformed one and a revoked one. The lookup is by the token's hash;
+  - 409 for a wrong protocol and for a second instance, 413 for a body over 256 KiB, 400 for a body that is not the report's shape, 503 when the store throws;
+  - no answer carries a token, and the request log of the test holds none;
+  - the web token is not accepted here, and a supervisor token is not accepted by `/api/llmr/rpc`;
+  - `close()` ends it, and a quit closes it before the gateways are stopped;
+  - every test file here that adds a gateway and listens on port 0 removes the gateway in `t.after`, as `tests/architecture/apps-gateway-test-cleanup.test.mjs` requires;
+  - `llmr serve --supervisor-api-port 0` and a port that is not a number are refused with the flag's name.
+- [ ] **Step 2: run them and see them fail.**
+- [ ] **Step 3: write it.** `node:http`, no fallback port, no Host check (a supervisor calls LLM Router by whatever name its network gives it), JSON only. It does not go into `gateway/service.ts`.
+- [ ] **Step 4: checks,** as Task 1.1 Step 4.
+- [ ] **Step 5: commit.** `feat(apps-gateway): the supervisor API listens on its own port when asked`
+
+### Task 2.2: the publish to a remote gateway, and who may make it
+
+**Files:**
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/publish.ts` (the branch on the record's mode before `publishThroughAppsGatewaySupervisor`, and `runRemotePublish`)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/publisher.ts` (`resolveAppsGatewayRemotePublisher`, a second resolver over the supervisors' rows, P-5)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/supervisors.ts` (add and revoke take the resolver and write their events, P-8)
+- Create: `packages/core/src/agents/claude-apps-gateway/supervisor/remote-config.ts` (`createAppsGatewayRemoteConfig(gatewayId, fields, resolvePublisher)`: version 1, active)
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-publish.test.mjs`, `claude-apps-gateway-publisher.test.mjs`, `claude-apps-gateway-remote-config.test.mjs` (new)
+
+- [ ] **Step 1: failing tests.**
+  - a publish to a remote record with no supervisor seen in 2 minutes is refused with the words above and changes nothing;
+  - with a live supervisor it answers `waiting`, the version is the `candidate`, and one `publish` event holds the publisher, the basis and `result: "waiting"`;
+  - it runs no binary: with no `claude` anywhere on the test's `PATH` it still answers `waiting`;
+  - a draft with the active document's hash answers `published` with `restarted: false` and is never a candidate;
+  - a rollback copies, then waits the same way, with a `rollback` event;
+  - each refusal of phase 5 that is shared (not the draft, a stale `updatedAt`, a candidate exists) still answers as it did;
+  - the basis: `admin` for a publisher the gateway accepts; `no-admin-group` when the active document names none; `gateway-down` only when the address is not ready and no live supervisor reports `running`, so one live supervisor with a running gateway refuses it; `sign-in-failing` only when a live supervisor whose report has `reachesBack` reports a failed sign-in and none a success, and the event's `detail.supervisor` names it; a supervisor not seen for 2 minutes counts for neither;
+  - `createAppsGatewayRemoteConfig` writes version 1 as `active` with a `create` event, refuses a record that has a version, refuses an owned record, refuses a store reference and an upstream of kind `llmr`, and needs the same publisher as a publish;
+  - adding and revoking a supervisor need the same publisher (P-8): a person the gateway accepts as an admin adds one and the event names them; a signed-in person who is no admin is refused on a ready gateway; with the address not answering and no supervisor, the first one is added with the basis `gateway-down`;
+  - an owned gateway's publish is untouched: the existing publish tests pass unchanged.
+- [ ] **Step 2: run them and see them fail.**
+- [ ] **Step 3: write it.**
+- [ ] **Step 4: checks,** as Task 1.1 Step 4.
+- [ ] **Step 5: commit.** `feat(apps-gateway): a publish to a gateway on another machine waits for its supervisor`
+
+### Task 2.3: the RPC methods
+
+**Files:** the seven places of the spec's constraint, confirmed in `code-facts.md`, section 8: `contracts/app.ts`, `contracts/ipc-channels.ts`, `packages/electron/src/main/ipc.ts`, `preload.ts`, `packages/ui/src/types/electron.d.ts`, `packages/ui/src/web-client-bridge.ts`, and `rpcHandlers` in `web/management-server.ts`. Also `supervisor/registry.ts`, whose eight Config entries stop refusing a remote record that has a version.
+- Test: `packages/core/test/unit/web/web-management-server.test.mjs`, `tests/architecture/web-rpc-contract.test.mjs` (it checks itself)
+
+New methods: `getAppsGatewaySupervisors`, `addAppsGatewaySupervisor`, `revokeAppsGatewaySupervisor`, `createAppsGatewayRemoteConfig`, `cancelAppsGatewayPublish`, `checkAppsGatewayFromOutside`.
+
+- [ ] **Step 1: failing tests.**
+  - each new method is reachable over the web RPC and refuses an unknown gateway;
+  - `addAppsGatewaySupervisor` answers the token once, and no later call of any method returns it (the answer is not redacted away either: the page must show it);
+  - `getAppsGatewaySupervisors` returns each row with `seenAt`, the report and a `stale` flag after 10 minutes, and no hash, and with them whether the supervisor API is off or the host and port it listens on;
+  - the eight Config methods work for a remote record with a version, and still refuse one without ("This gateway has no config in LLM Router yet.");
+  - `saveAppsGatewayDraft` for a remote record refuses `secrets` and `signing.rotate`, takes `signing.add: "<NAME>"`, the name of each other secret's variable, and an `llmr-at` upstream's `baseUrl`, and still refuses a change of the upstream's kind;
+  - `checkAppsGatewayDraft` for a remote record renders and runs no binary;
+  - `exportAppsGatewayVersion` for a remote record renders the file with its `${NAME}` references;
+  - `checkAppsGatewayFromOutside` answers phase 5's three checks for the caller's session;
+  - `cancelAppsGatewayPublish` needs no admin, since it only takes a publish back, and its event names the caller's session when there is one;
+  - the desktop app's handlers exist for each (the contract test), and `addAppsGatewaySupervisor` there works, though no supervisor can reach a desktop app.
+- [ ] **Step 2: run them and see them fail.**
+- [ ] **Step 3: write it.**
+- [ ] **Step 4: checks,** as Task 1.1 Step 4.
+- [ ] **Step 5: commit.** `feat(apps-gateway): the RPC methods for supervisors and for a remote gateway's config`
+
+### Review and landing of PR 2
+
+- [ ] A reviewer on another model reads the whole branch in a `git archive` copy and attacks the listener: a token in the wrong place, a body that is almost a report, a flood of bad tokens, a poll during a quit.
+- [ ] Code scanning: if `js/insufficient-password-hash` fires on the token's hash in spite of the names, the PR waits for the owner to dismiss it as a false positive, with the reason in "The data shape". Nothing is weakened to quiet it.
+- [ ] Live box: `llmr serve --supervisor-api-port <p>` under `env -i` with a scratch home, the real home hashed before and after. A remote gateway is added, its config created and a supervisor added over the web RPC with `curl`. Three polls by `curl` with that token: the first answers the active version, a publish then answers `waiting`, the next poll carries the canary turn, and a poll that reports the candidate's hash as running makes it active. Pass: the versions list and the events read as the steps say, and a poll with the web token answers 401.
+- [ ] Perf box: 200 polls by one connection against the running server, median under 5 ms and none over 100 ms. The baseline is 200 `GET`s of the web server's static index on the same run.
+- [ ] The PR opens on the owner's word. Its body says a publish to a remote gateway cannot land until PR 3, because no supervisor exists yet.
+
+## PR 3: the supervisor's process
+
+Branch `feat/apps-gateway-supervisor-process`, from `main` after PR 2.
+
+- [ ] Depends on: PR 1 for the document and the report's types, PR 2 for the listener its integration test polls.
+
+### Task 3.1: the follower
+
+**Files:**
+- Create: `packages/core/src/agents/claude-apps-gateway/supervisor/follower.ts` (`runAppsGatewayFollower`, and the pure `nextFollowerStep(local, answer)` that decides what a poll's answer means)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/gateway-process.ts` or `registry.ts` only where the follower needs an export that exists as a private function today. Each such export is named in the PR body.
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-follower.test.mjs` (new)
+
+- [ ] **Step 1: failing tests for `nextFollowerStep`,** a pure function, one case each:
+  - no local version and an active answer: write version 1 and start;
+  - a local active version at boot: start it, whatever the answer;
+  - unreachable with a local active version: start it. Unreachable with none: wait. `active: null`: wait;
+  - a turn whose hash is the running one: report only;
+  - a turn it has already failed, the same `takenAt`: report only. A new turn for the same hash: apply;
+  - a turn whose `sha256` this build does not render: record the failure with the words above, and no restart;
+  - a turn otherwise: apply;
+  - no turn and a different active hash: wait for one;
+  - a 401, a 409 and a 413: keep everything, go on polling, and log the answer once, not every 30 s;
+  - each outcome of the local publish maps to its report: `published`, `failed`, `outage`, `refused` with its problems, and a publish that throws as an `outage`;
+  - a store that lists a gateway of another id: exit 2 with the words above, and nothing deleted.
+- [ ] **Step 2: failing tests for the loop,** with the fake gateway and a fake LLM Router on `127.0.0.1:0` in the test's own process:
+  - it boots a gateway from the first answer and reports its document hash as `running`;
+  - a canary turn for a good document ends with the new hash running, one restart, and the fake LLM Router saw `applying` in between;
+  - a turn for a document the fake gateway refuses at its trial ends with `failed` in the report, the gateway's lines with the secret's value hidden, and the same process as before;
+  - a turn that passes the trial and fails on the live process ends with the previous version running and `failed` reported;
+  - a turn while the fake gateway's database is "down" (both trials fail) reports `outage` and is tried again at the next turn;
+  - a turn for a document that names a variable the environment has not got, and one the fake's `--check config` rejects, each end with `refused` in the report and the same process as before;
+  - a publish made to last longer than three poll intervals (the fake's old process slow to end) is polled through with `applying` at every interval, and the result is reported at once when it ends, not at the next interval;
+  - a poll the fake LLM Router never answers is given up after its limit, no second poll starts beside it, and the gateway keeps running;
+  - a swap leaves one gateway process and no restart pending (the registry holds the only supervisor);
+  - a report never carries a hash the follower computed: with a document that holds a field this build drops, it reports the hash it was sent;
+  - the fake LLM Router stops answering: the gateway keeps running, a killed gateway is restarted, and a new follower on the same state folder starts the gateway from its own store;
+  - the same turn given twice restarts once;
+  - SIGTERM ends the gateway with the drain it was started with (`fake-signals`) and the follower's promise resolves.
+- [ ] **Step 3: run them and see them fail.**
+- [ ] **Step 4: write it.** The loop holds no state of its own but what it reports. What ran and what failed are read from its store and one `runtime_state` row, which also keeps the hash LLM Router sent beside each local number. It boots with `superviseAppsGateway`, publishes with `publishAppsGatewayVersion` and stops with `stopOwnedAppsGateways({ desktop: false })`.
+- [ ] **Step 5: checks,** as Task 1.1 Step 4.
+- [ ] **Step 6: commit.** `feat(apps-gateway): a supervisor follows the versions it pulls, with phase 5's publish on its own machine`
+
+### Task 3.2: the entry point and the command
+
+**Files:**
+- Create: `packages/core/src/entrypoints/apps-gateway-supervisor.ts`
+- Modify: `build/esbuild.config.mjs` (one more entry in `createCoreServerBuildOptions` and in `createCliBuildOptions`. No new factory.)
+- Modify: `packages/cli/src/cli.ts` (the command, matched before the profile fall-through, and its help)
+- Test: `packages/core/test/integration/agents/claude-apps-gateway-supervisor-process.test.mjs` (new), the CLI's argument tests, `tests/architecture/package-boundaries.test.mjs` only if its lists change
+
+- [ ] **Step 1: failing tests.**
+  - `llmr apps-gateway-supervisor --help` prints its options and does not treat the word as a profile;
+  - with no token, no address or no state folder it exits 2 and names what is missing, and the token on the command line is refused;
+  - an `http` address on a host that is not loopback is refused without `--allow-http`, and accepted with it after a warning. This is a test of the argument parse, which connects nowhere, so the network guard has nothing to refuse;
+  - the built entry, spawned as a child with a scratch `HOME` that holds a planted `.llm-router/config.sqlite` and `.llm-router/config.json`, a state folder elsewhere, the fake gateway as its `--claude`, and the real listener of PR 2 in the parent on loopback: the gateway becomes ready, a publish in the parent ends `active`, both planted files' bytes are unchanged, and the child's environment as the gateway sees it holds no `LLMR_SUPERVISOR_TOKEN`;
+  - two such children with two tokens against one parent: one takes the canary, the other follows after it, and at no poll do both report `applying`;
+  - a child with the first child's token and a state folder of its own is refused, logs the 409's words once, starts no gateway and goes on polling;
+  - SIGTERM to a child ends its gateway and the child exits 0.
+- [ ] **Step 2: run them and see them fail.**
+- [ ] **Step 3: write it.** The entry point imports `node:` modules only, sets the three variables on `process.env` by name, and then imports the follower dynamically. A comment there says why no core import may be static. `llmr apps-gateway-supervisor` starts that entry of the CLI's own `dist` as a child with the same arguments and environment, passes signals on and exits with its code, because the CLI's bundle has read its paths by the time it parses a word.
+- [ ] **Step 4: a Linux run.** The three new test files run in `node:24-bookworm-slim`, as PR 266's did. The PR body holds the command and the result.
+- [ ] **Step 5: checks,** as Task 1.1 Step 4, and `npm run build:assets` once, to see both `dist` folders hold the entry.
+- [ ] **Step 6: commit.** `feat(apps-gateway): llmr apps-gateway-supervisor, and its entry in the server image`
+
+### Review and landing of PR 3
+
+- [ ] A reviewer on another model reads the whole branch in a `git archive` copy and attacks with kills: the follower during a trial, during a swap and between a swap and its report, and LLM Router during each. Confirmed findings are fixed on the branch, each with a test that failed first.
+- [ ] Live box, on the real binary, on the Mac, under `env -i` with scratch homes and the real home hashed before and after: `llmr serve --supervisor-api-port <p>` with Postgres and Dex from the harness, one `llmr apps-gateway-supervisor` with `claude` 2.1.x and its secrets in its environment. Pass: the gateway is ready, a published version lands and the page's RPC reads it `active`, a version with an unknown key reads `failed` with the gateway's own line (the supervisor's `--check config` refuses it, and a refusal fails the version) and the gateway's pid is unchanged, and with `llmr serve` stopped the gateway still answers `/readyz`.
+- [ ] Perf box: from the publish RPC's answer to `active`, five publishes. A supervisor learns of a candidate at its next poll, up to 30 s away, and reports at once when its work ends, so the line is the median under 25 s and none over 45 s, and the gateway's own gap, from the supervisor's log, under 1 s idle. The baseline is phase 5's 957 ms click to `published` for an owned gateway, stated beside it so the difference is read as the poll.
+- [ ] The PR opens on the owner's word.
+
+## PR 4: the page, the guide and the proof
+
+Branch `feat/apps-gateway-supervisors-page`, from `main` after PR 3.
+
+- [ ] Depends on: PR 2 for the methods, PR 3 for the proof.
+
+### Task 4.1: the words and the form's state
+
+**Files:**
+- Create: `packages/ui/src/pages/home/shared/apps-gateway-supervisors.ts`
+- Modify: `packages/ui/src/pages/home/shared/apps-gateway-config.ts`, `shared/apps-gateway-process.ts` (the new event actions' lines)
+- Test: `packages/ui/test/unit/apps-gateway-supervisors.test.ts` (new), `apps-gateway-config.test.ts`, `apps-gateway-process.test.ts`
+
+- [ ] **Step 1: failing tests** for pure functions, since the UI tests render static markup and cannot click:
+  - a supervisor row's words for each case: never asked, running the active version, running an older one ("Waiting for its turn"), applying, failed to apply with its lines, refused by another instance on its token, stale after 10 minutes, revoked;
+  - the version warning per supervisor, as phase 5 words it for an owned gateway, when the `binary` it reports is older or newer than the editors' version;
+  - the lines shown once with a new token: the token, and the command and the environment a supervisor is started with, with the supervisor API's address when it is on and "The supervisor API is off. Start LLM Router with --supervisor-api-port." when it is not;
+  - the form's reducer for a remote gateway: the listen host, port and public address on the create only, a reference field takes a variable's name and gives the rule's words for a bad one, "Add a signing secret" puts a name first, a drop is refused for the first, and "changed" is true only when something differs;
+  - the result's lines for `waiting`, and for a candidate with a turn held ("a is trying it"), with no turn ("Waiting for a supervisor"), and after 2 minutes with none ("No supervisor has taken it. Cancel, or check the supervisors."), and for a turn whose holder has gone quiet ("a has not answered since 14:02. Another supervisor takes over at 14:08.");
+  - the confirmation's text for a remote publish: one replica at a time, each for up to the drain time, and with one supervisor the gateway itself;
+  - the line of each of `claim`, `verdict` and `cancel`, with the supervisor's name, and of a publish with each basis, `sign-in-failing` naming the supervisor it rested on;
+  - the desktop app's words: "A supervisor needs an LLM Router it can reach. Run llmr serve or the Docker image."
+- [ ] **Step 2: run them and see them fail.** `node build/test.mjs ui && node --test .test-dist/ui/test/unit/apps-gateway-supervisors.test.js`.
+- [ ] **Step 3: write it.**
+- [ ] **Step 4: checks,** as Task 1.1 Step 4.
+- [ ] **Step 5: commit.** `feat(apps-gateway): the words for supervisors and for a remote gateway's config`
+
+### Task 4.2: the Supervisors section and Config for a remote gateway
+
+**Files:**
+- Create: `packages/ui/src/pages/home/components/apps-gateway-supervisors.tsx`
+- Modify: `packages/ui/src/pages/home/components/apps-gateway.tsx` (mount both for a remote gateway), `apps-gateway-config.tsx` (the remote fields, the create form, the waiting state with Cancel, the checks call on a promotion)
+- Test: `packages/ui/test/component/apps-gateway-supervisors.test.tsx` (new), `apps-gateway-config.test.tsx`
+
+- [ ] **Step 1: failing tests** of the static markup: the section with no supervisor, with three rows in three states, and with a new token shown; the Config panel of a remote gateway with no config (the create form), with an active version, with a candidate (Publishing, Cancel, no Publish), and with a failed version's lines; an owned gateway's page renders as before.
+- [ ] **Step 2: run them and see them fail.**
+- [ ] **Step 3: write it.** The panel reads the versions and the supervisors every 5 s while a version is the candidate, and stops when none is. A confirmation locks the form while it is open, as PR 273 built it.
+- [ ] **Step 4: a browser pass,** with the planted-gateway scratch test of PR 267 extended to plant a remote gateway, two supervisor rows and a candidate. Every state of Step 1 is seen and one screenshot of each is kept in the PR.
+- [ ] **Step 5: checks,** as Task 1.1 Step 4.
+- [ ] **Step 6: commit.** `feat(apps-gateway): the Supervisors section, and the Config section for a gateway on another machine`
+
+### Task 4.3: the guide and the proof
+
+**Files:**
+- Modify: the Apps gateway guide under `docs/src/content/` that PR 273 extended (find it with `git show --stat 4ef2b4c4`)
+- Create: `docs/superpowers/research/2026-12-04-apps-gateway-phase-6/proof.md`
+- The proof's scripts stay in the git-ignored `private/research/2026-12-04-apps-gateway-phase-6/proof/`
+
+- [ ] **Step 1: the guide.** How to manage a gateway on another machine: turn the supervisor API on, write the gateway's config, name its secrets, add a supervisor and start it, publish, cancel, roll back, revoke. What LLM Router never sees (the secret values). What a supervisor's token can do. What plain `http` exposes (P-2). That a supervisor stops its gateway when it stops (P-7), and that a container's grace period must cover the longest publish, about 5 minutes, because a stop waits behind one. That every secret's variable begins with `GATEWAY_SECRET_`, and why. That adding a supervisor needs a gateway admin once the gateway runs (P-8). That the image with the binary is the operator's to build (O-2), with the prototype's Dockerfile as the example.
+- [ ] **Step 2: the proof,** the spec's own, in containers on the real binary. LLM Router is `llmr serve --supervisor-api-port <p>` on the Mac under `env -i` with a scratch home, the real home hashed before and after. Postgres, Dex and two supervisors are containers. A supervisor's image is LLM Router's own image, built from the branch, plus the binary by Anthropic's installer. It is run with `--entrypoint node` and the new entry as its argument, so the image's own entrypoint, which seeds a config and prints a management address, does not run. The supervisors reach LLM Router at `http://host.docker.internal:<p>` with `--allow-http` (P-2). The record's address is replica a's published loopback port. Each box is a pass or a fail:
+  - both gateways are ready and both rows read the active version;
+  - a version published from the page lands: one supervisor claims it, the other follows after it, the record names the publisher and both supervisors, and a pinger never sees both replicas refuse at once;
+  - a signed-in developer's token from before the publish is still accepted by both replicas after it;
+  - a version with an unknown key reads `failed` with the gateway's line, and no gateway process changed;
+  - a version that cannot run on one machine (it names a variable that replica b's environment lacks, with b made the canary by pausing replica a's container from the publish until b's `claim` event) reads `failed` with "The environment has no ...", and neither gateway restarted. The pinger reads replica a as down while it is paused, and the box says so;
+  - Cancel on a candidate while its canary is stopped returns it to the draft, and the restarted canary runs the active version;
+  - LLM Router stopped: both replicas answer for two minutes, a killed gateway comes back, a restarted container comes back, and when LLM Router returns both rows are fresh within a minute;
+  - a revoked supervisor is refused at its next poll and its gateway keeps serving;
+  - a second container on replica a's token is refused and exits.
+- [ ] **Step 3: the perf box.** From the publish click to both replicas on the new version, five publishes: the median under 50 s and none over 80 s (the canary's next poll, its work, then the follower's next poll and its work, each reported at once). Each replica's own gap from its supervisor's log: under 1 s idle. The baseline is the prototype's 125 and 188 ms.
+- [ ] **Step 4: a second browser pass after the review's fix round,** because PR 273's fixes were never seen in a browser (F-GATEWAY-115).
+- [ ] **Step 5: commit.** `docs(apps-gateway): managing a gateway on another machine, and the proof`
+
+### Review and landing of PR 4
+
+- [ ] A reviewer on another model reads the whole branch in a `git archive` copy, side by side with the proof.
+- [ ] This PR changes what the operator sees and does, so it waits for the owner's review before the merge.
+- [ ] The PR opens on the owner's word.
+
+## The order, and what each PR may touch
+
+```
+PR 1 (store) ──> PR 2 (API, publish, RPC) ──> PR 3 (supervisor process) ──> PR 4 (page, guide, proof)
+```
+
+No two are independent. PR 4's Tasks 4.1 and 4.2 need only PR 2 and could be built beside PR 3 on disjoint files (`packages/ui` against `packages/core/src/agents`, `entrypoints`, `packages/cli` and `build`), but the owner's flow is one PR at a time, and the proof needs both.
+
+## Not in this plan
+
+- The Compose deployment, a build step that fetches and verifies the binary, and a published address for the supervisor API in the image's own Compose file: phase 7.
+- Activity, the Process log or the gateway's output for a remote gateway (O-6).
+- Import of a gateway's existing YAML. A gateway run by hand today is moved by writing its config on the page and replacing its process with a supervisor.
+- A change of a remote gateway's listen port, host or public address after its config is created (P-4 of phase 5).
+- The one-action wiring of LLM Router as a remote gateway's upstream (P-4).
+- A supervisor that leaves its gateway running (P-7), and a supervisor on macOS or Windows as a supported shape. Its tests run on macOS because the fake gateway does.
+- A rate limit on bad tokens at the supervisor API. The token is 256 bits. It becomes a register row.
+- A way to move a state folder to another gateway. The supervisor refuses one and deletes nothing.
+- A follower that tries a failed version again by itself. It tries after a restart, or when a newer version is active.
+- `${file:}` references for a remote gateway.
+- More than one gateway per supervisor process.
+- The count of requests in flight (P-6 of phase 5), and the open rows F-GATEWAY-108 to 115 but for the growing log, which the supervisor's own watch cuts.
+- The two points of F-GATEWAY-114. This plan builds on phase 5's rule as it stands and does not touch them.
+
+## What stays unproven after this plan
+
+- `linux/amd64`, a musl image, and a container runtime other than OrbStack.
+- More than two real supervisors. Three are run in PR 1's tests of the turn and nowhere on the real binary.
+- A stream in flight during a turn in a container, and a container runtime whose grace period is shorter than the drain.
+- A supervisor and an LLM Router of two different releases. The protocol number and the render's hash are the guard, and no second release exists to run against.
+- A supervisor token on a real network over plain `http` (P-2). The guide says what it exposes. Nothing stops it.
+- The P-5 cases on a real identity provider outage. The proof breaks the client secret on Dex.
+- Whether ten replicas at one turn per poll is too slow for someone (P-3). The interval is a constant.
+- A canary that dies with its turn. The candidate waits 6 minutes for another supervisor, and with none it waits for a Cancel.
+- The clock. Stale and lost turns are judged on LLM Router's clock alone, so a jump of that clock by minutes frees a turn that is held or keeps one that is lost, once.
+- The size of PR 2. It is three tasks and seven RPC methods, and can open as two PRs, the listener first, if its review says so.
