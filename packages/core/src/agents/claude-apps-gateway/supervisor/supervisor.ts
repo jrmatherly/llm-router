@@ -6,12 +6,20 @@ import { setTimeout as delay } from "node:timers/promises";
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   appsGatewayEnv,
+  appsGatewayFiles,
   findAppsGatewayBinary,
   spawnAppsGateway,
   trimAppsGatewayLog,
   type OwnedAppsGateway
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
-import { claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess, releaseAppsGateway, type Marker } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
+import {
+  claimAppsGateway,
+  type Marker,
+  readAppsGatewayOwner,
+  recordAppsGatewayProcess,
+  recordAppsGatewaySpawn,
+  releaseAppsGateway
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
 import { findGatewayProcesses, isGatewayProcess, isSameProcess, readProcessIdentity } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
 import { readActiveAppsGatewayVersion, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { loadAppConfig } from "@llmr/core/config/config";
@@ -38,9 +46,10 @@ export type AppsGatewaySupervisor = {
 };
 
 type Held = { pid: number; start: string };
+type ActiveVersion = NonNullable<Awaited<ReturnType<typeof readActiveAppsGatewayVersion>>>;
 
 // The stop limit is the gateway's own 25 s drain plus 5 s.
-const defaultTimings: AppsGatewaySupervisorTimings = {
+export const defaultAppsGatewayTimings: AppsGatewaySupervisorTimings = {
   adoptedPollMs: 2_000,
   backoffBaseMs: 1_000,
   backoffMaxMs: 30_000,
@@ -104,6 +113,58 @@ export async function readAppsGatewaySecrets(
   return missing === undefined ? { values } : { missing, values };
 }
 
+export async function waitForAppsGatewayIdentity(
+  child: ChildProcess,
+  configFile: string,
+  failed: () => string | undefined,
+  deadline: number,
+  pollMs: number
+): Promise<Held> {
+  // Until exec runs, the child shows its parent's command line, so only a gateway command line is recorded.
+  while (!failed() && Date.now() < deadline) {
+    const identity = child.pid === undefined ? undefined : readProcessIdentity(child.pid);
+    if (identity && isGatewayProcess(identity.pid, identity.start, configFile)) return { pid: identity.pid, start: identity.start };
+    await delay(pollMs);
+  }
+  throw new StartRefused(failed() ?? "The gateway process could not be identified.");
+}
+
+export async function waitForAppsGatewayReady(
+  listen: AppsGatewayDocument["listen"],
+  failed: () => string | undefined,
+  deadline: number,
+  timings: Pick<AppsGatewaySupervisorTimings, "pollMs" | "readinessLimitMs">
+): Promise<void> {
+  const base = baseUrl(listen);
+  for (const readinessPath of readinessPaths) {
+    while (!(await answers(`${base}${readinessPath}`, Math.max(1, deadline - Date.now())))) {
+      if (failed()) throw new StartRefused(failed());
+      if (Date.now() >= deadline) throw new StartRefused(`The gateway did not answer ${readinessPath} within ${timings.readinessLimitMs} ms.`);
+      await delay(timings.pollMs);
+    }
+  }
+  const late = failed();
+  if (late) throw new StartRefused(late);
+}
+
+// Each signal follows a read of the pid's start time and command line in the same step, so a pid the system gave
+// to another process since is never signalled.
+export async function endAppsGateway(target: Held, configFile: string, timings: Pick<AppsGatewaySupervisorTimings, "pollMs" | "stopLimitMs">): Promise<void> {
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    if (!isGatewayProcess(target.pid, target.start, configFile)) return;
+    try {
+      process.kill(target.pid, signal);
+    } catch (error) {
+      // It exited between the read and the signal.
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
+      throw error;
+    }
+    const deadline = Date.now() + timings.stopLimitMs;
+    while (isSameProcess(target.pid, target.start) && Date.now() < deadline) await delay(timings.pollMs);
+  }
+  if (isSameProcess(target.pid, target.start)) throw new Error(`The gateway, pid ${target.pid}, did not end after SIGKILL.`);
+}
+
 function every(ms: number, task: () => void): NodeJS.Timeout {
   const timer = setInterval(() => {
     try {
@@ -120,8 +181,9 @@ export function createAppsGatewaySupervisor(
   gateway: OwnedAppsGateway,
   options: { timings?: Partial<AppsGatewaySupervisorTimings> } = {}
 ): AppsGatewaySupervisor {
-  const timings = { ...defaultTimings, ...options.timings };
-  const configFile = path.join(gateway.stateDir, "gateway.yaml");
+  const timings = { ...defaultAppsGatewayTimings, ...options.timings };
+  const files = appsGatewayFiles(gateway.stateDir);
+  const { configFile } = files;
   let state: AppsGatewayProcess = process.platform === "win32" ? { state: "unsupported" } : { restarts: 0, since: Date.now(), state: "stopped" };
   let held: Held | undefined;
   let queue: Promise<unknown> = Promise.resolve();
@@ -222,50 +284,29 @@ export function createAppsGatewaySupervisor(
     return result;
   }
 
-  async function waitForIdentity(child: ChildProcess, failed: () => string | undefined, deadline: number): Promise<Held> {
-    // Until exec runs, the child shows its parent's command line, so only a gateway command line is recorded.
-    while (!failed() && Date.now() < deadline) {
-      const identity = child.pid === undefined ? undefined : readProcessIdentity(child.pid);
-      if (identity && isGatewayProcess(identity.pid, identity.start, configFile)) return { pid: identity.pid, start: identity.start };
-      await delay(timings.pollMs);
-    }
-    throw new StartRefused(failed() ?? "The gateway process could not be identified.");
-  }
-
-  async function waitForReady(listen: AppsGatewayDocument["listen"], failed: () => string | undefined, deadline: number): Promise<void> {
-    const base = baseUrl(listen);
-    for (const readinessPath of readinessPaths) {
-      while (!(await answers(`${base}${readinessPath}`, Math.max(1, deadline - Date.now())))) {
-        if (failed()) throw new StartRefused(failed());
-        if (Date.now() >= deadline) throw new StartRefused(`The gateway did not answer ${readinessPath} within ${timings.readinessLimitMs} ms.`);
-        await delay(timings.pollMs);
-      }
-    }
-    const late = failed();
-    if (late) throw new StartRefused(late);
-  }
-
-  // `read.version` is set once the active version is read, so a start that fails after it records which version it was.
-  async function spawnGateway(actor: AppsGatewayActor, action: "start" | "restart", gen: number, read: { version?: number }): Promise<AppsGatewayProcess> {
+  async function spawnGateway(actor: AppsGatewayActor, action: "start" | "restart", gen: number, version: ActiveVersion): Promise<AppsGatewayProcess> {
     const binary = findAppsGatewayBinary(gateway);
-    if (!binary) throw new StartRefused("No claude command was found, on PATH or in ~/.local/bin.");
-    const version = await readActiveAppsGatewayVersion(gateway.id);
-    if (!version) throw new StartRefused("This gateway has no active version.");
-    read.version = version.number;
-    const { listen, upstream } = version.document;
+    // The record's path falls back to the claude on PATH, so the event says which one was started.
+    const missing = gateway.binaryPath !== undefined && binary !== gateway.binaryPath ? gateway.binaryPath : undefined;
+    if (!binary) throw new StartRefused(`No claude command was found, on PATH or in ~/.local/bin.${missing === undefined ? "" : ` ${missing} is not an executable file.`}`);
+    const { drainSeconds, listen, upstream } = version.document;
     if (await portAccepts(listen.host, listen.port)) throw new StartRefused(`The port ${listen.port} is in use by another process.`);
     const llmrBaseUrl = upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
     const { envNames, yaml } = renderAppsGatewayConfig(version.document, { llmrBaseUrl });
     const secrets = await readAppsGatewaySecrets(gateway, envNames);
     if (secrets.missing) throw new StartRefused(secrets.missing);
-    const env = appsGatewayEnv(gateway, secrets.values, process.env, { loopback: appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl }) });
+    const env = appsGatewayEnv(files, secrets.values, process.env, {
+      drainMs: drainSeconds * 1000,
+      loopback: appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl })
+    });
     mkdirSync(gateway.stateDir, { mode: 0o700, recursive: true });
+    await recordAppsGatewaySpawn(gateway.id, { drainSeconds, version: version.number });
     writeFileSync(configFile, yaml, { mode: 0o600 });
     chmodSync(configFile, 0o600);
     trimAppsGatewayLog(gateway.stateDir);
 
     setState("starting");
-    const child = spawnAppsGateway(binary, gateway, env, configFile);
+    const child = spawnAppsGateway(binary, files, env);
     child.unref();
     let failure: string | undefined;
     child.once("error", (error) => {
@@ -278,15 +319,15 @@ export function createAppsGatewaySupervisor(
     const failed = () => failure;
     const deadline = Date.now() + timings.readinessLimitMs;
     try {
-      held = await waitForIdentity(child, failed, deadline);
+      held = await waitForAppsGatewayIdentity(child, configFile, failed, deadline, timings.pollMs);
       await recordAppsGatewayProcess(gateway.id, held.pid, held.start);
       setState("starting", { pid: held.pid });
-      await waitForReady(listen, failed, deadline);
+      await waitForAppsGatewayReady(listen, failed, deadline, timings);
     } catch (error) {
       // A gateway that never became ready is not left running, or the next start would adopt it as running.
       const spawned = held ?? (child.pid === undefined ? undefined : readProcessIdentity(child.pid));
       held = undefined;
-      if (spawned) await end(spawned);
+      if (spawned) await endAppsGateway(spawned, configFile, timings);
       throw error instanceof StartRefused ? new GatewayFailed(error.message) : error;
     }
     // Written only once the gateway is ready on this file.
@@ -294,7 +335,8 @@ export function createAppsGatewaySupervisor(
     watch(held, gen, child);
     setState("running", { pid: held.pid });
     const result = { ...state };
-    await record(action, actor, `Running, pid ${held.pid}.`, version.number);
+    const started = missing === undefined ? `Started ${binary}.` : `Started ${binary}, because ${missing} is not an executable file.`;
+    await record(action, actor, `Running, pid ${held.pid}. ${started}`, version.number);
     return result;
   }
 
@@ -309,6 +351,7 @@ export function createAppsGatewaySupervisor(
     held = undefined;
     lastExit = undefined;
     const gen = generation;
+    // Set once the active version is read, so a start that fails after it records which version it was.
     const read: { version?: number } = {};
     try {
       // A restart claims too: a claim by the owner itself owns again, so it never reads its own row as another owner's.
@@ -319,7 +362,10 @@ export function createAppsGatewaySupervisor(
         throw new StartRefused(`${found.length} gateway processes run this config file (pids ${found.map(({ pid }) => pid).join(", ")}). None was signalled.`);
       }
       if (found.length === 1) return await adopt(found[0], actor, gen);
-      return await spawnGateway(actor, action, gen, read);
+      const version = await readActiveAppsGatewayVersion(gateway.id);
+      if (!version) throw new StartRefused("This gateway has no active version.");
+      read.version = version.number;
+      return await spawnGateway(actor, action, gen, version);
     } catch (error) {
       setState("crashed");
       const refused = error instanceof StartRefused;
@@ -330,24 +376,6 @@ export function createAppsGatewaySupervisor(
       if (!refused && action !== "restart") throw error;
       return result;
     }
-  }
-
-  // Each signal follows a read of the pid's start time and command line in the same step, so a pid the system gave
-  // to another process since is never signalled.
-  async function end(target: Held): Promise<void> {
-    for (const signal of ["SIGTERM", "SIGKILL"] as const) {
-      if (!isGatewayProcess(target.pid, target.start, configFile)) return;
-      try {
-        process.kill(target.pid, signal);
-      } catch (error) {
-        // It exited between the read and the signal.
-        if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
-        throw error;
-      }
-      const deadline = Date.now() + timings.stopLimitMs;
-      while (isSameProcess(target.pid, target.start) && Date.now() < deadline) await delay(timings.pollMs);
-    }
-    if (isSameProcess(target.pid, target.start)) throw new Error(`The gateway, pid ${target.pid}, did not end after SIGKILL.`);
   }
 
   async function runStop(actor: AppsGatewayActor, leaveRunning: boolean): Promise<AppsGatewayProcess> {
@@ -369,7 +397,7 @@ export function createAppsGatewaySupervisor(
     if (!claim.owned) return refuse(claim.by);
     const targets = held ? [held, ...liveGateways(claim.previous).filter(({ pid }) => pid !== held?.pid)] : liveGateways(claim.previous);
     held = undefined;
-    for (const target of targets) await end(target);
+    for (const target of targets) await endAppsGateway(target, configFile, timings);
     await releaseAppsGateway(gateway.id);
     // Ending the held child fired its exit, which is not an exit to show once stopped.
     lastExit = undefined;

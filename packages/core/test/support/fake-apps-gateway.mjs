@@ -8,9 +8,14 @@ import path from "node:path";
 // on the last readiness path, whose answer a helper holding the socket writes 300 ms later. A request to /become-sleep
 // makes it exec /bin/sleep: the same pid and start time with another command line. A file beside the fake itself sets
 // how it answers before any config exists: fake-version-hangs, fake-help-fails, fake-help-without-check.
+// A trial's folder is emptied before it starts, so a mode also comes from the config file itself, as a top-level
+// `"fake": {"mode": "exit" | "exit-after-ready" | "never-ready" | "ready", "exitAfterMs": N}` that a test renders
+// through `extra`. "exit" first writes the value of each ${VAR} it was given, so a test sees that its lines are hidden.
+// exitAfterMs is how long it takes to exit on SIGTERM. Each signal it gets is appended to fake-signals beside the config
+// file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its lines to stderr, as the real one does.
 const fakeSource = String.raw`
 const { spawn } = require("node:child_process");
-const { existsSync, readFileSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync } = require("node:fs");
 const { createServer } = require("node:http");
 const { dirname, join } = require("node:path");
 
@@ -53,9 +58,15 @@ if (args[3] === "--check" && args[4] === "config") {
   process.exit(0);
 }
 // A test cannot reach the fake through its environment (an allow list), so a file beside the config file sets a mode.
-const mode = (name) => existsSync(join(dirname(configFile), name));
-console.log(JSON.stringify({ at: Date.now(), msg: "started" }));
-if (mode("fake-exits-at-once")) process.exit(1);
+const configured = JSON.parse(/^"fake": (.*)$/m.exec(yaml)?.[1] ?? "{}");
+const modeNames = { exit: "fake-exits-at-once", "exit-after-ready": "fake-exits-after-ready", "never-ready": "fake-never-ready" };
+const mode = (name) => modeNames[configured.mode] === name || existsSync(join(dirname(configFile), name));
+const line = (value) => console.error(JSON.stringify(value));
+line({ at: Date.now(), msg: "started" });
+if (mode("fake-exits-at-once")) {
+  for (const [, name] of yaml.matchAll(/\$\{(\w+)\}/g)) line({ msg: "cannot start with " + name + "=" + process.env[name] });
+  process.exit(1);
+}
 const neverReady = mode("fake-never-ready");
 const exitsAfterReady = mode("fake-exits-after-ready");
 const helper = "setTimeout(() => new (require('node:net').Socket)({ fd: 3 }).end(process.argv[1], () => process.exit(0)), 300)";
@@ -67,7 +78,7 @@ const discovery = JSON.stringify({
   issuer
 });
 const server = createServer((request, response) => {
-  console.log(JSON.stringify({ msg: "request", path: request.url }));
+  line({ msg: "request", path: request.url });
   if (request.url === "/readyz" && neverReady) {
     response.statusCode = 503;
     response.end();
@@ -88,11 +99,18 @@ const server = createServer((request, response) => {
     response.end();
   }
 });
-server.listen(port, "127.0.0.1", () => console.log(JSON.stringify({ msg: "listening", port })));
+server.listen(port, "127.0.0.1", () => line({ msg: "listening", port }));
 const ignoresSigterm = mode("fake-ignores-sigterm");
+const signalled = (signal) => appendFileSync(join(dirname(configFile), "fake-signals"), signal + " " + (process.env.CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS ?? "") + "\n");
 process.on("SIGTERM", () => {
-  if (ignoresSigterm) console.log(JSON.stringify({ msg: "ignored SIGTERM" }));
+  signalled("SIGTERM");
+  if (ignoresSigterm) line({ msg: "ignored SIGTERM" });
+  else if (configured.exitAfterMs !== undefined) setTimeout(() => process.exit(0), configured.exitAfterMs);
   else server.close(() => process.exit(0));
+});
+process.on("SIGHUP", () => {
+  signalled("SIGHUP");
+  process.exit(129);
 });
 `;
 

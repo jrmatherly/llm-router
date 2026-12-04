@@ -22,6 +22,7 @@ Object.assign(process.env, {
 });
 let APP_CONFIG_DB_FILE;
 let appsGatewayEnv;
+let appsGatewayFiles;
 let appsGatewayLogCapBytes;
 let appsGatewaySecretRef;
 let appsGatewayStateDir;
@@ -43,7 +44,7 @@ let writeAppsGatewayVersion;
 
 test.before(async () => {
   ({ renderAppsGatewayConfig } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/document.ts"));
-  ({ appsGatewayEnv, appsGatewayLogCapBytes, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
+  ({ appsGatewayEnv, appsGatewayFiles, appsGatewayLogCapBytes, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
   ({ claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts"));
   ({ findGatewayProcesses, isSameProcess, readProcessIdentity } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts"));
   ({ createAppsGatewaySupervisor, readAppsGatewaySecrets } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
@@ -110,7 +111,8 @@ async function ownedGateway(t, { forwarderKeyId, upstream } = {}) {
 async function startOrphan(t, { configFile, document, gateway, port }) {
   mkdirSync(gateway.stateDir, { recursive: true });
   writeFileSync(configFile, renderAppsGatewayConfig(document, {}).yaml);
-  const child = spawnAppsGateway(fakeBinary, gateway, appsGatewayEnv(gateway, {}, process.env, { loopback: false }), configFile);
+  const files = appsGatewayFiles(gateway.stateDir);
+  const child = spawnAppsGateway(fakeBinary, files, appsGatewayEnv(files, {}, process.env, { loopback: false }));
   child.unref();
   t.after(() => {
     try {
@@ -819,4 +821,68 @@ test("the secret values skip a missing secret for the tail, and the start still 
   assert.equal((await supervise(t, gateway).start()).state, "crashed");
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, secrets.missing);
+});
+
+// The supervisor searches process.env for claude, and a developer's machine has one in ~/.local/bin, so PATH and HOME
+// point at scratch folders for the start and are put back after it.
+async function startWithPath(supervisor, pathDir) {
+  const saved = { HOME: process.env.HOME, PATH: process.env.PATH };
+  Object.assign(process.env, { HOME: mkdtempSync(path.join(testTempRoot, "apps-gateway-empty-home-")), PATH: pathDir });
+  try {
+    return await supervisor.start();
+  } finally {
+    Object.assign(process.env, saved);
+  }
+}
+
+test("a start's event names the binary it started after the pid, and the marker holds the version and its drain", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+
+  const { pid } = await supervisor.start();
+
+  assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, `Running, pid ${pid}. Started ${fakeBinary}.`);
+  const owner = await readAppsGatewayOwner(gateway.id);
+  assert.deepEqual({ drainSeconds: owner.drainSeconds, gatewayPid: owner.gatewayPid, version: owner.version }, { drainSeconds: 25, gatewayPid: pid, version: 1 });
+  await supervisor.stop();
+  assert.equal(readFileSync(path.join(gateway.stateDir, "fake-signals"), "utf8"), "SIGTERM 25000\n");
+});
+
+test("a record whose binary is not an executable file starts on the claude of PATH, and the event names both paths", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const missing = path.join(testTempRoot, `apps-gateway-missing-${randomUUID()}`, "claude");
+  const pathDir = mkdtempSync(path.join(testTempRoot, "apps-gateway-path-"));
+  const onPath = writeFakeAppsGateway(pathDir);
+  const supervisor = supervise(t, { ...owned.gateway, binaryPath: missing });
+
+  const { pid, state } = await startWithPath(supervisor, pathDir);
+
+  assert.equal(state, "running");
+  assert.equal((await readAppsGatewayEvents(owned.gateway.id, 1))[0].outcome, `Running, pid ${pid}. Started ${onPath}, because ${missing} is not an executable file.`);
+});
+
+test("a record with no binary names the claude of PATH it started and no missing path", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const pathDir = mkdtempSync(path.join(testTempRoot, "apps-gateway-path-"));
+  const onPath = writeFakeAppsGateway(pathDir);
+  const { binaryPath: _, ...gateway } = owned.gateway;
+  const supervisor = supervise(t, gateway);
+
+  const { pid } = await startWithPath(supervisor, pathDir);
+
+  assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, `Running, pid ${pid}. Started ${onPath}.`);
+});
+
+test("with no claude anywhere a start is refused with today's words and the missing path, and spawns nothing", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const missing = path.join(testTempRoot, `apps-gateway-missing-${randomUUID()}`, "claude");
+  const supervisor = supervise(t, { ...owned.gateway, binaryPath: missing });
+
+  const { state } = await startWithPath(supervisor, mkdtempSync(path.join(testTempRoot, "apps-gateway-path-")));
+
+  assert.equal(state, "crashed");
+  assert.deepEqual(gatewayPids(owned.configFile), []);
+  const [refused] = await readAppsGatewayEvents(owned.gateway.id, 1);
+  assert.equal(refused.outcome, `No claude command was found, on PATH or in ~/.local/bin. ${missing} is not an executable file.`);
+  assert.equal(refused.version, 1);
 });

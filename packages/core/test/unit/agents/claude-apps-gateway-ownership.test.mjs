@@ -11,6 +11,7 @@ import {
   claimAppsGateway,
   readAppsGatewayOwner,
   recordAppsGatewayProcess,
+  recordAppsGatewaySpawn,
   releaseAppsGateway
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts";
 
@@ -139,4 +140,44 @@ test("record and release by a process that is not the owner throw and change not
   assert.deepEqual(await readAppsGatewayOwner(id), before);
   await releaseAppsGateway(id, owner);
   assert.equal(await readAppsGatewayOwner(id), undefined);
+});
+
+test("a spawn's write names the version and its drain with no pid, and the process's record and a claim keep them", { skip }, async (t) => {
+  const id = randomUUID();
+  const dead = await deadOwner(t);
+  await claimAppsGateway(id, dead);
+  await recordAppsGatewayProcess(id, 4242, "gateway start", dead);
+
+  await recordAppsGatewaySpawn(id, { drainSeconds: 40, version: 3 }, dead);
+  const spawning = { drainSeconds: 40, ownerPid: dead.pid, ownerStart: dead.start, version: 3 };
+  assert.deepEqual(await readAppsGatewayOwner(id), spawning);
+
+  await recordAppsGatewayProcess(id, 4343, "next start", dead);
+  const running = { ...spawning, gatewayPid: 4343, gatewayStart: "next start" };
+  assert.deepEqual(await readAppsGatewayOwner(id), running);
+  const self = me();
+  assert.deepEqual(await claimAppsGateway(id, self), { owned: true, previous: running });
+  assert.deepEqual(await readAppsGatewayOwner(id), { ...running, ownerPid: self.pid, ownerStart: self.start });
+});
+
+test("a spawn's write by a process that is not the owner, or over no row, throws and changes nothing", { skip }, async (t) => {
+  const id = randomUUID();
+  const { self: owner } = await liveOwner(t);
+  await claimAppsGateway(id, owner);
+  await recordAppsGatewayProcess(id, 4242, "gateway start", owner);
+  const before = await readAppsGatewayOwner(id);
+  await assert.rejects(recordAppsGatewaySpawn(id, { drainSeconds: 25, version: 2 }, me()), /not the owner/);
+  assert.deepEqual(await readAppsGatewayOwner(id), before);
+  const none = randomUUID();
+  await assert.rejects(recordAppsGatewaySpawn(none, { drainSeconds: 25, version: 2 }, me()), /not the owner/);
+  assert.equal(await readAppsGatewayOwner(none), undefined);
+});
+
+test("a marker whose version or drain is missing or not a whole number reads with neither", { skip }, async () => {
+  const self = me();
+  for (const extra of [{ version: 2 }, { drainSeconds: 25 }, { drainSeconds: 25, version: "2" }, { drainSeconds: 2.5, version: 2 }]) {
+    const id = randomUUID();
+    await configRepository.updateRuntimeState(`apps-gateway:${id}`, () => ({ ownerPid: self.pid, ownerStart: self.start, ...extra }));
+    assert.deepEqual(await readAppsGatewayOwner(id), { ownerPid: self.pid, ownerStart: self.start });
+  }
 });

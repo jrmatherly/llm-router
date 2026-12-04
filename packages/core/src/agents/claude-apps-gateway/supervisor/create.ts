@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
-import { appsGatewayEnv, findAppsGatewayBinary, hideAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
+import { appsGatewayEnv, appsGatewayFiles, findAppsGatewayBinary, hideAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { superviseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { portAccepts } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
 import { deleteAppsGatewayData, deleteAppsGatewaySecrets, newAppsGatewaySecretRef, readAppsGatewayEvents, recordAppsGatewayEvent, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
@@ -170,7 +170,7 @@ export async function checkOwnedAppsGatewayDraft(input: unknown, options: CheckO
   const scratch = mkdtempSync(path.join(os.tmpdir(), "llmr-apps-gateway-check-"));
   try {
     for (const folder of ["home", "claude"]) mkdirSync(path.join(scratch, folder), { mode: 0o700 });
-    const plainEnv = appsGatewayEnv({ stateDir: scratch }, {}, process.env, { loopback: false });
+    const plainEnv = appsGatewayEnv(appsGatewayFiles(scratch), {}, process.env, { loopback: false });
     const limitMs = options.runLimitMs ?? runLimitMs;
     const version = await run(binary, ["--version"], plainEnv, limitMs);
     if (!version.ok) {
@@ -196,7 +196,7 @@ export async function checkOwnedAppsGatewayDraft(input: unknown, options: CheckO
     const values = Object.fromEntries(Object.entries(rendered.envNames).map(([name, ref]) => [name, byRef[ref] ?? randomBytes(24).toString("hex")]));
     const configFile = path.join(scratch, "gateway.yaml");
     writeFileSync(configFile, rendered.yaml, { mode: 0o600 });
-    const env = appsGatewayEnv({ stateDir: scratch }, values, process.env, { loopback: appsGatewayDocumentNeedsLoopback(document, { llmrBaseUrl }) });
+    const env = appsGatewayEnv(appsGatewayFiles(scratch), values, process.env, { loopback: appsGatewayDocumentNeedsLoopback(document, { llmrBaseUrl }) });
     const check = await run(binary, ["gateway", "--config", configFile, "--check", "config"], env, limitMs);
     return { ...found, check: { ok: check.ok, output: hideAppsGatewaySecrets(Object.values(values))(check.output) }, problems };
   } finally {

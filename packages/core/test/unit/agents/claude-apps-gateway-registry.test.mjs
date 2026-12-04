@@ -131,7 +131,7 @@ async function liveSleep(t) {
 async function startOrphan(t, { configFile, document, gateway, port }) {
   mkdirSync(gateway.stateDir, { recursive: true });
   writeFileSync(configFile, core.renderAppsGatewayConfig(document, {}).yaml);
-  const child = core.spawnAppsGateway(fakeBinary, gateway, core.appsGatewayEnv(gateway, {}, process.env, { loopback: false }), configFile);
+  const child = core.spawnAppsGateway(fakeBinary, core.appsGatewayFiles(gateway.stateDir), core.appsGatewayEnv(core.appsGatewayFiles(gateway.stateDir), {}, process.env, { loopback: false }));
   child.unref();
   t.after(() => {
     try {

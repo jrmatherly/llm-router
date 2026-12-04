@@ -28,8 +28,15 @@ const proxyNames = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
 const logName = "gateway.log";
 export const appsGatewayLogCapBytes = 8 * 1_048_576;
 
+// Where one gateway process keeps its files: the live gateway in its state folder, a trial in a folder of its own.
+export type AppsGatewayFiles = { claudeDir: string; configFile: string; homeDir: string; logFile: string };
+
+export function appsGatewayFiles(dir: string): AppsGatewayFiles {
+  return { claudeDir: path.join(dir, "claude"), configFile: path.join(dir, "gateway.yaml"), homeDir: path.join(dir, "home"), logFile: path.join(dir, logName) };
+}
+
 export function appsGatewayEnv(
-  gateway: Pick<OwnedAppsGateway, "stateDir">,
+  files: Pick<AppsGatewayFiles, "claudeDir" | "homeDir">,
   secrets: Record<string, string>,
   base: NodeJS.ProcessEnv,
   options: { drainMs?: number; loopback: boolean }
@@ -41,9 +48,9 @@ export function appsGatewayEnv(
   if (options.drainMs !== undefined) env.CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS = String(options.drainMs);
   if (options.loopback) env.CLAUDE_GATEWAY_ALLOW_LOOPBACK = "1";
   // Written last, so no secret name can point the gateway at another home.
-  env.CLAUDE_CONFIG_DIR = path.join(gateway.stateDir, "claude");
+  env.CLAUDE_CONFIG_DIR = files.claudeDir;
   env.CLAUDE_GATEWAY_LOG_FORMAT = "json";
-  env.HOME = path.join(gateway.stateDir, "home");
+  env.HOME = files.homeDir;
   return env;
 }
 
@@ -66,16 +73,16 @@ export function findAppsGatewayBinary(gateway: Pick<OwnedAppsGateway, "binaryPat
     .find(isExecutableFile);
 }
 
-export function spawnAppsGateway(binary: string, gateway: OwnedAppsGateway, env: NodeJS.ProcessEnv, configFile: string): ChildProcess {
-  for (const dir of [gateway.stateDir, path.join(gateway.stateDir, "home"), path.join(gateway.stateDir, "claude")]) {
+export function spawnAppsGateway(binary: string, files: AppsGatewayFiles, env: NodeJS.ProcessEnv): ChildProcess {
+  for (const dir of [path.dirname(files.configFile), files.homeDir, files.claudeDir]) {
     mkdirSync(dir, { mode: 0o700, recursive: true });
     // mkdir leaves a folder that already exists as it was, and the config file may have been written first.
     chmodSync(dir, 0o700);
   }
   // A file and not a pipe: the gateway outlives its supervisor, and what it writes after that is kept.
-  const log = openSync(path.join(gateway.stateDir, logName), "a", 0o600);
+  const log = openSync(files.logFile, "a", 0o600);
   try {
-    return spawn(binary, ["gateway", "--config", configFile], { detached: true, env, stdio: ["ignore", log, log] });
+    return spawn(binary, ["gateway", "--config", files.configFile], { detached: true, env, stdio: ["ignore", log, log] });
   } finally {
     closeSync(log);
   }

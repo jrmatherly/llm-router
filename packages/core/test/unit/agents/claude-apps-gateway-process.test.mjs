@@ -8,6 +8,7 @@ import { appsGatewayActivityKind } from "@llmr/core/contracts/app.ts";
 import { renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document.ts";
 import {
   appsGatewayEnv,
+  appsGatewayFiles,
   appsGatewayLogCapBytes,
   findAppsGatewayBinary,
   readAppsGatewayLogEvents,
@@ -66,7 +67,8 @@ async function startFake(t) {
   mkdirSync(gateway.stateDir, { recursive: true });
   writeFileSync(configFile, yaml);
   const binary = writeFakeAppsGateway(tempDir());
-  const child = spawnAppsGateway(binary, gateway, appsGatewayEnv(gateway, {}, process.env, { loopback: false }), configFile);
+  const files = appsGatewayFiles(gateway.stateDir);
+  const child = spawnAppsGateway(binary, files, appsGatewayEnv(files, {}, process.env, { loopback: false }));
   killGroupAfter(t, child);
   await waitForReady(port);
   return { child, gateway, port };
@@ -90,7 +92,7 @@ test("the environment holds only the allow list, and HOME and CLAUDE_CONFIG_DIR 
   };
   const secrets = { APPS_GATEWAY_JWT_SECRET: "jwt-value" };
 
-  assert.deepEqual(appsGatewayEnv(gateway, secrets, base, { loopback: false }), {
+  assert.deepEqual(appsGatewayEnv(appsGatewayFiles(gateway.stateDir), secrets, base, { loopback: false }), {
     APPS_GATEWAY_JWT_SECRET: "jwt-value",
     CLAUDE_CONFIG_DIR: path.join(gateway.stateDir, "claude"),
     CLAUDE_GATEWAY_LOG_FORMAT: "json",
@@ -100,7 +102,7 @@ test("the environment holds only the allow list, and HOME and CLAUDE_CONFIG_DIR 
     PATH: "/usr/bin:/bin"
   });
 
-  const env = appsGatewayEnv(gateway, { HOME: "/Users/someone" }, {}, { drainMs: 1000, loopback: true });
+  const env = appsGatewayEnv(appsGatewayFiles(gateway.stateDir), { HOME: "/Users/someone" }, {}, { drainMs: 1000, loopback: true });
   assert.equal(env.HOME, path.join(gateway.stateDir, "home"));
   assert.equal(env.CLAUDE_GATEWAY_ALLOW_LOOPBACK, "1");
   assert.equal(env.CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS, "1000");
