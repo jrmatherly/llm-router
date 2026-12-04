@@ -1,6 +1,6 @@
 # Phase 5 prototype: a publish on the real gateway
 
-Research for [the phase 5 plan](../../plans/2026-12-04-apps-gateway-phase-5.md). The spec says phase 5 starts with a throwaway prototype of its riskiest step. That step is the publish: a trial boot of a candidate beside the live gateway, a canary on the live port, and the restore when it fails.
+Research for [the phase 5 plan](../../plans/completed/2026-12-04-apps-gateway-phase-5.md). The spec says phase 5 starts with a throwaway prototype of its riskiest step. That step is the publish: a trial boot of a candidate beside the live gateway, a canary on the live port, and the restore when it fails.
 
 Ran on 2026-12-04 UTC (02:01 to 02:57) on macOS against `claude` 2.1.336, with Postgres and Dex from `docker/claude-apps-gateway/compose.yaml`, a mock upstream, and every `claude` under `env -i` with a scratch `HOME` and `CLAUDE_CONFIG_DIR`. The config was the YAML LLM Router renders for an owned gateway, every secret a `${VAR}`. The live gateway is G1 on port P1, the trial is G2 on port P2. Timings are the median of 5 runs with the range. Scripts, 155 gateway logs and every candidate file are kept outside the repo. No production code was written.
 

@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 5 Implementation Plan
 
-> **Status, 2026-12-04 UTC: PRs 1, 2 and 3 of four are merged, PR 4 is not built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted all seven picks as recommended ("Accept all seven"). PR 1 was built on his word ("Start PR 1") and merged as PR 270 (`c5cbc951`), not released. What it built differently from this text, and what PR 2 must build first, is under "PR 1 as built". PR 2 was built on his word ("Start PR 2") and merged as PR 271 (`cd844048`), not released, and what it built differently is under "PR 2 as built". PR 3 was built on his word ("Yes, start PR 3") and merged as PR 272 (`37d7148d`), not released, and what it built differently is under "PR 3 as built". PR 4 is built on his word and opens on his word.
+> **Status, 2026-12-04 UTC: all four PRs are merged and none is released. Phase 5 is built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted all seven picks as recommended ("Accept all seven"). PR 1 was built on his word ("Start PR 1") and merged as PR 270 (`c5cbc951`), not released. What it built differently from this text, and what PR 2 must build first, is under "PR 1 as built". PR 2 was built on his word ("Start PR 2") and merged as PR 271 (`cd844048`), not released, and what it built differently is under "PR 2 as built". PR 3 was built on his word ("Yes, start PR 3") and merged as PR 272 (`37d7148d`), not released, and what it built differently is under "PR 3 as built". PR 4 was built on his word ("Start PR 4") and merged as PR 273 (`4ef2b4c4`), not released, and what it built differently is under "PR 4 as built".
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,15 +10,15 @@
 
 **Tech Stack:** TypeScript, React, `node:test` with `node:assert/strict`, SQLite through the existing config repository.
 
-**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md). Gaps G-9, G-18 and G-19 and the "Build order" row for phase 5 come from it. Read "Owner's decisions" (D-1 to D-6), "The config control plane", "Who may change a gateway" and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
+**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../../specs/2026-11-24-claude-apps-gateway-management.md). Gaps G-9, G-18 and G-19 and the "Build order" row for phase 5 come from it. Read "Owner's decisions" (D-1 to D-6), "The config control plane", "Who may change a gateway" and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
 
-**Evidence status.** Four notes in [`../research/2026-12-04-apps-gateway-phase-5/`](../research/2026-12-04-apps-gateway-phase-5/). [`README.md`](../research/2026-12-04-apps-gateway-phase-5/README.md) is the prototype, run on 2026-12-04 UTC on macOS against `claude gateway` 2.1.336 with Postgres and Dex in containers and a scratch home. [`code-facts.md`](../research/2026-12-04-apps-gateway-phase-5/code-facts.md) is the code at `b54a1c75` by file and line, read and not run. [`gateway-docs-facts.md`](../research/2026-12-04-apps-gateway-phase-5/gateway-docs-facts.md) is what Anthropic's pages say about each config key and about operating the gateway, read on 2026-12-03. The author read the three and ran four files through `--check config`. Nothing was run on Linux. No production code was written.
+**Evidence status.** Four notes in [`../research/2026-12-04-apps-gateway-phase-5/`](../../research/2026-12-04-apps-gateway-phase-5/). [`README.md`](../../research/2026-12-04-apps-gateway-phase-5/README.md) is the prototype, run on 2026-12-04 UTC on macOS against `claude gateway` 2.1.336 with Postgres and Dex in containers and a scratch home. [`code-facts.md`](../../research/2026-12-04-apps-gateway-phase-5/code-facts.md) is the code at `b54a1c75` by file and line, read and not run. [`gateway-docs-facts.md`](../../research/2026-12-04-apps-gateway-phase-5/gateway-docs-facts.md) is what Anthropic's pages say about each config key and about operating the gateway, read on 2026-12-03. The author read the three and ran four files through `--check config`. Nothing was run on Linux. No production code was written.
 
-**Audit, 2026-12-04 UTC.** A reviewer on another model read the draft against the code, the spec and the prototype's saved outputs, and walked the publish through its crash points. It found 4 wrong, 17 missing, 6 unclear, 7 design and 3 scope points, and all are applied here. The largest: a third case of P-3 that could never happen for an owned gateway, a way round the admin rule through a stop, a publish that nothing held in order against a stop, a start or a remove, and a kill that left the gateway on a file the table did not call active. Two picks changed with it, P-3 and P-7. Not checked by the audit: the database counters behind "a trial writes nothing", Linux, and no test was run. Its findings and what was done with each are in [`plan-audit.md`](../research/2026-12-04-apps-gateway-phase-5/plan-audit.md).
+**Audit, 2026-12-04 UTC.** A reviewer on another model read the draft against the code, the spec and the prototype's saved outputs, and walked the publish through its crash points. It found 4 wrong, 17 missing, 6 unclear, 7 design and 3 scope points, and all are applied here. The largest: a third case of P-3 that could never happen for an owned gateway, a way round the admin rule through a stop, a publish that nothing held in order against a stop, a start or a remove, and a kill that left the gateway on a file the table did not call active. Two picks changed with it, P-3 and P-7. Not checked by the audit: the database counters behind "a trial writes nothing", Linux, and no test was run. Its findings and what was done with each are in [`plan-audit.md`](../../research/2026-12-04-apps-gateway-phase-5/plan-audit.md).
 
-**Second review, 2026-12-04 UTC.** After the rewrite a fresh reviewer on another model read the plan as it then stood against the code. It found 6 wrong, 8 missing, 3 unclear and 11 minor points, and all are applied here but two, which are named under "What stays unproven". Three would have broken a live gateway or blocked the repair: a crashed gateway left down when a publish was refused, a failed version published again while a draft existed, and a sign-in rule that read only the newest 200 events of a busy log. Not checked by it: how many requests one boot makes to the issuer, and no test was run. Its findings are the second half of [`plan-audit.md`](../research/2026-12-04-apps-gateway-phase-5/plan-audit.md).
+**Second review, 2026-12-04 UTC.** After the rewrite a fresh reviewer on another model read the plan as it then stood against the code. It found 6 wrong, 8 missing, 3 unclear and 11 minor points, and all are applied here but two, which are named under "What stays unproven". Three would have broken a live gateway or blocked the repair: a crashed gateway left down when a publish was refused, a failed version published again while a draft existed, and a sign-in rule that read only the newest 200 events of a busy log. Not checked by it: how many requests one boot makes to the issuer, and no test was run. Its findings are the second half of [`plan-audit.md`](../../research/2026-12-04-apps-gateway-phase-5/plan-audit.md).
 
-**Third review, 2026-12-04 UTC.** The owner asked for one more review after the acceptance, before any code. A third reviewer on another model read the plan as it stood after the second review's edits, and the author re-read "The data shape" and "The publish". The reviewer found 6 wrong, 4 missing, 3 unclear and 13 minor points, and the author four more. All are applied here. The ones that would have broken a build: a kill between a swap's spawn and the marker's write left the gateway on a draft's file; an error after the old process was ended left no process and no restart; the drain wait was never used because a default always overrode it; a draft that changed only a secret's value was promoted with no restart; and the task counted a failed refresh where the accepted pick counts a failed sign-in. The author checked the three code claims the largest findings rest on (`supervisor.ts:43-52, 279-280, 320-328`) and each held. No pick changed. Its findings are the third part of [`plan-audit.md`](../research/2026-12-04-apps-gateway-phase-5/plan-audit.md).
+**Third review, 2026-12-04 UTC.** The owner asked for one more review after the acceptance, before any code. A third reviewer on another model read the plan as it stood after the second review's edits, and the author re-read "The data shape" and "The publish". The reviewer found 6 wrong, 4 missing, 3 unclear and 13 minor points, and the author four more. All are applied here. The ones that would have broken a build: a kill between a swap's spawn and the marker's write left the gateway on a draft's file; an error after the old process was ended left no process and no restart; the drain wait was never used because a default always overrode it; a draft that changed only a secret's value was promoted with no restart; and the task counted a failed refresh where the accepted pick counts a failed sign-in. The author checked the three code claims the largest findings rest on (`supervisor.ts:43-52, 279-280, 320-328`) and each held. No pick changed. Its findings are the third part of [`plan-audit.md`](../../research/2026-12-04-apps-gateway-phase-5/plan-audit.md).
 
 **Fourth review, 2026-12-04 UTC.** After the owner decided the five questions of rows F-GATEWAY-108 to 112, a reviewer on another model read the lines those decisions added, and the unbuilt tasks against the code as PR 270 left it. It found 2 wrong, 4 missing, 4 unclear and 3 minor points. The author checked each against the code and applied all of them: the unwatched read now needs the active version's number, as the decision says; the event's `detail` has one definition; the two existing tests that the unwatched read reverses are named; the binary is named in a publish's event too; two Files lists are complete; and three line references are current. One fills a gap by the plan's own rules and is the author's reading, not a decision: a publish over a process the marker does not vouch for is refused as a stopped gateway is (step 2 of "The publish"). Not checked by it: Tasks 3.1 to 3.3, 4.2 and 4.3 line by line, and no test was run.
 
@@ -176,10 +176,10 @@ Branch `feat/apps-gateway-versions`, from `main`. Nothing calls the new function
 - Modify: `packages/core/src/config/config.ts` (the three deletes at `:513`, `:571`, `:580` and `forgetSecret` at `:621-627`)
 - Test: the config tests that cover `setAppsGatewayAdminKey`, `clearAppsGatewayAdminKey` and `removeAppsGateway`
 
-- [ ] **Step 1: failing test.** A stored record whose `adminKey.keyRef` is `apps-gateway-secret:<other>:jwt-secret-0a1b2c3d` is removed, has its key replaced, and has its key cleared, and the secret under that reference is still there after each.
-- [ ] **Step 2: the fix.** The three deletes delete only a reference with the admin-key prefix, as the read already checks (`config.ts:585-588`). Read the row's text in `plans/completed/2026-11-27-open-findings.md:473` first. It also asks for a one-time clear of older references: that goes in as a recorded migration if any older form exists in code, and is recorded in the PR body as not needed if none does.
-- [ ] **Step 3: checks,** as Task 1.2 Step 4.
-- [ ] **Step 4: commit.** `fix(apps-gateway): an admin-key delete never deletes another kind of secret`
+- [x] **Step 1: failing test.** A stored record whose `adminKey.keyRef` is `apps-gateway-secret:<other>:jwt-secret-0a1b2c3d` is removed, has its key replaced, and has its key cleared, and the secret under that reference is still there after each.
+- [x] **Step 2: the fix.** The three deletes delete only a reference with the admin-key prefix, as the read already checks (`config.ts:585-588`). Read the row's text in `plans/completed/2026-11-27-open-findings.md:473` first. It also asks for a one-time clear of older references: that goes in as a recorded migration if any older form exists in code, and is recorded in the PR body as not needed if none does.
+- [x] **Step 3: checks,** as Task 1.2 Step 4.
+- [x] **Step 4: commit.** `fix(apps-gateway): an admin-key delete never deletes another kind of secret`
 
 ### Task 1.2: the document and its render
 
@@ -190,7 +190,7 @@ Branch `feat/apps-gateway-versions`, from `main`. Nothing calls the new function
 - Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/create.ts` (version 1 in the new shape: one signing secret in the list, `ttlHours: 8`, `drainSeconds: 25`, `autoIncludeBuiltinModels: true`, empty lists, empty `extra`, references in the new form)
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-document.test.mjs`, the create's tests, and every test that builds a document of the old shape: `packages/core/test/integration/agents/claude-apps-gateway-two-supervisors.test.mjs:61,75`, `local-agent-provider-claude-apps-gateway.test.mjs:214,218`, and the process, registry, supervisor, ownership and web-management-server tests
 
-- [ ] **Step 1: failing tests for the render.** From a document of the new shape:
+- [x] **Step 1: failing tests for the render.** From a document of the new shape:
   - the YAML of a phase 4a gateway is byte for byte what it was, but for `jwt_secret` as a block list of one;
   - two signing secrets render as two list items, each its own `${APPS_GATEWAY_JWT_SECRET_<n>}`, and `envNames` maps each to its reference;
   - `allowedEmailDomains`, `allowedGroups` and `groupsClaim` render under `oidc` only when set;
@@ -199,10 +199,10 @@ Branch `feat/apps-gateway-versions`, from `main`. Nothing calls the new function
   - `extra` with a key the typed model renders is refused by name, and so is any string holding `${`, in a key or a value at any depth;
   - `drainSeconds` of 0, 121 and 1.5 is refused; `ttlHours` of 0 is refused;
   - a port override renders `listen.port` as the override and `public_url` with the document's own port.
-- [ ] **Step 2: run them and see them fail.** `node build/test.mjs core && node --test .test-dist/core/test/unit/agents/claude-apps-gateway-document.test.js`.
-- [ ] **Step 3: write it.** `pickAppsGatewayDocument` copies the new fields and refuses a document of the old shape. `renderAppsGatewayConfig(document, { llmrBaseUrl?, port? })`. The fixed values of today (`userinfo_fallback`, `scopes`) stay fixed.
-- [ ] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
-- [ ] **Step 5: commit.** `feat(apps-gateway): a gateway's document holds who may sign in, the session, a rotation and a raw block`
+- [x] **Step 2: run them and see them fail.** `node build/test.mjs core && node --test .test-dist/core/test/unit/agents/claude-apps-gateway-document.test.js`.
+- [x] **Step 3: write it.** `pickAppsGatewayDocument` copies the new fields and refuses a document of the old shape. `renderAppsGatewayConfig(document, { llmrBaseUrl?, port? })`. The fixed values of today (`userinfo_fallback`, `scopes`) stay fixed.
+- [x] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
+- [x] **Step 5: commit.** `feat(apps-gateway): a gateway's document holds who may sign in, the session, a rotation and a raw block`
 
 ### Task 1.3: versions, drafts, secrets and events
 
@@ -214,8 +214,8 @@ Branch `feat/apps-gateway-versions`, from `main`. Nothing calls the new function
 - Modify: `packages/ui/src/pages/home/components/apps-gateway-process.tsx` and `shared/apps-gateway-process.ts` (the Process list's words for `publish` and `rollback`, with the basis)
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-versions.test.mjs`; the fixtures typed with `activeVersion` (`packages/ui/test/component/apps-gateway-activity.test.tsx:89`, `component/apps-gateway-process.test.tsx:13`, `unit/apps-gateway-process.test.ts:12`); `apps-gateways-unreadable-config.test.mjs:132` and `apps-gateways-config.test.mjs:96,122-125,139-144`, which expect an entry with a bad or missing `activeVersion` to be skipped; `claude-apps-gateway-create.test.mjs:157`, which asserts the field; `web-management-server.test.mjs:969`, which expects an entry with `activeVersion: 0` to be skipped
 
-- [ ] **Step 1: the save's request,** in `contracts/app.ts`, so PR 1 and PR 3 build one shape: `AppsGatewayDraftRequest = { gatewayId: string; updatedAt?: string; note?: string; fields: { adminGroups; autoIncludeBuiltinModels; drainSeconds; extra; oidc: { allowedEmailDomains; allowedGroups; clientId; groupsClaim?; issuer }; ttlHours }; secrets?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string }; signing?: { rotate?: true; drop?: number[] } }`. `drop` holds positions in the list, never 0. `updatedAt` is absent when the caller saw no draft. **Corrected by PR 270's review, 2026-12-04 UTC:** `updatedAt` is required and is the time of what the editor loaded, the draft's when there is one and the active version's when there is none. With it absent, an editor that loaded version 1 could save after version 2 went live and undo it.
-- [ ] **Step 2: failing tests.**
+- [x] **Step 1: the save's request,** in `contracts/app.ts`, so PR 1 and PR 3 build one shape: `AppsGatewayDraftRequest = { gatewayId: string; updatedAt?: string; note?: string; fields: { adminGroups; autoIncludeBuiltinModels; drainSeconds; extra; oidc: { allowedEmailDomains; allowedGroups; clientId; groupsClaim?; issuer }; ttlHours }; secrets?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string }; signing?: { rotate?: true; drop?: number[] } }`. `drop` holds positions in the list, never 0. `updatedAt` is absent when the caller saw no draft. **Corrected by PR 270's review, 2026-12-04 UTC:** `updatedAt` is required and is the time of what the editor loaded, the draft's when there is one and the active version's when there is none. With it absent, an editor that loaded version 1 could save after version 2 went live and undo it.
+- [x] **Step 2: failing tests.**
   - `listAppsGatewayVersions` returns every version newest first with `author`, `note` and `updatedAt`;
   - `readAppsGatewayVersion(gatewayId, number)` reads one, and throws for a hash that does not match;
   - `saveAppsGatewayDraft` creates the draft from the active document when there is none, takes the next number, and a second save with a stale `updatedAt` fails with the draft's message;
@@ -228,9 +228,9 @@ Branch `feat/apps-gateway-versions`, from `main`. Nothing calls the new function
   - `copyAppsGatewayVersionToDraft(gatewayId, number, note)` replaces an existing draft and keeps the copied references;
   - an event with action `publish`, a `basis` and a `detail` is read back, and an unknown action is still skipped;
   - a config that holds `activeVersion` on an owned record parses, and the field is gone from what is saved.
-- [ ] **Step 3: write it,** in two commits so each can be read alone. State changes are functions of the repository inside `runTransaction`. The sweep of unnamed references runs in the same transaction.
-- [ ] **Step 4: checks,** as Task 1.2 Step 4, before each commit.
-- [ ] **Step 5: commit.** `feat(apps-gateway): numbered versions with a draft and their states`, then `feat(apps-gateway): a secret value per reference, and the events of a publish`
+- [x] **Step 3: write it,** in two commits so each can be read alone. State changes are functions of the repository inside `runTransaction`. The sweep of unnamed references runs in the same transaction.
+- [x] **Step 4: checks,** as Task 1.2 Step 4, before each commit.
+- [x] **Step 5: commit.** `feat(apps-gateway): numbered versions with a draft and their states`, then `feat(apps-gateway): a secret value per reference, and the events of a publish`
 
 ### Review and landing of PR 1
 
@@ -396,7 +396,7 @@ Branch `feat/apps-gateway-publish-rpc`, from `main` after PR 2.
 - Modify: `packages/core/test/support/fake-apps-gateway.mjs` (an admin route and `/managed/settings` whose answers a test sets, and `/v1/models`)
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-publisher.test.mjs`
 
-- [ ] **Step 1: failing tests.** `resolveAppsGatewayPublisher(target, gateway, process)` answers the actor and the basis, or throws "Sign in to this gateway as an admin to publish.". It tries the bases in the order `admin`, `gateway-down`, `no-admin-group`, `sign-in-failing`, and the first that holds is the one recorded:
+- [x] **Step 1: failing tests.** `resolveAppsGatewayPublisher(target, gateway, process)` answers the actor and the basis, or throws "Sign in to this gateway as an admin to publish.". It tries the bases in the order `admin`, `gateway-down`, `no-admin-group`, `sign-in-failing`, and the first that holds is the one recorded:
   - a session the gateway answers 200 to on the admin read: the person, `admin`;
   - a session it answers 401 to with `/managed/settings` answering, and one it answers 403 to, on a ready gateway with an admin group: refused;
   - the process `crashed`, with or without a restart pending, or `running` while `readAppsGatewayStatus` answers not ready or unreachable: the person when there is a session, else the operator, `gateway-down`;
@@ -409,9 +409,9 @@ Branch `feat/apps-gateway-publish-rpc`, from `main` after PR 2.
   - the failure behind 300 later `auth.denied` lines and 300 `device.authorize` lines is still found, and a success behind them still refuses;
   - a log cut past that time with no failure in it: refused;
   - an expired session with no refresh is treated as no session.
-- [ ] **Step 2: write it,** on `readAdmin` (`status.ts:97-118`) and a scan of its own in `gateway-process.ts`, over every line the log read returns, for `session.mint` and `session.refresh` after a time. The Activity read is not used: it stops at the newest 200 of a kind, and its kinds mix these events with others. The scan returns no text, so it needs no secret to hide. The admin answer is read inside the publish act, never cached.
-- [ ] **Step 3: checks,** as Task 1.2 Step 4.
-- [ ] **Step 4: commit.** `feat(apps-gateway): a publish needs a gateway admin, or one of three recorded reasons`
+- [x] **Step 2: write it,** on `readAdmin` (`status.ts:97-118`) and a scan of its own in `gateway-process.ts`, over every line the log read returns, for `session.mint` and `session.refresh` after a time. The Activity read is not used: it stops at the newest 200 of a kind, and its kinds mix these events with others. The scan returns no text, so it needs no secret to hide. The admin answer is read inside the publish act, never cached.
+- [x] **Step 3: checks,** as Task 1.2 Step 4.
+- [x] **Step 4: commit.** `feat(apps-gateway): a publish needs a gateway admin, or one of three recorded reasons`
 
 ### Task 3.2: the checks from outside and the binary's version
 
@@ -419,8 +419,8 @@ Branch `feat/apps-gateway-publish-rpc`, from `main` after PR 2.
 - Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/publish.ts`
 - Test: `claude-apps-gateway-publish.test.mjs`
 
-- [ ] **Step 1: failing tests.** After a promotion the answer's `checks` holds `reachable`, `models` and `admin`. `reachable` is ok for a 401 and not for a 403. `models` and `admin` are `skipped` with "No one is signed in." when there is no session, and carry the fake's status in their detail otherwise. A failed check leaves the version active. A publish that throws after its candidate was marked writes its event before it rethrows, with `"result": "fault"` in `detail` and an `outcome` sentence: before the swap, or when the swap refused before it touched the running gateway, that the publish failed with an error and the gateway's process was not touched, which holds on a crashed gateway too; from the swap on, which cannot tell whether a throw came before or after the old process ended, that the publish failed with an error during the swap and LLM Router starts the active version again if the gateway is not running (F-GATEWAY-113, decided by the owner on 2026-12-04 UTC; `result` has four values from here, and Q-4's three are unchanged). The version row holds the `binaryVersion` the preflight read. The preflight's answer holds it too, with the live gateway's version from its landing page when it can be read.
-- [ ] **Step 2: write it, run the checks as Task 1.2 Step 4, and commit.** `feat(apps-gateway): three checks from outside after a publish, and the binary a version was tried on`
+- [x] **Step 1: failing tests.** After a promotion the answer's `checks` holds `reachable`, `models` and `admin`. `reachable` is ok for a 401 and not for a 403. `models` and `admin` are `skipped` with "No one is signed in." when there is no session, and carry the fake's status in their detail otherwise. A failed check leaves the version active. A publish that throws after its candidate was marked writes its event before it rethrows, with `"result": "fault"` in `detail` and an `outcome` sentence: before the swap, or when the swap refused before it touched the running gateway, that the publish failed with an error and the gateway's process was not touched, which holds on a crashed gateway too; from the swap on, which cannot tell whether a throw came before or after the old process ended, that the publish failed with an error during the swap and LLM Router starts the active version again if the gateway is not running (F-GATEWAY-113, decided by the owner on 2026-12-04 UTC; `result` has four values from here, and Q-4's three are unchanged). The version row holds the `binaryVersion` the preflight read. The preflight's answer holds it too, with the live gateway's version from its landing page when it can be read.
+- [x] **Step 2: write it, run the checks as Task 1.2 Step 4, and commit.** `feat(apps-gateway): three checks from outside after a publish, and the binary a version was tried on`
 
 ### Task 3.3: the RPC methods
 
@@ -437,10 +437,10 @@ Branch `feat/apps-gateway-publish-rpc`, from `main` after PR 2.
 | `rollbackAppsGateway` | Copies a superseded version into the draft, with the note "Rollback to version N", and publishes it. It carries `draftUpdatedAt`, the `updatedAt` of the draft the caller saw, or none, and is refused with the draft's message when the stored draft differs. The copy and the publish are one queued act, and a caller who may not publish is refused before anything is copied | yes |
 | `exportAppsGatewayVersion` | `{ filename, yaml, envNames }`: the rendered file with the real address and `${VAR}` names, and the names it needs. No value | no |
 
-- [ ] **Step 1: failing tests** over the web RPC: each method answers for an owned gateway and is refused for a remote one; a save's answer, the list and the export hold no secret value (the test stores a known value and searches the JSON); a publish with no session on a ready gateway with an admin group is refused with the publisher's message; a publish as an admin answers `published`; a rollback writes an event with the action `rollback`; a rollback by a caller who may not publish, and one that carries a stale `updatedAt`, each leave the draft as it was.
-- [ ] **Step 2: write them,** each beside `getAppsGatewayProcess`. The web handler takes the admin handle as the Process acts do (`management-server.ts:552`), and the Electron handler the stored session as they do (`ipc.ts:312-322`).
-- [ ] **Step 3: checks,** all five suites and `npm run test:architecture`. `tests/architecture/web-rpc-contract.test.mjs` checks the server's handlers against the client's, and the type check covers the typed places. Read the other places against the list by hand.
-- [ ] **Step 4: commit.** `feat(apps-gateway): the RPC methods for versions, the draft, a publish, a rollback and an export`
+- [x] **Step 1: failing tests** over the web RPC: each method answers for an owned gateway and is refused for a remote one; a save's answer, the list and the export hold no secret value (the test stores a known value and searches the JSON); a publish with no session on a ready gateway with an admin group is refused with the publisher's message; a publish as an admin answers `published`; a rollback writes an event with the action `rollback`; a rollback by a caller who may not publish, and one that carries a stale `updatedAt`, each leave the draft as it was.
+- [x] **Step 2: write them,** each beside `getAppsGatewayProcess`. The web handler takes the admin handle as the Process acts do (`management-server.ts:552`), and the Electron handler the stored session as they do (`ipc.ts:312-322`).
+- [x] **Step 3: checks,** all five suites and `npm run test:architecture`. `tests/architecture/web-rpc-contract.test.mjs` checks the server's handlers against the client's, and the type check covers the typed places. Read the other places against the list by hand.
+- [x] **Step 4: commit.** `feat(apps-gateway): the RPC methods for versions, the draft, a publish, a rollback and an export`
 
 ### Review and landing of PR 3
 
@@ -471,7 +471,7 @@ For PR 4:
 - A `published` answer's `checks` is empty exactly when `restarted` is false. The page keys on `restarted`.
 - A stale draft is told from other refusals only by its sentence, "The draft changed since you opened it.", in a save's `problems` and in a refused publish or rollback.
 - An editor with no draft sends a save the active version's `updatedAt`, and sends a rollback no `draftUpdatedAt`.
-- A copy replaces the draft with no check of what the caller loaded, and a discard deletes it the same way. A rollback refused after its copy, by the preflight or a failed trial, leaves the copy as the draft. The confirmations say so.
+- A copy replaces the draft with no check of what the caller loaded, and a discard deletes it the same way. A rollback refused after its copy by the preflight leaves the copy as the draft, and so do an outage and an error. A failed trial or restart marks the copy Failed and leaves no draft. The confirmations say so. (Corrected 2026-12-04 UTC by the review of PR 4: this line said a failed trial leaves the copy as the draft, and `runPublish` fails the version.)
 - A save that sends no `note` clears the note.
 - The event line shows the first 8 characters of `document` (Q-4) and must show the `fault` result.
 - What "PR 2 as built" lists for PR 4 (`unwatched: true`) is unchanged.
@@ -487,7 +487,7 @@ Branch `feat/apps-gateway-config-section`, from `main` after PR 3.
 - Modify: `packages/ui/src/pages/home/shared/apps-gateway-process.ts` (Q-2 and Q-4)
 - Test: `packages/ui/test/unit/apps-gateway-config.test.ts`, `packages/ui/test/unit/apps-gateway-process.test.ts`
 
-- [ ] **Step 1: failing tests** for pure functions, since the UI tests render static markup and cannot click:
+- [x] **Step 1: failing tests** for pure functions, since the UI tests render static markup and cannot click:
   - the form's reducer: load a draft, change each field, add and remove a list entry, set and clear a secret's new value, rotate, drop, and "changed" is true only when something differs from what was loaded;
   - `extra` typed as text: valid JSON of an object is accepted, anything else gives "The raw block must be a JSON object.", a reserved key and a `${` give the server's words;
   - the state's label for each of the five states, with `candidate` as "Publishing";
@@ -498,7 +498,7 @@ Branch `feat/apps-gateway-config-section`, from `main` after PR 3.
   - the basis's label for each of the four;
   - Q-2, decided 2026-12-04 UTC, in `shared/apps-gateway-process.ts` and its test: a running process with `unwatched` reads "Running as process N. No LLM Router is watching it, so it is not restarted if it exits. Start takes it over.", with no "since", and the Config section does not show "Start the gateway to publish." for it;
   - Q-4: the line of every `publish` and `rollback` event shows the first 8 characters of `document` from its `detail`, and an event whose `detail` does not parse shows none.
-- [ ] **Step 2: write it, run `npm run typecheck`, `npm run lint` and `npm run test:ui`, and commit.** `feat(apps-gateway): the Config section's words and form state`
+- [x] **Step 2: write it, run `npm run typecheck`, `npm run lint` and `npm run test:ui`, and commit.** `feat(apps-gateway): the Config section's words and form state`
 
 ### Task 4.2: the section
 
@@ -508,10 +508,10 @@ Branch `feat/apps-gateway-config-section`, from `main` after PR 3.
 - Modify: `packages/ui/src/pages/home/components/apps-gateway-first-run.tsx` (share the fields the two forms have in common, without changing what the first-run form shows)
 - Test: `packages/ui/test/component/apps-gateway-config.test.tsx`
 
-- [ ] **Step 1: failing component tests,** static markup: the title "Config"; the version list with number, state, author, time and note; the active version marked; "Edit" when there is no draft and the draft's form when there is; password fields for secrets that show "A value is saved." and never a value; the raw block as a labelled text area with the line "This block is stored and exported as you type it. Do not put a secret in it."; the buttons Check, Save draft, Discard draft, Publish; "Roll back to this version" on each superseded version, "Copy to draft" on each failed one, and "Export" on each; the failure lines of a failed version in a focusable, scrollable region; the confirmation block before a publish, as Remove's is (`apps-gateway-process.tsx:84-98`); the result with its checks and what cannot be checked before a person signs in; the version warning; the error box for a failed load.
-- [ ] **Step 2: write it.** `ConfigSection` is markup and `AppsGatewayConfigPanel` holds the load and the acts, as the Process panel does. An act in flight disables the buttons. The export hands the text to the browser as a file the way the app's existing export does: find it before writing, and if there is none, write the text into a read-only text area with a Copy button and say so in the PR body.
-- [ ] **Step 3: checks.** `npm run typecheck`, `npm run lint`, `npm run test:ui`, `npm run build:assets`, then `git checkout -- packages/core/models.json packages/ui/src/generated`.
-- [ ] **Step 4: commit.** `feat(apps-gateway): the Config section for a gateway LLM Router runs`
+- [x] **Step 1: failing component tests,** static markup: the title "Config"; the version list with number, state, author, time and note; the active version marked; "Edit" when there is no draft and the draft's form when there is; password fields for secrets that show "A value is saved." and never a value; the raw block as a labelled text area with the line "This block is stored and exported as you type it. Do not put a secret in it."; the buttons Check, Save draft, Discard draft, Publish; "Roll back to this version" on each superseded version, "Copy to draft" on each failed one, and "Export" on each; the failure lines of a failed version in a focusable, scrollable region; the confirmation block before a publish, as Remove's is (`apps-gateway-process.tsx:84-98`); the result with its checks and what cannot be checked before a person signs in; the version warning; the error box for a failed load.
+- [x] **Step 2: write it.** `ConfigSection` is markup and `AppsGatewayConfigPanel` holds the load and the acts, as the Process panel does. An act in flight disables the buttons. The export hands the text to the browser as a file the way the app's existing export does: find it before writing, and if there is none, write the text into a read-only text area with a Copy button and say so in the PR body.
+- [x] **Step 3: checks.** `npm run typecheck`, `npm run lint`, `npm run test:ui`, `npm run build:assets`, then `git checkout -- packages/core/models.json packages/ui/src/generated`.
+- [x] **Step 4: commit.** `feat(apps-gateway): the Config section for a gateway LLM Router runs`
 
 ### Task 4.3: the guide and the proof
 
@@ -519,9 +519,9 @@ Branch `feat/apps-gateway-config-section`, from `main` after PR 3.
 - Modify: `docs/src/content/docs/en/guides/claude-apps-gateway.md`
 - Create: `docs/superpowers/research/2026-12-04-apps-gateway-phase-5/proof.md`
 
-- [ ] **Step 1: the guide.** Replace "The config cannot be changed yet" (`:99`) with a section "Change a gateway's config": versions and the draft; what a publish does in order, and that it is tried beside the live gateway first; what is checked and the four faults nothing can check before a person signs in; who may publish, the three other cases, and what the rule is and is not; that the raw block is stored as typed; the rotation of the signing secret; rollback, and that it can put back a secret that was rotated out; export; what cannot be edited (the port, the host, other upstreams, admin keys) and why.
-- [ ] **Step 2: unit box.** The five suites pass on the branch.
-- [ ] **Step 3: live box, on the real binary,** with the recipe of [`../research/2026-12-03-apps-gateway-phase-4b/proof.md`](../research/2026-12-03-apps-gateway-phase-4b/proof.md): `llmr serve` built from the branch under `env -i` with a scratch home, Dex and Postgres from the harness, a mock upstream, the real home hashed before and after. Create a gateway with the form, with the mock user's group as its admin group, and sign in. Then, each with its pass condition:
+- [x] **Step 1: the guide.** Replace "The config cannot be changed yet" (`:99`) with a section "Change a gateway's config": versions and the draft; what a publish does in order, and that it is tried beside the live gateway first; what is checked and the four faults nothing can check before a person signs in; who may publish, the three other cases, and what the rule is and is not; that the raw block is stored as typed; the rotation of the signing secret; rollback, and that it can put back a secret that was rotated out; export; what cannot be edited (the port, the host, other upstreams, admin keys) and why.
+- [x] **Step 2: unit box.** The five suites pass on the branch.
+- [x] **Step 3: live box, on the real binary,** with the recipe of [`../research/2026-12-03-apps-gateway-phase-4b/proof.md`](../../research/2026-12-03-apps-gateway-phase-4b/proof.md): `llmr serve` built from the branch under `env -i` with a scratch home, Dex and Postgres from the harness, a mock upstream, the real home hashed before and after. Create a gateway with the form, with the mock user's group as its admin group, and sign in. Then, each with its pass condition:
   - publish a draft that sets `ttl_hours` to 9. **Pass:** the gateway is ready, a token minted before answers, the version list shows it active and the old one superseded, and the event names the mock user with the basis `admin`.
   - publish a draft whose raw block holds an unknown key. **Pass:** `refused` with the gateway's line naming the key, the live process's pid unchanged, a request during it answered. Remove the key from the raw block before the next step.
   - publish a draft with a wrong Postgres password. **Pass:** `failed` after the trial, the pid unchanged.
@@ -535,19 +535,39 @@ Branch `feat/apps-gateway-config-section`, from `main` after PR 3.
   - export the active version. **Pass:** the file holds `${VAR}` names, no value, and passes `--check config` with the names set.
   - one screenshot of the section at 1366 wide and one at 390. **Pass:** nothing overflows the card.
   - compare the real home's hashes. **Pass:** no file of the gateway's or LLM Router's changed.
-- [ ] **Step 4: timing box.** Start the gateway first. The time of a publish from the click to `published`, 5 times, with nothing in flight, and the gap in which a request loop against the gateway is refused. Each of the 5 drafts changes `ttl_hours`, so each restarts: check `restarted: true`. Baseline from the prototype: trial 141 ms, swap gap 152 ms. **Fails at** a refused gap over 2 s.
-- [ ] **Step 5: write `proof.md`** with what ran, each pass or fail, the numbers and what did not run.
-- [ ] **Step 6: commit.** `docs(apps-gateway): changing a gateway's config in the guide, and the phase 5 proof`
+- [x] **Step 4: timing box.** Start the gateway first. The time of a publish from the click to `published`, 5 times, with nothing in flight, and the gap in which a request loop against the gateway is refused. Each of the 5 drafts changes `ttl_hours`, so each restarts: check `restarted: true`. Baseline from the prototype: trial 141 ms, swap gap 152 ms. **Fails at** a refused gap over 2 s.
+- [x] **Step 5: write `proof.md`** with what ran, each pass or fail, the numbers and what did not run.
+- [x] **Step 6: commit.** `docs(apps-gateway): changing a gateway's config in the guide, and the phase 5 proof`
 
 ### Review and landing of PR 4
 
-- [ ] A reviewer on another model reads the whole branch in a `git archive` copy.
-- [ ] The PR opens on the owner's word. It changes what the page can do to a running gateway, so it waits for his review before the merge.
-- [ ] After the merge: the spec's status line and its build-order row (its corrections are already marked "2026-12-04"); this plan moved to `plans/completed/` with its references repointed; the register rows for what the build leaves open; the release-note lines in `private/release-notes/next-draft.md`.
+- [x] A reviewer on another model reads the whole branch in a `git archive` copy.
+- [x] The PR opens on the owner's word. It changes what the page can do to a running gateway, so it waits for his review before the merge.
+- [x] After the merge: the spec's status line and its build-order row (its corrections are already marked "2026-12-04"); this plan moved to `plans/completed/` with its references repointed; the register rows for what the build leaves open; the release-note lines in `private/release-notes/next-draft.md`.
+
+### PR 4 as built
+
+Merged as PR 273 (`4ef2b4c4`) on 2026-12-04 UTC, not released. One builder built each of Tasks 4.1 and 4.2, a writer the guide, and the live and timing boxes ran on `claude` 2.1.336 at `78e5c59b`: [`proof.md`](../../research/2026-12-04-apps-gateway-phase-5/proof.md). Two review rounds followed, a whole-branch review in a `git archive` copy with six attack tests and 76 mutations before the PR opened, then six review agents before the merge, one of which ran 57 more. Neither round got a secret's value out of the form. Their fixes were not run on the real binary or seen in a browser. What the build leaves open is F-GATEWAY-115 in the register.
+
+What differs from the text above:
+
+- **A confirmation is one value, built when the person asks.** `appsGatewayConfirmation` answers `{ act, lines, number, seen }`, where `seen` is the draft's `updatedAt` as the list showed it then, and `appsGatewayConfirmRequest` builds the request from that value alone. The first build read the time at the click, so a draft another browser saved in between was published or replaced without a word.
+- **The form is locked while a confirmation is open,** and a copy or a rollback asked over unsaved changes says they are discarded.
+- **Publish runs the check before it asks,** because the confirmation names the binary. A draft the gateway refuses therefore never reaches the publish from the page, and the `refused` answer of the proof's second step was read from the RPC.
+- **The check's answer, a confirmation, a result and an error render after the form and before the version list.** A confirmation takes the focus.
+- **Export is a text area with a Copy button.** The app's one export to a file is the share cards', which is for images, and its browser download is a fallback that nothing shows saving a file in the desktop app.
+- **The result words.** "Failed" says the active version stays active and that the gateway was started again if the version failed after the restart. "Outage" says the gateway may be down. A check that passes reads "The check found no problem with claude X", since a binary with no `--check` answers the same.
+- **The check with no token writes `auth.denied` into the gateway's log** once per publish that restarts, and Activity shows it as a refused request. "What stays unproven" left this open with two ways out. The result and the guide say LLM Router made the request. The check stays, because it is the one test for an address rule that blocks LLM Router.
+- **A failed check offers "Roll back to version N"** in the result, once the list shows the published version as active.
+- **Start and Stop in Process re-read the Config section.**
+- **A form opened from the active version starts with an empty note.**
+- **An empty raw block is `{}`,** and the raw block's reserved keys are listed in the page as well as in `document.ts`, because the renderer cannot import that module.
+- **The old first signing secret cannot be dropped in the save that rotates.** The server refuses position 0, so the drop is a second save.
+- **`appsGatewayBasisLabel` was built and deleted:** nothing showed it. The basis reads in the Process history.
 
 ## The questions of rows F-GATEWAY-108 to 112, decided 2026-12-04 UTC
 
-Researched on 2026-12-04 UTC on the owner's word, and audited on another model. The evidence, the options and what the audit changed are in [`open-decisions.md`](../research/2026-12-04-apps-gateway-phase-5/open-decisions.md). None of the five had been decided in an earlier session. **The owner accepted all five as recommended on 2026-12-04 UTC ("Accept all five"), so the fourth column is the decision.** Q-1, Q-2 and Q-4 are written into the tasks named, each marked with its number. Q-3 is work of the Apps gateway UI batch and Q-5 is a stated limit, and neither is built by this plan. The lines added to the tasks were reviewed on another model the same day (the fourth review, above).
+Researched on 2026-12-04 UTC on the owner's word, and audited on another model. The evidence, the options and what the audit changed are in [`open-decisions.md`](../../research/2026-12-04-apps-gateway-phase-5/open-decisions.md). None of the five had been decided in an earlier session. **The owner accepted all five as recommended on 2026-12-04 UTC ("Accept all five"), so the fourth column is the decision.** Q-1, Q-2 and Q-4 are written into the tasks named, each marked with its number. Q-3 is work of the Apps gateway UI batch and Q-5 is a stated limit, and neither is built by this plan. The lines added to the tasks were reviewed on another model the same day (the fourth review, above).
 
 | # | Row | The question | Decided | Where it is built |
 |---|---|---|---|---|

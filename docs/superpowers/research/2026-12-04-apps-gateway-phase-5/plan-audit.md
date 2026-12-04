@@ -1,6 +1,6 @@
 # Phase 5 plan: audit
 
-A reviewer on another model audited the draft of [`2026-12-04-apps-gateway-phase-5.md`](../../plans/2026-12-04-apps-gateway-phase-5.md) on 2026-12-04 UTC, read-only. It read the spec, the plan, the three research notes, the code at `main` `b54a1c75` (all of `supervisor/`, the cited parts of `config.ts` and `config-repository.ts`, `status.ts`, `admin-api.ts`, `admin-sessions.ts`, `desktop.ts`, the apps-gateway part of `contracts/app.ts`, the web handlers, the fake gateway) and the prototype's saved outputs and logs. It ran nothing but `git`, `grep` and reads of the saved JSON.
+A reviewer on another model audited the draft of [`2026-12-04-apps-gateway-phase-5.md`](../../plans/completed/2026-12-04-apps-gateway-phase-5.md) on 2026-12-04 UTC, read-only. It read the spec, the plan, the three research notes, the code at `main` `b54a1c75` (all of `supervisor/`, the cited parts of `config.ts` and `config-repository.ts`, `status.ts`, `admin-api.ts`, `admin-sessions.ts`, `desktop.ts`, the apps-gateway part of `contracts/app.ts`, the web handlers, the fake gateway) and the prototype's saved outputs and logs. It ran nothing but `git`, `grep` and reads of the saved JSON.
 
 Count: 4 wrong, 17 missing, 6 unclear, 7 design (5 of them security), 3 scope. Picks to change: P-3 and P-7.
 

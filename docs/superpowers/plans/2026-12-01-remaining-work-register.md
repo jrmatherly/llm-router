@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 36 | 25 | 11 | 0 |
+| B7: Apps gateway admin | 37 | 25 | 12 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -31,9 +31,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 38 | 13 | 4 | 0 |
 | CLOSE: Close | 41 | 30 | 1 | 0 |
-| Total | 305 | | | |
+| Total | 306 | | | |
 
-Rows that are work to build: 192. Rows that are not: 113.
+Rows that are work to build: 193. Rows that are not: 113.
 
 ## S0: Before the VM pass
 
@@ -204,7 +204,8 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-111 | What the build, the proof and two review rounds of PR 269 (the Activity section and the read of the gateway's log) left open. | open | The rows of the page with the Apps gateway UI batch; the growing log and the two-process read when phase 6 runs a supervisor beside a gateway; the rest when a phase reaches them | config-load-write | M |
 | F-GATEWAY-112 | What the build and two review rounds of PR 270 (the store that holds a gateway's config as numbered versions) left open. | open | The three functions of the publish, built in PR 271 (`cd844048`); the copy's check, the scalar checks and the note with the RPC methods of PR 3; a draft's number is used again and each publish event carries a hash of the stored document, built in PR 271, and an admin key's reference does not name its gateway, a stated limit (owner, 2026-12-04 UTC, Q-4 and Q-5 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`); the rest when a phase reaches them | config-load-write | M |
 | F-GATEWAY-113 | What the build and three review rounds of PR 271 (the publish of a config version: its trial, its swap and its restore) left open. | open | The fault event was decided by the owner on 2026-12-04 UTC and built in PR 272 (`37d7148d`), with the result `fault`; the two writes of a same-bytes publish in one transaction; the process list's 1 MiB buffer; the triage of code scanning alert 53; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-114 | What the build and three review rounds of PR 272 (who may publish a config version, the checks from outside after a publish, the fault event and the eight RPC methods) left open. | open | Decide the two points on who may publish that the reviews raised, written up in `private/findings/2026-12-04-pr272-publish-rule.md`; PR 4's confirmations say what a copy, a discard and a refused rollback do to the draft; the rest when a phase reaches them | config-load-write | M |
+| F-GATEWAY-114 | What the build and three review rounds of PR 272 (who may publish a config version, the checks from outside after a publish, the fault event and the eight RPC methods) left open. | open | Decide the two points on who may publish that the reviews raised, written up in `private/findings/2026-12-04-pr272-publish-rule.md`; the confirmations of PR 273 (`4ef2b4c4`) say what a copy, a discard and a rollback do to the draft, and lock the form while they are open; the rest when a phase reaches them | config-load-write | M |
+| F-GATEWAY-115 | What the build, the proof and two review rounds of PR 273 (the Config section of the Apps gateway page, its guide and the phase 5 proof) left open. | open | See the Config section's two review rounds in a browser and on the real binary, in the VM pass or before it; a test that drives the panel once the harness can run effects (with F-TEST-122); the rest when a phase reaches them | config-load-write | M |
 | F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
 | F-TEST-120 | Two things in the admin key tests are not pinned. | open | Add the spaced-id case; order the cleanup | apps-gateway-tests | S |
 | F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Add the compiler case; move the older tests to `webSignInKept` | apps-gateway-tests | S |

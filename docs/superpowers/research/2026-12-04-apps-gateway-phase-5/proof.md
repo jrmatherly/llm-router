@@ -1,6 +1,6 @@
 # Phase 5: the proof on the real binary
 
-This is the proof Task 4.3 of [the phase 5 plan](../../plans/2026-12-04-apps-gateway-phase-5.md) asks for. The live box and the timing box ran on 2026-12-04 (17:00 to 17:47 UTC) on macOS against the branch `feat/apps-gateway-config-section` at `78e5c59b`, built with `npm run build:assets`. A review's fixes landed on the branch after that run, and "After the proof" says what they changed and what was not run again. The scripts, the logs and the screenshots are kept outside the repo.
+This is the proof Task 4.3 of [the phase 5 plan](../../plans/completed/2026-12-04-apps-gateway-phase-5.md) asks for. The live box and the timing box ran on 2026-12-04 (17:00 to 17:47 UTC) on macOS against the branch `feat/apps-gateway-config-section` at `78e5c59b`, built with `npm run build:assets`. A review's fixes landed on the branch after that run, and "After the proof" says what they changed and what was not run again. The scripts, the logs and the screenshots are kept outside the repo.
 
 ## Setup
 
