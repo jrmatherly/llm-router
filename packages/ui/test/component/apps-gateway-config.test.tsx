@@ -204,6 +204,40 @@ test("a check shows the binary it ran on, or its problems, and says no more than
   assert.match(render({ check: { problems: ["the gateway's extra must not hold listen"] } }), /role="alert"[^>]*>(?:(?!<\/div>).)*the gateway&#x27;s extra must not hold listen/);
 });
 
+test("a confirmation, a check, a save's problems and a result sit after the draft form and before the version list", () => {
+  const before = (html: string, first: string) => {
+    const at = html.indexOf(first);
+    assert.ok(at > html.indexOf(">Save draft<"), first);
+    assert.ok(at < html.indexOf("aria-label=\"Versions\""), first);
+  };
+  const withDraft = { form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) };
+  before(render({ ...withDraft, confirm: { act: "publish", lines: ["Publish version 4?"], number: 4 } }), "Publish version 4?");
+  before(render({ ...withDraft, check: { problems: ["config: unknown key"] } }), "config: unknown key");
+  before(render({ ...withDraft, check: { binaryPath: "/usr/bin/claude", binaryVersion: "2.1.336" } }), "found no problem");
+  before(render({ ...withDraft, problems: ["the issuer must be an https address"] }), "the issuer must be an https address");
+  before(render({ ...withDraft, result: { outcome: "refused", problems: ["Start the gateway to publish."] } }), "Nothing was published.");
+  const unloaded = text(render({ load: { error: "LLM Router could not read the versions.", state: "failed" }, result: { outcome: "refused", problems: ["Start the gateway to publish."] } }));
+  assert.match(unloaded, /Nothing was published\./);
+});
+
+test("a confirmation is a named group that takes focus, and a passed check is announced as a status", () => {
+  const confirm = render({ confirm: { act: "rollback", lines: ["Roll back to version 1?"], number: 1 } }).match(/<div[^>]*aria-label="Confirm the rollback"[^>]*>/)?.[0] ?? "";
+  assert.match(confirm, /role="group"/);
+  assert.match(confirm, /tabindex="-1"/);
+  assert.match(render({ check: { binaryPath: "/usr/bin/claude", binaryVersion: "2.1.336" } }), /role="status"[^>]*>(?:(?!<\/div>).)*The check found no problem/);
+});
+
+test("the raw block's problem is plain text the text area points to, not an alert read out on each keystroke", () => {
+  const typed = appsGatewayConfigReducer(loadAppsGatewayConfig(draft), { field: "extra", type: "field", value: "[1]" });
+  const html = render({ form: typed, load: loaded([draft, ...history]) });
+  const described = html.match(/<textarea[^>]*aria-label="Raw block"[^>]*aria-describedby="([^"]+)"|<textarea[^>]*aria-describedby="([^"]+)"[^>]*aria-label="Raw block"/);
+  const id = described?.[1] ?? described?.[2];
+  assert.ok(id);
+  assert.match(html, new RegExp(`id="${id}"[^>]*>The raw block must be a JSON object\\.<`));
+  assert.doesNotMatch(html, /role="alert"[^>]*>(?:(?!<\/div>).)*The raw block must be a JSON object/);
+  assert.doesNotMatch(render({ form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) }), /aria-describedby/);
+});
+
 test("an export is a read-only text area with the file's text and a Copy button", () => {
   const html = render({ exported: { envNames: ["LLMR_GATEWAY_CLIENT_SECRET"], filename: "gateway-v3.yaml", number: 3, yaml: "listen:\n  port: 18080\n" } });
   assert.match(html, /<textarea[^>]*aria-label="gateway-v3\.yaml"[^>]*readOnly=""/);
