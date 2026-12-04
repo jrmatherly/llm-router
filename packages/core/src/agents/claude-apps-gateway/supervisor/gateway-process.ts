@@ -225,6 +225,20 @@ export function readAppsGatewayLogEvents(
   return { events, ...(more ? { more: true as const } : {}), ...(oldestAt ? { oldestAt } : {}) };
 }
 
+// Every line the log read returns, not the Activity read, which stops at the newest 200 of a kind.
+export function readAppsGatewaySignIns(stateDir: string, afterMs: number): { failedMint: boolean; succeeded: boolean } {
+  let failedMint = false;
+  let succeeded = false;
+  for (const line of readAppsGatewayLogLines(stateDir)) {
+    if (!line.includes("session.")) continue;
+    const audit = parseAppsGatewayAuditLine(line);
+    if (!audit || (audit.evt !== "session.mint" && audit.evt !== "session.refresh") || !(Date.parse(audit.ts) > afterMs)) continue;
+    if (audit.result === "success") succeeded = true;
+    else if (audit.evt === "session.mint") failedMint = true;
+  }
+  return { failedMint, succeeded };
+}
+
 // The audit lines are shown by Activity, so the tail keeps the gateway's own messages.
 export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[], since?: number): string[] {
   const own = readAppsGatewayLogLines(stateDir, appsGatewayLogCapBytes, since).filter((line) => !parseAppsGatewayAuditLine(line));

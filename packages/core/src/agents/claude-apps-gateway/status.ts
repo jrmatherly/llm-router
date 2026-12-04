@@ -94,7 +94,7 @@ export async function readAppsGatewayIdentity(session: ClaudeAppsGatewayAdminSes
   };
 }
 
-async function readAdmin(session: ClaudeAppsGatewayAdminSession): Promise<{ admin: AppsGatewayAdmin | "rejected"; error?: string }> {
+export async function readAdmin(session: ClaudeAppsGatewayAdminSession): Promise<{ admin: AppsGatewayAdmin | "rejected"; error?: string }> {
   let status: number;
   try {
     status = (await get(`${session.gatewayUrl}/v1/organizations/spend_limits?limit=1`, "admin check", session.accessToken)).response.status;
