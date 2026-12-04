@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 5 Implementation Plan
 
-> **Status, 2026-12-04 UTC: draft, not accepted, nothing built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit on another model is applied. The picks in "Picks for the owner" wait for his word, and so does the build.
+> **Status, 2026-12-04 UTC: accepted, nothing built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted all seven picks as recommended ("Accept all seven"). The build starts on his word, and each PR opens on his word.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -48,11 +48,11 @@
 
 Not measured, and each is a step of PR 4's proof: the publish end to end through LLM Router's own supervisor, the restore on the real binary, the page in a browser, and Linux.
 
-## Picks for the owner
+## Picks, accepted by the owner
 
-No run could settle these. The recommended option is first, and the tasks are written for it.
+No run could settle these. The owner accepted every recommended option on 2026-12-04 UTC, and the tasks are written for them.
 
-| # | Pick | Recommended | The other option | Why |
+| # | Pick | Accepted | The other option | Why |
 |---|---|---|---|---|
 | P-1 | What the Config section can edit. Anthropic's reference has about fifteen blocks and seven kinds of upstream. | Typed fields for what the first-run form sets, plus who may sign in (`allowed_email_domains`, `allowed_groups`, `groups_claim`), the session's length, the signing-secret rotation, the drain time and `auto_include_builtin_models`. Every other top-level block (`managed`, `models`, `access_control`, `pricing`, `telemetry`, `limits`, `timeouts`, `rate_limits`, `enforcement`, `login_notice`) goes in one raw block, typed as JSON and checked by the gateway. Upstreams stay at the two kinds of phase 4a. The `admin` block stays as phase 4a renders it: admin groups, and no admin key and no `billing_group_tag`. | Typed editors for more blocks in this phase, first `managed` policies, the cloud upstreams and the rest of `admin`. | The raw block is the spec's rule for keys with no editor, and the gateway is the judge of it in under a second. Each typed editor is a form, its checks and its tests. A cloud upstream and an admin key need secrets, which the raw block may not hold, so those wait for an editor. Phase 4a's P-4 and its "Not in this plan" put the other upstreams and a listen address other than loopback in phase 5. This pick, with P-4 below, moves them out again. |
 | P-2 | Which publishes need a gateway admin. The spec says one that changes `managed`, `oidc`, `admin` or `upstreams`. | Every publish. | The spec's four blocks, by comparing the candidate with the active version. | Anthropic's pages show nine more blocks that act on people other than the operator: `session`, `models`, `telemetry`, `pricing`, `enforcement`, `access_control`, `rate_limits`, `listen` and `load_test_mode`. The raw block can hold any of them. One rule is also one thing to test. This corrects the spec. |
@@ -62,7 +62,7 @@ No run could settle these. The recommended option is first, and the tasks are wr
 | P-6 | The count of requests in flight in the publish confirmation. The spec asks for it when LLM Router is the upstream. | Not in this phase. The confirmation states the worst case: connections refused for up to the drain time, and a reply still streaming at the end is cut. | Count them from LLM Router's request log. | No reader of requests in flight for one key was found (`code-facts.md`, section 8, item 12, not read). The measured gap with nothing in flight is 152 ms. It becomes a register row. |
 | P-7 | A publish to a gateway the operator has stopped. | Refuse it: "Start the gateway to publish." A gateway that crashed is still published to, because nobody chose to stop it. | Trial the candidate, make it active and leave the gateway stopped. | A stop needs no admin, so a publish that treats a stopped gateway as down would let anyone who can stop it publish without one. Refusing also removes a race between a promote and a start. The cost is one extra click for an operator who stopped the gateway on purpose. |
 
-P-2 corrects the spec's rule. P-3's third case is a reading of the spec's "can sign no one in". P-4 and P-6 leave out something the spec describes. On acceptance each is marked in the spec with its date, as phases 4a and 4b did.
+P-2 corrects the spec's rule. P-3's third case is a reading of the spec's "can sign no one in". P-4 and P-6 leave out something the spec describes. Each is marked in the spec with "2026-12-04", as phases 4a and 4b did.
 
 **What the rule for who may publish is, and is not.** Over `llmr serve` the web token is the outer gate, and whoever holds it can already read `config.sqlite` and end processes on the machine (the spec, "Who may change a gateway"). The rule is a check and a record for the people who share that token. It is not a wall against one of them. A gateway can still be removed and created again with any config. The guide says so in these words.
 
@@ -148,7 +148,7 @@ Rules that follow from the shape:
 
 **While a publish runs** it can take minutes at its worst: two trials of up to 30 s, a drain of up to 125 s, 30 s of readiness, the end of a candidate that never became ready, and 30 s of restore. A quit waits behind it. The RPC answers the outcome. The page also shows a version in `candidate` as "Publishing", and after a reload reads the outcome from the version's state, its failure lines and the event.
 
-What the prototype and the audit changed in the spec's design. Each is marked in the spec when this plan is accepted:
+What the prototype and the audit changed in the spec's design. Each is marked in the spec with "2026-12-04":
 
 - The spec's preflight asks Postgres and the issuer whether they answer. The trial asks the gateway itself, before anything is stopped, so those two checks are not built.
 - A failed trial is tested against the active version before the candidate is called failed, because an outage fails a trial as a bad file does.
