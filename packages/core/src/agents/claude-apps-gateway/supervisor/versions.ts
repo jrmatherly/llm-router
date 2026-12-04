@@ -26,7 +26,7 @@ import type {
 } from "@llmr/core/contracts/app";
 
 // The trailing colon stops id "a" from matching id "ab"; a colon inside an id would let "a" match "a:b", so it is refused.
-function appsGatewaySecretPrefix(gatewayId: string): string {
+export function appsGatewaySecretPrefix(gatewayId: string): string {
   if (!gatewayId) throw new Error("A gateway's secrets need its id.");
   if (gatewayId.includes(":")) throw new Error("A gateway id that holds a colon cannot name its secrets.");
   return `apps-gateway-secret:${gatewayId}:`;
@@ -92,7 +92,7 @@ function storedField<T>(gatewayId: string, row: AppsGatewayVersionRow, field: "a
   return undefined;
 }
 
-function toAppsGatewayVersion(gatewayId: string, row: AppsGatewayVersionRow): AppsGatewayVersion {
+export function toAppsGatewayVersion(gatewayId: string, row: AppsGatewayVersionRow): AppsGatewayVersion {
   let document: AppsGatewayDocument;
   let sha256: string;
   try {
