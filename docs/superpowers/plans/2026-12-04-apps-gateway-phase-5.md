@@ -1,0 +1,460 @@
+# Claude Apps Gateway Management, Phase 5 Implementation Plan
+
+> **Status, 2026-12-04 UTC: draft, not accepted, nothing built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit on another model is applied. The picks in "Picks for the owner" wait for his word, and so does the build.
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** For a gateway LLM Router runs, the Apps gateway page lets an operator change the gateway's config and be sure of what happens: each change is a numbered version, a publish is tried beside the live gateway before it touches it, a version that fails is taken back by itself, an earlier version can be published again, and LLM Router records who published what.
+
+**Architecture:** Four PRs. The first makes the store able to hold more than version 1. The second gives the supervisor one new act, a publish, made of a trial boot and a swap that keeps the claim. The third puts the rule for who may publish and the RPC methods in front of it. The fourth is the Config section, the guide and the proof on the real binary.
+
+**Tech Stack:** TypeScript, React, `node:test` with `node:assert/strict`, SQLite through the existing config repository.
+
+**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md). Gaps G-9, G-18 and G-19 and the "Build order" row for phase 5 come from it. Read "Owner's decisions" (D-1 to D-6), "The config control plane", "Who may change a gateway" and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
+
+**Evidence status.** Four notes in [`../research/2026-12-04-apps-gateway-phase-5/`](../research/2026-12-04-apps-gateway-phase-5/). [`README.md`](../research/2026-12-04-apps-gateway-phase-5/README.md) is the prototype, run on 2026-12-04 UTC on macOS against `claude gateway` 2.1.336 with Postgres and Dex in containers and a scratch home. [`code-facts.md`](../research/2026-12-04-apps-gateway-phase-5/code-facts.md) is the code at `b54a1c75` by file and line, read and not run. [`gateway-docs-facts.md`](../research/2026-12-04-apps-gateway-phase-5/gateway-docs-facts.md) is what Anthropic's pages say about each config key and about operating the gateway, read on 2026-12-03. The author read the three and ran four files through `--check config`. Nothing was run on Linux. No production code was written.
+
+**Audit, 2026-12-04 UTC.** A reviewer on another model read the draft against the code, the spec and the prototype's saved outputs, and walked the publish through its crash points. It found 4 wrong, 17 missing, 6 unclear, 7 design and 3 scope points, and all are applied here. The largest: a third case of P-3 that could never happen for an owned gateway, a way round the admin rule through a stop, a publish that nothing held in order against a stop, a start or a remove, and a kill that left the gateway on a file the table did not call active. Two picks changed with it, P-3 and P-7. Not checked by the audit: the database counters behind "a trial writes nothing", Linux, and no test was run. Its findings and what was done with each are in [`plan-audit.md`](../research/2026-12-04-apps-gateway-phase-5/plan-audit.md).
+
+**Second review, 2026-12-04 UTC.** After the rewrite a fresh reviewer on another model read the plan as it then stood against the code. It found 6 wrong, 8 missing, 3 unclear and 11 minor points, and all are applied here but two, which are named under "What stays unproven". Three would have broken a live gateway or blocked the repair: a crashed gateway left down when a publish was refused, a failed version published again while a draft existed, and a sign-in rule that read only the newest 200 events of a busy log. Not checked by it: how many requests one boot makes to the issuer, and no test was run. Its findings are the second half of [`plan-audit.md`](../research/2026-12-04-apps-gateway-phase-5/plan-audit.md).
+
+## Facts this plan rests on
+
+| Fact | How it is known |
+|---|---|
+| A second gateway on a spare port, with the candidate's file and the live gateway's database, is ready in a median of 141 ms, and the live gateway serves throughout. | Measured, 15 trials. README, "The trial boot". |
+| A trial writes nothing to the database. | The prototype's report: the counters of the 8 tables were equal before and after 15 trials. The saved outputs hold no counter, so the audit could not recheck it. |
+| A token's issuer is the gateway's `listen.public_url`. A trial that keeps `public_url` and changes only `listen.port` accepts the live gateway's tokens. | Measured, 5 of 5 each way. Not in Anthropic's pages. |
+| `--check config` catches an unknown key, a wrong type and an undefined `${VAR}`. It passes a wrong Postgres password, a dead issuer and a held port, which the trial catches. | Measured, 16 faults. README, the second table. |
+| Four faults boot and are ready: a wrong OIDC client secret, a dead upstream, an `allow_cidrs` that admits no one, and an `admin_groups` or `allowed_groups` no one is in. | Measured. |
+| A failed sign-in writes `session.mint` with a `result` that is not `success` into the gateway's log, for a wrong client secret and for an `allowed_groups` the person is not in. A refresh goes to the identity provider's token endpoint. | The prototype's logs, read by the audit. |
+| A person outside `admin_groups` gets 401 on the admin route. `readAdmin` reads that as "not an admin" after `/managed/settings` answers. | Measured. `status.ts:107-117`. |
+| Postgres down and an issuer down end a trial exactly as a bad file does: exit 1. | Measured. |
+| With Postgres down the live gateway keeps answering requests and refreshes while `/readyz` is 503, and no new gateway process can boot. | Measured. Anthropic's deploy page describes it. |
+| The gap of a swap with nothing in flight is 152 ms (146 to 321). A token from before, and a device sign-in in progress, survive it. | Measured, 5 swaps, and one run of each. |
+| Putting the previous file back after a failed start is ready in 130 ms (128 to 169). | Measured, 5 times. |
+| Replacing `session.jwt_secret` refuses every access token at once. A list of the new and the old keeps the old tokens valid. | Measured. The list is documented as the rotation. |
+| There is no reload. SIGHUP ends the gateway at once with no drain. | Measured. The config page says the file is read once at startup. |
+| The drain time is 25 s by default and is set by `CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS`, which a process reads at its own start. | Anthropic's deploy page. `appsGatewayEnv` can pass it and nothing does (`code-facts.md`, section 3). |
+| A top-level block written as JSON with quoted keys passes `--check config`. A flow list of two `${VAR}` is a YAML parse error. A `${VAR}` inside a `managed` policy is filled in. | Run by the author on 2.1.336, four files. |
+| The document is a closed type in core with one signing-secret reference. Versions are number 1 and state `active` only. The record carries a second `activeVersion` that nothing updates. | `code-facts.md`, sections 1, 2 and 8. |
+| The config LLM Router renders has `admin.admin_groups` and no admin key. | `supervisor/document.ts:88-89`. |
+| The supervisor boots the active row, adopts a live gateway on its config path without asking which file it runs, and its `stop()` releases the ownership row. Ending a held process fires the watch that schedules a restart. Every start appends to `gateway.log` and uses the same folders. | `supervisor.ts:184-223, 251-262, 314-318, 353-370`. |
+| A secret's value is overwritten under its reference, in a call of its own. | `config-repository.ts:389-403`. |
+| Start, stop and remove need no gateway admin, and `admin: "yes"` is computed in `readAdmin` and only shown. | `registry.ts:259-267`. `code-facts.md`, section 5. |
+| The record's `url` holds the port, is unique across records, and stored sign-ins are keyed by it. | `code-facts.md`, section 8, items 18 and 19. |
+| The fake gateway of the tests serves `/healthz`, `/readyz`, discovery and `/become-sleep`, and takes exit-at-once and never-ready from a file beside its config file. | `packages/core/test/support/fake-apps-gateway.mjs:6-8, 56-90`. |
+| Phase 4a is not released, so no released build has written a version or a document. | `git tag`: the latest is `v9.4.0`, and PR 261 is after it. |
+
+Not measured, and each is a step of PR 4's proof: the publish end to end through LLM Router's own supervisor, the restore on the real binary, the page in a browser, and Linux.
+
+## Picks for the owner
+
+No run could settle these. The recommended option is first, and the tasks are written for it.
+
+| # | Pick | Recommended | The other option | Why |
+|---|---|---|---|---|
+| P-1 | What the Config section can edit. Anthropic's reference has about fifteen blocks and seven kinds of upstream. | Typed fields for what the first-run form sets, plus who may sign in (`allowed_email_domains`, `allowed_groups`, `groups_claim`), the session's length, the signing-secret rotation, the drain time and `auto_include_builtin_models`. Every other top-level block (`managed`, `models`, `access_control`, `pricing`, `telemetry`, `limits`, `timeouts`, `rate_limits`, `enforcement`, `login_notice`) goes in one raw block, typed as JSON and checked by the gateway. Upstreams stay at the two kinds of phase 4a. The `admin` block stays as phase 4a renders it: admin groups, and no admin key and no `billing_group_tag`. | Typed editors for more blocks in this phase, first `managed` policies, the cloud upstreams and the rest of `admin`. | The raw block is the spec's rule for keys with no editor, and the gateway is the judge of it in under a second. Each typed editor is a form, its checks and its tests. A cloud upstream and an admin key need secrets, which the raw block may not hold, so those wait for an editor. Phase 4a's P-4 and its "Not in this plan" put the other upstreams and a listen address other than loopback in phase 5. This pick, with P-4 below, moves them out again. |
+| P-2 | Which publishes need a gateway admin. The spec says one that changes `managed`, `oidc`, `admin` or `upstreams`. | Every publish. | The spec's four blocks, by comparing the candidate with the active version. | Anthropic's pages show nine more blocks that act on people other than the operator: `session`, `models`, `telemetry`, `pricing`, `enforcement`, `access_control`, `rate_limits`, `listen` and `load_test_mode`. The raw block can hold any of them. One rule is also one thing to test. This corrects the spec. |
+| P-3 | When a publish is allowed without a signed-in admin. The spec allows it for a gateway that is down or can sign no one in, and says the record carries the reason. | Three cases, each written into the record. The gateway is crashed or not ready while LLM Router is trying to run it. The active version names no admin group, so the gateway has no admin to ask. Or sign-in is failing: the gateway's log holds a failed sign-in since the active version went live, and no successful sign-in or refresh since. | Only the first two. A wrong client secret is then repaired while the publisher's own session still lasts, or by removing the gateway and creating it again. | A wrong client secret boots ready and signs no one in (measured), so "not ready" alone cannot repair it, and the spec's proof asks for that repair. The gateway's own log is the evidence that sign-in is broken, and LLM Router already reads it. Against the third case: a person with an account at the identity provider that the gateway refuses can write a failed sign-in, so it holds from a publish until the first person signs in or refreshes, which with an 8-hour session can be hours on a quiet gateway. Anyone who shares the web token and has such an account can open it. |
+| P-4 | A change of port. The record's address, its uniqueness and the stored sign-ins hang on the port. | Not in this phase. To move a gateway, remove it and create it again. | Let a version change the port, rewrite the record's address in the same act and sign everyone out. | The trial cannot test the `listen` block (it must rewrite the port), so a port change is the one edit that can pass the trial and fail on the live process. It also needs the record and the session store changed in one act with the swap. |
+| P-5 | How long versions and their secrets are kept. | Every version is kept, and a secret value is kept while any version names it. They go when the gateway is removed. | Keep them all, and let the page delete one secret value, which marks every version that names it as not publishable. | Rollback to any version works, and nothing has to decide what "old" is. The cost: a replaced secret stays in `config.sqlite`, which is 0600 and already holds the current ones, and a signing secret rotated out because it leaked can be put back by a rollback to a version that names it. The other option closes that at the cost of one more act and its tests. |
+| P-6 | The count of requests in flight in the publish confirmation. The spec asks for it when LLM Router is the upstream. | Not in this phase. The confirmation states the worst case: connections refused for up to the drain time, and a reply still streaming at the end is cut. | Count them from LLM Router's request log. | No reader of requests in flight for one key was found (`code-facts.md`, section 8, item 12, not read). The measured gap with nothing in flight is 152 ms. It becomes a register row. |
+| P-7 | A publish to a gateway the operator has stopped. | Refuse it: "Start the gateway to publish." A gateway that crashed is still published to, because nobody chose to stop it. | Trial the candidate, make it active and leave the gateway stopped. | A stop needs no admin, so a publish that treats a stopped gateway as down would let anyone who can stop it publish without one. Refusing also removes a race between a promote and a start. The cost is one extra click for an operator who stopped the gateway on purpose. |
+
+P-2 corrects the spec's rule. P-3's third case is a reading of the spec's "can sign no one in". P-4 and P-6 leave out something the spec describes. On acceptance each is marked in the spec with its date, as phases 4a and 4b did.
+
+**What the rule for who may publish is, and is not.** Over `llmr serve` the web token is the outer gate, and whoever holds it can already read `config.sqlite` and end processes on the machine (the spec, "Who may change a gateway"). The rule is a check and a record for the people who share that token. It is not a wall against one of them. A gateway can still be removed and created again with any config. The guide says so in these words.
+
+## Decided already, and not open here
+
+- **A document is LLM Router's typed model, not YAML text, and secrets never enter a version** (the spec, "The config control plane"). A version holds references. The raw block is stored and exported as it is typed, so the page and the guide say not to put a secret in it. LLM Router cannot tell a token typed into a policy's `env` from any other text.
+- **A static admin key is not enough for a publish** (the spec, "Who may change a gateway"). No case of P-3 uses one.
+- **Each browser signs in on its own for admin work over `llmr serve`, and the desktop app uses its stored session** (O-11). The publisher is whoever that session names.
+- **The trial boot before the canary, and the restore, are the spec's design.** The prototype changed five details of it, listed under "The publish".
+- **No test imports the gateway binary or needs Docker.** The fake gateway of the existing tests is extended.
+- **Behaviour found in the binary that Anthropic's pages do not describe is not built on.** Two things here touch that rule. `--check config` is in the changelog only, so it is used as phase 4a uses it, only when the binary's help lists it, and a publish never depends on it. That a token's issuer is `public_url` is why the trial keeps `public_url`. If a later release changes it, the trial still boots and its answer is still the gateway's.
+- **Remote gateways get no Config section in this phase.** The build order gives phase 5 to an owned gateway and phase 6 to the supervisor beside a remote one.
+
+## The data shape
+
+```ts
+// contracts/app.ts, moved from supervisor/document.ts so the page can import it
+export type AppsGatewayDocument = {
+  adminGroups: string[];
+  autoIncludeBuiltinModels: boolean;
+  drainSeconds: number;
+  extra: Record<string, unknown>;
+  listen: { host: string; port: number };
+  oidc: { allowedEmailDomains: string[]; allowedGroups: string[]; clientId: string; clientSecretRef: string; groupsClaim?: string; issuer: string };
+  session: { jwtSecretRefs: string[]; ttlHours: number };
+  store: { postgresUrlRef: string };
+  upstream: { apiKeyRef: string; kind: "anthropic" } | { kind: "llmr" };
+};
+export type AppsGatewayVersionState = "draft" | "candidate" | "active" | "superseded" | "failed";
+export type AppsGatewayVersion = {
+  author?: AppsGatewayActor; binaryVersion?: string; createdAt: string; document: AppsGatewayDocument;
+  failure?: string[]; note?: string; number: number; sha256: string; state: AppsGatewayVersionState; updatedAt: string;
+};
+export type AppsGatewayPublishBasis = "admin" | "gateway-down" | "no-admin-group" | "sign-in-failing";
+export type AppsGatewayPublishResult =
+  | { outcome: "refused"; problems: string[] }
+  | { outcome: "published"; checks: AppsGatewayPublishCheck[]; restarted: boolean; version: number }
+  | { outcome: "failed"; lines: string[]; version: number }
+  | { outcome: "outage"; lines: string[]; version: number };
+export type AppsGatewayPublishCheck = { detail: string; name: "reachable" | "models" | "admin"; ok: boolean | "skipped" };
+export const appsGatewayEditorsVersion = "2.1.336";
+```
+
+Rules that follow from the shape:
+
+- **The store.** `apps_gateway_versions` gains `updated_at`, `binary_version` and `failure_json`, and `apps_gateway_events` gains `basis` and `detail`. Each is a nullable column added by the `PRAGMA table_info` then `ALTER TABLE` pattern (`config-repository.ts:564-568`). A row with no `updated_at` reads as its `created_at`. `author` and `note` are written at last. Two partial unique indexes, on `gateway_id` where the state is `draft` and where it is `candidate`, make a second draft or a second candidate impossible on any code path.
+- **One source of "active".** The table's row in state `active`. `activeVersion` leaves the record and its parser, and `sameStart` stops reading it. A stored config that still holds the field parses, and the field is gone from what is saved.
+- **No migration.** Phase 4a is not released, so no released build wrote a document. A document of the old shape fails its read with the existing message, and a gateway made by an unreleased build is removed and created again. PR 1's body says so.
+- **States.** `draft` to `candidate` to `active`, with the old `active` to `superseded`. Or `candidate` to `failed`. Or `candidate` back to `draft`. Only a `draft` is published. A `failed` or `superseded` version is published again by copying it into the draft, so a candidate always came from the draft and can always go back to it. Only a draft's row can be changed or deleted, and no draft can be saved, discarded or replaced while a version is a candidate. A state change writes `updated_at`, so the active version's `updatedAt` is when it went live, and version 1's is when it was created.
+- **A draft** takes the number after the highest one. Its save, and its publish, carry the `updatedAt` the editor loaded and fail with "The draft changed since you opened it." when the stored one differs. A draft may not change `listen` (P-4) or the kind of its upstream, because the forwarding key of an `llmr` upstream is made only by the create. Its `author` is whoever saved it last. The publisher is in the event.
+- **Secrets.** A reference names one value for good: `apps-gateway-secret:<gatewayId>:<name>-<16 hex>`. Giving a draft a new value inserts the new reference, never over an existing one, and writes the draft's row in the same transaction. The sweep, in the transaction of every draft save, draft discard and state change, deletes this gateway's references that no stored version names. No RPC returns a value.
+- **The signing secrets** are a list. The first signs and all verify. "Rotate" puts a generated 32-byte secret first. A secret can be dropped only when it is not the first. The render writes the list as a block list, one `${VAR}` each.
+- **`extra`** is a JSON object of top-level blocks. It may not hold a key the typed model renders (`listen`, `oidc`, `session`, `store`, `upstreams`, `admin`, `auto_include_builtin_models`), and no string in it, key or value at any depth, may hold `${`. The render writes each key as `"<key>": <JSON>` on one line.
+- **`sha256`** stays what it is, the hash of the render at `http://llmr.invalid`, which is LLM Router's own hash of a version. A file on disk is always a fresh render with the real address. The export renders the same way. The render of a stored document must never change its bytes, or every stored version fails its hash: Task 1.2's first test pins them.
+- **`drainSeconds`** is 1 to 120, 25 by default. A process is started with its version's value as `CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS`, and the value and the version's number are stored in the ownership marker beside its pid, which `parseMarker` must keep (`ownership.ts:19-29`). A stop of that process, in a swap or in `runStop`, waits the stored drain plus 5 s before SIGKILL. A marker with no drain, from an older start, waits the 30 s of today. The `stopLimitMs` timing, when a test sets it, wins.
+- **Events** gain the actions `publish` and `rollback`. `claim`, `verdict` and `cancel` belong to phase 6, where a candidate waits for a supervisor. In this phase a publish is one act in one process, so a candidate never waits.
+
+## The publish
+
+`publishAppsGatewayVersion(gatewayId, number, publisher)` in a new `supervisor/publish.ts`. It is **one queued act of the gateway's supervisor**, a new method beside `start` and `stop`, because the queue and its helpers are private to the supervisor. A start, a stop, a remove or a quit called meanwhile waits behind it. The act claims the ownership row first, as `runStart` does, and holds it for its whole length. A gateway with no supervisor in this process gets one as a start gives it one. Quit and remove refuse a new publish as they refuse a start (`registry.ts:32-44`). The publisher and the basis are resolved inside the act, after the state is read, so a gateway that came back while the act waited is judged as it is. An error thrown inside the act returns a candidate to `draft` before the act rejects.
+
+1. **Refuse** unless the version is the `draft`, its `updatedAt` is the one the caller loaded, and no version is `candidate`.
+2. **By the gateway's state,** read inside the act:
+   - `stopped`, which after the claim means no gateway process runs on the config path and none is due to restart: refused with "Start the gateway to publish." (P-7).
+   - `owned-elsewhere` or `unsupported`: refused, with the owner where there is one.
+   - `starting`: the act is behind the start in the queue, so it sees the state the start left.
+   - `running`: the steps below.
+   - `crashed` with a restart pending: the steps below run with a start in place of the swap. The pending restart is cancelled only at step 8, when the act is about to start a process, so an act that ends earlier leaves the restart as it was.
+3. **Preflight, which stops nothing.** The binary is found and its `--version` is read. Every secret the candidate names can be read. When the binary's help lists `--check`, the candidate's file passes `--check config`, run in a scratch folder of its own as the create runs it (`create.ts:166-197`). A failure answers `refused` with the gateway's lines, and the version stays as it was.
+4. **The same bytes.** A draft whose `sha256` and `drainSeconds` equal the active version's becomes active with no trial and no restart, and the answer has `restarted: false`. This is the spec's "adopt the number without a restart".
+5. **Candidate.** The version becomes `candidate`.
+6. **Trial.** `<stateDir>/trial` is emptied. The candidate is rendered with `listen.port` set to a free loopback port and nothing else changed, written to `<stateDir>/trial/gateway.yaml`, and started with its own log, its own `CLAUDE_CONFIG_DIR` and its own `HOME` under that folder. The port is checked free with `portAccepts` right before the spawn. The trial is waited to readiness with the supervisor's three probes, must still be the process that was started when the wait ends, and is then ended.
+7. **A trial that fails** is followed by a trial of the active version, the same way. If that fails too, it is an outage: the candidate goes back to `draft` and the answer is `outage` with the lines of both. If the active version passes, the candidate is `failed` with the last 40 of the trial's own lines, secrets hidden, and the answer is `failed`. Nothing was stopped in either case.
+8. **Swap.** The supervisor cancels a pending restart and clears its watch on the old process, as `runStop` does, so its end schedules no restart and leaves no exit to show as the last one. It writes the candidate's file to `<stateDir>/gateway.yaml`, ends the old process with SIGTERM and that process's own drain wait, starts, and waits for readiness. For a crashed gateway there is no old process and this step is a start.
+   - Ready: the last-good file is written, the candidate becomes `active` and the old active `superseded` in one transaction, and the supervisor watches the new process.
+   - Not ready: end it, write a fresh render of the active version, start, wait. Ready again means the candidate is `failed`. Not ready means an outage: the candidate goes back to `draft`, and the supervisor schedules its restart backoff on the active version.
+9. **The record.** One event per publish, `publish` or `rollback`, with the publisher, the basis, the version and the outcome in `detail`.
+10. **Checks from outside,** after a promotion: `GET /v1/models` with no token, which a healthy gateway answers with 401 and an address rule that blocks LLM Router with 403; `GET /v1/models` with the publisher's session; and the admin read with the publisher's bearer. The last two are `skipped` with "No one is signed in." when there is no session. A failed check changes no state. The page puts "Roll back to version N" beside it.
+
+**A trial left behind.** A trial is a detached process. After the claim at every start, and in stop, in remove and at quit, a process on the trial's config path is ended. The supervisor matches the live gateway by its own config path (`process-identity.ts:62-64`), so it never adopts or signals a trial.
+
+**A publish cut short by a kill.** In `runStart`, after the claim, a `candidate` found for the gateway means a publish did not finish. When a gateway runs and the marker's version is not the active one, that process is ended and started on the active version. Then the candidate goes back to `draft`. The marker's version is used, and not a comparison of the file, because the file also differs when LLM Router's own address changed.
+
+**While a publish runs** it can take minutes at its worst: two trials of up to 30 s, a drain of up to 125 s, 30 s of readiness, the end of a candidate that never became ready, and 30 s of restore. A quit waits behind it. The RPC answers the outcome. The page also shows a version in `candidate` as "Publishing", and after a reload reads the outcome from the version's state, its failure lines and the event.
+
+What the prototype and the audit changed in the spec's design. Each is marked in the spec when this plan is accepted:
+
+- The spec's preflight asks Postgres and the issuer whether they answer. The trial asks the gateway itself, before anything is stopped, so those two checks are not built.
+- A failed trial is tested against the active version before the candidate is called failed, because an outage fails a trial as a bad file does.
+- The trial changes the port only, and the port cannot be changed by a version (P-4).
+- "That a device sign-in can start" is not checked after a promotion. It writes a sign-in event into Activity on every publish, counts against the gateway's limit of 30 in 10 minutes, and catches only what the request with no token catches.
+- "A version that removes the signing secret in use signs everyone out" becomes: every access token is refused at once, and a person is back when their client refreshes or signs in again. The confirmation says so before a publish whose list no longer holds the active version's first signing secret. A rotation keeps it, and says nothing.
+
+## PR 1: the store holds versions
+
+Branch `feat/apps-gateway-versions`, from `main`. Nothing calls the new functions but the create, so the page does not change.
+
+### Task 1.1: the reference check on admin-key deletes (F-GATEWAY-92)
+
+**Files:**
+- Modify: `packages/core/src/config/config.ts` (the three deletes at `:513`, `:571`, `:580` and `forgetSecret` at `:621-627`)
+- Test: the config tests that cover `setAppsGatewayAdminKey`, `clearAppsGatewayAdminKey` and `removeAppsGateway`
+
+- [ ] **Step 1: failing test.** A stored record whose `adminKey.keyRef` is `apps-gateway-secret:<other>:jwt-secret-0a1b2c3d` is removed, has its key replaced, and has its key cleared, and the secret under that reference is still there after each.
+- [ ] **Step 2: the fix.** The three deletes delete only a reference with the admin-key prefix, as the read already checks (`config.ts:585-588`). Read the row's text in `plans/completed/2026-11-27-open-findings.md:473` first. It also asks for a one-time clear of older references: that goes in as a recorded migration if any older form exists in code, and is recorded in the PR body as not needed if none does.
+- [ ] **Step 3: commit.** `fix(apps-gateway): an admin-key delete never deletes another kind of secret`
+
+### Task 1.2: the document and its render
+
+**Files:**
+- Modify: `packages/core/src/contracts/app.ts` (the types above, beside `ManagedAppsGateway`)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/document.ts`
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/create.ts` (version 1 in the new shape: one signing secret in the list, `ttlHours: 8`, `drainSeconds: 25`, `autoIncludeBuiltinModels: true`, empty lists, empty `extra`, references in the new form)
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-document.test.mjs`, the create's tests, and every test that builds a document of the old shape: `packages/core/test/integration/agents/claude-apps-gateway-two-supervisors.test.mjs:61,75`, `local-agent-provider-claude-apps-gateway.test.mjs:214,218`, and the process, registry, supervisor, ownership and web-management-server tests
+
+- [ ] **Step 1: failing tests for the render.** From a document of the new shape:
+  - the YAML of a phase 4a gateway is byte for byte what it was, but for `jwt_secret` as a block list of one;
+  - two signing secrets render as two list items, each its own `${APPS_GATEWAY_JWT_SECRET_<n>}`, and `envNames` maps each to its reference;
+  - `allowedEmailDomains`, `allowedGroups` and `groupsClaim` render under `oidc` only when set;
+  - `ttlHours` and `autoIncludeBuiltinModels` render their values;
+  - `extra: { managed: { policies: [] }, login_notice: "x" }` renders `"managed": {"policies":[]}` and `"login_notice": "x"` after the typed blocks;
+  - `extra` with a key the typed model renders is refused by name, and so is any string holding `${`, in a key or a value at any depth;
+  - `drainSeconds` of 0, 121 and 1.5 is refused; `ttlHours` of 0 is refused;
+  - a port override renders `listen.port` as the override and `public_url` with the document's own port.
+- [ ] **Step 2: run them and see them fail.** `node build/test.mjs core && node --test .test-dist/core/test/unit/agents/claude-apps-gateway-document.test.js`.
+- [ ] **Step 3: write it.** `pickAppsGatewayDocument` copies the new fields and refuses a document of the old shape. `renderAppsGatewayConfig(document, { llmrBaseUrl?, port? })`. The fixed values of today (`userinfo_fallback`, `scopes`) stay fixed.
+- [ ] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
+- [ ] **Step 5: commit.** `feat(apps-gateway): a gateway's document holds who may sign in, the session, a rotation and a raw block`
+
+### Task 1.3: versions, drafts, secrets and events
+
+**Files:**
+- Modify: `packages/core/src/config/config-repository.ts` (the columns, the two indexes, and the reads and writes below)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/versions.ts`
+- Modify: `packages/core/src/contracts/app.ts` (`AppsGatewayEvent` actions and fields, the record without `activeVersion`)
+- Modify: `packages/core/src/config/config.ts`, `supervisor/registry.ts`, `supervisor/supervisor.ts`, `supervisor/create.ts` (every read of `activeVersion`)
+- Modify: `packages/ui/src/pages/home/components/apps-gateway-process.tsx` and `shared/apps-gateway-process.ts` (the Process list's words for `publish` and `rollback`, with the basis)
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-versions.test.mjs`; the fixtures typed with `activeVersion` (`packages/ui/test/component/apps-gateway-activity.test.tsx:89`, `component/apps-gateway-process.test.tsx:13`, `unit/apps-gateway-process.test.ts:12`); `apps-gateways-unreadable-config.test.mjs:132` and `apps-gateways-config.test.mjs:96,122-125,139-144`, which expect an entry with a bad or missing `activeVersion` to be skipped
+
+- [ ] **Step 1: failing tests.**
+  - `listAppsGatewayVersions` returns every version newest first with `author`, `note` and `updatedAt`;
+  - `readAppsGatewayVersion(gatewayId, number)` reads one, and throws for a hash that does not match;
+  - `saveAppsGatewayDraft` creates the draft from the active document when there is none, takes the next number, and a second save with a stale `updatedAt` fails with the draft's message;
+  - a save with a new secret value writes a new reference, the old one stays while version 1 names it, and a later discard of the draft deletes the new one;
+  - a save whose draft write fails leaves no new reference behind;
+  - a second draft, and a second candidate, written straight to the repository, fail on the index;
+  - `markAppsGatewayCandidate` refuses anything but the draft; `promoteAppsGatewayVersion` (candidate to active and the old active to superseded, in one transaction), `failAppsGatewayVersion` (with lines) and `returnAppsGatewayDraft` each refuse a version that is not the candidate, and each writes `updated_at`;
+  - a draft save that changes `listen`, or the kind of the upstream, is refused by name;
+  - a draft save, a discard and a copy are each refused while a version is a candidate, with "A publish is running.";
+  - `copyAppsGatewayVersionToDraft(gatewayId, number, note)` replaces an existing draft and keeps the copied references;
+  - an event with action `publish`, a `basis` and a `detail` is read back, and an unknown action is still skipped;
+  - a config that holds `activeVersion` on an owned record parses, and the field is gone from what is saved.
+- [ ] **Step 2: write it,** in two commits so each can be read alone: the versions, their states and the draft, then the secret per reference, the sweep and the events. State changes are functions of the repository inside `runTransaction`. The sweep of unnamed references runs in the same transaction.
+- [ ] **Step 3: checks,** as Task 1.2 Step 4.
+- [ ] **Step 4: commit.** `feat(apps-gateway): numbered versions with a draft, their states, and a secret value per reference`
+
+### Review and landing of PR 1
+
+- [ ] A reviewer on another model reads the whole branch in a `git archive` copy and runs it. Confirmed findings are fixed on the branch, each with a test that failed first.
+- [ ] The PR opens on the owner's word.
+
+## PR 2: the trial, the swap and the publish
+
+Branch `feat/apps-gateway-publish`, from `main` after PR 1. Nothing calls `publishAppsGatewayVersion` but its tests.
+
+### Task 2.1: a gateway process that is not the live one
+
+**Files:**
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/gateway-process.ts` (`spawnAppsGateway` and `appsGatewayEnv` take the config file, the log file and the two folders; `drainMs` is passed)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/supervisor.ts` (the readiness wait and `end()` become exported functions that take the config path, the listen address and the timings, with `waitForIdentity`; the supervisor calls them, and `spawnGateway` takes the version it starts)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/ownership.ts` (the marker and `parseMarker` hold the running process's drain seconds and version number; `recordAppsGatewayProcess` and `adopt` write and read them)
+- Create: `packages/core/src/agents/claude-apps-gateway/supervisor/trial.ts`
+- Modify: `packages/core/test/support/fake-apps-gateway.mjs`
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-trial.test.mjs`
+
+- [ ] **Step 1: the fake gateway.** It keeps its two file modes. It also reads a marker out of the config file it is given, because a candidate's trial and the active version's trial share one folder: a top-level `"fake": {"mode": "exit" | "never-ready" | "ready"}` that a test renders through `extra`. It appends each signal it gets and the value of `CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS` to a file beside its config file, and a `"fake": {"exitAfterMs": N}` makes it take that long to exit on SIGTERM. It writes its lines to stderr as the real one does.
+- [ ] **Step 2: failing tests.** `trialAppsGateway(gateway, version, secrets)`:
+  - starts the fake on a port that is not the document's, with a config file, log and folders under `<stateDir>/trial`, and answers `{ ok: true }` when it is ready, with no process left;
+  - answers `{ ok: false, lines }` for a fake that exits, with the secrets hidden in the lines and no line of it in `<stateDir>/gateway.log`;
+  - answers `{ ok: false }` at the readiness limit for one that never is, and ends it;
+  - answers `{ ok: false }` when the process that answers at the end is not the one it started;
+  - empties `<stateDir>/trial` and ends a process left on the trial's config path before it starts;
+  - the live supervisor's `snapshot()` is unchanged by a trial beside it.
+- [ ] **Step 3: write it.** `freeLoopbackPort()` binds port 0 on `127.0.0.1`, reads the port and closes. A port taken in the instant between is not retried: the trial fails with the gateway's own line, and a failed version can be published again.
+- [ ] **Step 4: checks and commit.** `feat(apps-gateway): a trial boot of a version beside the live gateway`
+
+### Task 2.2: the swap, and the stop's wait
+
+**Files:**
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/supervisor.ts`
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-supervisor.test.mjs`
+
+- [ ] **Step 1: failing tests.** The supervisor's swap, called inside a queued act:
+  - on a running gateway ends the old process, starts on the new file, and answers ready, with the ownership row held by this process at every point (read between the stop and the start through a hook on the timings);
+  - records no `restart` event and schedules no restart after a good swap;
+  - with a candidate that never becomes ready, writes a fresh render of the active version, is ready on it, and answers restored with the candidate's lines;
+  - with neither ready, answers not restored and leaves the supervisor in its restart backoff;
+  - on a crashed gateway with a restart pending, cancels the restart and starts on the new file, and the Process snapshot shows no exit of the old process as its last;
+  - the old process is waited its own drain: started with 3 s and swapped for a version of 1 s, a fake that takes 2 s to exit is not SIGKILLed;
+  - `runStop` waits the running process's drain plus the margin, an adopted process's drain is read from the marker, a marker with none waits 30 s, and a `stopLimitMs` set by the test wins;
+  - a claim that rewrites the marker keeps the drain and the version;
+  - no SIGHUP is ever sent (the fake's signal file).
+- [ ] **Step 2: write it.** The swap does not go through `runStop`, which releases the row (`supervisor.ts:370`).
+- [ ] **Step 3: checks and commit.** `feat(apps-gateway): a swap onto a new file that keeps the claim and restores on failure`
+
+### Task 2.3: the publish
+
+**Files:**
+- Create: `packages/core/src/agents/claude-apps-gateway/supervisor/publish.ts`
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/supervisor.ts` (the publish as a queued act; a leftover trial ended after the claim and in stop)
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/registry.ts` (the publish reaches the gateway's supervisor; quit and remove refuse it; remove ends a leftover trial; the candidate found at boot)
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-publish.test.mjs`
+
+- [ ] **Step 1: failing tests,** one per row of "The publish":
+  - a good draft on a running gateway: `published`, `restarted: true`, the version active, the old one superseded, one `publish` event with the basis it was given;
+  - a draft with the active version's bytes: `published`, `restarted: false`, the pid unchanged, no trial folder written;
+  - a draft whose trial fails while the active version's trial passes: `failed`, with lines, the pid unchanged;
+  - both trials fail: `outage`, the version a draft again, the pid unchanged;
+  - the trial passes and the swap does not: `failed` after a restore, and `outage` when the restore fails too;
+  - a stopped gateway: refused with "Start the gateway to publish.", the version still a draft;
+  - a crashed gateway: `published`, started on the new file, no pending restart;
+  - a missing secret: `refused`, the version still a draft, no trial run;
+  - a stop called during the trial runs after the publish, and the gateway is stopped at the end on the new active version;
+  - a remove called during the trial runs after the publish, and no process and no folder is left;
+  - a publish during quit, and during a remove, is refused;
+  - a gateway owned by another process is refused with its owner;
+  - a `failed` version is refused, and publishes after it is copied into the draft;
+  - a publish that carries a stale `updatedAt` is refused with the draft's message;
+  - a draft that changes only `drainSeconds` is trialled and swapped, not adopted;
+  - on a crashed gateway, a refused preflight, a failed trial and an outage at the trial each leave the pending restart in place;
+  - an error thrown inside the act leaves the version a draft and the act rejects;
+  - a gateway with no supervisor in this process and a live process on its config path is adopted and published to as running;
+  - a crashed gateway that restarted while the act waited is judged as running: the basis `gateway-down` is refused;
+  - a candidate found at a start with a gateway running whose marker names the candidate: the gateway is restarted on the active version and the candidate is a draft; with the marker naming the active version, nothing is restarted;
+  - a trial process left behind is ended at the next start, at a stop, at a remove and at a quit.
+- [ ] **Step 2: write it.**
+- [ ] **Step 3: a Linux run.** The three test files of this PR in `node:24-bookworm-slim`, as phase 4a ran its supervisor tests. Record the counts in the PR body.
+- [ ] **Step 4: checks and commit.** `feat(apps-gateway): a publish that trials a version, swaps onto it and takes it back when it fails`
+
+### Review and landing of PR 2
+
+- [ ] Tasks 2.1 and 2.2 may be opened as a PR of their own before Task 2.3, on the owner's word, if the branch is large to read as one.
+- [ ] A reviewer on another model in a `git archive` copy, told to break the publish: a kill of LLM Router between the stop and the start, a second LLM Router starting during it, a trial left running, a stop and a remove called during it. Confirmed findings are fixed with a test that failed first.
+- [ ] The PR opens on the owner's word.
+
+## PR 3: who may publish, and the RPC methods
+
+Branch `feat/apps-gateway-publish-rpc`, from `main` after PR 2.
+
+### Task 3.1: the publisher
+
+**Files:**
+- Create: `packages/core/src/agents/claude-apps-gateway/supervisor/publisher.ts`
+- Modify: `packages/core/test/support/fake-apps-gateway.mjs` (an admin route and `/managed/settings` whose answers a test sets, and `/v1/models`)
+- Test: `packages/core/test/unit/agents/claude-apps-gateway-publisher.test.mjs`
+
+- [ ] **Step 1: failing tests.** `resolveAppsGatewayPublisher(target, gateway)` answers the actor and the basis, or throws "Sign in to this gateway as an admin to publish.":
+  - a session the gateway answers 200 to on the admin read: the person, `admin`;
+  - a session it answers 401 to with `/managed/settings` answering, and one it answers 403 to, on a ready gateway with an admin group: refused;
+  - the gateway crashed, or not ready while its supervisor runs it: the person when there is a session, else the operator, `gateway-down`;
+  - the gateway stopped: this basis does not apply (the publish itself refuses a stopped gateway);
+  - the active version has no admin group: `no-admin-group`;
+  - no admin session, and the gateway's log holds a `session.mint` or a `session.refresh` whose result is not `success` after the active version's `updatedAt`, and no `session.mint` or `session.refresh` with `success` after it: `sign-in-failing`;
+  - the same log with a later successful refresh: refused;
+  - the failure behind 300 later `auth.denied` lines and 300 `device.authorize` lines is still found, and a success behind them still refuses;
+  - a log that cannot be shown because a secret cannot be read, and a log cut past that time with no failure in it: refused;
+  - an expired session with no refresh is treated as no session.
+- [ ] **Step 2: write it,** on `readAdmin` (`status.ts:97-118`) and a scan of its own in `gateway-process.ts`, over every line the log read returns, for `session.mint` and `session.refresh` after a time. The Activity read is not used: it stops at the newest 200 of a kind, and its kinds mix these events with others. The admin answer is read inside the publish act, never cached. The rollback resolves the publisher before it replaces the draft.
+- [ ] **Step 3: commit.** `feat(apps-gateway): a publish needs a gateway admin, or one of three recorded reasons`
+
+### Task 3.2: the checks from outside and the binary's version
+
+**Files:**
+- Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/publish.ts`
+- Test: `claude-apps-gateway-publish.test.mjs`
+
+- [ ] **Step 1: failing tests.** After a promotion the answer's `checks` holds `reachable`, `models` and `admin`. `reachable` is ok for a 401 and not for a 403. `models` and `admin` are `skipped` with "No one is signed in." when there is no session, and carry the fake's status in their detail otherwise. A failed check leaves the version active. The version row holds the `binaryVersion` the preflight read. The preflight's answer holds it too, with the live gateway's version from its landing page when it can be read.
+- [ ] **Step 2: write it and commit.** `feat(apps-gateway): three checks from outside after a publish, and the binary a version was tried on`
+
+### Task 3.3: the RPC methods
+
+**Files:** the seven places of each method (`contracts/app.ts`, `contracts/ipc-channels.ts`, `web/management-server.ts`, `electron/src/main/ipc.ts`, `electron/src/main/preload.ts`, `ui/src/types/electron.d.ts`, `ui/src/web-client-bridge.ts`), `supervisor/registry.ts`, and `packages/core/test/unit/web/web-management-server.test.mjs`.
+
+| Method | Does | Needs the publisher |
+|---|---|---|
+| `getAppsGatewayVersions` | The versions newest first, the draft's document, `appsGatewayEditorsVersion`, and which secrets the draft has a new value for (names, never values) | no |
+| `saveAppsGatewayDraft` | Saves the draft: the typed fields, `extra`, new secret values, rotate, drop a secret, a note. Answers the draft or its problems | no |
+| `discardAppsGatewayDraft` | Deletes the draft and sweeps its secrets | no |
+| `checkAppsGatewayDraft` | The preflight of step 3 and nothing else | no |
+| `publishAppsGatewayVersion` | The publish | yes |
+| `copyAppsGatewayVersionToDraft` | Copies a version into the draft, replacing one that exists. How a failed version is corrected and published again | no |
+| `rollbackAppsGateway` | Copies a superseded version into the draft, with the note "Rollback to version N", and publishes it. Refused before anything is copied when the caller may not publish | yes |
+| `exportAppsGatewayVersion` | `{ filename, yaml, envNames }`: the rendered file with the real address and `${VAR}` names, and the names it needs. No value | no |
+
+- [ ] **Step 1: failing tests** over the web RPC: each method answers for an owned gateway and is refused for a remote one; a save's answer, the list and the export hold no secret value (the test stores a known value and searches the JSON); a publish with no session on a ready gateway with an admin group is refused with the publisher's message; a publish as an admin answers `published`.
+- [ ] **Step 2: write them,** each beside `getAppsGatewayProcess`. The web handler takes the admin handle as the Process acts do (`management-server.ts:552`), and the Electron handler the stored session as they do (`ipc.ts:312-322`).
+- [ ] **Step 3: checks,** all five suites and `npm run test:architecture`. `tests/architecture/web-rpc-contract.test.mjs` checks the server's handlers against the client's, and the type check covers the typed places. Read the other places against the list by hand.
+- [ ] **Step 4: commit.** `feat(apps-gateway): the RPC methods for versions, the draft, a publish, a rollback and an export`
+
+### Review and landing of PR 3
+
+- [ ] A reviewer on another model in a `git archive` copy, told to get a publish through without an admin and to get a secret's value out of any answer. Confirmed findings are fixed with a test that failed first. A fault that is a security hole is written up in `private/` only.
+- [ ] The PR opens on the owner's word.
+
+## PR 4: the Config section, the guide and the proof
+
+Branch `feat/apps-gateway-config-section`, from `main` after PR 3.
+
+### Task 4.1: the words and the form's state
+
+**Files:**
+- Create: `packages/ui/src/pages/home/shared/apps-gateway-config.ts`
+- Test: `packages/ui/test/unit/apps-gateway-config.test.ts`
+
+- [ ] **Step 1: failing tests** for pure functions, since the UI tests render static markup and cannot click:
+  - the form's reducer: load a draft, change each field, add and remove a list entry, set and clear a secret's new value, rotate, drop, and "changed" is true only when something differs from what was loaded;
+  - `extra` typed as text: valid JSON of an object is accepted, anything else gives "The raw block must be a JSON object.", a reserved key and a `${` give the server's words;
+  - the state's label for each of the five states, with `candidate` as "Publishing";
+  - the confirmation's text: it names the version; says connections are refused for up to the drain time and a reply still streaming then is cut; adds the signing-secret line when the list no longer holds the active version's first secret, and not for a rotation; adds "After this, the gateway names no admin group, and a publish will need no admin." when the candidate has none; and shows the binary's version beside the live gateway's when the two differ;
+  - the rollback's confirmation names the draft it discards, and the secret values typed into it, when there is one;
+  - the result's lines for each of the four outcomes, for `restarted: false`, and for each check ok, failed and skipped;
+  - the version warning: none when the gateway's version equals `appsGatewayEditorsVersion`, "older" and "newer" wording otherwise, none when the version is unknown;
+  - the basis's label for each of the four.
+- [ ] **Step 2: write it and commit.** `feat(apps-gateway): the Config section's words and form state`
+
+### Task 4.2: the section
+
+**Files:**
+- Create: `packages/ui/src/pages/home/components/apps-gateway-config.tsx`
+- Modify: `packages/ui/src/pages/home/components/apps-gateway.tsx` (mount it after the Process panel, for an owned gateway, keyed by the gateway, with a read counter of its own raised by Check again; a publish or a rollback that answers re-reads the statuses and raises the Process, Activity and Config counters)
+- Modify: `packages/ui/src/pages/home/components/apps-gateway-first-run.tsx` (share the fields the two forms have in common, without changing what the first-run form shows)
+- Test: `packages/ui/test/component/apps-gateway-config.test.tsx`
+
+- [ ] **Step 1: failing component tests,** static markup: the title "Config"; the version list with number, state, author, time and note; the active version marked; "Edit" when there is no draft and the draft's form when there is; password fields for secrets that show "A value is saved." and never a value; the raw block as a labelled text area with the line "This block is stored and exported as you type it. Do not put a secret in it."; the buttons Check, Save draft, Discard draft, Publish; "Roll back to this version" on each superseded version, "Copy to draft" on each failed one, and "Export" on each; the failure lines of a failed version in a focusable, scrollable region; the confirmation block before a publish, as Remove's is (`apps-gateway-process.tsx:84-98`); the result with its checks and what cannot be checked before a person signs in; the version warning; the error box for a failed load.
+- [ ] **Step 2: write it.** `ConfigSection` is markup and `AppsGatewayConfigPanel` holds the load and the acts, as the Process panel does. An act in flight disables the buttons. The export hands the text to the browser as a file the way the app's existing export does: find it before writing, and if there is none, write the text into a read-only text area with a Copy button and say so in the PR body.
+- [ ] **Step 3: checks.** `npm run typecheck`, `npm run lint`, `npm run test:ui`, `npm run build:assets`, then `git checkout -- packages/core/models.json packages/ui/src/generated`.
+- [ ] **Step 4: commit.** `feat(apps-gateway): the Config section for a gateway LLM Router runs`
+
+### Task 4.3: the guide and the proof
+
+**Files:**
+- Modify: `docs/src/content/docs/en/guides/claude-apps-gateway.md`
+- Create: `docs/superpowers/research/2026-12-04-apps-gateway-phase-5/proof.md`
+
+- [ ] **Step 1: the guide.** Replace "The config cannot be changed yet" (`:99`) with a section "Change a gateway's config": versions and the draft; what a publish does in order, and that it is tried beside the live gateway first; what is checked and the four faults nothing can check before a person signs in; who may publish, the three other cases, and what the rule is and is not; that the raw block is stored as typed; the rotation of the signing secret; rollback, and that it can put back a secret that was rotated out; export; what cannot be edited (the port, the host, other upstreams, admin keys) and why.
+- [ ] **Step 2: unit box.** The five suites pass on the branch.
+- [ ] **Step 3: live box, on the real binary,** with the recipe of [`../research/2026-12-03-apps-gateway-phase-4b/proof.md`](../research/2026-12-03-apps-gateway-phase-4b/proof.md): `llmr serve` built from the branch under `env -i` with a scratch home, Dex and Postgres from the harness, a mock upstream, the real home hashed before and after. Create a gateway with the form, with the mock user's group as its admin group, and sign in. Then, each with its pass condition:
+  - publish a draft that sets `ttl_hours` to 9. **Pass:** the gateway is ready, a token minted before answers, the version list shows it active and the old one superseded, and the event names the mock user with the basis `admin`.
+  - publish a draft whose raw block holds an unknown key. **Pass:** `refused` with the gateway's line naming the key, the live process's pid unchanged, a request during it answered.
+  - publish a draft with a wrong Postgres password. **Pass:** `failed` after the trial, the pid unchanged.
+  - stop Postgres and publish a good draft. **Pass:** `outage`, the version a draft, the pid unchanged, no version failed. Start Postgres again.
+  - first, count the requests one boot of the real gateway makes to a mock issuer, discovery and keys included, and write the count down. The two steps below need a mock that answers one whole boot and fails the next, so they are written from that count.
+  - the restore. Publish a draft whose issuer is a mock that answers the trial's boot and then answers 404. **Pass:** the trial passes, the swap's start fails, the gateway is ready again on the active version, the version reads `failed` with the gateway's lines, and `<stateDir>/gateway.yaml` equals the active version's render.
+  - the kill. Publish a draft whose issuer is a mock that answers the trial's boot and then delays each answer by 2 s, under the 3.5 s after which a gateway gives up on an issuer. Kill `llmr` once the old pid is gone and the new pid exists. **Pass:** the candidate's process is still alive at the next `llmr serve`; after it, the gateway runs under a new pid, `<stateDir>/gateway.yaml` equals the active version's render, and no version is a candidate. Sign in again in the browser, since a restart of `llmr` drops its sessions.
+  - the repair. Publish a draft with a wrong client secret. **Pass:** `published`, the page says what could not be checked, and Activity holds no `auth.denied` from the check with no token. Sign out, and try to sign in. **Pass:** the sign-in fails. Roll back with no one signed in. **Pass:** the rollback publishes with the basis `sign-in-failing`, and a sign-in works.
+  - rotate the signing secret and publish. **Pass:** a token from before still answers.
+  - stop the gateway and publish. **Pass:** refused with "Start the gateway to publish.".
+  - export the active version. **Pass:** the file holds `${VAR}` names, no value, and passes `--check config` with the names set.
+  - one screenshot of the section at 1366 wide and one at 390. **Pass:** nothing overflows the card.
+  - compare the real home's hashes. **Pass:** no file of the gateway's or LLM Router's changed.
+- [ ] **Step 4: timing box.** The time of a publish from the click to `published`, 5 times, with nothing in flight, and the gap in which a request loop against the gateway is refused. Baseline from the prototype: trial 141 ms, swap gap 152 ms. **Fails at** a refused gap over 2 s.
+- [ ] **Step 5: write `proof.md`** with what ran, each pass or fail, the numbers and what did not run.
+- [ ] **Step 6: commit.** `docs(apps-gateway): changing a gateway's config in the guide, and the phase 5 proof`
+
+### Review and landing of PR 4
+
+- [ ] A reviewer on another model reads the whole branch in a `git archive` copy.
+- [ ] The PR opens on the owner's word. It changes what the page can do to a running gateway, so it waits for his review before the merge.
+- [ ] After the merge: the spec's status line, its build-order row, the corrections of P-2, P-3, P-4 and P-6 and the five changes listed under "The publish"; this plan moved to `plans/completed/` with its references repointed; the register rows for what the build leaves open; the release-note lines in `private/release-notes/next-draft.md`.
+
+## Not in this plan
+
+- Typed editors for `managed` policies, `models`, `access_control`, `pricing`, `telemetry` and the other blocks the raw block holds, the cloud upstreams, admin keys and `billing_group_tag` (P-1).
+- A change of port or host (P-4). When it is lifted, the trial must also force a loopback host, and `listen.tls` cannot be tested by a trial that probes over `http`.
+- A prune of old versions, and the delete of one kept secret value (P-5).
+- The count of requests in flight (P-6).
+- A publish to a stopped gateway (P-7).
+- `claim`, `verdict`, `cancel`, the supervisor's name in the record, and a candidate that waits: phase 6.
+- A Config section for a remote gateway, and authoring a version for one: phase 6.
+- A check of the client secret before a publish. The prototype found one that works on Dex only.
+- A real request to the upstream after a publish. It costs a request and tokens.
+- A gate on start, stop and remove. The spec asks for a record of them, which phase 4a keeps.
+- The open rows F-GATEWAY-95 and F-GATEWAY-105 to 111, but for what a task here names.
+
+## What stays unproven after this plan
+
+- Linux beyond PR 2's container run of three test files, and the Docker image.
+- The desktop app's quit during a publish. It belongs to the VM pass with the desktop quit of phase 4a.
+- A `claude` that updated itself since the live gateway started. The trial then runs a newer binary, which can migrate the shared database under the older live process. The confirmation shows both versions, and nothing was run.
+- Whether Claude Code refreshes after a 401, which decides how a dropped signing secret feels to a developer.
+- A later gateway release that stops taking a token's issuer from `public_url`. The trial would still boot.
+- Another gateway process taking the trial's port in the instant after it was found free. Phase 4a found that a second gateway on a held port does not fail, so the probes could be answered by the other one. The trial checks that its own process is the one alive at the end, and nothing checks which process answered.
+- A token typed into the raw block as plain text. It is stored, listed and exported as typed.
+- Whether the check with no token writes `auth.denied` into the gateway's log. The proof looks, and if it does the check is dropped or the page says where the line came from.
+- The size of PR 2 and of Task 1.3. The second review asked for PR 2 as two PRs and Task 1.3 as two tasks. The plan lets Tasks 2.1 and 2.2 open as their own PR and builds Task 1.3 in two commits, and does not renumber.
