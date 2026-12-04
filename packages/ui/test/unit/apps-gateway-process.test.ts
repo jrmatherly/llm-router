@@ -50,6 +50,9 @@ test("a publish and a rollback name their version and why no admin was needed, a
   assert.equal(appsGatewayEventWords(publish("publish", "no-admin-group")), "published version 4 without an admin, because the gateway names no admin group");
   assert.equal(appsGatewayEventWords(publish("rollback", "sign-in-failing")), "rolled back with version 4 without an admin, because sign-in was failing");
   assert.equal(appsGatewayEventWords(publish("publish")), "published version 4");
+  assert.equal(appsGatewayEventWords({ ...event("publish", "ok"), basis: "admin" }), "published as a gateway admin");
+  assert.equal(appsGatewayEventWords({ ...event("rollback", "ok"), basis: "admin" }), "rolled back as a gateway admin");
+  assert.equal(appsGatewayEventWords(event("rollback", "ok")), "rolled back");
   assert.equal(appsGatewayEventWords(event("stop", "Stopped.")), "stop");
 });
 

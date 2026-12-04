@@ -56,7 +56,7 @@ function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): 
   }
 }
 
-// Every write is version 1, so a second write for one gateway fails on the primary key.
+// Every write is version 1, so a second write for one gateway is refused.
 export async function writeAppsGatewayVersion(gatewayId: string, document: AppsGatewayDocument): Promise<{ number: number; sha256: string }> {
   assertOwnSecretRefs(gatewayId, document);
   const written = { number: 1, sha256: appsGatewayVersionSha256(document) };
@@ -74,13 +74,19 @@ export async function writeAppsGatewayVersion(gatewayId: string, document: AppsG
 
 const appsGatewayVersionStates: ReadonlySet<string> = new Set<AppsGatewayVersionState>(["draft", "candidate", "active", "superseded", "failed"]);
 
-function parseJsonOr<T>(json: string | undefined, fallback: T): T {
-  if (json === undefined) return fallback;
+// A side field that is not of its shape is dropped with a warning, so the version itself still reads.
+function storedField<T>(gatewayId: string, row: AppsGatewayVersionRow, field: "author" | "failure", shape: string, isShape: (value: unknown) => value is T): T | undefined {
+  const json = field === "author" ? row.author : row.failureJson;
+  if (json === undefined) return undefined;
+  let problem = `it is not ${shape}`;
   try {
-    return JSON.parse(json) as T;
+    const value: unknown = JSON.parse(json);
+    if (isShape(value)) return value;
   } catch {
-    return fallback;
+    problem = "it does not parse";
   }
+  console.warn(`[apps-gateway] Dropped the ${field} of the version ${row.number} of the gateway ${gatewayId}: ${problem}.`);
+  return undefined;
 }
 
 function toAppsGatewayVersion(gatewayId: string, row: AppsGatewayVersionRow): AppsGatewayVersion {
@@ -91,13 +97,14 @@ function toAppsGatewayVersion(gatewayId: string, row: AppsGatewayVersionRow): Ap
     document = pickAppsGatewayDocument(JSON.parse(row.documentJson));
     sha256 = appsGatewayVersionSha256(document);
   } catch (error) {
-    throw new Error(`The stored version ${row.number} of the gateway ${gatewayId} cannot be read.`, { cause: error });
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`The stored version ${row.number} of the gateway ${gatewayId} cannot be read: ${reason}`, { cause: error });
   }
   if (sha256 !== row.sha256) {
     throw new Error(`The stored version ${row.number} of the gateway ${gatewayId} does not match its hash.`);
   }
-  const author = parseJsonOr<AppsGatewayActor | undefined>(row.author, undefined);
-  const failure = parseJsonOr<string[] | undefined>(row.failureJson, undefined);
+  const author = storedField(gatewayId, row, "author", "an object", (value): value is AppsGatewayActor => typeof value === "object" && value !== null && !Array.isArray(value));
+  const failure = storedField(gatewayId, row, "failure", "a list of strings", (value): value is string[] => Array.isArray(value) && value.every((line) => typeof line === "string"));
   return {
     ...(author === undefined ? {} : { author }),
     ...(row.binaryVersion === undefined ? {} : { binaryVersion: row.binaryVersion }),
@@ -157,14 +164,15 @@ function signingRefs(refs: string[], signing: AppsGatewayDraftRequest["signing"]
   return signing?.rotate ? [fresh("jwt-secret", randomBytes(32).toString("base64url")), ...kept] : kept;
 }
 
-// Built from the draft when there is one, else from the active version. A secret value given takes a new ref.
+// Built from the draft when there is one, else from the active version. A secret value given takes a new ref. The
+// store refuses the save unless `updatedAt` is that of the version it was built from.
 export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, author?: AppsGatewayActor): Promise<AppsGatewayVersion> {
   const { fields, gatewayId } = request;
   refuseFixedFields(fields);
   const base = (await readAppsGatewayVersionInState(gatewayId, "draft")) ?? (await readAppsGatewayVersionInState(gatewayId, "active"));
   if (!base) throw new Error(`The gateway ${gatewayId} has no active version.`);
   const given = request.secrets ?? {};
-  if (given.upstreamApiKey && base.document.upstream.kind !== "anthropic") throw new Error("A version cannot change the kind of its upstream.");
+  if (given.upstreamApiKey && base.document.upstream.kind !== "anthropic") throw new Error("The gateway's upstream is LLM Router, which takes no API key.");
   const secrets: Record<string, string> = {};
   const fresh = (name: string, value: string) => {
     const ref = newAppsGatewaySecretRef(gatewayId, name);
@@ -198,7 +206,7 @@ export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, aut
 async function saveDraft(
   gatewayId: string,
   document: AppsGatewayDocument,
-  { author, loaded, note, secrets = {} }: { author?: AppsGatewayActor; loaded: { updatedAt?: string } | "replace"; note?: string; secrets?: Record<string, string> }
+  { author, loaded, note, secrets = {} }: { author?: AppsGatewayActor; loaded: { updatedAt: string } | "replace"; note?: string; secrets?: Record<string, string> }
 ): Promise<number> {
   assertOwnSecretRefs(gatewayId, document);
   const picked = pickAppsGatewayDocument(document);
@@ -223,8 +231,9 @@ export async function copyAppsGatewayVersionToDraft(gatewayId: string, number: n
   return readChanged(gatewayId, await saveDraft(gatewayId, source.document, { author, loaded: "replace", note }));
 }
 
-// `updatedAt` is the draft's as the editor loaded it, compared in the mark's own transaction: a draft save does not wait for a publish.
-export async function markAppsGatewayCandidate(gatewayId: string, number: number, updatedAt: string | undefined): Promise<AppsGatewayVersion> {
+// `updatedAt` is the draft's as the editor loaded it. The mark compares it in its own transaction because a save can
+// land at any moment until the draft is the candidate.
+export async function markAppsGatewayCandidate(gatewayId: string, number: number, updatedAt: string): Promise<AppsGatewayVersion> {
   await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "draft", to: "candidate", updatedAt }, appsGatewaySecretPrefix(gatewayId));
   return readChanged(gatewayId, number);
 }

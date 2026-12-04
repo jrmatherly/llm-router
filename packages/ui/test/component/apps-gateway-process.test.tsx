@@ -151,6 +151,13 @@ test("each event shows its time, who acted, what and the outcome", () => {
   assert.match(render(loaded(running)), /No events yet\./);
 });
 
+test("a publish event shows its words, with its version and why it was allowed", () => {
+  const events: AppsGatewayEvent[] = [
+    { action: "publish", actor: { kind: "operator" }, at: "2026-12-03T09:05:00.000Z", basis: "gateway-down", outcome: "published", version: 3 }
+  ];
+  assert.match(render(loaded(running, { events })), /Operator<\/span> published version 3 without an admin, because the gateway was down/);
+});
+
 test("Remove first says what it deletes, names a provider left in place, and asks to confirm", () => {
   const asked = render(loaded(running), { confirmingRemove: true, providerNames: ["Team apps"] });
   assert.match(asked, /Removing this gateway stops its process and deletes its config, its secrets, its sign-in, the API key made for it, its folder and its history of events\./);

@@ -179,7 +179,7 @@ test("F-GATEWAY-92 a key replace, a key clear and a remove keep a secret the rec
   assert.equal(await loadPersistedSecret(ref), "other-value");
 });
 
-test("F-GATEWAY-92 an admin key an older build stored under a bare UUID is cleared once, and a reference of another kind stays", async () => {
+test("F-GATEWAY-92 an admin key an older build stored under a bare UUID is cleared once with one warning, and a reference of another kind stays", async (t) => {
   const file = path.join(mkdtempSync(path.join(process.env.LLMR_TEST_HOME, "older-store-")), "config.sqlite");
   const bare = randomUUID();
   const other = "apps-gateway-secret:other:jwt-secret-0a1b2c3d";
@@ -188,13 +188,17 @@ test("F-GATEWAY-92 an admin key an older build stored under a bare UUID is clear
   const seed = new ConfigRepository(file);
   await seed.updateAppConfig(() => ({ appsGateways: [gateway("old", bare), gateway("odd", other), gateway("new", marked)] }));
   for (const ref of [bare, other, marked]) await seed.replaceSecret(ref, "value");
-  // The seed's open already recorded the clear, so the record is taken away as a store an older build wrote lacks it.
+  // The seed's open already recorded the clear, so its migration row is deleted, as a store an older build wrote has none.
   const database = createBetterSqliteDatabase(file);
   assert.equal(database.prepare("DELETE FROM config_schema_migrations WHERE id = 'apps-gateway-admin-key-refs-v1'").run().changes, 1);
   database.close();
 
+  const warn = t.mock.method(console, "warn", () => {});
   const reopened = new ConfigRepository(file);
   const stored = (await reopened.readAppConfig()).appsGateways;
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments.join(" ")), [
+    "[apps-gateway] Cleared the stored admin key of the gateway old, which an older build stored in a form this one does not read. Enter the key again."
+  ]);
   assert.deepEqual(stored.map((item) => item.adminKey?.keyRef), [undefined, other, marked]);
   assert.equal(await reopened.readSecret(bare), undefined);
   assert.equal(await reopened.readSecret(other), "value");
@@ -206,6 +210,7 @@ test("F-GATEWAY-92 an admin key an older build stored under a bare UUID is clear
   const third = new ConfigRepository(file);
   assert.equal((await third.readAppConfig()).appsGateways[0].adminKey.keyRef, later);
   assert.equal(await third.readSecret(later), "value");
+  assert.equal(warn.mock.callCount(), 1, "a later open clears nothing and says nothing");
 });
 
 test("a record whose key has an unknown access is read without the key", () => {

@@ -157,8 +157,8 @@ test("a loopback issuer or upstream needs the gateway's loopback guard turned of
   assert.equal(appsGatewayDocumentNeedsLoopback(llmr, { llmrBaseUrl: "https://127.evil.example.com" }), false);
 });
 
-// The render of phase 4a, captured from c352c1ab, with jwt_secret as a block list of one.
-const phase4aHead = [
+// The render from before signing secrets became a list, but for jwt_secret as a block list of one.
+const beforeSecretListHead = [
   "listen:",
   "  host: \"127.0.0.1\"",
   "  port: 8787",
@@ -178,22 +178,22 @@ const phase4aHead = [
   "upstreams:",
   "  - provider: anthropic"
 ];
-const phase4aTail = ["auto_include_builtin_models: true", "admin:", "  admin_groups: [\"authors\"]", ""];
+const beforeSecretListTail = ["auto_include_builtin_models: true", "admin:", "  admin_groups: [\"authors\"]", ""];
 
-test("the YAML of a phase 4a gateway is byte for byte what it was, but for jwt_secret as a block list of one", () => {
+test("the YAML from before signing secrets became a list is byte for byte what it was, but for jwt_secret as a block list of one", () => {
   assert.equal(renderAppsGatewayConfig(anthropic, {}).yaml, [
-    ...phase4aHead,
+    ...beforeSecretListHead,
     "    auth:",
     "      api_key: ${APPS_GATEWAY_UPSTREAM_API_KEY}",
-    ...phase4aTail
+    ...beforeSecretListTail
   ].join("\n"));
   assert.equal(renderAppsGatewayConfig(llmr, { llmrBaseUrl }).yaml, [
-    ...phase4aHead,
+    ...beforeSecretListHead,
     "    base_url: \"http://127.0.0.1:3456\"",
     "    auth:",
     "      api_key: ${APPS_GATEWAY_FORWARDER_KEY}",
     "    forward_user_identity: true",
-    ...phase4aTail
+    ...beforeSecretListTail
   ].join("\n"));
 });
 
@@ -256,6 +256,12 @@ test("the raw block may not hold ${ in a key or a value at any depth", () => {
       (error) => error.message.includes("extra") && !error.message.includes("APPS_GATEWAY_JWT_SECRET"),
       JSON.stringify(extra)
     );
+  }
+});
+
+test("built-in models given as anything but true or false are refused", () => {
+  for (const autoIncludeBuiltinModels of ["false", undefined]) {
+    assert.throws(() => renderAppsGatewayConfig(documentWith(anthropic.upstream, { autoIncludeBuiltinModels }), {}), /autoIncludeBuiltinModels must be true or false/, String(autoIncludeBuiltinModels));
   }
 });
 

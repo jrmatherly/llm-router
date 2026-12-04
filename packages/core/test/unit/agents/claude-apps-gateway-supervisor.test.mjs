@@ -287,7 +287,7 @@ test("a stop() called while start() is in flight leaves no process", { skip }, a
   assert.equal(await readAppsGatewayOwner(gateway.id), undefined);
 });
 
-test("a port another server holds ends in crashed, and nothing is spawned", { skip }, async (t) => {
+test("a port another server holds ends in crashed, nothing is spawned, and the event names the version the start read", { skip }, async (t) => {
   const { configFile, gateway, port } = await ownedGateway(t);
   const server = createServer();
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
@@ -301,7 +301,9 @@ test("a port another server holds ends in crashed, and nothing is spawned", { sk
   assert.equal(snapshot.nextStartAt, undefined);
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal(existsSync(path.join(gateway.stateDir, "gateway.log")), false);
-  assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, /port .*in use/i);
+  const [refused] = await readAppsGatewayEvents(gateway.id, 1);
+  assert.match(refused.outcome, /port .*in use/i);
+  assert.equal(refused.version, 1);
   // A refusal before the spawn is not tried again: several backoff periods later there is still one try.
   await pause(10 * timings.backoffBaseMs);
   assert.equal((await readAppsGatewayEvents(gateway.id, 10)).length, 1);
@@ -387,6 +389,7 @@ test("a caller's start that fails with a fault rejects and records the fault as 
   const [failed] = await readAppsGatewayEvents(gateway.id, 1);
   assert.deepEqual({ action: failed.action, actor: failed.actor }, { action: "start", actor: { kind: "operator" } });
   assert.match(failed.outcome, /does not match its hash/);
+  assert.equal(failed.version, undefined, "the start read no version");
 });
 
 test("a refused supervisor's stop({ leaveRunning: true }) records nothing and stays owned-elsewhere", { skip }, async (t) => {

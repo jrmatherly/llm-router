@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import type { AppsGatewayDocument } from "@llmr/core/contracts/app";
 import { isLoopbackAddress, isLoopbackHostname } from "@llmr/core/net/loopback";
 
-// Copies only the typed fields, so a draft's extra field (a client secret, say) never reaches the store.
+// Copies only the typed fields, so a field the type does not name (a draft's client secret, say) never reaches the store.
 export function pickAppsGatewayDocument(document: AppsGatewayDocument): AppsGatewayDocument {
   const { adminGroups, autoIncludeBuiltinModels, drainSeconds, extra, listen, oidc, session, store, upstream } = document;
   if (!Array.isArray(session?.jwtSecretRefs) || !Array.isArray(oidc?.allowedEmailDomains) || !Array.isArray(oidc?.allowedGroups)) {
-    throw new Error("The document is of an older shape, with no list of signing secrets or no raw block.");
+    throw new Error("The document is of an older shape, with no list of signing secrets, allowed email domains or allowed groups.");
   }
   if (!isJsonObject(extra)) throw new Error("The gateway's extra must be a JSON object.");
   for (const [field, list] of [["adminGroups", adminGroups], ["oidc.allowedEmailDomains", oidc.allowedEmailDomains], ["oidc.allowedGroups", oidc.allowedGroups]] as const) {

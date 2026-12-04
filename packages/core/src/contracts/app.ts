@@ -1942,8 +1942,9 @@ export type AppsGatewayVersion = {
   updatedAt: string;
 };
 
-// A draft cannot change listen or the kind of its upstream, so neither is a field. `updatedAt` is absent when the caller saw no draft.
-// A secret given takes a new reference. `signing.drop` holds positions in the list, never 0, the secret that signs.
+// A draft cannot change listen or the kind of its upstream, so neither is a field. `updatedAt` is that of what the editor
+// loaded: the draft's when there is one, else the active version's. A secret given takes a new reference.
+// `signing.drop` holds positions in the list, never 0, the secret that signs.
 export type AppsGatewayDraftRequest = {
   fields: {
     adminGroups: string[];
@@ -1957,7 +1958,7 @@ export type AppsGatewayDraftRequest = {
   note?: string;
   secrets?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string };
   signing?: { drop?: number[]; rotate?: true };
-  updatedAt?: string;
+  updatedAt: string;
 };
 
 export type AppsGatewayPublishBasis = "admin" | "gateway-down" | "no-admin-group" | "sign-in-failing";

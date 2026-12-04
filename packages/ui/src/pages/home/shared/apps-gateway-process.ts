@@ -53,8 +53,9 @@ const publishBasisWords: Record<AppsGatewayPublishBasis, string> = {
 
 export function appsGatewayEventWords(event: AppsGatewayEvent): string {
   if (event.action !== "publish" && event.action !== "rollback") return event.action;
-  const words = [event.action === "publish" ? "published" : "rolled back with"];
-  if (event.version !== undefined) words.push(`version ${event.version}`);
+  // A rollback publishes a new version that holds the old document, so it is "rolled back with" that new version.
+  const words = [event.action === "publish" ? "published" : "rolled back"];
+  if (event.version !== undefined) words.push(event.action === "publish" ? `version ${event.version}` : `with version ${event.version}`);
   if (event.basis) words.push(publishBasisWords[event.basis]);
   return words.join(" ");
 }

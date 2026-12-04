@@ -44,8 +44,8 @@ export type AppsGatewayVersionRow = {
 };
 
 export type AppsGatewayDraftRow = Pick<AppsGatewayVersionRow, "author" | "documentJson" | "gatewayId" | "note" | "sha256"> & {
-  // The draft's `updatedAt` as the caller loaded it, or "replace" to replace any draft.
-  loaded: { updatedAt?: string } | "replace";
+  // The `updatedAt` the caller loaded, the draft's or with no draft the active version's, or "replace" to replace any draft.
+  loaded: { updatedAt: string } | "replace";
   // New values by their new refs. A ref is never written over.
   secrets: Record<string, string>;
 };
@@ -208,16 +208,15 @@ export class ConfigRepository {
     secureDatabaseFilePermissions(this.dbFile);
   }
 
+  // The number is checked first: a taken number would otherwise be reported by whichever index SQLite checks first.
   async insertAppsGatewayVersion(version: AppsGatewayVersionRow): Promise<void> {
     const database = await this.getDatabase();
-    try {
-      insertAppsGatewayVersionRow(database, version);
-    } catch (error) {
-      if ((error as { code?: unknown }).code === "SQLITE_CONSTRAINT_PRIMARYKEY") {
+    runTransaction(database, () => {
+      if (queryRows(database, "SELECT 1 FROM apps_gateway_versions WHERE gateway_id = ? AND number = ?", [version.gatewayId, version.number]).length > 0) {
         throw new Error(`The gateway ${version.gatewayId} already has version ${version.number}.`);
       }
-      throw error;
-    }
+      insertAppsGatewayVersionRow(database, version);
+    });
     secureDatabaseFilePermissions(this.dbFile);
   }
 
@@ -245,16 +244,19 @@ export class ConfigRepository {
       .map((row) => toAppsGatewayVersionRow(gatewayId, row));
   }
 
-  // The draft takes the number after the highest one. Only a draft's row is ever changed or deleted. Its new secrets, the
-  // row and the sweep share one transaction, so a failed write leaves no new secret behind.
+  // The draft takes the number after the highest one. This method changes or deletes only a draft's row. Its new secrets,
+  // the row and the sweep share one transaction, so a failed write leaves no new secret behind.
   async saveAppsGatewayDraft(draft: AppsGatewayDraftRow, secretPrefix: string): Promise<number> {
     const database = await this.getDatabase();
     let number = 0;
     runTransaction(database, () => {
       refuseWhilePublishing(database, draft.gatewayId);
-      const current = draftRow(database, draft.gatewayId);
-      if (draft.loaded !== "replace" && !sameTime(current?.updatedAt, draft.loaded.updatedAt)) throw new Error("The draft changed since you opened it.");
-      const updatedAt = nextUpdatedAt(current?.updatedAt);
+      const current = versionRowInState(database, draft.gatewayId, "draft");
+      // With no draft the editor loaded the active version, whose time a publish moves. A new draft's time comes after
+      // it, so the two never match.
+      const loadedFrom = current ?? versionRowInState(database, draft.gatewayId, "active");
+      if (draft.loaded !== "replace" && !sameTime(loadedFrom?.updatedAt, draft.loaded.updatedAt)) throw new Error("The draft changed since you opened it.");
+      const updatedAt = nextUpdatedAt(loadedFrom?.updatedAt);
       for (const [ref, value] of Object.entries(draft.secrets)) {
         if (!ref.startsWith(secretPrefix) || !value) throw new Error("A draft's new secret needs this gateway's reference and a value.");
         database.prepare("INSERT INTO secrets (ref, value, updated_at) VALUES (?, ?, ?)").run(ref, value, updatedAt);
@@ -290,7 +292,7 @@ export class ConfigRepository {
   async changeAppsGatewayVersionState(
     gatewayId: string,
     number: number,
-    change: { from: "draft"; to: "candidate"; updatedAt: string | undefined } | { from: "candidate"; to: "active" | "draft" } | { failureJson: string; from: "candidate"; to: "failed" },
+    change: { from: "draft"; to: "candidate"; updatedAt: string } | { from: "candidate"; to: "active" | "draft" } | { failureJson: string; from: "candidate"; to: "failed" },
     secretPrefix: string
   ): Promise<void> {
     const database = await this.getDatabase();
@@ -608,6 +610,7 @@ function createSchema(database: SqlDatabase): void {
     CREATE INDEX IF NOT EXISTS apps_gateway_events_gateway_idx ON apps_gateway_events(gateway_id, id);
     CREATE UNIQUE INDEX IF NOT EXISTS apps_gateway_versions_one_draft_idx ON apps_gateway_versions(gateway_id) WHERE state = 'draft';
     CREATE UNIQUE INDEX IF NOT EXISTS apps_gateway_versions_one_candidate_idx ON apps_gateway_versions(gateway_id) WHERE state = 'candidate';
+    CREATE UNIQUE INDEX IF NOT EXISTS apps_gateway_versions_one_active_idx ON apps_gateway_versions(gateway_id) WHERE state = 'active';
 
     CREATE TABLE IF NOT EXISTS config_schema_migrations (
       id TEXT PRIMARY KEY,
@@ -727,13 +730,13 @@ function refuseWhilePublishing(database: SqlDatabase, gatewayId: string): void {
   }
 }
 
-function draftRow(database: SqlDatabase, gatewayId: string): AppsGatewayVersionRow | undefined {
-  const row = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND state = 'draft'`, [gatewayId])[0];
+function versionRowInState(database: SqlDatabase, gatewayId: string, state: "active" | "draft"): AppsGatewayVersionRow | undefined {
+  const row = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND state = ?`, [gatewayId, state])[0];
   return row ? toAppsGatewayVersionRow(gatewayId, row) : undefined;
 }
 
-// Every version is kept, so a ref of this gateway's that no version names anywhere in its document is one a draft
-// replaced or dropped. With no version, or one that does not parse and might name any ref, nothing is deleted.
+// Only a draft is ever deleted, so a ref of this gateway's that no remaining version names is one a draft replaced,
+// dropped or discarded. With no version, or one that does not parse and might name any ref, nothing is deleted.
 function sweepAppsGatewaySecrets(database: SqlDatabase, gatewayId: string, prefix: string): void {
   if (!prefix) throw new Error("A prefix is needed to sweep a gateway's secrets.");
   const documents = queryRows(database, "SELECT document_json FROM apps_gateway_versions WHERE gateway_id = ?", [gatewayId])
@@ -760,9 +763,9 @@ function setAppsGatewayVersionState(database: SqlDatabase, version: AppsGatewayV
     .run(state, nextUpdatedAt(version.updatedAt), failureJson ?? null, version.gatewayId, version.number);
 }
 
-// Times are compared as instants, so two spellings of one time match.
-function sameTime(stored: string | undefined, loaded: string | undefined): boolean {
-  return stored === undefined || loaded === undefined ? stored === loaded : Date.parse(stored) === Date.parse(loaded);
+// Times are compared as instants, so two spellings of one time match. A time that does not parse matches none.
+function sameTime(stored: string | undefined, loaded: string): boolean {
+  return stored !== undefined && Date.parse(stored) === Date.parse(loaded);
 }
 
 // A change in the same millisecond as the one before would leave a stale editor's time matching, so time only moves on.
@@ -826,6 +829,7 @@ function migrateLegacySqliteStores(database: SqlDatabase, removeFile: (file: str
 // A delete takes only a prefixed ref, so an older key would never be deleted: it is cleared once, record and secret.
 // A config that does not parse is left for the load to report, and the clear runs at a later open.
 function clearOlderAppsGatewayAdminKeys(database: SqlDatabase): void {
+  const clearedIds: string[] = [];
   runTransaction(database, () => {
     if (queryRows(database, "SELECT 1 FROM config_schema_migrations WHERE id = ?", [appsGatewayAdminKeyRefsMigrationId]).length > 0) return;
     const valueJson = readString(queryRows(database, "SELECT value_json FROM app_config WHERE key = ?", [appConfigKey])[0]?.value_json);
@@ -838,6 +842,7 @@ function clearOlderAppsGatewayAdminKeys(database: SqlDatabase): void {
           return gateway;
         }
         cleared.push(gateway.adminKey.keyRef);
+        clearedIds.push(String(gateway.id));
         const { adminKey: _older, ...rest } = gateway;
         return rest;
       });
@@ -847,6 +852,11 @@ function clearOlderAppsGatewayAdminKeys(database: SqlDatabase): void {
     database.prepare("INSERT INTO config_schema_migrations (id, applied_at, details_json) VALUES (?, ?, ?)")
       .run(appsGatewayAdminKeyRefsMigrationId, new Date().toISOString(), JSON.stringify({ clearedAdminKeys: cleared.length }));
   });
+  if (clearedIds.length === 1) {
+    console.warn(`[apps-gateway] Cleared the stored admin key of the gateway ${clearedIds[0]}, which an older build stored in a form this one does not read. Enter the key again.`);
+  } else if (clearedIds.length > 1) {
+    console.warn(`[apps-gateway] Cleared the stored admin keys of the gateways ${clearedIds.join(", ")}, which an older build stored in a form this one does not read. Enter each key again.`);
+  }
 }
 
 function migrateLegacyOnboardingMarker(database: SqlDatabase, removeFile: (file: string) => void): void {
