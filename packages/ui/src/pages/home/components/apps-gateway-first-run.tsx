@@ -24,7 +24,7 @@ export function AppsGatewayKindChoice({ disabled, kind, onKind, platform }: { di
   );
 }
 
-function TextField({ disabled, label, onChange, optional, placeholder, secret, value }: {
+export function AppsGatewayTextField({ disabled, label, onChange, optional, placeholder, secret, value }: {
   disabled: boolean;
   label: string;
   onChange: (value: string) => void;
@@ -54,18 +54,18 @@ export function OwnedAppsGatewayFields({ busy, check, error, form, onChange, onC
   return (
     <div className="space-y-2 text-[12px]">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <TextField disabled={busy} label="Name" onChange={set("name")} value={form.name} />
-        <TextField disabled={busy} label="Port" onChange={set("port")} placeholder="18080" value={form.port} />
-        <TextField disabled={busy} label="Issuer" onChange={set("issuer")} placeholder="https://login.example.com" value={form.issuer} />
-        <TextField disabled={busy} label="Client ID" onChange={set("clientId")} value={form.clientId} />
-        <TextField disabled={busy} label="Client secret" onChange={set("clientSecret")} secret value={form.clientSecret} />
-        <TextField disabled={busy} label="Postgres address" onChange={set("postgresUrl")} placeholder="postgres://user:password@host/db" secret value={form.postgresUrl} />
-        <TextField disabled={busy} label="Admin groups" onChange={set("adminGroups")} placeholder="Separated by commas" value={form.adminGroups} />
-        <TextField disabled={busy} label="Path to claude" onChange={set("binaryPath")} optional placeholder="Found on PATH when empty" value={form.binaryPath} />
+        <AppsGatewayTextField disabled={busy} label="Name" onChange={set("name")} value={form.name} />
+        <AppsGatewayTextField disabled={busy} label="Port" onChange={set("port")} placeholder="18080" value={form.port} />
+        <AppsGatewayTextField disabled={busy} label="Issuer" onChange={set("issuer")} placeholder="https://login.example.com" value={form.issuer} />
+        <AppsGatewayTextField disabled={busy} label="Client ID" onChange={set("clientId")} value={form.clientId} />
+        <AppsGatewayTextField disabled={busy} label="Client secret" onChange={set("clientSecret")} secret value={form.clientSecret} />
+        <AppsGatewayTextField disabled={busy} label="Postgres address" onChange={set("postgresUrl")} placeholder="postgres://user:password@host/db" secret value={form.postgresUrl} />
+        <AppsGatewayTextField disabled={busy} label="Admin groups" onChange={set("adminGroups")} placeholder="Separated by commas" value={form.adminGroups} />
+        <AppsGatewayTextField disabled={busy} label="Path to claude" onChange={set("binaryPath")} optional placeholder="Found on PATH when empty" value={form.binaryPath} />
         <Field label="Upstream">
           <Select aria-label="Upstream" disabled={busy} onValueChange={(value) => onChange({ ...form, upstream: value as OwnedAppsGatewayForm["upstream"] })} options={upstreamOptions} value={form.upstream} />
         </Field>
-        {form.upstream === "anthropic" ? <TextField disabled={busy} label="Anthropic API key" onChange={set("anthropicKey")} secret value={form.anthropicKey} /> : null}
+        {form.upstream === "anthropic" ? <AppsGatewayTextField disabled={busy} label="Anthropic API key" onChange={set("anthropicKey")} secret value={form.anthropicKey} /> : null}
       </div>
       {form.upstream === "llmr" ? <AppsGatewayMuted>LLM Router creates a key for this gateway and trusts the user it names on each request. Use that key for nothing else.</AppsGatewayMuted> : null}
       <div className="flex items-center gap-2">

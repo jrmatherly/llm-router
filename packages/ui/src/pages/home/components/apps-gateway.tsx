@@ -9,6 +9,7 @@ import { runClaudeAppsGatewayLogin } from "../shared/claude-apps-gateway-login";
 import type { AppsGatewayKind } from "../shared/apps-gateway-first-run";
 import { AppsGatewayActivityPanel } from "./apps-gateway-activity";
 import { AppsGatewayAdminSections, AppsGatewayStoredKey } from "./apps-gateway-admin";
+import { AppsGatewayConfigPanel } from "./apps-gateway-config";
 import { AppsGatewayKindChoice, OwnedAppsGatewayFormPanel } from "./apps-gateway-first-run";
 import { AppsGatewayProcessPanel } from "./apps-gateway-process";
 import { ErrorBox, SectionTitle } from "./apps-gateway-parts";
@@ -98,6 +99,7 @@ export function AppsGatewayView({
   const [viewReads, setViewReads] = useState(0);
   const [processReads, setProcessReads] = useState(0);
   const [activityReads, setActivityReads] = useState(0);
+  const [configReads, setConfigReads] = useState(0);
   const [keyBusyId, setKeyBusyId] = useState<string | undefined>();
   const [keyError, setKeyError] = useState<{ id: string; message: string } | undefined>();
   const [loginPrompt, setLoginPrompt] = useState<ClaudeAppsGatewayLoginStartResult | undefined>();
@@ -206,8 +208,13 @@ export function AppsGatewayView({
 
   function checkAgain() {
     setKeyError(undefined);
+    readAll();
+  }
+
+  function readAll() {
     setProcessReads((count) => count + 1);
     setActivityReads((count) => count + 1);
+    setConfigReads((count) => count + 1);
     void readStatuses();
     void readView(selected);
   }
@@ -345,12 +352,21 @@ export function AppsGatewayView({
                     gateway={selected}
                     onActed={() => {
                       setActivityReads((count) => count + 1);
+                      setConfigReads((count) => count + 1);
                       void readStatuses();
                       void readView(selected);
                     }}
                     onWrite={onChangeKey}
                     providerNames={appsGatewayProviderNames(config.Providers, selected.url)}
                     reads={processReads}
+                  />
+                  <AppsGatewayConfigPanel
+                    adminHandle={adminHandle}
+                    gateway={selected}
+                    gatewayVersion={status?.state === "ready" ? status.version : undefined}
+                    key={`config-${selected.id}`}
+                    onPublished={readAll}
+                    reads={configReads}
                   />
                   <AppsGatewayActivityPanel gateway={selected} key={selected.id} reads={activityReads} />
                 </>

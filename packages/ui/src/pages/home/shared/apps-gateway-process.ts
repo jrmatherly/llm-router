@@ -1,5 +1,6 @@
 import type {
-  AppsGatewayActor, AppsGatewayAdminRequest, AppsGatewayEvent, AppsGatewayProcess, AppsGatewayProcessView, AppsGatewayPublishBasis, GatewayProviderConfig, ManagedAppsGateway
+  AppsGatewayActor, AppsGatewayAdminRequest, AppsGatewayEvent, AppsGatewayProcess, AppsGatewayProcessView, AppsGatewayPublishBasis, AppsGatewayPublishDetail, GatewayProviderConfig,
+  ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import { type AppsGatewayLoad, loadAppsGatewaySection } from "./apps-gateway-admin";
 import { providerBaseUrl } from "./common";
@@ -18,6 +19,9 @@ export function appsGatewayProcessLines(process: AppsGatewayProcess, events: App
   if (process.state === "unsupported") return ["LLM Router does not run a gateway on Windows."];
   if (process.state === "owned-elsewhere") return [`Another LLM Router, pid ${process.ownerPid}, runs this gateway. Start and stop it there.`];
   const asProcess = process.pid === undefined ? "" : ` as process ${process.pid}`;
+  if (process.state === "running" && process.unwatched) {
+    return [`Running${asProcess}. No LLM Router is watching it, so it is not restarted if it exits. Start takes it over.`];
+  }
   if (process.state === "running") return [`Running${asProcess} since ${new Date(process.since).toLocaleString()}.`];
   if (process.state === "starting") return [`Starting${asProcess}.`];
   if (process.state === "stopped") return ["Stopped."];
@@ -44,20 +48,44 @@ export function appsGatewayActorLabel(actor: AppsGatewayActor): string {
   return actor.kind === "operator" ? "Operator" : "LLM Router";
 }
 
-const publishBasisWords: Record<AppsGatewayPublishBasis, string> = {
+const appsGatewayPublishBasisWords: Record<AppsGatewayPublishBasis, string> = {
   admin: "as a gateway admin",
   "gateway-down": "without an admin, because the gateway was down",
   "no-admin-group": "without an admin, because the gateway names no admin group",
   "sign-in-failing": "without an admin, because sign-in was failing"
 };
 
+const publishResultWords: Record<AppsGatewayPublishDetail["result"], string | undefined> = {
+  failed: "it failed",
+  fault: "it failed with an error",
+  outage: "it ended in an outage",
+  published: undefined
+};
+
+function publishDetail(detail: string | undefined): { document?: string; result?: AppsGatewayPublishDetail["result"] } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(detail ?? "");
+  } catch {
+    return {};
+  }
+  if (typeof parsed !== "object" || parsed === null) return {};
+  const { document, result } = parsed as Record<string, unknown>;
+  return {
+    ...(typeof document === "string" && /^[0-9a-f]{64}$/.test(document) ? { document } : {}),
+    ...(typeof result === "string" && Object.hasOwn(publishResultWords, result) ? { result: result as AppsGatewayPublishDetail["result"] } : {})
+  };
+}
+
 export function appsGatewayEventWords(event: AppsGatewayEvent): string {
   if (event.action !== "publish" && event.action !== "rollback") return event.action;
+  const { document, result } = publishDetail(event.detail);
+  const ended = result && publishResultWords[result];
   // A rollback publishes a new version that holds the old document, so it is "rolled back with" that new version.
-  const words = [event.action === "publish" ? "published" : "rolled back"];
+  const words = [event.action === "publish" ? (ended ? "tried to publish" : "published") : (ended ? "tried to roll back" : "rolled back")];
   if (event.version !== undefined) words.push(event.action === "publish" ? `version ${event.version}` : `with version ${event.version}`);
-  if (event.basis) words.push(publishBasisWords[event.basis]);
-  return words.join(" ");
+  if (event.basis) words.push(appsGatewayPublishBasisWords[event.basis]);
+  return [words.join(" "), ...(document ? [`document ${document.slice(0, 8)}`] : []), ...(ended ? [`and ${ended}`] : [])].join(", ");
 }
 
 export function appsGatewayOnQuitChoice(gateway: ManagedAppsGateway): AppsGatewayOnQuitChoice {
