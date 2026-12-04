@@ -28,8 +28,15 @@ const proxyNames = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
 const logName = "gateway.log";
 export const appsGatewayLogCapBytes = 8 * 1_048_576;
 
+// Where one gateway process keeps its files: the live gateway in its state folder, a trial in a folder of its own.
+export type AppsGatewayFiles = { claudeDir: string; configFile: string; homeDir: string; logFile: string };
+
+export function appsGatewayFiles(dir: string): AppsGatewayFiles {
+  return { claudeDir: path.join(dir, "claude"), configFile: path.join(dir, "gateway.yaml"), homeDir: path.join(dir, "home"), logFile: path.join(dir, logName) };
+}
+
 export function appsGatewayEnv(
-  gateway: Pick<OwnedAppsGateway, "stateDir">,
+  files: Pick<AppsGatewayFiles, "claudeDir" | "homeDir">,
   secrets: Record<string, string>,
   base: NodeJS.ProcessEnv,
   options: { drainMs?: number; loopback: boolean }
@@ -41,9 +48,9 @@ export function appsGatewayEnv(
   if (options.drainMs !== undefined) env.CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS = String(options.drainMs);
   if (options.loopback) env.CLAUDE_GATEWAY_ALLOW_LOOPBACK = "1";
   // Written last, so no secret name can point the gateway at another home.
-  env.CLAUDE_CONFIG_DIR = path.join(gateway.stateDir, "claude");
+  env.CLAUDE_CONFIG_DIR = files.claudeDir;
   env.CLAUDE_GATEWAY_LOG_FORMAT = "json";
-  env.HOME = path.join(gateway.stateDir, "home");
+  env.HOME = files.homeDir;
   return env;
 }
 
@@ -66,16 +73,21 @@ export function findAppsGatewayBinary(gateway: Pick<OwnedAppsGateway, "binaryPat
     .find(isExecutableFile);
 }
 
-export function spawnAppsGateway(binary: string, gateway: OwnedAppsGateway, env: NodeJS.ProcessEnv, configFile: string): ChildProcess {
-  for (const dir of [gateway.stateDir, path.join(gateway.stateDir, "home"), path.join(gateway.stateDir, "claude")]) {
+// What a start or a publish says when findAppsGatewayBinary finds none: the record's path too, when it names one.
+export function appsGatewayBinaryMissing(gateway: Pick<OwnedAppsGateway, "binaryPath">): string {
+  return `No claude command was found, on PATH or in ~/.local/bin.${gateway.binaryPath === undefined ? "" : ` ${gateway.binaryPath} is not an executable file.`}`;
+}
+
+export function spawnAppsGateway(binary: string, files: AppsGatewayFiles, env: NodeJS.ProcessEnv): ChildProcess {
+  for (const dir of [path.dirname(files.configFile), files.homeDir, files.claudeDir]) {
     mkdirSync(dir, { mode: 0o700, recursive: true });
     // mkdir leaves a folder that already exists as it was, and the config file may have been written first.
     chmodSync(dir, 0o700);
   }
   // A file and not a pipe: the gateway outlives its supervisor, and what it writes after that is kept.
-  const log = openSync(path.join(gateway.stateDir, logName), "a", 0o600);
+  const log = openSync(files.logFile, "a", 0o600);
   try {
-    return spawn(binary, ["gateway", "--config", configFile], { detached: true, env, stdio: ["ignore", log, log] });
+    return spawn(binary, ["gateway", "--config", files.configFile], { detached: true, env, stdio: ["ignore", log, log] });
   } finally {
     closeSync(log);
   }
@@ -140,7 +152,8 @@ function hiddenStrings(secretValues: string[]): string[] {
 }
 
 // A log nothing cuts can grow past the cap, so only its last capBytes are read, less the line the start cut through.
-function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapBytes): string[] {
+// `since` is a byte offset at a line start, of a log not cut since.
+function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapBytes, since = 0): string[] {
   let fd: number;
   try {
     fd = openSync(path.join(stateDir, logName), "r");
@@ -151,11 +164,12 @@ function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapB
   try {
     const size = fstatSync(fd).size;
     // One byte before the window, so a window that starts at a line start keeps that line.
-    const from = size > capBytes ? size - capBytes - 1 : 0;
+    const start = since > size ? 0 : since;
+    const from = Math.max(start, size > capBytes ? size - capBytes - 1 : 0);
     const buffer = Buffer.alloc(size - from);
     const read = readSync(fd, buffer, 0, buffer.length, from);
     const lines = buffer.subarray(0, read).toString("utf8").split("\n");
-    if (from > 0) lines.shift();
+    if (from > start) lines.shift();
     return lines.filter(Boolean);
   } finally {
     closeSync(fd);
@@ -212,7 +226,14 @@ export function readAppsGatewayLogEvents(
 }
 
 // The audit lines are shown by Activity, so the tail keeps the gateway's own messages.
-export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[]): string[] {
-  const own = readAppsGatewayLogLines(stateDir).filter((line) => !parseAppsGatewayAuditLine(line));
+export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[], since?: number): string[] {
+  const own = readAppsGatewayLogLines(stateDir, appsGatewayLogCapBytes, since).filter((line) => !parseAppsGatewayAuditLine(line));
   return own.slice(Math.max(0, own.length - lines)).map(hideAppsGatewaySecrets(secretValues));
+}
+
+const failureLines = 40;
+
+// What a process that failed leaves to show: the last of its own log lines and the reason, 40 lines, secrets hidden.
+export function appsGatewayFailureLines(dir: string, secretValues: string[], reason: string, since?: number): string[] {
+  return [...readAppsGatewayLogTail(dir, failureLines - 1, secretValues, since), hideAppsGatewaySecrets(secretValues)(reason)];
 }

@@ -131,7 +131,7 @@ async function liveSleep(t) {
 async function startOrphan(t, { configFile, document, gateway, port }) {
   mkdirSync(gateway.stateDir, { recursive: true });
   writeFileSync(configFile, core.renderAppsGatewayConfig(document, {}).yaml);
-  const child = core.spawnAppsGateway(fakeBinary, gateway, core.appsGatewayEnv(gateway, {}, process.env, { loopback: false }), configFile);
+  const child = core.spawnAppsGateway(fakeBinary, core.appsGatewayFiles(gateway.stateDir), core.appsGatewayEnv(core.appsGatewayFiles(gateway.stateDir), {}, process.env, { loopback: false }));
   child.unref();
   t.after(() => {
     try {
@@ -269,6 +269,33 @@ test("with no supervisor here, a row whose owner is dead reads as stopped", { sk
   await core.claimAppsGateway(gateway.id, deadOwner);
 
   assert.equal((await core.appsGatewayProcessSnapshot(gateway)).state, "stopped");
+});
+
+test("with no supervisor here, a gateway the marker names with the active version reads running and unwatched, any other reads stopped, and the read writes nothing", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const orphan = await startOrphan(t, owned);
+  const sleep = await liveSleep(t);
+  const { id } = owned.gateway;
+  async function mark(version, process) {
+    await core.releaseAppsGateway(id, deadOwner);
+    await core.claimAppsGateway(id, deadOwner);
+    if (version !== undefined) await core.recordAppsGatewaySpawn(id, { drainSeconds: 25, version }, deadOwner);
+    await core.recordAppsGatewayProcess(id, process.pid, process.start, deadOwner);
+    return core.readAppsGatewayOwner(id);
+  }
+
+  const marker = await mark(1, orphan);
+  const before = Date.now();
+  const running = await core.appsGatewayProcessSnapshot(owned.gateway);
+  assert.ok(running.since >= before);
+  assert.deepEqual({ ...running, since: 0 }, { pid: orphan.pid, restarts: 0, since: 0, state: "running", unwatched: true });
+  assert.deepEqual(await core.readAppsGatewayOwner(id), marker);
+
+  for (const [version, process] of [[2, orphan], [undefined, orphan], [1, sleep], [1, { pid: orphan.pid, start: deadOwner.start }]]) {
+    await mark(version, process);
+    assert.equal((await core.appsGatewayProcessSnapshot(owned.gateway)).state, "stopped", `version ${version}, pid ${process.pid}`);
+  }
+  assert.deepEqual(gatewayPids(owned.configFile), [orphan.pid]);
 });
 
 test("haltAppsGateway stops through the supervisor that started the gateway, so none restarts it", { skip }, async (t) => {

@@ -12,7 +12,8 @@ import {
   loadPersistedAppsGatewayVersion,
   loadPersistedAppsGatewayVersionInState,
   loadPersistedAppsGatewayVersions,
-  savePersistedAppsGatewayDraft
+  savePersistedAppsGatewayDraft,
+  setPersistedAppsGatewayVersionBinary
 } from "@llmr/core/config/config-repository";
 import type {
   AppsGatewayActor,
@@ -243,6 +244,12 @@ export async function promoteAppsGatewayVersion(gatewayId: string, number: numbe
   return readChanged(gatewayId, number);
 }
 
+// A publish of the active version's document needs no trial, so its draft goes straight to active.
+export async function activateAppsGatewayDraft(gatewayId: string, number: number, updatedAt: string): Promise<AppsGatewayVersion> {
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "draft", to: "active", updatedAt }, appsGatewaySecretPrefix(gatewayId));
+  return readChanged(gatewayId, number);
+}
+
 export async function failAppsGatewayVersion(gatewayId: string, number: number, lines: string[]): Promise<AppsGatewayVersion> {
   await changePersistedAppsGatewayVersionState(gatewayId, number, { failureJson: JSON.stringify(lines), from: "candidate", to: "failed" }, appsGatewaySecretPrefix(gatewayId));
   return readChanged(gatewayId, number);
@@ -251,6 +258,15 @@ export async function failAppsGatewayVersion(gatewayId: string, number: number, 
 export async function returnAppsGatewayDraft(gatewayId: string, number: number): Promise<AppsGatewayVersion> {
   await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "candidate", to: "draft" }, appsGatewaySecretPrefix(gatewayId));
   return readChanged(gatewayId, number);
+}
+
+export async function recordAppsGatewayBinaryVersion(gatewayId: string, number: number, binaryVersion: string): Promise<void> {
+  await setPersistedAppsGatewayVersionBinary(gatewayId, number, binaryVersion);
+}
+
+// The row's number only, so the recovery after a kill reads it when a version, the candidate included, cannot be read.
+export async function readAppsGatewayCandidateNumber(gatewayId: string): Promise<number | undefined> {
+  return (await loadPersistedAppsGatewayVersionInState(gatewayId, "candidate"))?.number;
 }
 
 export async function deleteAppsGatewaySecrets(gatewayId: string): Promise<void> {

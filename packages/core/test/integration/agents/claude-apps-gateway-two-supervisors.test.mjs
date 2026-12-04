@@ -45,7 +45,7 @@ if (contender) {
     }
   );
 } else {
-  test("two LLM Routers started at one instant on one home run one gateway, and the loser adopts it once the winner dies", { skip: process.platform === "win32" }, async (t) => {
+  test("two LLM Routers started at one instant on one home run one gateway, and once the winner dies the loser reads it running and unwatched and adopts it", { skip: process.platform === "win32" }, async (t) => {
     const { appsGatewayStateDir, loadAppConfig } = await import("@llmr/core/config/config.ts");
     const { APP_CONFIG_DB_FILE } = await import("@llmr/core/config/constants.ts");
     const { replacePersistedSecret } = await import("@llmr/core/config/config-repository.ts");
@@ -128,7 +128,8 @@ if (contender) {
 
     winner.child.kill("SIGKILL");
     await winner.exited;
-    assert.equal((await loser.send("snapshot")).snapshot.state, "stopped");
+    const unwatched = (await loser.send("snapshot")).snapshot;
+    assert.deepEqual({ ...unwatched, since: 0 }, { pid: gatewayPid, restarts: 0, since: 0, state: "running", unwatched: true });
     assert.deepEqual(findGatewayProcesses(configFile).map(({ pid }) => pid), [gatewayPid]);
 
     const adopted = (await loser.send("start 0")).snapshot;

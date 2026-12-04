@@ -22,12 +22,15 @@ Object.assign(process.env, {
 });
 let APP_CONFIG_DB_FILE;
 let appsGatewayEnv;
+let appsGatewayFiles;
 let appsGatewayLogCapBytes;
 let appsGatewaySecretRef;
+let appsGatewayStopWaitMs;
 let appsGatewayStateDir;
 let claimAppsGateway;
 let createAppsGatewaySupervisor;
 let createBetterSqliteDatabase;
+let defaultAppsGatewayTimings;
 let deletePersistedSecret;
 let findGatewayProcesses;
 let isSameProcess;
@@ -36,6 +39,8 @@ let readAppsGatewayOwner;
 let readAppsGatewaySecrets;
 let readProcessIdentity;
 let recordAppsGatewayProcess;
+let recordAppsGatewaySpawn;
+let releaseAppsGateway;
 let renderAppsGatewayConfig;
 let replacePersistedSecret;
 let spawnAppsGateway;
@@ -43,10 +48,10 @@ let writeAppsGatewayVersion;
 
 test.before(async () => {
   ({ renderAppsGatewayConfig } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/document.ts"));
-  ({ appsGatewayEnv, appsGatewayLogCapBytes, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
-  ({ claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts"));
+  ({ appsGatewayEnv, appsGatewayFiles, appsGatewayLogCapBytes, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
+  ({ claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess, recordAppsGatewaySpawn, releaseAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts"));
   ({ findGatewayProcesses, isSameProcess, readProcessIdentity } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts"));
-  ({ createAppsGatewaySupervisor, readAppsGatewaySecrets } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
+  ({ appsGatewayStopWaitMs, createAppsGatewaySupervisor, defaultAppsGatewayTimings, readAppsGatewaySecrets } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
   ({ appsGatewaySecretRef, readAppsGatewayEvents, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts"));
   ({ appsGatewayStateDir } = await import("@llmr/core/config/config.ts"));
   ({ deletePersistedSecret, replacePersistedSecret } = await import("@llmr/core/config/config-repository.ts"));
@@ -69,7 +74,7 @@ async function waitFor(read, what) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-async function ownedGateway(t, { forwarderKeyId, upstream } = {}) {
+async function ownedGateway(t, { fields, forwarderKeyId, upstream } = {}) {
   const id = randomUUID();
   const port = await reserveLoopbackPort();
   const gateway = {
@@ -92,7 +97,8 @@ async function ownedGateway(t, { forwarderKeyId, upstream } = {}) {
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
-    upstream: upstream ?? { apiKeyRef: refs[3], kind: "anthropic" }
+    upstream: upstream ?? { apiKeyRef: refs[3], kind: "anthropic" },
+    ...fields
   };
   await writeAppsGatewayVersion(id, document);
   const configFile = path.join(gateway.stateDir, "gateway.yaml");
@@ -110,7 +116,8 @@ async function ownedGateway(t, { forwarderKeyId, upstream } = {}) {
 async function startOrphan(t, { configFile, document, gateway, port }) {
   mkdirSync(gateway.stateDir, { recursive: true });
   writeFileSync(configFile, renderAppsGatewayConfig(document, {}).yaml);
-  const child = spawnAppsGateway(fakeBinary, gateway, appsGatewayEnv(gateway, {}, process.env, { loopback: false }), configFile);
+  const files = appsGatewayFiles(gateway.stateDir);
+  const child = spawnAppsGateway(fakeBinary, files, appsGatewayEnv(files, {}, process.env, { loopback: false }));
   child.unref();
   t.after(() => {
     try {
@@ -120,6 +127,19 @@ async function startOrphan(t, { configFile, document, gateway, port }) {
   const identity = await waitFor(() => findGatewayProcesses(configFile)[0], "the orphan's command line");
   await waitFor(() => fetch(`http://127.0.0.1:${port}/readyz`).then((response) => response.ok, () => false), "the orphan to be ready");
   return identity;
+}
+
+// The marker an owner leaves for a process it started: the version and its drain, then the pid. No version leaves the
+// marker of a build before versions.
+async function markProcess(gatewayId, process, version, owner = deadOwner) {
+  await claimAppsGateway(gatewayId, owner);
+  if (version !== undefined) await recordAppsGatewaySpawn(gatewayId, { drainSeconds: 25, version }, owner);
+  await recordAppsGatewayProcess(gatewayId, process.pid, process.start, owner);
+}
+
+function signals(stateDir) {
+  const file = path.join(stateDir, "fake-signals");
+  return existsSync(file) ? readFileSync(file, "utf8") : "";
 }
 
 function gatewayPids(configFile) {
@@ -200,11 +220,10 @@ test("a start reaches running, records the pid, and writes the last good file", 
   assert.equal(stopped.lastExit, undefined);
 });
 
-test("a supervisor started over a live orphan its row names adopts it: one process, the same pid", { skip }, async (t) => {
+test("a supervisor started over a live orphan its marker names with the active version adopts it: one process, the same pid", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const orphan = await startOrphan(t, owned);
-  await claimAppsGateway(owned.gateway.id, deadOwner);
-  await recordAppsGatewayProcess(owned.gateway.id, orphan.pid, orphan.start, deadOwner);
+  await markProcess(owned.gateway.id, orphan, 1);
   const supervisor = supervise(t, owned.gateway);
 
   await supervisor.start();
@@ -213,19 +232,27 @@ test("a supervisor started over a live orphan its row names adopts it: one proce
   assert.equal((await supervisor.snapshot()).pid, orphan.pid);
   assert.deepEqual(gatewayPids(owned.configFile), [orphan.pid]);
   assert.equal((await readAppsGatewayOwner(owned.gateway.id)).ownerPid, process.pid);
+  assert.equal((await readAppsGatewayEvents(owned.gateway.id, 1))[0].action, "adopt");
 });
 
-test("a gateway running with no row naming it is adopted, not doubled", { skip }, async (t) => {
-  const owned = await ownedGateway(t);
-  const orphan = await startOrphan(t, owned);
-  const supervisor = supervise(t, owned.gateway);
+for (const [named, version] of [["with another version", 2], ["with no version", undefined], ["not at all", null]]) {
+  test(`a start over a process the marker names ${named} ends it and starts the active version`, { skip }, async (t) => {
+    const owned = await ownedGateway(t);
+    const orphan = await startOrphan(t, owned);
+    if (version !== null) await markProcess(owned.gateway.id, orphan, version);
+    const supervisor = supervise(t, owned.gateway);
 
-  await supervisor.start();
+    const { pid, state } = await supervisor.start();
 
-  assert.equal((await supervisor.snapshot()).pid, orphan.pid);
-  assert.deepEqual(gatewayPids(owned.configFile), [orphan.pid]);
-  assert.equal((await readAppsGatewayOwner(owned.gateway.id)).gatewayPid, orphan.pid);
-});
+    assert.equal(state, "running");
+    assert.notEqual(pid, orphan.pid);
+    assert.ok(!isSameProcess(orphan.pid, orphan.start));
+    assert.deepEqual(gatewayPids(owned.configFile), [pid]);
+    const owner = await readAppsGatewayOwner(owned.gateway.id);
+    assert.deepEqual({ gatewayPid: owner.gatewayPid, version: owner.version }, { gatewayPid: pid, version: 1 });
+    assert.equal((await readAppsGatewayEvents(owned.gateway.id, 1))[0].action, "start");
+  });
+}
 
 test("a row naming a live sleep starts a new gateway, and the sleep is still alive after stop()", { skip }, async (t) => {
   const { configFile, gateway } = await ownedGateway(t);
@@ -702,6 +729,7 @@ test("a stop() while a failing start is in flight leaves no process and no later
 test("killing an adopted gateway is noticed, and it is restarted", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const orphan = await startOrphan(t, owned);
+  await markProcess(owned.gateway.id, orphan, 1);
   const supervisor = supervise(t, owned.gateway);
   await supervisor.start();
   assert.equal((await supervisor.snapshot()).pid, orphan.pid);
@@ -740,13 +768,12 @@ test("a restart after a kill never passes through owned-elsewhere", { skip }, as
   assert.deepEqual([...owners], [process.pid]);
 });
 
-test("a refused supervisor holds nothing; once its owner died it reads stopped, and its start() adopts", { skip }, async (t) => {
+test("a refused supervisor holds nothing; once its owner died it reads running and unwatched, and its start() adopts", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const orphan = await startOrphan(t, owned);
   const { identity, sleep } = await liveSleep(t);
   const otherOwner = { pid: sleep.pid, start: identity.start };
-  await claimAppsGateway(owned.gateway.id, otherOwner);
-  await recordAppsGatewayProcess(owned.gateway.id, orphan.pid, orphan.start, otherOwner);
+  await markProcess(owned.gateway.id, orphan, 1, otherOwner);
   const supervisor = supervise(t, owned.gateway);
 
   await supervisor.start();
@@ -754,7 +781,11 @@ test("a refused supervisor holds nothing; once its owner died it reads stopped, 
   assert.deepEqual(gatewayPids(owned.configFile), [orphan.pid]);
 
   sleep.kill("SIGKILL");
-  await waitFor(async () => (await supervisor.snapshot()).state === "stopped", "the refused supervisor to read stopped");
+  const unwatched = await waitFor(async () => {
+    const snapshot = await supervisor.snapshot();
+    return snapshot.state === "owned-elsewhere" ? undefined : snapshot;
+  }, "the refused supervisor to see its owner gone");
+  assert.deepEqual({ ...unwatched, since: 0 }, { pid: orphan.pid, restarts: 0, since: 0, state: "running", unwatched: true });
   assert.deepEqual(gatewayPids(owned.configFile), [orphan.pid]);
 
   await supervisor.start();
@@ -819,4 +850,313 @@ test("the secret values skip a missing secret for the tail, and the start still 
   assert.equal((await supervise(t, gateway).start()).state, "crashed");
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, secrets.missing);
+});
+
+// The supervisor searches process.env for claude, and a developer's machine has one in ~/.local/bin, so PATH and HOME
+// point at scratch folders for the start and are put back after it.
+async function startWithPath(supervisor, pathDir) {
+  const saved = { HOME: process.env.HOME, PATH: process.env.PATH };
+  Object.assign(process.env, { HOME: mkdtempSync(path.join(testTempRoot, "apps-gateway-empty-home-")), PATH: pathDir });
+  try {
+    return await supervisor.start();
+  } finally {
+    Object.assign(process.env, saved);
+  }
+}
+
+test("a start's event names the binary it started after the pid, and the marker holds the version and its drain", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+
+  const { pid } = await supervisor.start();
+
+  assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, `Running, pid ${pid}. Started ${fakeBinary}.`);
+  const owner = await readAppsGatewayOwner(gateway.id);
+  assert.deepEqual({ drainSeconds: owner.drainSeconds, gatewayPid: owner.gatewayPid, version: owner.version }, { drainSeconds: 25, gatewayPid: pid, version: 1 });
+  await supervisor.stop();
+  assert.equal(readFileSync(path.join(gateway.stateDir, "fake-signals"), "utf8"), "SIGTERM 25000\n");
+});
+
+test("a record whose binary is not an executable file starts on the claude of PATH, and the event names both paths", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const missing = path.join(testTempRoot, `apps-gateway-missing-${randomUUID()}`, "claude");
+  const pathDir = mkdtempSync(path.join(testTempRoot, "apps-gateway-path-"));
+  const onPath = writeFakeAppsGateway(pathDir);
+  const supervisor = supervise(t, { ...owned.gateway, binaryPath: missing });
+
+  const { pid, state } = await startWithPath(supervisor, pathDir);
+
+  assert.equal(state, "running");
+  assert.equal((await readAppsGatewayEvents(owned.gateway.id, 1))[0].outcome, `Running, pid ${pid}. Started ${onPath}, because ${missing} is not an executable file.`);
+});
+
+test("a record with no binary names the claude of PATH it started and no missing path", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const pathDir = mkdtempSync(path.join(testTempRoot, "apps-gateway-path-"));
+  const onPath = writeFakeAppsGateway(pathDir);
+  const { binaryPath: _, ...gateway } = owned.gateway;
+  const supervisor = supervise(t, gateway);
+
+  const { pid } = await startWithPath(supervisor, pathDir);
+
+  assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, `Running, pid ${pid}. Started ${onPath}.`);
+});
+
+test("with no claude anywhere a start is refused with today's words and the missing path, and spawns nothing", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const missing = path.join(testTempRoot, `apps-gateway-missing-${randomUUID()}`, "claude");
+  const supervisor = supervise(t, { ...owned.gateway, binaryPath: missing });
+
+  const { state } = await startWithPath(supervisor, mkdtempSync(path.join(testTempRoot, "apps-gateway-path-")));
+
+  assert.equal(state, "crashed");
+  assert.deepEqual(gatewayPids(owned.configFile), []);
+  const [refused] = await readAppsGatewayEvents(owned.gateway.id, 1);
+  assert.equal(refused.outcome, `No claude command was found, on PATH or in ~/.local/bin. ${missing} is not an executable file.`);
+  assert.equal(refused.version, 1);
+});
+
+const readyFake = { fake: { mode: "ready" } };
+
+function swapTo(supervisor, candidate, active) {
+  return supervisor.publish(({ swap }) => swap(candidate, active));
+}
+
+test("a swap in a queued act ends the old process and starts on the new file, with the row this process's and the marker on the new version with no pid at the spawn", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const atSpawn = [];
+  const supervisor = supervise(t, gateway, {
+    beforeSpawn: async () => {
+      atSpawn.push({ owner: await readAppsGatewayOwner(gateway.id), pids: gatewayPids(configFile), yaml: readFileSync(configFile, "utf8") });
+    }
+  });
+  const { pid } = await supervisor.start();
+  const candidate = { document: { ...document, extra: readyFake }, number: 2 };
+
+  const answer = await swapTo(supervisor, candidate, { document, number: 1 });
+
+  const now = await supervisor.snapshot();
+  assert.equal(now.state, "running");
+  assert.notEqual(now.pid, pid);
+  assert.deepEqual(answer, { outcome: "ready", started: `Running, pid ${now.pid}. Started ${fakeBinary}.` });
+  assert.deepEqual(gatewayPids(configFile), [now.pid]);
+  const [, swapped] = atSpawn;
+  assert.deepEqual(swapped.pids, [], "the old process ended before the spawn");
+  assert.equal(swapped.yaml, renderAppsGatewayConfig(candidate.document, {}).yaml);
+  assert.deepEqual(
+    { drainSeconds: swapped.owner.drainSeconds, gatewayPid: swapped.owner.gatewayPid, ownerPid: swapped.owner.ownerPid, version: swapped.owner.version },
+    { drainSeconds: 25, gatewayPid: undefined, ownerPid: process.pid, version: 2 }
+  );
+  const owner = await readAppsGatewayOwner(gateway.id);
+  assert.deepEqual({ gatewayPid: owner.gatewayPid, ownerPid: owner.ownerPid, version: owner.version }, { gatewayPid: now.pid, ownerPid: process.pid, version: 2 });
+  // No restart event, and none scheduled: several backoff periods later the same process runs.
+  await pause(5 * timings.backoffBaseMs);
+  assert.equal((await supervisor.snapshot()).pid, now.pid);
+  assert.deepEqual((await readAppsGatewayEvents(gateway.id, 10)).map(({ action }) => action), ["start"]);
+  assert.equal(signals(gateway.stateDir), "SIGTERM 25000\n");
+});
+
+test("a swap onto a candidate that never becomes ready writes a fresh render of the active version, is ready on it, and answers restored with the candidate's lines", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { readinessLimitMs: 2000 });
+  await supervisor.start();
+  writeFileSync(configFile, "edited by hand\n");
+
+  const answer = await swapTo(supervisor, { document: { ...document, extra: { fake: { mode: "never-ready" } } }, number: 2 }, { document, number: 1 });
+
+  const now = await supervisor.snapshot();
+  assert.equal(now.state, "running");
+  assert.equal(answer.outcome, "restored");
+  assert.equal(answer.started, `Running, pid ${now.pid}. Started ${fakeBinary}.`);
+  assert.match(answer.lines.at(-1), /did not answer \/readyz within 2000 ms/);
+  assert.equal(readFileSync(configFile, "utf8"), renderAppsGatewayConfig(document, {}).yaml);
+  assert.deepEqual(gatewayPids(configFile), [now.pid]);
+  assert.equal((await readAppsGatewayOwner(gateway.id)).version, 1);
+  assert.ok(!signals(gateway.stateDir).includes("SIGHUP"));
+});
+
+test("a swap where neither the candidate nor the active version is ready answers not restored and leaves the restart backoff", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 60_000, backoffMaxMs: 60_000 });
+  await supervisor.start();
+  const exits = { document: { ...document, extra: { fake: { mode: "exit" } } }, number: 2 };
+
+  const answer = await swapTo(supervisor, exits, { ...exits, number: 1 });
+
+  assert.equal(answer.outcome, "not-restored");
+  for (const lines of [answer.lines, answer.restoreLines]) {
+    assert.match(lines.at(-1), /exited with code 1/);
+    assert.equal(lines.filter((line) => line.includes('"msg":"started"')).length, 1, "only the lines of the process that failed");
+    assert.ok(!lines.join("\n").includes("value-of-"), "the secrets are hidden");
+  }
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "crashed");
+  assert.equal(snapshot.nextStartAt - snapshot.since, 60_000);
+  assert.deepEqual(gatewayPids(configFile), []);
+});
+
+test("a stop called during a publish whose swap is not restored leaves the gateway stopped, with nothing due and no restart after the stop", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+  await supervisor.start();
+  const exits = { document: { ...document, extra: { fake: { mode: "exit" } } }, number: 2 };
+  let stopped;
+
+  const answer = await supervisor.publish(({ swap }) => {
+    stopped = supervisor.stop();
+    return swap(exits, { ...exits, number: 1 });
+  });
+
+  assert.equal(answer.outcome, "not-restored");
+  assert.equal((await stopped).state, "stopped");
+  await pause(8 * timings.backoffBaseMs);
+  const snapshot = await supervisor.snapshot();
+  assert.deepEqual([snapshot.state, snapshot.nextStartAt], ["stopped", undefined]);
+  assert.deepEqual(gatewayPids(configFile), []);
+  assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].action, "stop");
+});
+
+test("a start after a kill between the marker's write and the old process's end waits the old process's unknown drain, not the new version's", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t, { fields: { drainSeconds: 3, extra: { fake: { exitAfterMs: 1200 } } } });
+  const quick = { ...timings, drainMarginMs: 0, stopLimitMs: undefined };
+  const killed = createAppsGatewaySupervisor(gateway, { timings: quick });
+  const old = await killed.start();
+  await killed.stop({ leaveRunning: true });
+  // The publish of a version that drains in 1 s wrote the marker, and LLM Router was killed before the old process ended.
+  await recordAppsGatewaySpawn(gateway.id, { drainSeconds: 1, version: 2 });
+
+  const next = createAppsGatewaySupervisor(gateway, { timings: quick });
+  const started = await next.start();
+  await next.stop({ leaveRunning: true });
+
+  assert.notEqual(started.pid, old.pid);
+  assert.deepEqual(gatewayPids(configFile), [started.pid]);
+  assert.ok(readFileSync(path.join(gateway.stateDir, "gateway.log"), "utf8").includes('"msg":"drained"'), "the old process drained, and was not SIGKILLed at 1 s");
+});
+
+test("a swap whose candidate is refused before the old process is touched leaves it running and watched, with its file and marker as they were", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 60_000 });
+  const started = await supervisor.start();
+  const before = { owner: await readAppsGatewayOwner(gateway.id), yaml: readFileSync(configFile, "utf8") };
+  const gone = appsGatewaySecretRef(gateway.id, "gone");
+  const candidate = { document: { ...document, oidc: { ...document.oidc, clientSecretRef: gone } }, number: 2 };
+
+  const answer = await swapTo(supervisor, candidate, { document, number: 1 });
+
+  assert.deepEqual(answer, { lines: ["The secret behind APPS_GATEWAY_OIDC_CLIENT_SECRET is missing."], outcome: "restored" });
+  assert.deepEqual(await supervisor.snapshot(), started);
+  assert.deepEqual(gatewayPids(configFile), [started.pid]);
+  assert.equal(signals(gateway.stateDir), "");
+  assert.deepEqual({ owner: await readAppsGatewayOwner(gateway.id), yaml: readFileSync(configFile, "utf8") }, before);
+  assert.deepEqual((await readAppsGatewayEvents(gateway.id, 10)).map(({ action }) => action), ["start"]);
+  // Still watched: its end is noticed and a restart is due.
+  process.kill(started.pid, "SIGKILL");
+  await waitFor(async () => (await supervisor.snapshot()).nextStartAt !== undefined, "a restart pending");
+});
+
+test("a swap whose restore is refused before its spawn, after the candidate was spawned and ended, answers not restored and leaves the restart backoff", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 60_000, backoffMaxMs: 60_000, readinessLimitMs: 1000 });
+  await supervisor.start();
+  const own = appsGatewaySecretRef(gateway.id, "candidate-client-secret");
+  await replacePersistedSecret(own, "candidate-value");
+  await deletePersistedSecret(document.oidc.clientSecretRef);
+  const candidate = { document: { ...document, extra: { fake: { mode: "never-ready" } }, oidc: { ...document.oidc, clientSecretRef: own } }, number: 2 };
+
+  const answer = await swapTo(supervisor, candidate, { document, number: 1 });
+
+  assert.equal(answer.outcome, "not-restored");
+  assert.match(answer.lines.at(-1), /did not answer \/readyz within 1000 ms/);
+  assert.deepEqual(answer.restoreLines, ["The secret behind APPS_GATEWAY_OIDC_CLIENT_SECRET is missing."]);
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "crashed");
+  assert.equal(snapshot.nextStartAt - snapshot.since, 60_000);
+  assert.deepEqual(gatewayPids(configFile), []);
+});
+
+test("a swap on a crashed gateway with a restart pending cancels it, starts on the new file, and shows no exit of the old process", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 60_000 });
+  const { pid } = await supervisor.start();
+  process.kill(pid, "SIGKILL");
+  await waitFor(async () => (await supervisor.snapshot()).nextStartAt !== undefined, "a restart pending");
+  const candidate = { document: { ...document, extra: readyFake }, number: 2 };
+
+  const answer = await swapTo(supervisor, candidate, { document, number: 1 });
+
+  assert.equal(answer.outcome, "ready");
+  const now = await supervisor.snapshot();
+  assert.equal(now.state, "running");
+  assert.equal(now.lastExit, undefined);
+  assert.equal(now.nextStartAt, undefined);
+  assert.equal(readFileSync(configFile, "utf8"), renderAppsGatewayConfig(candidate.document, {}).yaml);
+  assert.deepEqual(gatewayPids(configFile), [now.pid]);
+});
+
+// The margin is 0, so the limit is the drain alone: the old process's own 3 s, not the new version's 1 s.
+for (const exitAfterMs of [2000, 9000]) {
+  test(`a swap waits the old process its own drain: one that takes ${exitAfterMs / 1000} s to exit is ${exitAfterMs < 3000 ? "not " : ""}SIGKILLed`, { skip }, async (t) => {
+    const { document, gateway } = await ownedGateway(t, { fields: { drainSeconds: 3, extra: { fake: { exitAfterMs } } } });
+    const supervisor = supervise(t, gateway, { drainMarginMs: 0, stopLimitMs: undefined });
+    await supervisor.start();
+    const candidate = { document: { ...document, drainSeconds: 1, extra: readyFake }, number: 2 };
+
+    const before = Date.now();
+    assert.equal((await swapTo(supervisor, candidate, { document, number: 1 })).outcome, "ready");
+    const waited = Date.now() - before;
+
+    assert.equal(signals(gateway.stateDir), "SIGTERM 3000\n");
+    const drained = readFileSync(path.join(gateway.stateDir, "gateway.log"), "utf8").includes('"msg":"drained"');
+    if (exitAfterMs < 3000) {
+      assert.ok(drained, "it exited on its own");
+      assert.ok(waited >= exitAfterMs, `waited ${waited} ms`);
+    } else {
+      assert.ok(!drained, "it was SIGKILLed");
+      assert.ok(waited >= 3000 && waited < exitAfterMs, `waited ${waited} ms`);
+    }
+  });
+}
+
+test("a stop waits a caller's stop limit, else the marker's drain and the margin, else 125 s for a drain that is unknown", { skip }, async (t) => {
+  assert.equal("stopLimitMs" in defaultAppsGatewayTimings, false);
+  assert.equal(appsGatewayStopWaitMs(defaultAppsGatewayTimings), 125_000);
+  assert.equal(appsGatewayStopWaitMs(defaultAppsGatewayTimings, 25), 30_000);
+  assert.equal(appsGatewayStopWaitMs({ ...defaultAppsGatewayTimings, stopLimitMs: 300 }, 25), 300);
+
+  const { configFile, gateway } = await ownedGateway(t, { fields: { drainSeconds: 1 } });
+  setMode(gateway, "fake-ignores-sigterm");
+  const supervisor = supervise(t, gateway, { drainMarginMs: 0, stopLimitMs: undefined });
+  await supervisor.start();
+
+  const before = Date.now();
+  await supervisor.stop();
+  const waited = Date.now() - before;
+
+  assert.ok(waited >= 1000 && waited < 5000, `waited ${waited} ms`);
+  assert.deepEqual(gatewayPids(configFile), []);
+  assert.ok(!signals(gateway.stateDir).includes("SIGHUP"));
+});
+
+test("a publish act whose row another owner took ends with the act's answer, and a warning in place of the release's error", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+  const sleep = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+  t.after(() => sleep.kill("SIGKILL"));
+  const other = await waitFor(() => {
+    const read = readProcessIdentity(sleep.pid);
+    return read?.command.includes("sleep") ? { pid: read.pid, start: read.start } : undefined;
+  }, "the sleep's command line");
+  const warned = t.mock.method(console, "warn", () => {});
+
+  const answer = await supervisor.publish(async ({ process }) => {
+    assert.equal(process().state, "stopped");
+    await releaseAppsGateway(gateway.id);
+    await claimAppsGateway(gateway.id, other);
+    return "the act's answer";
+  });
+
+  assert.equal(answer, "the act's answer");
+  assert.equal(warned.mock.callCount(), 1);
+  assert.match(warned.mock.calls[0].arguments[0], /could not let go of its row: Process \d+ is not the owner/);
 });

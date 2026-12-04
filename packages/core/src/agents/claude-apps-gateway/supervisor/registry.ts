@@ -5,10 +5,16 @@ import { dropAppsGatewayAdminSessionsFor } from "@llmr/core/agents/claude-apps-g
 import { claudeAppsGatewayTokenClaims, normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
-import { readAppsGatewayLogEvents, readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
-import { claimAppsGateway, readAppsGatewayOwner, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
-import { isSameProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
-import { createAppsGatewaySupervisor, readAppsGatewaySecrets, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
+import { appsGatewayFiles, readAppsGatewayLogEvents, readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
+import { claimAppsGateway, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
+import {
+  type AppsGatewayPublishHandle,
+  type AppsGatewaySupervisor,
+  type AppsGatewaySupervisorTimings,
+  createAppsGatewaySupervisor,
+  readAppsGatewaySecrets,
+  readUnwatchedAppsGateway
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
 import { deleteAppsGatewayData, readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { assertAppsGatewayStateDir, listedAppsGateway, loadAppConfig, removeApiKey, removeAppsGateway } from "@llmr/core/config/config";
 import {
@@ -16,6 +22,7 @@ import {
   type AppsGatewayActor,
   type AppsGatewayProcess,
   type AppsGatewayProcessView,
+  type AppsGatewayPublishResult,
   type AppsGatewayRemoval,
   type AppsGatewayStatus,
   appsGatewayActivityKinds,
@@ -24,8 +31,9 @@ import {
 } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
-// `ready` settles once the supervisor this one replaced has let go of the gateway.
-type Entry = { gateway: OwnedAppsGateway; ready: Promise<unknown>; supervisor: AppsGatewaySupervisor };
+// `ready` settles once the supervisor this one replaced has let go of the gateway. `publishOnly` marks one a publish made,
+// until a start uses it.
+type Entry = { gateway: OwnedAppsGateway; publishOnly?: true; ready: Promise<unknown>; supervisor: AppsGatewaySupervisor };
 
 // One supervisor per gateway in this process: two for one gateway would each spawn one.
 const supervisors = new Map<string, Entry>();
@@ -33,6 +41,12 @@ const supervisors = new Map<string, Entry>();
 const removing = new Set<string>();
 // Set once a quit began: a start the boot chain or an RPC reaches after it would leave a gateway the quit never stops.
 let stopping = false;
+let supervisorTimings: Partial<AppsGatewaySupervisorTimings> | undefined;
+
+// For tests: the timings of each supervisor made from here on, or the defaults when unset.
+export function setAppsGatewaySupervisorTimings(timings?: Partial<AppsGatewaySupervisorTimings>): void {
+  supervisorTimings = timings;
+}
 
 function refuseStopping(): void {
   if (stopping) throw new Error("LLM Router is stopping.");
@@ -53,7 +67,7 @@ function formatError(error: unknown): string {
 
 function addEntry(gateway: OwnedAppsGateway, ready: Promise<unknown> = Promise.resolve()): Entry {
   refuseStopping();
-  const entry = { gateway, ready, supervisor: createAppsGatewaySupervisor(gateway) };
+  const entry = { gateway, ready, supervisor: createAppsGatewaySupervisor(gateway, { timings: supervisorTimings }) };
   supervisors.set(gateway.id, entry);
   return entry;
 }
@@ -121,10 +135,42 @@ export async function stopOwnedAppsGateways(options: { desktop: boolean }): Prom
 
 export async function superviseAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {
   const entry = entryFor(await ownedRecord(gatewayId));
+  delete entry.publishOnly;
   await entry.ready;
   refuseRemoving(entry.gateway.id);
   refuseStopping();
   return entry.supervisor.start(actor);
+}
+
+function refusedPublish(gatewayId: string): AppsGatewayPublishResult | undefined {
+  try {
+    refuseStopping();
+    refuseRemoving(gatewayId);
+    return undefined;
+  } catch (error) {
+    return { outcome: "refused", problems: [formatError(error)] };
+  }
+}
+
+// One act of the gateway's supervisor, made here as a start makes one. Quit and remove refuse it as they refuse a start.
+export async function publishThroughAppsGatewaySupervisor(
+  gatewayId: string,
+  run: (gateway: OwnedAppsGateway, handle: AppsGatewayPublishHandle) => Promise<AppsGatewayPublishResult>
+): Promise<AppsGatewayPublishResult> {
+  const gateway = await ownedRecord(gatewayId);
+  const early = refusedPublish(gateway.id);
+  if (early) return early;
+  const created = !supervisors.has(gateway.id);
+  const entry = entryFor(gateway);
+  if (created) entry.publishOnly = true;
+  await entry.ready;
+  try {
+    return refusedPublish(gateway.id) ?? await entry.supervisor.publish((handle) => run(entry.gateway, handle));
+  } finally {
+    // A stopped supervisor holds nothing, and the boot's start skips a gateway that has one.
+    const left = await entry.supervisor.snapshot();
+    if (entry.publishOnly && left.state === "stopped" && supervisors.get(gateway.id) === entry) supervisors.delete(gateway.id);
+  }
 }
 
 export async function haltAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {
@@ -140,9 +186,7 @@ export async function appsGatewayProcessSnapshot(gateway: OwnedAppsGateway): Pro
   const entry = supervisors.get(gateway.id);
   if (entry) return entry.supervisor.snapshot();
   if (process.platform === "win32") return { state: "unsupported" };
-  const owner = await readAppsGatewayOwner(gateway.id);
-  if (owner && isSameProcess(owner.ownerPid, owner.ownerStart)) return { ownerPid: owner.ownerPid, state: "owned-elsewhere" };
-  return { restarts: 0, since: Date.now(), state: "stopped" };
+  return readUnwatchedAppsGateway(gateway.id, appsGatewayFiles(gateway.stateDir).configFile);
 }
 
 // The status handlers' read: an owned gateway listed at this address that does not answer reads as its process.
