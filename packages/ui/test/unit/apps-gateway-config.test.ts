@@ -92,7 +92,7 @@ test("a secret's new value is set and cleared, and an empty value keeps the save
 });
 
 test("the upstream's API key is a secret only for an Anthropic upstream", () => {
-  const anthropic = loadAppsGatewayConfig(version(3, "draft", { document: { ...document, upstream: { apiKeyRef: "ref-key", kind: "anthropic" } } }));
+  const anthropic = loadAppsGatewayConfig(version(3, "draft", { document: { ...document, upstream: { keyRef: "ref-key", kind: "anthropic" } } }));
   assert.deepEqual(anthropic.current.secrets.upstreamApiKey, { state: "kept" });
   assert.equal(appsGatewayConfigChanged(run(anthropic, { name: "upstreamApiKey", type: "secret-set", value: "sk-ant" })), true);
   assert.deepEqual(run(loaded, { name: "upstreamApiKey", type: "secret-set", value: "sk-ant" }), loaded);

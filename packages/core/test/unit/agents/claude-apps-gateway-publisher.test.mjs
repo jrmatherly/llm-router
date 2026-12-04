@@ -54,7 +54,7 @@ async function gatewayWith(t, { adminGroups = ["admins"], answers, serve } = {})
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
-    upstream: { apiKeyRef: refs[3], kind: "anthropic" }
+    upstream: { keyRef: refs[3], kind: "anthropic" }
   });
   const gateway = { binaryPath: fakeBinary, id, mode: "owned", name: "Test", stateDir, url: `http://127.0.0.1:${port}` };
   if (answers) writeFileSync(path.join(stateDir, "fake-answers"), JSON.stringify(answers));

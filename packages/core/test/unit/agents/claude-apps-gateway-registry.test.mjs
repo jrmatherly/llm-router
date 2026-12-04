@@ -83,7 +83,7 @@ async function ownedGateway(t, fields = {}) {
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
-    upstream: { apiKeyRef: refs[3], kind: "anthropic" }
+    upstream: { keyRef: refs[3], kind: "anthropic" }
   };
   await core.writeAppsGatewayVersion(id, document);
   await storeRecord(gateway);

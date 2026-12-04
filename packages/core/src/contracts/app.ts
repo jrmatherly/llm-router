@@ -1920,11 +1920,13 @@ export type AppsGatewayDocument = {
   autoIncludeBuiltinModels: boolean;
   drainSeconds: number;
   extra: Record<string, unknown>;
-  listen: { host: string; port: number };
+  // `publicUrl` is the gateway's address as other machines reach it; with it the gateway may listen on any host.
+  listen: { host: string; port: number; publicUrl?: string };
   oidc: { allowedEmailDomains: string[]; allowedGroups: string[]; clientId: string; clientSecretRef: string; groupsClaim?: string; issuer: string };
   session: { jwtSecretRefs: string[]; ttlHours: number };
   store: { postgresUrlRef: string };
-  upstream: { apiKeyRef: string; kind: "anthropic" } | { kind: "llmr" };
+  // `llmr` is LLM Router at its own address with its own key; `llmr-at` is LLM Router at an address the operator typed.
+  upstream: { keyRef: string; kind: "anthropic" } | { kind: "llmr" } | { keyRef: string; baseUrl: string; kind: "llmr-at" };
 };
 
 export type AppsGatewayVersionState = "draft" | "candidate" | "active" | "superseded" | "failed";
@@ -1962,14 +1964,21 @@ export type AppsGatewayDraftRequest = {
   updatedAt: string;
 };
 
-export type AppsGatewayPublishBasis = "admin" | "gateway-down" | "no-admin-group" | "sign-in-failing";
-export type AppsGatewayPublishDetail = { document: string; result: "published" | "failed" | "outage" | "fault" };
+export type AppsGatewayPublishBasis = "admin" | "first-supervisor" | "gateway-down" | "llmr" | "no-admin-group" | "sign-in-failing";
+// `turn` is set on a claim and a verdict.
+export type AppsGatewayPublishDetail = {
+  document: string;
+  result: "published" | "failed" | "outage" | "fault" | "waiting";
+  supervisor?: string;
+  turn?: "canary" | "follow";
+};
 export type AppsGatewayPublishCheck = { detail: string; name: "reachable" | "models" | "admin"; ok: boolean | "skipped" };
 export type AppsGatewayPublishResult =
   | { outcome: "refused"; problems: string[] }
   | { checks: AppsGatewayPublishCheck[]; outcome: "published"; restarted: boolean; version: number }
   | { lines: string[]; outcome: "failed"; version: number }
-  | { lines: string[]; outcome: "outage"; version: number };
+  | { lines: string[]; outcome: "outage"; version: number }
+  | { outcome: "waiting"; version: number };
 
 // The release of `claude` whose config reference the typed fields were written against.
 export const appsGatewayEditorsVersion = "2.1.336";
@@ -1977,7 +1986,11 @@ export const appsGatewayEditorsVersion = "2.1.336";
 export type AppsGatewayDraftSecret = "clientSecret" | "postgresUrl" | "signingSecret" | "upstreamApiKey";
 export type AppsGatewayVersions = { editorsVersion: string; newSecrets: AppsGatewayDraftSecret[]; versions: AppsGatewayVersion[] };
 export type AppsGatewayDraftSaved = { draft: AppsGatewayVersion; problems?: undefined } | { problems: string[] };
-export type AppsGatewayPreflight = { binaryPath: string; binaryVersion: string; liveVersion?: string; problems?: undefined } | { problems: string[] };
+// `rejected` only when `--check config` rejected the file.
+export type AppsGatewayPreflight =
+  | { binaryPath: string; binaryVersion: string; liveVersion?: string; problems?: undefined }
+  | { problems: string[]; rejected?: true }
+  | { problems?: undefined; rendered: true };
 export type AppsGatewayVersionRequest = AppsGatewayAdminRequest & { number: number };
 export type AppsGatewayCopyRequest = AppsGatewayVersionRequest & { note?: string };
 export type AppsGatewayPublishVersionRequest = AppsGatewayVersionRequest & { updatedAt: string };
@@ -1985,17 +1998,63 @@ export type AppsGatewayPublishVersionRequest = AppsGatewayVersionRequest & { upd
 export type AppsGatewayRollbackRequest = AppsGatewayVersionRequest & { draftUpdatedAt?: string };
 export type AppsGatewayExport = { envNames: string[]; filename: string; yaml: string };
 
-export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor" };
+export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor"; name?: string };
+
+export const appsGatewayEventActions = [
+  "create", "start", "stop", "restart", "adopt", "remove", "publish", "rollback", "claim", "verdict", "cancel", "supervisor-add", "supervisor-revoke"
+] as const;
+export type AppsGatewayEventAction = (typeof appsGatewayEventActions)[number];
+export function isAppsGatewayEventAction(value: unknown): value is AppsGatewayEventAction {
+  return (appsGatewayEventActions as readonly unknown[]).includes(value);
+}
 
 // `basis` is why a publish or a rollback was allowed.
 export type AppsGatewayEvent = {
-  action: "create" | "start" | "stop" | "restart" | "adopt" | "remove" | "publish" | "rollback";
+  action: AppsGatewayEventAction;
   actor: AppsGatewayActor;
   at: string;
   basis?: AppsGatewayPublishBasis;
   detail?: string;
   outcome: string;
   version?: number;
+};
+
+// A supervisor runs a remote gateway on its own machine and pulls its versions. Times are LLM Router's clock only.
+export type AppsGatewaySupervisor = {
+  createdAt: string;
+  name: string;
+  refusedInstanceAt?: string;
+  report?: AppsGatewaySupervisorReport;
+  revokedAt?: string;
+  seenAt?: string;
+  stale: boolean;
+};
+export type AppsGatewaySupervisors = {
+  api: null | { host: string; port: number };
+  events: AppsGatewayEvent[];
+  supervisors: AppsGatewaySupervisor[];
+  turn?: Pick<AppsGatewayTurn, "kind" | "number" | "seenAt" | "supervisor">;
+};
+export type AppsGatewayTurn = { documentHash: string; kind: "canary" | "follow"; number: number; seenAt: string; supervisor: string; takenAt: string };
+// `applying`, `running` and `failed.documentHash` are a version's `documentHash` as LLM Router sent it; `running` is
+// absent unless `state` is "running"; `failed.turn` is the `takenAt` of the turn that failed.
+export type AppsGatewaySupervisorReport = {
+  applying?: string;
+  binary?: string;
+  failed?: { documentHash: string; lines: string[]; outcome: "failed" | "outage" | "refused"; turn: string };
+  instance: string;
+  protocol: 1;
+  running?: string;
+  signIns?: { failed: boolean; reachesBack: boolean; succeeded: boolean };
+  state: AppsGatewayProcess["state"];
+};
+export type AppsGatewayWireVersion = { document: AppsGatewayDocument; documentHash: string; number: number; sha256: string };
+export type AppsGatewaySupervisorAnswer = {
+  active: null | AppsGatewayWireVersion;
+  gatewayId: string;
+  gatewayName: string;
+  supervisor: string;
+  turn?: AppsGatewayWireVersion & { kind: "canary" | "follow"; takenAt: string };
 };
 
 export type AppsGatewayProcess =

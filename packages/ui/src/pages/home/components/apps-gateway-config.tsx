@@ -243,7 +243,7 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
       {/* Beside the form whose buttons asked for them, not below a long version list. */}
       {confirm ? <Confirmation busy={busy} confirm={confirm} on={on} /> : null}
       {/* A binary with no --check answers as one whose check passed, so the line claims no more than that. */}
-      {check ? (check.problems ? check.problems.map((problem) => <ErrorBox key={problem} message={problem} />) : <div className="break-words" role="status">{`The check found no problem with claude ${check.binaryVersion}.`}</div>) : null}
+      {check ? (check.problems ? check.problems.map((problem) => <ErrorBox key={problem} message={problem} />) : "binaryVersion" in check ? <div className="break-words" role="status">{`The check found no problem with claude ${check.binaryVersion}.`}</div> : null) : null}
       {problems.map((problem) => <ErrorBox key={problem} message={problem} />)}
       {result ? (
         <div className="space-y-1 rounded-lg border border-border p-3" role="status">
@@ -293,7 +293,7 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
   const [exported, setExported] = useState<(AppsGatewayExport & { number: number }) | undefined>();
   const [copied, setCopied] = useState<boolean | undefined>();
   // The binary is the gateway's, not a version's, so the last check's answer serves a rollback's confirmation too.
-  const [preflight, setPreflight] = useState<Exclude<AppsGatewayPreflight, { problems: string[] }> | undefined>();
+  const [preflight, setPreflight] = useState<Extract<AppsGatewayPreflight, { binaryVersion: string }> | undefined>();
   const readRequest = useRef(0);
   const acting = useRef(false);
   const request = { adminHandle, gatewayId: gateway.id };
@@ -340,7 +340,7 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
 
   async function runCheck(api: NonNullable<Window["llmr"]>): Promise<AppsGatewayPreflight> {
     const answer = await api.checkAppsGatewayDraft({ gatewayId: gateway.id });
-    if (!answer.problems) setPreflight(answer);
+    if ("binaryVersion" in answer) setPreflight(answer);
     return answer;
   }
 

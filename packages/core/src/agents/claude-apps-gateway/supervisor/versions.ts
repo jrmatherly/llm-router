@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { appsGatewayVersionSha256, pickAppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayVersionSha256, isValidAppsGatewayEnvRef, pickAppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   type AppsGatewayVersionRow,
   changePersistedAppsGatewayVersionState,
@@ -15,18 +15,19 @@ import {
   savePersistedAppsGatewayDraft,
   setPersistedAppsGatewayVersionBinary
 } from "@llmr/core/config/config-repository";
-import type {
-  AppsGatewayActor,
-  AppsGatewayDocument,
-  AppsGatewayDraftRequest,
-  AppsGatewayEvent,
-  AppsGatewayPublishBasis,
-  AppsGatewayVersion,
-  AppsGatewayVersionState
+import {
+  type AppsGatewayActor,
+  type AppsGatewayDocument,
+  type AppsGatewayDraftRequest,
+  type AppsGatewayEvent,
+  type AppsGatewayPublishBasis,
+  type AppsGatewayVersion,
+  type AppsGatewayVersionState,
+  isAppsGatewayEventAction
 } from "@llmr/core/contracts/app";
 
 // The trailing colon stops id "a" from matching id "ab"; a colon inside an id would let "a" match "a:b", so it is refused.
-function appsGatewaySecretPrefix(gatewayId: string): string {
+export function appsGatewaySecretPrefix(gatewayId: string): string {
   if (!gatewayId) throw new Error("A gateway's secrets need its id.");
   if (gatewayId.includes(":")) throw new Error("A gateway id that holds a colon cannot name its secrets.");
   return `apps-gateway-secret:${gatewayId}:`;
@@ -41,7 +42,8 @@ export function newAppsGatewaySecretRef(gatewayId: string, name: string): string
   return appsGatewaySecretRef(gatewayId, `${name}-${randomBytes(8).toString("hex")}`);
 }
 
-// A ref is handed to the gateway's environment by name and deleted with the gateway, so it must be this gateway's own.
+// A ref is handed to the gateway's environment by name and deleted with the gateway, so it must be this gateway's own,
+// or a variable of the supervisor's environment. This check takes either kind and does not know the record's mode.
 function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): void {
   const prefix = appsGatewaySecretPrefix(gatewayId);
   const refs: Array<[string, unknown]> = [
@@ -49,10 +51,11 @@ function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): 
     ...document.session.jwtSecretRefs.map((ref, index): [string, unknown] => [`session.jwtSecretRefs[${index}]`, ref]),
     ["store.postgresUrlRef", document.store.postgresUrlRef]
   ];
-  if (document.upstream.kind === "anthropic") refs.push(["upstream.apiKeyRef", document.upstream.apiKeyRef]);
+  if (document.upstream.kind !== "llmr") refs.push(["upstream.keyRef", document.upstream.keyRef]);
   for (const [field, ref] of refs) {
-    if (typeof ref !== "string" || !ref.startsWith(prefix) || ref.length === prefix.length) {
-      throw new Error(`The gateway's ${field} must name one of this gateway's own secrets.`);
+    const own = typeof ref === "string" && ref.startsWith(prefix) && ref.length > prefix.length;
+    if (!own && !(typeof ref === "string" && isValidAppsGatewayEnvRef(ref))) {
+      throw new Error(`The gateway's ${field} must name one of this gateway's own secrets, or a variable as env:GATEWAY_SECRET_<NAME>.`);
     }
   }
 }
@@ -90,7 +93,7 @@ function storedField<T>(gatewayId: string, row: AppsGatewayVersionRow, field: "a
   return undefined;
 }
 
-function toAppsGatewayVersion(gatewayId: string, row: AppsGatewayVersionRow): AppsGatewayVersion {
+export function toAppsGatewayVersion(gatewayId: string, row: AppsGatewayVersionRow): AppsGatewayVersion {
   let document: AppsGatewayDocument;
   let sha256: string;
   try {
@@ -202,7 +205,7 @@ export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, aut
     },
     session: { jwtSecretRefs: signingRefs(base.document.session.jwtSecretRefs, request.signing, fresh), ttlHours: fields.ttlHours },
     store: { postgresUrlRef: given.postgresUrl ? fresh("postgres-url", given.postgresUrl) : base.document.store.postgresUrlRef },
-    upstream: upstream.kind === "anthropic" && given.upstreamApiKey ? { apiKeyRef: fresh("upstream-api-key", given.upstreamApiKey), kind: "anthropic" } : upstream
+    upstream: upstream.kind === "anthropic" && given.upstreamApiKey ? { keyRef: fresh("upstream-api-key", given.upstreamApiKey), kind: "anthropic" } : upstream
   };
   const number = await saveDraft(gatewayId, document, { author, loaded: { updatedAt: request.updatedAt }, note: request.note, secrets });
   return readChanged(gatewayId, number);
@@ -228,6 +231,11 @@ async function saveDraft(
 
 export async function discardAppsGatewayDraft(gatewayId: string): Promise<void> {
   await discardPersistedAppsGatewayDraft(gatewayId, appsGatewaySecretPrefix(gatewayId));
+}
+
+// Overwrites any draft without checking the time an editor loaded.
+export async function replaceAppsGatewayDraft(gatewayId: string, document: AppsGatewayDocument, author?: AppsGatewayActor): Promise<AppsGatewayVersion> {
+  return readChanged(gatewayId, await saveDraft(gatewayId, document, { author, loaded: "replace" }));
 }
 
 // A failed or superseded version is published again through the draft, so a candidate always came from the draft.
@@ -293,12 +301,7 @@ export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatew
   });
 }
 
-const appsGatewayActions: ReadonlySet<string> = new Set<AppsGatewayEvent["action"]>(["create", "start", "stop", "restart", "adopt", "remove", "publish", "rollback"]);
-const appsGatewayPublishBases: ReadonlySet<string> = new Set<AppsGatewayPublishBasis>(["admin", "gateway-down", "no-admin-group", "sign-in-failing"]);
-
-function isAppsGatewayAction(action: string): action is AppsGatewayEvent["action"] {
-  return appsGatewayActions.has(action);
-}
+const appsGatewayPublishBases: ReadonlySet<string> = new Set<AppsGatewayPublishBasis>(["admin", "first-supervisor", "gateway-down", "llmr", "no-admin-group", "sign-in-failing"]);
 
 function isAppsGatewayPublishBasis(basis: string): basis is AppsGatewayPublishBasis {
   return appsGatewayPublishBases.has(basis);
@@ -318,8 +321,8 @@ export async function readAppsGatewayEvents(gatewayId: string, limit: number): P
   for (const row of await loadPersistedAppsGatewayEvents(gatewayId, limit)) {
     const { action, basis, detail } = row;
     const actor = parseActor(row.actorJson);
-    if (!isAppsGatewayAction(action) || actor === undefined || (basis !== undefined && !isAppsGatewayPublishBasis(basis))) {
-      const problem = actor === undefined ? "its actor does not parse" : isAppsGatewayAction(action) ? "its basis is unknown" : "its action is unknown";
+    if (!isAppsGatewayEventAction(action) || actor === undefined || (basis !== undefined && !isAppsGatewayPublishBasis(basis))) {
+      const problem = actor === undefined ? "its actor does not parse" : isAppsGatewayEventAction(action) ? "its basis is unknown" : "its action is unknown";
       console.warn(`[apps-gateway] Skipped the event ${row.id} of the gateway ${gatewayId}: ${problem}.`);
       continue;
     }

@@ -10,7 +10,7 @@ import {
   ONBOARDING_FINISHED_AT_SETTING_KEY,
   ONBOARDING_FINISHED_FILE
 } from "@llmr/core/config/constants";
-import type { ApiKeyConfig, ApiKeyLimitConfig } from "@llmr/core/contracts/app";
+import type { ApiKeyConfig, ApiKeyLimitConfig, AppsGatewayTurn } from "@llmr/core/contracts/app";
 import { profileIdFromApiKeyId } from "@llmr/core/profiles/api-key";
 import { createBetterSqliteDatabase, type BetterSqliteDatabase } from "@llmr/core/storage/sqlite-native";
 
@@ -48,6 +48,42 @@ export type AppsGatewayDraftRow = Pick<AppsGatewayVersionRow, "author" | "docume
   loaded: { updatedAt: string } | "replace";
   // New values by their new refs. A ref is never written over.
   secrets: Record<string, string>;
+};
+
+export type AppsGatewaySupervisorRow = {
+  createdAt: string;
+  gatewayId: string;
+  instance?: string;
+  name: string;
+  outageAt?: string;
+  refusedInstanceAt?: string;
+  reportJson?: string;
+  revokedAt?: string;
+  seenAt?: string;
+};
+
+// The turn to restart a remote gateway is one runtime_state row per gateway.
+export function appsGatewayTurnKey(gatewayId: string): string {
+  return `apps-gateway-turn:${gatewayId}`;
+}
+
+export type AppsGatewayVersionChange =
+  | { from: "draft"; to: "active" | "candidate"; updatedAt: string }
+  | { from: "candidate"; to: "active" | "draft" }
+  | { failureJson: string; from: "candidate"; to: "failed" };
+
+// The reads and writes of one transaction over a gateway's versions, events, supervisors and turn. Each is synchronous.
+export type AppsGatewaySupervision = {
+  changeVersionState(gatewayId: string, number: number, change: AppsGatewayVersionChange, secretPrefix: string, now: Date): void;
+  insertEvent(gatewayId: string, event: AppsGatewayEventRow): void;
+  readTurn(gatewayId: string): unknown;
+  setVersionBinary(gatewayId: string, number: number, binaryVersion: string): void;
+  supervisorByTokenDigest(tokenDigest: string): AppsGatewaySupervisorRow | undefined;
+  version(gatewayId: string, number: number): AppsGatewayVersionRow | undefined;
+  versionInState(gatewayId: string, state: "active" | "candidate"): AppsGatewayVersionRow | undefined;
+  writeSupervisor(supervisor: AppsGatewaySupervisorRow): void;
+  // undefined deletes the turn.
+  writeTurn(gatewayId: string, turn: AppsGatewayTurn | undefined): void;
 };
 
 type AppsGatewayEventRow = {
@@ -288,28 +324,51 @@ export class ConfigRepository {
     secureDatabaseFilePermissions(this.dbFile);
   }
 
-  // In one transaction: a change to active also sets the old active to superseded.
-  async changeAppsGatewayVersionState(
-    gatewayId: string,
-    number: number,
-    change: { from: "draft"; to: "active" | "candidate"; updatedAt: string } | { from: "candidate"; to: "active" | "draft" } | { failureJson: string; from: "candidate"; to: "failed" },
-    secretPrefix: string
-  ): Promise<void> {
+  async changeAppsGatewayVersionState(gatewayId: string, number: number, change: AppsGatewayVersionChange, secretPrefix: string): Promise<void> {
     const database = await this.getDatabase();
+    runTransaction(database, () => changeVersionState(database, gatewayId, number, change, secretPrefix, Date.now()));
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  // `operation` runs inside BEGIN IMMEDIATE and the commit follows its return, so it must not await.
+  async runAppsGatewaySupervision<T>(operation: (store: AppsGatewaySupervision) => T): Promise<T> {
+    const database = await this.getDatabase();
+    let result: T | undefined;
     runTransaction(database, () => {
-      const row = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND number = ?`, [gatewayId, number])[0];
-      const version = row ? toAppsGatewayVersionRow(gatewayId, row) : undefined;
-      if (version?.state !== change.from) throw new Error(change.from === "draft" ? `Version ${number} is not the draft.` : `Version ${number} is not being published.`);
-      if (change.from === "draft" && !sameTime(version.updatedAt, change.updatedAt)) throw new Error("The draft changed since you opened it.");
-      if (change.to === "active") {
-        const active = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND state = 'active'`, [gatewayId])
-          .map((activeRow) => toAppsGatewayVersionRow(gatewayId, activeRow));
-        for (const old of active) setAppsGatewayVersionState(database, old, "superseded");
-      }
-      setAppsGatewayVersionState(database, version, change.to, "failureJson" in change ? change.failureJson : undefined);
-      sweepAppsGatewaySecrets(database, gatewayId, secretPrefix);
+      result = operation({
+        changeVersionState: (gatewayId, number, change, secretPrefix, now) => changeVersionState(database, gatewayId, number, change, secretPrefix, now.getTime()),
+        insertEvent: (gatewayId, event) => insertAppsGatewayEventRow(database, gatewayId, event),
+        readTurn: (gatewayId) => {
+          const row = database.prepare("SELECT value_json FROM runtime_state WHERE key = ?").get(appsGatewayTurnKey(gatewayId)) as { value_json: string } | undefined;
+          return row ? parseJsonOrUndefined(row.value_json) : undefined;
+        },
+        setVersionBinary: (gatewayId, number, binaryVersion) => {
+          database.prepare("UPDATE apps_gateway_versions SET binary_version = ? WHERE gateway_id = ? AND number = ?").run(binaryVersion, gatewayId, number);
+        },
+        supervisorByTokenDigest: (tokenDigest) => supervisorRows(database, "token_sha256 = ?", [tokenDigest])[0],
+        version: (gatewayId, number) => {
+          const row = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND number = ?`, [gatewayId, number])[0];
+          return row ? toAppsGatewayVersionRow(gatewayId, row) : undefined;
+        },
+        versionInState: (gatewayId, state) => versionRowInState(database, gatewayId, state),
+        writeSupervisor: (supervisor) => {
+          database.prepare(`
+            UPDATE apps_gateway_supervisors SET instance = ?, seen_at = ?, refused_instance_at = ?, outage_at = ?, report_json = ?
+            WHERE gateway_id = ? AND name = ?
+          `).run(
+            supervisor.instance ?? null, supervisor.seenAt ?? null, supervisor.refusedInstanceAt ?? null, supervisor.outageAt ?? null,
+            supervisor.reportJson ?? null, supervisor.gatewayId, supervisor.name
+          );
+        },
+        writeTurn: (gatewayId, turn) => {
+          if (turn === undefined) database.prepare("DELETE FROM runtime_state WHERE key = ?").run(appsGatewayTurnKey(gatewayId));
+          else replaceJsonRow(database, "runtime_state", appsGatewayTurnKey(gatewayId), turn);
+        }
+      });
+      if (result instanceof Promise) throw new Error("runAppsGatewaySupervision needs a synchronous operation.");
     });
     secureDatabaseFilePermissions(this.dbFile);
+    return result as T;
   }
 
   // Not a change of the version, so its updated_at stays, and an editor that loaded it is not refused.
@@ -322,10 +381,7 @@ export class ConfigRepository {
 
   async insertAppsGatewayEvent(gatewayId: string, event: AppsGatewayEventRow): Promise<void> {
     const database = await this.getDatabase();
-    database.prepare(`
-      INSERT INTO apps_gateway_events (gateway_id, at, actor_json, action, version, outcome, basis, detail)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(gatewayId, event.at, event.actorJson, event.action, event.version ?? null, event.outcome, event.basis ?? null, event.detail ?? null);
+    insertAppsGatewayEventRow(database, gatewayId, event);
     secureDatabaseFilePermissions(this.dbFile);
   }
 
@@ -350,16 +406,49 @@ export class ConfigRepository {
     }));
   }
 
-  // The remove event is kept so the record of a removal outlives the gateway.
-  async deleteAppsGatewayData(gatewayId: string, secretPrefix: string): Promise<void> {
-    if (!secretPrefix) throw new Error("A prefix is needed to delete a gateway's secrets.");
+  // The remove event is kept so the record of a removal outlives the gateway. A remote gateway names no secret of this
+  // store, so its remove passes no prefix.
+  async deleteAppsGatewayData(gatewayId: string, secretPrefix?: string): Promise<void> {
+    if (secretPrefix === "") throw new Error("A prefix is needed to delete a gateway's secrets.");
     const database = await this.getDatabase();
     runTransaction(database, () => {
       database.prepare("DELETE FROM apps_gateway_versions WHERE gateway_id = ?").run(gatewayId);
-      deleteSecretsWithPrefix(database, secretPrefix);
+      if (secretPrefix !== undefined) deleteSecretsWithPrefix(database, secretPrefix);
       database.prepare("DELETE FROM apps_gateway_events WHERE gateway_id = ? AND action <> 'remove'").run(gatewayId);
+      database.prepare("DELETE FROM apps_gateway_supervisors WHERE gateway_id = ?").run(gatewayId);
+      database.prepare("DELETE FROM runtime_state WHERE key = ?").run(appsGatewayTurnKey(gatewayId));
     });
     secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  // A revoked row stays, so a name the record still shows is never given to another supervisor.
+  async insertAppsGatewaySupervisor(supervisor: AppsGatewaySupervisorRow & { tokenSha256: string }): Promise<void> {
+    const database = await this.getDatabase();
+    runTransaction(database, () => {
+      const existing = supervisorRows(database, "gateway_id = ? AND name = ?", [supervisor.gatewayId, supervisor.name])[0];
+      if (existing) {
+        throw new Error(existing.revokedAt
+          ? `This gateway's supervisor ${supervisor.name} was revoked, and a revoked name is not used again.`
+          : `This gateway already has a supervisor named ${supervisor.name}.`);
+      }
+      database.prepare("INSERT INTO apps_gateway_supervisors (gateway_id, name, token_sha256, created_at) VALUES (?, ?, ?, ?)")
+        .run(supervisor.gatewayId, supervisor.name, supervisor.tokenSha256, supervisor.createdAt);
+    });
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  // A revoke of a revoked supervisor keeps its first time.
+  async revokeAppsGatewaySupervisor(gatewayId: string, name: string, revokedAt: string): Promise<void> {
+    const database = await this.getDatabase();
+    const { changes } = database.prepare("UPDATE apps_gateway_supervisors SET revoked_at = COALESCE(revoked_at, ?) WHERE gateway_id = ? AND name = ?")
+      .run(revokedAt, gatewayId, name);
+    if (changes === 0) throw new Error(`This gateway has no supervisor named ${name}.`);
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  async listAppsGatewaySupervisors(gatewayId: string): Promise<AppsGatewaySupervisorRow[]> {
+    const database = await this.getDatabase();
+    return supervisorRows(database, "gateway_id = ? ORDER BY created_at, name", [gatewayId]);
   }
 
   async listApiKeys(): Promise<ApiKeyConfig[]> {
@@ -530,6 +619,10 @@ export async function discardPersistedAppsGatewayDraft(gatewayId: string, secret
   await configRepository.discardAppsGatewayDraft(gatewayId, secretPrefix);
 }
 
+export async function runPersistedAppsGatewaySupervision<T>(operation: (store: AppsGatewaySupervision) => T): Promise<T> {
+  return configRepository.runAppsGatewaySupervision(operation);
+}
+
 export async function changePersistedAppsGatewayVersionState(
   ...args: Parameters<ConfigRepository["changeAppsGatewayVersionState"]>
 ): Promise<void> {
@@ -548,8 +641,20 @@ export async function loadPersistedAppsGatewayEvents(gatewayId: string, limit: n
   return configRepository.listAppsGatewayEvents(gatewayId, limit);
 }
 
-export async function deletePersistedAppsGatewayData(gatewayId: string, secretPrefix: string): Promise<void> {
+export async function deletePersistedAppsGatewayData(gatewayId: string, secretPrefix?: string): Promise<void> {
   await configRepository.deleteAppsGatewayData(gatewayId, secretPrefix);
+}
+
+export async function insertPersistedAppsGatewaySupervisor(supervisor: AppsGatewaySupervisorRow & { tokenSha256: string }): Promise<void> {
+  await configRepository.insertAppsGatewaySupervisor(supervisor);
+}
+
+export async function revokePersistedAppsGatewaySupervisor(gatewayId: string, name: string, revokedAt: string): Promise<void> {
+  await configRepository.revokeAppsGatewaySupervisor(gatewayId, name, revokedAt);
+}
+
+export async function loadPersistedAppsGatewaySupervisors(gatewayId: string): Promise<AppsGatewaySupervisorRow[]> {
+  return configRepository.listAppsGatewaySupervisors(gatewayId);
 }
 
 export async function loadPersistedApiKeys(): Promise<ApiKeyConfig[]> {
@@ -623,6 +728,20 @@ function createSchema(database: SqlDatabase): void {
     CREATE UNIQUE INDEX IF NOT EXISTS apps_gateway_versions_one_draft_idx ON apps_gateway_versions(gateway_id) WHERE state = 'draft';
     CREATE UNIQUE INDEX IF NOT EXISTS apps_gateway_versions_one_candidate_idx ON apps_gateway_versions(gateway_id) WHERE state = 'candidate';
     CREATE UNIQUE INDEX IF NOT EXISTS apps_gateway_versions_one_active_idx ON apps_gateway_versions(gateway_id) WHERE state = 'active';
+
+    CREATE TABLE IF NOT EXISTS apps_gateway_supervisors (
+      gateway_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      token_sha256 TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      revoked_at TEXT,
+      instance TEXT,
+      seen_at TEXT,
+      refused_instance_at TEXT,
+      outage_at TEXT,
+      report_json TEXT,
+      PRIMARY KEY (gateway_id, name)
+    );
 
     CREATE TABLE IF NOT EXISTS config_schema_migrations (
       id TEXT PRIMARY KEY,
@@ -736,13 +855,30 @@ function insertAppsGatewayVersionRow(database: SqlDatabase, version: AppsGateway
   );
 }
 
+const supervisorColumns = "gateway_id, name, created_at, revoked_at, instance, seen_at, refused_instance_at, outage_at, report_json";
+
+function supervisorRows(database: SqlDatabase, where: string, params: SqlValue[]): AppsGatewaySupervisorRow[] {
+  const text = (value: SqlValue) => (value === null ? undefined : String(value));
+  return queryRows(database, `SELECT ${supervisorColumns} FROM apps_gateway_supervisors WHERE ${where}`, params).map((row) => ({
+    createdAt: String(row.created_at),
+    gatewayId: String(row.gateway_id),
+    instance: text(row.instance),
+    name: String(row.name),
+    outageAt: text(row.outage_at),
+    refusedInstanceAt: text(row.refused_instance_at),
+    reportJson: text(row.report_json),
+    revokedAt: text(row.revoked_at),
+    seenAt: text(row.seen_at)
+  }));
+}
+
 function refuseWhilePublishing(database: SqlDatabase, gatewayId: string): void {
   if (queryRows(database, "SELECT 1 FROM apps_gateway_versions WHERE gateway_id = ? AND state = 'candidate'", [gatewayId]).length > 0) {
     throw new Error("A publish is running.");
   }
 }
 
-function versionRowInState(database: SqlDatabase, gatewayId: string, state: "active" | "draft"): AppsGatewayVersionRow | undefined {
+function versionRowInState(database: SqlDatabase, gatewayId: string, state: "active" | "candidate" | "draft"): AppsGatewayVersionRow | undefined {
   const row = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND state = ?`, [gatewayId, state])[0];
   return row ? toAppsGatewayVersionRow(gatewayId, row) : undefined;
 }
@@ -770,9 +906,32 @@ function sweepAppsGatewaySecrets(database: SqlDatabase, gatewayId: string, prefi
   }
 }
 
-function setAppsGatewayVersionState(database: SqlDatabase, version: AppsGatewayVersionRow, state: string, failureJson?: string): void {
+function insertAppsGatewayEventRow(database: SqlDatabase, gatewayId: string, event: AppsGatewayEventRow): void {
+  database.prepare(`
+    INSERT INTO apps_gateway_events (gateway_id, at, actor_json, action, version, outcome, basis, detail)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(gatewayId, event.at, event.actorJson, event.action, event.version ?? null, event.outcome, event.basis ?? null, event.detail ?? null);
+}
+
+// A change to active also sets the old active to superseded. `now` is the caller's clock, so a caller that is given its
+// time writes that time, or 1 ms past the last one.
+function changeVersionState(database: SqlDatabase, gatewayId: string, number: number, change: AppsGatewayVersionChange, secretPrefix: string, now: number): void {
+  const row = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND number = ?`, [gatewayId, number])[0];
+  const version = row ? toAppsGatewayVersionRow(gatewayId, row) : undefined;
+  if (version?.state !== change.from) throw new Error(change.from === "draft" ? `Version ${number} is not the draft.` : `Version ${number} is not being published.`);
+  if (change.from === "draft" && !sameTime(version.updatedAt, change.updatedAt)) throw new Error("The draft changed since you opened it.");
+  if (change.to === "active") {
+    const active = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND state = 'active'`, [gatewayId])
+      .map((activeRow) => toAppsGatewayVersionRow(gatewayId, activeRow));
+    for (const old of active) setAppsGatewayVersionState(database, old, "superseded", undefined, now);
+  }
+  setAppsGatewayVersionState(database, version, change.to, "failureJson" in change ? change.failureJson : undefined, now);
+  sweepAppsGatewaySecrets(database, gatewayId, secretPrefix);
+}
+
+function setAppsGatewayVersionState(database: SqlDatabase, version: AppsGatewayVersionRow, state: string, failureJson: string | undefined, now: number): void {
   database.prepare("UPDATE apps_gateway_versions SET state = ?, updated_at = ?, failure_json = COALESCE(?, failure_json) WHERE gateway_id = ? AND number = ?")
-    .run(state, nextUpdatedAt(version.updatedAt), failureJson ?? null, version.gatewayId, version.number);
+    .run(state, nextUpdatedAt(version.updatedAt, now), failureJson ?? null, version.gatewayId, version.number);
 }
 
 // Times are compared as instants, so two spellings of one time match. A time that does not parse matches none.
@@ -781,8 +940,8 @@ function sameTime(stored: string | undefined, loaded: string): boolean {
 }
 
 // A change in the same millisecond as the one before would leave a stale editor's time matching, so time only moves on.
-function nextUpdatedAt(previous: string | undefined): string {
-  return new Date(Math.max(Date.now(), (previous ? Date.parse(previous) + 1 : 0) || 0)).toISOString();
+function nextUpdatedAt(previous: string | undefined, now = Date.now()): string {
+  return new Date(Math.max(now, (previous ? Date.parse(previous) + 1 : 0) || 0)).toISOString();
 }
 
 function migrateLegacySqliteStores(database: SqlDatabase, removeFile: (file: string) => void): void {

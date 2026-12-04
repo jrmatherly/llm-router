@@ -77,7 +77,7 @@ async function ownedGateway(t) {
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
-    upstream: { apiKeyRef: refs[3], kind: "anthropic" }
+    upstream: { keyRef: refs[3], kind: "anthropic" }
   };
   await core.writeAppsGatewayVersion(id, document);
   await core.updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), gateway] }));
@@ -1142,6 +1142,33 @@ test("a preflight on a binary whose help lists no --check skips the check, and o
   writeFileSync(path.join(dir, "fake-version-hangs"), "");
   const { problems } = await core.preflightAppsGatewayVersion(gateway, failing, 300);
   assert.deepEqual(problems, [`${gateway.binaryPath} --version failed: Stopped after 0.3 s.`]);
+});
+
+test("a preflight says rejected only when --check config rejected the file", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const failing = { ...owned.document, extra: { fake: { check: "fail" } } };
+
+  assert.equal((await core.preflightAppsGatewayVersion(owned.gateway, failing)).rejected, true);
+  assert.equal((await core.preflightAppsGatewayVersion(owned.gateway, { ...owned.document, extra: { fake: { check: "fail-blank" } } })).rejected, true);
+
+  const dir = path.join(testTempRoot, `apps-gateway-publish-${randomUUID()}`);
+  const hangs = { ...owned.gateway, binaryPath: writeFakeAppsGateway(dir) };
+  writeFileSync(path.join(dir, "fake-version-hangs"), "");
+  const notRejected = [await core.preflightAppsGatewayVersion(hangs, failing, 300)];
+  const saved = { HOME: process.env.HOME, PATH: process.env.PATH };
+  Object.assign(process.env, { HOME: mkdtempSync(path.join(testTempRoot, "apps-gateway-empty-home-")), PATH: mkdtempSync(path.join(testTempRoot, "apps-gateway-empty-path-")) });
+  try {
+    notRejected.push(await core.preflightAppsGatewayVersion({ ...owned.gateway, binaryPath: path.join(dir, "absent") }, failing));
+  } finally {
+    Object.assign(process.env, saved);
+  }
+  await core.deletePersistedSecret(owned.document.oidc.clientSecretRef);
+  notRejected.push(await core.preflightAppsGatewayVersion(owned.gateway, failing));
+
+  for (const answer of notRejected) {
+    assert.ok(answer.problems?.length, JSON.stringify(answer));
+    assert.equal("rejected" in answer, false, JSON.stringify(answer));
+  }
 });
 
 test("a publish called while a start is still running publishes after it: one process on the config file, the version active", { skip }, async (t) => {

@@ -66,7 +66,7 @@ test("a server started with startGateway: false starts no supervisor for an owne
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
-    upstream: { apiKeyRef: refs[3], kind: "anthropic" }
+    upstream: { keyRef: refs[3], kind: "anthropic" }
   });
   const binaryPath = writeFakeAppsGateway(path.join(runtimeRoot, `fake-claude-${id}`));
   const record = { binaryPath, id, mode: "owned", name: "Owned", stateDir, url: `http://127.0.0.1:${port}` };
@@ -1235,7 +1235,7 @@ async function ownedAppsGatewayFixture(t, { llmr = false } = {}) {
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
-    upstream: llmr ? { kind: "llmr" } : { apiKeyRef: refs[3], kind: "anthropic" }
+    upstream: llmr ? { kind: "llmr" } : { keyRef: refs[3], kind: "anthropic" }
   });
   const binaryPath = writeFakeAppsGateway(path.join(runtimeRoot, `fake-claude-${id}`));
   const gateway = { binaryPath, ...(llmr ? { forwarderKeyId } : {}), id, mode: "owned", name: "Owned", stateDir, url: `http://127.0.0.1:${port}` };

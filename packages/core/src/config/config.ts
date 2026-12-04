@@ -6,6 +6,7 @@ import {
   appConfigRevision,
   appsGatewayAdminKeyRefPrefix,
   archiveLegacyJsonConfigFiles,
+  deletePersistedAppsGatewayData,
   deletePersistedSecret,
   loadPersistedApiKeys,
   loadPersistedAppConfig,
@@ -496,21 +497,31 @@ async function appendAppsGateway(entry: { url: string } & Record<string, unknown
 // `refuseOwned` guards the plain remove, which an owned gateway must not go through: removing its record alone would
 // leave its process, key and folder.
 // It refuses only an entry that loads as owned: one the loader skips has no RPC of its own and would block its address.
+// A remote gateway's versions, events, supervisors and turn go before its record, so a remove that fails between the two
+// is finished by the next, and no supervisor's token outlives the record. Remote is read from the stored rows, as the
+// write below acts on them, so an entry the loader skips, or a config that does not load, still loses its data.
 export async function removeAppsGateway(id: unknown, options: { refuseOwned?: boolean } = {}): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
-    await loadAppConfig();
+    const remote = storedAppsGateways(await loadPersistedAppConfig())
+      .some((gateway) => storedIdIs(gateway, id) && isObject(gateway) && (gateway.mode === undefined || gateway.mode === "remote"));
+    if (remote) await deletePersistedAppsGatewayData((id as string).trim());
     let next: ManagedAppsGateway[] = [];
     let removedRefs: string[] = [];
-    await updatePersistedAppConfig((current) => {
-      const stored = storedAppsGateways(current);
-      if (options.refuseOwned && stored.some((gateway) => storedIdIs(gateway, id) && parseAppsGateways([gateway])[0]?.mode === "owned")) {
-        throw new Error("LLM Router runs this gateway. Remove it from its Process section.");
-      }
-      const written = stored.filter((gateway) => !storedIdIs(gateway, id));
-      removedRefs = stored.filter((gateway) => !written.includes(gateway)).flatMap(storedAdminKeyRef);
-      next = parseAppsGateways(written);
-      return { ...(isObject(current) ? current : {}), appsGateways: written };
-    });
+    try {
+      await updatePersistedAppConfig((current) => {
+        const stored = storedAppsGateways(current);
+        if (options.refuseOwned && stored.some((gateway) => storedIdIs(gateway, id) && parseAppsGateways([gateway])[0]?.mode === "owned")) {
+          throw new Error("LLM Router runs this gateway. Remove it from its Process section.");
+        }
+        const written = stored.filter((gateway) => !storedIdIs(gateway, id));
+        removedRefs = stored.filter((gateway) => !written.includes(gateway)).flatMap(storedAdminKeyRef);
+        next = parseAppsGateways(written);
+        return { ...(isObject(current) ? current : {}), appsGateways: written };
+      });
+    } catch (error) {
+      if (!remote) throw error;
+      throw new Error("This gateway's data is removed, but its record could not be. Remove it again to finish.", { cause: error });
+    }
     for (const ref of removedRefs) await forgetSecret(ref);
     return next;
   });

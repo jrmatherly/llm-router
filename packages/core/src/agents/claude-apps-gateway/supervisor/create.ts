@@ -91,7 +91,7 @@ function draftDocument(draft: OwnedAppsGatewayDraft, id: string): AppsGatewayDoc
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: draft.clientId, clientSecretRef: ref("oidc-client-secret"), issuer: draft.issuer },
     session: { jwtSecretRefs: [ref("jwt-secret")], ttlHours: 8 },
     store: { postgresUrlRef: ref("postgres-url") },
-    upstream: draft.upstream.kind === "anthropic" ? { apiKeyRef: ref("upstream-api-key"), kind: "anthropic" } : { kind: "llmr" }
+    upstream: draft.upstream.kind === "anthropic" ? { keyRef: ref("upstream-api-key"), kind: "anthropic" } : { kind: "llmr" }
   };
 }
 
@@ -101,7 +101,7 @@ function draftSecrets(draft: OwnedAppsGatewayDraft, document: AppsGatewayDocumen
     [document.oidc.clientSecretRef]: draft.clientSecret,
     [document.session.jwtSecretRefs[0]]: randomBytes(32).toString("base64url"),
     [document.store.postgresUrlRef]: draft.postgresUrl,
-    ...(document.upstream.kind === "anthropic" && draft.upstream.kind === "anthropic" ? { [document.upstream.apiKeyRef]: draft.upstream.apiKey } : {})
+    ...(document.upstream.kind === "anthropic" && draft.upstream.kind === "anthropic" ? { [document.upstream.keyRef]: draft.upstream.apiKey } : {})
   };
 }
 

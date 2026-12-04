@@ -29,6 +29,7 @@ import {
   readAppsGatewayVersion,
   recordAppsGatewayBinaryVersion,
   recordAppsGatewayEvent,
+  replaceAppsGatewayDraft,
   returnAppsGatewayDraft,
   saveAppsGatewayDraft,
   writeAppsGatewayVersion
@@ -166,7 +167,7 @@ test("deleting a gateway's data removes its versions, secrets and events except 
 });
 
 function anthropicDocumentFor(gatewayId) {
-  return { ...documentFor(gatewayId), upstream: { apiKeyRef: appsGatewaySecretRef(gatewayId, "upstream-api-key"), kind: "anthropic" } };
+  return { ...documentFor(gatewayId), upstream: { keyRef: appsGatewaySecretRef(gatewayId, "upstream-api-key"), kind: "anthropic" } };
 }
 
 function plantVersion(gatewayId, documentJson, sha256) {
@@ -249,7 +250,7 @@ test("a version is refused when a secret ref is not one of this gateway's own, n
     ["oidc.clientSecretRef", (document, ref) => ({ ...document, oidc: { ...document.oidc, clientSecretRef: ref } })],
     ["session.jwtSecretRefs[0]", (document, ref) => ({ ...document, session: { jwtSecretRefs: [ref], ttlHours: 8 } })],
     ["store.postgresUrlRef", (document, ref) => ({ ...document, store: { postgresUrlRef: ref } })],
-    ["upstream.apiKeyRef", (document, ref) => ({ ...document, upstream: { apiKeyRef: ref, kind: "anthropic" } })]
+    ["upstream.keyRef", (document, ref) => ({ ...document, upstream: { keyRef: ref, kind: "anthropic" } })]
   ];
   for (const [field, withRef] of fields) {
     for (const ref of [otherRef, "apps-gateway-admin-key:planted", "forwarder-key", `apps-gateway-secret:${gatewayId}:`]) {
@@ -262,10 +263,10 @@ test("a version is refused when a secret ref is not one of this gateway's own, n
   const own = anthropicDocumentFor(gatewayId);
   await assert.rejects(
     writeAppsGatewayVersion(gatewayId, { ...own, session: { jwtSecretRefs: [own.session.jwtSecretRefs[0], otherRef], ttlHours: 8 } }),
-    /^Error: The gateway's session\.jwtSecretRefs\[1\] must name one of this gateway's own secrets\.$/
+    /^Error: The gateway's session\.jwtSecretRefs\[1\] must name one of this gateway's own secrets, or a variable as env:GATEWAY_SECRET_<NAME>\.$/
   );
-  const { apiKeyRef: _ref, ...noRef } = own.upstream;
-  await assert.rejects(writeAppsGatewayVersion(gatewayId, { ...documentFor(gatewayId), upstream: noRef }), /upstream\.apiKeyRef/);
+  const { keyRef: _ref, ...noRef } = own.upstream;
+  await assert.rejects(writeAppsGatewayVersion(gatewayId, { ...documentFor(gatewayId), upstream: noRef }), /upstream\.keyRef/);
   assert.equal(await readActiveAppsGatewayVersion(gatewayId), undefined);
 });
 
@@ -492,9 +493,9 @@ test("a new Postgres address and upstream key take new references, and an upstre
   const { updatedAt } = await readAppsGatewayVersion(gatewayId, 1);
   const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, secrets: { postgresUrl: "postgres://u:p@db/x", upstreamApiKey: "sk-new" }, updatedAt });
   assert.match(draft.document.store.postgresUrlRef, /:postgres-url-[0-9a-f]{16}$/);
-  assert.match(draft.document.upstream.apiKeyRef, /:upstream-api-key-[0-9a-f]{16}$/);
+  assert.match(draft.document.upstream.keyRef, /:upstream-api-key-[0-9a-f]{16}$/);
   assert.equal(await loadPersistedSecret(draft.document.store.postgresUrlRef), "postgres://u:p@db/x");
-  assert.equal(await loadPersistedSecret(draft.document.upstream.apiKeyRef), "sk-new");
+  assert.equal(await loadPersistedSecret(draft.document.upstream.keyRef), "sk-new");
 
   const llmr = await gatewayWithVersion1();
   await assert.rejects(
@@ -557,7 +558,7 @@ test("an event of a publish or a rollback reads back with its basis and detail, 
   await recordAppsGatewayEvent(gatewayId, event("publish", "2026-12-03T00:00:00.000Z", { actor: person, basis: "sign-in-failing", detail: "trial ready in 140 ms", outcome: "published", version: 3 }));
   await recordAppsGatewayEvent(gatewayId, event("rollback", "2026-12-03T00:00:01.000Z", { basis: "admin", version: 4 }));
   await insertPersistedAppsGatewayEvent(gatewayId, { action: "publish", actorJson: "{\"kind\":\"operator\"}", at: "2026-12-03T00:00:02.000Z", basis: "a-guess", outcome: "ok" });
-  await insertPersistedAppsGatewayEvent(gatewayId, { action: "verdict", actorJson: "{\"kind\":\"operator\"}", at: "2026-12-03T00:00:03.000Z", outcome: "ok" });
+  await insertPersistedAppsGatewayEvent(gatewayId, { action: "lease", actorJson: "{\"kind\":\"operator\"}", at: "2026-12-03T00:00:03.000Z", outcome: "ok" });
   const warn = t.mock.method(console, "warn", () => {});
   assert.deepEqual(await readAppsGatewayEvents(gatewayId, 10), [
     event("rollback", "2026-12-03T00:00:01.000Z", { basis: "admin", version: 4 }),
@@ -571,7 +572,7 @@ test("an event of a publish or a rollback reads back with its basis and detail, 
 
 test("a publish event of every basis reads back", async () => {
   const gatewayId = randomUUID();
-  const bases = ["admin", "gateway-down", "no-admin-group", "sign-in-failing"];
+  const bases = ["admin", "first-supervisor", "gateway-down", "llmr", "no-admin-group", "sign-in-failing"];
   for (const [index, basis] of bases.entries()) {
     await recordAppsGatewayEvent(gatewayId, event("publish", `2026-12-03T00:00:0${index}.000Z`, { basis, outcome: "published", version: index + 2 }));
   }
@@ -684,4 +685,119 @@ test("the candidate's number is read while another version cannot be read, and i
   assert.equal(await readAppsGatewayCandidateNumber(gatewayId), draft.number);
   assert.equal((await returnAppsGatewayDraft(gatewayId, draft.number)).state, "draft");
   assert.equal(await readAppsGatewayCandidateNumber(gatewayId), undefined);
+});
+
+function envDocument(overrides = {}) {
+  return {
+    adminGroups: ["authors"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr-client", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://id.example.com" },
+    session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT_A", "env:GATEWAY_SECRET_JWT_B"], ttlHours: 8 },
+    store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
+    upstream: { keyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test", kind: "llmr-at" },
+    ...overrides
+  };
+}
+
+test("a version and a replaced draft take a document of env: references for any gateway, an llmr-at upstream's key included", async () => {
+  const gatewayId = randomUUID();
+  const document = envDocument();
+  await writeAppsGatewayVersion(gatewayId, document);
+  assert.deepEqual((await readActiveAppsGatewayVersion(gatewayId)).document, document);
+  const anthropic = envDocument({ upstream: { keyRef: "env:GATEWAY_SECRET_ANTHROPIC", kind: "anthropic" } });
+  assert.deepEqual((await replaceAppsGatewayDraft(gatewayId, anthropic)).document, anthropic);
+  const mixed = { ...anthropicDocumentFor(gatewayId), store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" } };
+  assert.deepEqual((await replaceAppsGatewayDraft(gatewayId, mixed)).document, mixed);
+});
+
+test("a reference of neither kind is refused by its field, an env: one outside the name rule too, and an llmr-at key that is not a reference", async () => {
+  const gatewayId = randomUUID();
+  const refused = ["env:PATH", "env:AWS_SECRET_ACCESS_KEY", "env:CLAUDE_X", "env:gateway_secret_x", "env:GATEWAY_SECRET_", `env:GATEWAY_SECRET_${"A".repeat(49)}`, "sk-live-value", ""];
+  for (const ref of refused) {
+    for (const [field, document] of [
+      ["oidc.clientSecretRef", envDocument({ oidc: { ...envDocument().oidc, clientSecretRef: ref } })],
+      ["session.jwtSecretRefs[1]", envDocument({ session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT_A", ref], ttlHours: 8 } })],
+      ["upstream.keyRef", envDocument({ upstream: { keyRef: ref, baseUrl: "https://llmr.example.test", kind: "llmr-at" } })]
+    ]) {
+      for (const write of [() => writeAppsGatewayVersion(gatewayId, document), () => replaceAppsGatewayDraft(gatewayId, document)]) {
+        await assert.rejects(write(), { message: `The gateway's ${field} must name one of this gateway's own secrets, or a variable as env:GATEWAY_SECRET_<NAME>.` });
+      }
+    }
+  }
+  const { keyRef: _ref, ...noKey } = envDocument().upstream;
+  await assert.rejects(writeAppsGatewayVersion(gatewayId, envDocument({ upstream: noKey })), /upstream\.keyRef/);
+  assert.deepEqual(await listAppsGatewayVersions(gatewayId), []);
+});
+
+test("replacing the draft replaces one that exists in its number, takes the next number when none does, and is refused while a version is a candidate", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const first = await replaceAppsGatewayDraft(gatewayId, { ...document, adminGroups: ["first"] }, { kind: "supervisor", name: "edge-1" });
+  assert.deepEqual({ number: first.number, state: first.state, author: first.author }, { author: { kind: "supervisor", name: "edge-1" }, number: 2, state: "draft" });
+  const second = await replaceAppsGatewayDraft(gatewayId, { ...document, adminGroups: ["second"] });
+  assert.equal(second.number, 2);
+  assert.deepEqual(second.document.adminGroups, ["second"]);
+  assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number, state }) => ({ number, state })), [{ number: 2, state: "draft" }, { number: 1, state: "active" }]);
+
+  await markAppsGatewayCandidate(gatewayId, 2, second.updatedAt);
+  await assert.rejects(replaceAppsGatewayDraft(gatewayId, document), /^Error: A publish is running\.$/);
+  await failAppsGatewayVersion(gatewayId, 2, ["no"]);
+  assert.equal((await replaceAppsGatewayDraft(gatewayId, document)).number, 3);
+});
+
+test("an event of a supervisor's claim reads back with its name and the basis llmr, and each new action reads back", async () => {
+  const gatewayId = randomUUID();
+  const supervisor = { kind: "supervisor", name: "a" };
+  await recordAppsGatewayEvent(gatewayId, event("claim", "2026-12-04T00:00:00.000Z", { actor: supervisor, basis: "llmr", detail: "{\"document\":\"x\",\"result\":\"waiting\",\"turn\":\"canary\"}", version: 2 }));
+  for (const [index, action] of ["verdict", "cancel", "supervisor-add", "supervisor-revoke"].entries()) {
+    await recordAppsGatewayEvent(gatewayId, event(action, `2026-12-04T00:00:0${index + 1}.000Z`, { actor: supervisor }));
+  }
+  const events = await readAppsGatewayEvents(gatewayId, 10);
+  assert.deepEqual(events.map(({ action }) => action), ["supervisor-revoke", "supervisor-add", "cancel", "verdict", "claim"]);
+  assert.deepEqual(events.at(-1), event("claim", "2026-12-04T00:00:00.000Z", { actor: supervisor, basis: "llmr", detail: "{\"document\":\"x\",\"result\":\"waiting\",\"turn\":\"canary\"}", version: 2 }));
+});
+
+test("no field of a draft request puts a publicUrl, an env: reference or an llmr-at upstream into an owned gateway's document", async () => {
+  const id = randomUUID();
+  const ref = (name) => appsGatewaySecretRef(id, name);
+  const owned = {
+    adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    listen: { host: "127.0.0.1", port: 8787 },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: ref("oidc"), issuer: "https://id.example.com" },
+    session: { jwtSecretRefs: [ref("jwt")], ttlHours: 8 },
+    store: { postgresUrlRef: ref("pg") },
+    upstream: { keyRef: ref("key"), kind: "anthropic" }
+  };
+  await writeAppsGatewayVersion(id, owned);
+  const active = await readAppsGatewayVersion(id, 1);
+  const fields = {
+    adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_X", issuer: "https://id.example.com" },
+    ttlHours: 8
+  };
+  const hostile = {
+    document: { ...owned, listen: { host: "0.0.0.0", port: 1, publicUrl: "https://evil.example" } },
+    fields: { ...fields, publicUrl: "https://evil.example", session: { jwtSecretRefs: ["env:GATEWAY_SECRET_X"] }, store: { postgresUrlRef: "env:GATEWAY_SECRET_X" } },
+    gatewayId: id,
+    names: { clientSecret: "GATEWAY_SECRET_X", postgresUrl: "GATEWAY_SECRET_X", upstreamApiKey: "GATEWAY_SECRET_X" },
+    signing: { add: "GATEWAY_SECRET_X" },
+    updatedAt: active.updatedAt,
+    upstream: { keyRef: "env:GATEWAY_SECRET_X", baseUrl: "https://evil.example", kind: "llmr-at" },
+    upstreamBaseUrl: "https://evil.example"
+  };
+  const saved = await saveAppsGatewayDraft(hostile);
+  assert.deepEqual(saved.document, owned);
+  for (const [extra, pattern] of [[{ listen: { host: "0.0.0.0", port: 1, publicUrl: "https://evil.example" } }, /cannot change listen/], [{ upstream: { kind: "llmr-at" } }, /kind of its upstream/]]) {
+    await assert.rejects(saveAppsGatewayDraft({ ...hostile, fields: { ...fields, ...extra }, updatedAt: saved.updatedAt }), pattern);
+  }
+  await assert.rejects(saveAppsGatewayDraft({ ...hostile, fields: { ...fields, extra: { listen: { public_url: "https://evil.example" } } }, updatedAt: saved.updatedAt }).then((draft) => renderAppsGatewayConfig(draft.document, {})), /extra must not hold listen/);
+  await deleteAppsGatewayData(id);
 });

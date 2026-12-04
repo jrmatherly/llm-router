@@ -194,7 +194,7 @@ test("a good draft with an Anthropic API key stores the key as a secret and crea
   assert.equal(gateway.forwarderKeyId, undefined);
   assert.deepEqual(answer.apiKeys.map(({ id }) => id).sort(), keysBefore.map(({ id }) => id).sort());
   const version = await core.readActiveAppsGatewayVersion(gateway.id);
-  assert.equal(await core.loadPersistedSecret(version.document.upstream.apiKeyRef), apiKey);
+  assert.equal(await core.loadPersistedSecret(version.document.upstream.keyRef), apiKey);
 });
 
 for (const step of ["secrets", "key", "version", "record"]) {
@@ -472,7 +472,7 @@ test("a create stores the client secret as typed, and the Postgres address and A
   const { document } = await core.readActiveAppsGatewayVersion(gateway.id);
   assert.equal(await core.loadPersistedSecret(document.oidc.clientSecretRef), "  secret with spaces  ");
   assert.equal(await core.loadPersistedSecret(document.store.postgresUrlRef), postgresUrl);
-  assert.equal(await core.loadPersistedSecret(document.upstream.apiKeyRef), apiKey);
+  assert.equal(await core.loadPersistedSecret(document.upstream.keyRef), apiKey);
 });
 
 test("a Postgres address with no host is a problem line, and a postgresql:// one is not", { skip }, async () => {

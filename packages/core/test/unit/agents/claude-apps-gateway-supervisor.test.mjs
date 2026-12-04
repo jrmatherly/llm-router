@@ -44,6 +44,7 @@ let releaseAppsGateway;
 let renderAppsGatewayConfig;
 let replacePersistedSecret;
 let spawnAppsGateway;
+let waitForAppsGatewayReady;
 let writeAppsGatewayVersion;
 
 test.before(async () => {
@@ -51,7 +52,7 @@ test.before(async () => {
   ({ appsGatewayEnv, appsGatewayFiles, appsGatewayLogCapBytes, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
   ({ claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess, recordAppsGatewaySpawn, releaseAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts"));
   ({ findGatewayProcesses, isSameProcess, readProcessIdentity } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts"));
-  ({ appsGatewayStopWaitMs, createAppsGatewaySupervisor, defaultAppsGatewayTimings, readAppsGatewaySecrets } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
+  ({ appsGatewayStopWaitMs, createAppsGatewaySupervisor, defaultAppsGatewayTimings, readAppsGatewaySecrets, waitForAppsGatewayReady } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
   ({ appsGatewaySecretRef, readAppsGatewayEvents, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts"));
   ({ appsGatewayStateDir } = await import("@llmr/core/config/config.ts"));
   ({ deletePersistedSecret, replacePersistedSecret } = await import("@llmr/core/config/config-repository.ts"));
@@ -74,7 +75,7 @@ async function waitFor(read, what) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-async function ownedGateway(t, { fields, forwarderKeyId, upstream } = {}) {
+async function ownedGateway(t, { fields, forwarderKeyId, listen, upstream } = {}) {
   const id = randomUUID();
   const port = await reserveLoopbackPort();
   const gateway = {
@@ -93,11 +94,11 @@ async function ownedGateway(t, { fields, forwarderKeyId, upstream } = {}) {
     autoIncludeBuiltinModels: true,
     drainSeconds: 25,
     extra: {},
-    listen: { host: "127.0.0.1", port },
+    listen: { host: "127.0.0.1", port, ...listen },
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
-    upstream: upstream ?? { apiKeyRef: refs[3], kind: "anthropic" },
+    upstream: upstream ?? { keyRef: refs[3], kind: "anthropic" },
     ...fields
   };
   await writeAppsGatewayVersion(id, document);
@@ -850,6 +851,51 @@ test("the secret values skip a missing secret for the tail, and the start still 
   assert.equal((await supervise(t, gateway).start()).state, "crashed");
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, secrets.missing);
+});
+
+test("an env: reference is read from the environment, and a missing one is named", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const envNames = { GATEWAY_SECRET_JWT_A: "env:GATEWAY_SECRET_JWT_A", GATEWAY_SECRET_PG: "env:GATEWAY_SECRET_PG" };
+  t.after(() => {
+    delete process.env.GATEWAY_SECRET_JWT_A;
+    delete process.env.GATEWAY_SECRET_PG;
+  });
+  Object.assign(process.env, { GATEWAY_SECRET_JWT_A: "jwt-from-env", GATEWAY_SECRET_PG: "pg-from-env" });
+
+  assert.deepEqual(await readAppsGatewaySecrets(gateway, envNames), { values: { GATEWAY_SECRET_JWT_A: "jwt-from-env", GATEWAY_SECRET_PG: "pg-from-env" } });
+
+  delete process.env.GATEWAY_SECRET_JWT_A;
+  assert.deepEqual(await readAppsGatewaySecrets(gateway, envNames), {
+    missing: "The environment has no GATEWAY_SECRET_JWT_A.",
+    values: { GATEWAY_SECRET_PG: "pg-from-env" }
+  });
+
+  process.env.GATEWAY_SECRET_JWT_A = "";
+  assert.deepEqual(await readAppsGatewaySecrets(gateway, envNames), {
+    missing: "The environment has no GATEWAY_SECRET_JWT_A.",
+    values: { GATEWAY_SECRET_PG: "pg-from-env" }
+  });
+});
+
+test("a gateway whose document listens on 0.0.0.0 is found ready", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t, { listen: { host: "0.0.0.0", publicUrl: "https://gw.example.test" } });
+
+  const started = await supervise(t, gateway).start();
+
+  assert.equal(started.state, "running");
+  assert.deepEqual(gatewayPids(configFile), [started.pid]);
+});
+
+test("readiness is asked at 127.0.0.1 for a wildcard listen host, and at the listen host otherwise", async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    asked.push(new URL(url).host);
+    return new Response("ok");
+  });
+  for (const host of ["0.0.0.0", "::", "127.0.0.1", "::1", "gateway.internal"]) {
+    await waitForAppsGatewayReady({ host, port: 8080 }, () => undefined, Date.now() + 1000, timings);
+  }
+  assert.deepEqual([...new Set(asked)], ["127.0.0.1:8080", "[::1]:8080", "gateway.internal:8080"]);
 });
 
 // The supervisor searches process.env for claude, and a developer's machine has one in ~/.local/bin, so PATH and HOME

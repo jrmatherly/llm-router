@@ -21,7 +21,7 @@ const document: AppsGatewayDocument = {
   oidc: { allowedEmailDomains: ["example.test"], allowedGroups: [], clientId: "llmr", clientSecretRef: "ref-client-secret", issuer: "https://idp.example.test" },
   session: { jwtSecretRefs: ["ref-jwt-1", "ref-jwt-2"], ttlHours: 8 },
   store: { postgresUrlRef: "ref-postgres-url" },
-  upstream: { apiKeyRef: "ref-api-key", kind: "anthropic" }
+  upstream: { keyRef: "ref-api-key", kind: "anthropic" }
 };
 
 function version(number: number, state: AppsGatewayVersionState, overrides: Partial<AppsGatewayVersion> = {}): AppsGatewayVersion {
