@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 34 | 25 | 9 | 0 |
+| B7: Apps gateway admin | 35 | 25 | 10 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -31,9 +31,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 38 | 13 | 4 | 0 |
 | CLOSE: Close | 41 | 30 | 1 | 0 |
-| Total | 303 | | | |
+| Total | 304 | | | |
 
-Rows that are work to build: 190. Rows that are not: 113.
+Rows that are work to build: 191. Rows that are not: 113.
 
 ## S0: Before the VM pass
 
@@ -198,11 +198,12 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-105 | Two stored gateway entries that share one id are both changed by a remove and by an admin-key change. | open | Act on the first match only, or refuse when two stored entries share an id | config-load-write | S |
 | F-GATEWAY-106 | Several processes that open a brand-new `config.sqlite` at one instant can fail at the switch to WAL mode with `SQLITE_BUSY`. | open | Try a bounded retry of the WAL statement in the config, usage and request-log stores | config-load-write | S |
 | F-GATEWAY-107 | Small leftovers of PR 261's two review rounds, none reachable with what that PR writes. | open | Take each with the phase 4a PR that first reads the value | config-load-write | S |
-| F-GATEWAY-108 | What the build and two review rounds of PR 266 (the supervisor) left open, none reachable until PR 3 calls the supervisor. | open | PR 267 took the first three; the `binaryPath` fall back stays and every start names its binary (owner, 2026-12-04 UTC, Q-1 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built in Task 2.1 of phase 5; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-109 | What the build and two review rounds of PR 267 (owned gateways start and stop with LLM Router, and the Process section) left open. | open | The page reads running and unwatched for a gateway no LLM Router in the process runs (owner, 2026-12-04 UTC, Q-2 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built in Tasks 2.2 and 4.1 of phase 5; registry timings a test can set; the rest when a phase reaches them | config-load-write | M |
+| F-GATEWAY-108 | What the build and two review rounds of PR 266 (the supervisor) left open, none reachable until PR 3 calls the supervisor. | open | PR 267 took the first three; the `binaryPath` fall back stays and every start names its binary (owner, 2026-12-04 UTC, Q-1 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built in PR 271 (`cd844048`); the rest when a phase reaches them | config-load-write | M |
+| F-GATEWAY-109 | What the build and two review rounds of PR 267 (owned gateways start and stop with LLM Router, and the Process section) left open. | open | The page reads running and unwatched for a gateway no LLM Router in the process runs (owner, 2026-12-04 UTC, Q-2 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), the read built in PR 271 (`cd844048`) and the words left to Task 4.1 of phase 5; registry timings a test can set, built in PR 271; the rest when a phase reaches them | config-load-write | M |
 | F-GATEWAY-110 | What the build, the proof and two review rounds of PR 268 (the first-run form and the create of an owned gateway) left open. | open | Run the desktop quit and the update install path in the VM pass; the API Keys row of a gateway's key names the gateway, has no Remove, and its Edit cannot clear Trusted forwarder or set an expiry (owner, 2026-12-04 UTC, Q-3 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built with the Apps gateway UI batch; the page rows with the Apps gateway UI batch; the rest when a phase reaches them | config-load-write | M |
 | F-GATEWAY-111 | What the build, the proof and two review rounds of PR 269 (the Activity section and the read of the gateway's log) left open. | open | The rows of the page with the Apps gateway UI batch; the growing log and the two-process read when phase 6 runs a supervisor beside a gateway; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-112 | What the build and two review rounds of PR 270 (the store that holds a gateway's config as numbered versions) left open. | open | The three functions of the publish in PR 2 of phase 5; the copy's check, the scalar checks and the note with the RPC methods of PR 3; a draft's number is used again and each publish event carries a hash of the stored document, built in Task 2.3 of phase 5, and an admin key's reference does not name its gateway, a stated limit (owner, 2026-12-04 UTC, Q-4 and Q-5 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`); the rest when a phase reaches them | config-load-write | M |
+| F-GATEWAY-112 | What the build and two review rounds of PR 270 (the store that holds a gateway's config as numbered versions) left open. | open | The three functions of the publish, built in PR 271 (`cd844048`); the copy's check, the scalar checks and the note with the RPC methods of PR 3; a draft's number is used again and each publish event carries a hash of the stored document, built in PR 271, and an admin key's reference does not name its gateway, a stated limit (owner, 2026-12-04 UTC, Q-4 and Q-5 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`); the rest when a phase reaches them | config-load-write | M |
+| F-GATEWAY-113 | What the build and three review rounds of PR 271 (the publish of a config version: its trial, its swap and its restore) left open. | open | Decide whether a publish that faults after the old process was ended writes an event, and with what result; the two writes of a same-bytes publish in one transaction; the process list's 1 MiB buffer; the triage of code scanning alert 53; the rest when a phase reaches them | config-load-write | M |
 | F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
 | F-TEST-120 | Two things in the admin key tests are not pinned. | open | Add the spaced-id case; order the cleanup | apps-gateway-tests | S |
 | F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Add the compiler case; move the older tests to `webSignInKept` | apps-gateway-tests | S |

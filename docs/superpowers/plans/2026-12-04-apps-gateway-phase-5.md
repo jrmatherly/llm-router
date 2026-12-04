@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 5 Implementation Plan
 
-> **Status, 2026-12-04 UTC: PR 1 of four is merged, PRs 2 to 4 are not built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted all seven picks as recommended ("Accept all seven"). PR 1 was built on his word ("Start PR 1") and merged as PR 270 (`c5cbc951`), not released. What it built differently from this text, and what PR 2 must build first, is under "PR 1 as built". Each later PR is built on his word and opens on his word.
+> **Status, 2026-12-04 UTC: PRs 1 and 2 of four are merged, PRs 3 and 4 are not built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted all seven picks as recommended ("Accept all seven"). PR 1 was built on his word ("Start PR 1") and merged as PR 270 (`c5cbc951`), not released. What it built differently from this text, and what PR 2 must build first, is under "PR 1 as built". PR 2 was built on his word ("Start PR 2") and merged as PR 271 (`cd844048`), not released, and what it built differently is under "PR 2 as built". Each later PR is built on his word and opens on his word.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -274,17 +274,17 @@ Branch `feat/apps-gateway-publish`, from `main` after PR 1. Nothing calls `publi
 - Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/create.ts` (`:173, :199`, the callers of `appsGatewayEnv`)
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-trial.test.mjs`; the process, registry and supervisor tests, which call the changed spawn and env functions; `claude-apps-gateway-ownership.test.mjs:73,84,105-106,139`, whose exact comparisons must still hold for a marker with no version
 
-- [ ] **Step 1: the fake gateway.** It keeps its file modes. It also reads a marker out of the config file it is given, because a candidate's trial and the active version's trial share one folder: a top-level `"fake": {"mode": "exit" | "never-ready" | "ready"}` that a test renders through `extra`. It appends each signal it gets and the value of `CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS` to a file beside its config file, and a `"fake": {"exitAfterMs": N}` makes it take that long to exit on SIGTERM. It writes its lines to stderr as the real one does.
-- [ ] **Step 2: failing tests.** `trialAppsGateway(gateway, version, secrets)`:
+- [x] **Step 1: the fake gateway.** It keeps its file modes. It also reads a marker out of the config file it is given, because a candidate's trial and the active version's trial share one folder: a top-level `"fake": {"mode": "exit" | "never-ready" | "ready"}` that a test renders through `extra`. It appends each signal it gets and the value of `CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS` to a file beside its config file, and a `"fake": {"exitAfterMs": N}` makes it take that long to exit on SIGTERM. It writes its lines to stderr as the real one does.
+- [x] **Step 2: failing tests.** `trialAppsGateway(gateway, version, secrets)`:
   - starts the fake on a port that is not the document's, with a config file, log and folders under `<stateDir>/trial`, and answers `{ ok: true }` when it is ready, with no process left;
   - answers `{ ok: false, lines }` for a fake that exits, with the secrets hidden in the lines and no line of it in `<stateDir>/gateway.log`;
   - answers `{ ok: false }` at the readiness limit for one that never is, and ends it;
   - answers `{ ok: false }` when the process that answers at the end is not the one it started;
   - empties `<stateDir>/trial` and ends a process left on the trial's config path before it starts;
   - the live supervisor's `snapshot()` is unchanged by a trial beside it.
-- [ ] **Step 3: write it.** `freeLoopbackPort()` binds port 0 on `127.0.0.1`, reads the port and closes. A port taken in the instant between is not retried: the trial fails with the gateway's own line, and a failed version can be published again.
-- [ ] **Step 3b: the binary a start names (Q-1, decided 2026-12-04 UTC).** The fall back of `findAppsGatewayBinary` stays (`gateway-process.ts:60-67`), and it stops being silent. Failing tests first, in the supervisor's test file: the outcome of every `start` and `restart` event of a process that was spawned keeps "Running, pid N." first (`claude-apps-gateway-supervisor.test.mjs:375` matches it) and then names the binary that was started, and a refusal before the spawn keeps its words as they are (`:452` compares one exactly); a record whose `binaryPath` is not an executable file starts on the `claude` of the test's own `PATH`, and the event names both paths; with no `claude` anywhere the refusal names the missing path beside today's words (`supervisor.ts:251`), in a test that points `process.env.PATH` and `process.env.HOME` at scratch folders and restores them, because the supervisor searches `process.env` and a developer's machine has `~/.local/bin/claude`; a record with no `binaryPath` names one path and no missing one. The create's refusal of a named path that is not executable is unchanged.
-- [ ] **Step 4: checks and commit.** `feat(apps-gateway): a trial boot of a version beside the live gateway`
+- [x] **Step 3: write it.** `freeLoopbackPort()` binds port 0 on `127.0.0.1`, reads the port and closes. A port taken in the instant between is not retried: the trial fails with the gateway's own line, and a failed version can be published again.
+- [x] **Step 3b: the binary a start names (Q-1, decided 2026-12-04 UTC).** The fall back of `findAppsGatewayBinary` stays (`gateway-process.ts:60-67`), and it stops being silent. Failing tests first, in the supervisor's test file: the outcome of every `start` and `restart` event of a process that was spawned keeps "Running, pid N." first (`claude-apps-gateway-supervisor.test.mjs:375` matches it) and then names the binary that was started, and a refusal before the spawn keeps its words as they are (`:452` compares one exactly); a record whose `binaryPath` is not an executable file starts on the `claude` of the test's own `PATH`, and the event names both paths; with no `claude` anywhere the refusal names the missing path beside today's words (`supervisor.ts:251`), in a test that points `process.env.PATH` and `process.env.HOME` at scratch folders and restores them, because the supervisor searches `process.env` and a developer's machine has `~/.local/bin/claude`; a record with no `binaryPath` names one path and no missing one. The create's refusal of a named path that is not executable is unchanged.
+- [x] **Step 4: checks and commit.** `feat(apps-gateway): a trial boot of a version beside the live gateway`
 
 ### Task 2.2: the swap, and the stop's wait
 
@@ -293,7 +293,7 @@ Branch `feat/apps-gateway-publish`, from `main` after PR 1. Nothing calls `publi
 - Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/registry.ts` and `packages/core/src/contracts/app.ts` (Q-2: the read with no supervisor here, and `unwatched?: true` on a running process)
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-supervisor.test.mjs`, and `claude-apps-gateway-registry.test.mjs` beside it for the read with no supervisor. Two existing tests assert what Q-2 and the marker's rule reverse, and are rewritten: `claude-apps-gateway-supervisor.test.mjs:743-757` ("once its owner died it reads stopped, and its start() adopts") must record the active version in the marker, read running and unwatched, and adopt; and `packages/core/test/integration/agents/claude-apps-gateway-two-supervisors.test.mjs:131` must read running and unwatched after the winner is killed
 
-- [ ] **Step 1: failing tests.** The supervisor's swap, called inside a queued act:
+- [x] **Step 1: failing tests.** The supervisor's swap, called inside a queued act:
   - on a running gateway ends the old process, starts on the new file, and answers ready, with the ownership row held by this process at every point (read between the stop and the start through a hook on the timings);
   - records no `restart` event and schedules no restart after a good swap;
   - with a candidate that never becomes ready, writes a fresh render of the active version, is ready on it, and answers restored with the candidate's lines;
@@ -306,8 +306,8 @@ Branch `feat/apps-gateway-publish`, from `main` after PR 1. Nothing calls `publi
   - a start that finds a process on the config path the marker does not name, or names with another version, or with none, ends it and starts the active version; one the marker names with the active version is adopted;
   - no SIGHUP is ever sent (the fake's signal file);
   - Q-2, decided 2026-12-04 UTC: a gateway that runs with no LLM Router watching it reads as running. One function reads the ownership marker, and both `appsGatewayProcessSnapshot` with no supervisor in the process (`registry.ts:139-146`) and the snapshot of a supervisor that was refused as owned elsewhere (`supervisor.ts:406-412`) call it. With the owner gone, the marker naming the active version's number, and its pid a process that `isGatewayProcess` accepts for this gateway's config file, the answer is `{ pid, restarts: 0, since, state: "running", unwatched: true }`, with `since` the time of the read, because the marker's start is not a time on Linux (`process-identity.ts:12-16`). This is the trust rule of "The marker" above. A marker that names a dead process, a live process that is not this gateway, another version, or no version reads `stopped`. A live owner still reads `owned-elsewhere`. The read claims nothing and writes nothing. A supervisor that holds the gateway never sets `unwatched`.
-- [ ] **Step 2: write it.** The swap does not go through `runStop`, which releases the row (`supervisor.ts:373`).
-- [ ] **Step 3: checks and commit.** `feat(apps-gateway): a swap onto a new file that keeps the claim and restores on failure`
+- [x] **Step 2: write it.** The swap does not go through `runStop`, which releases the row (`supervisor.ts:373`).
+- [x] **Step 3: checks and commit.** `feat(apps-gateway): a swap onto a new file that keeps the claim and restores on failure`
 
 ### Task 2.3: the publish
 
@@ -318,7 +318,7 @@ Branch `feat/apps-gateway-publish`, from `main` after PR 1. Nothing calls `publi
 - Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/versions.ts` and `packages/core/src/config/config-repository.ts` (the three functions "PR 1 as built" lists: draft to active in one transaction, the writer of `binary_version`, the reader of the candidate)
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-publish.test.mjs`
 
-- [ ] **Step 1: failing tests,** one per row of "The publish":
+- [x] **Step 1: failing tests,** one per row of "The publish":
   - a good draft on a running gateway: `published`, `restarted: true`, the version active, the old one superseded, one `publish` event with the basis it was given;
   - a draft with the active version's bytes: `published`, `restarted: false`, no checks, the pid unchanged, no trial folder written;
   - a draft that differs only in a secret's reference is trialled and swapped, not adopted;
@@ -346,15 +346,43 @@ Branch `feat/apps-gateway-publish`, from `main` after PR 1. Nothing calls `publi
   - Q-4, decided 2026-12-04 UTC: every `publish` and `rollback` event carries the `detail` of step 9, for a publish of the same bytes too, which never has a candidate. The hash is not the version's `sha256`, which is the hash of the rendered file and leaves out the drain time and the secret references. Two publishes of one number that differ only in `drainSeconds`, or only in a secret's value, write two different hashes. Two publishes of an unchanged draft write the same one. A draft's number is still the one after the highest stored, and a discarded draft's number is used again;
   - a publish over a process the marker does not name with the active version is `refused` with "Start the gateway to publish.", and the process is still running;
   - Q-1: the `publish` event of a swap, and of a start on a crashed gateway, names the binary that was started.
-- [ ] **Step 2: write it.**
-- [ ] **Step 3: a Linux run.** The three test files of this PR in `node:24-bookworm-slim`, as phase 4a ran its supervisor tests. Record the counts in the PR body.
-- [ ] **Step 4: checks and commit.** `feat(apps-gateway): a publish that trials a version, swaps onto it and takes it back when it fails`
+- [x] **Step 2: write it.**
+- [x] **Step 3: a Linux run.** The three test files of this PR in `node:24-bookworm-slim`, as phase 4a ran its supervisor tests. Record the counts in the PR body. Run at `c9259c73` with the four other apps gateway test files: 193 tests, 192 passed, one older registry test skipped as root. Not rerun at the merged head.
+- [x] **Step 4: checks and commit.** `feat(apps-gateway): a publish that trials a version, swaps onto it and takes it back when it fails`
 
 ### Review and landing of PR 2
 
-- [ ] Tasks 2.1 and 2.2 may be opened as a PR of their own before Task 2.3, on the owner's word, if the branch is large to read as one.
-- [ ] A reviewer on another model in a `git archive` copy, told to break the publish: a kill of LLM Router between the stop and the start, a second LLM Router starting during it, a trial left running, a stop and a remove called during it. Confirmed findings are fixed with a test that failed first.
-- [ ] The PR opens on the owner's word.
+- [x] Tasks 2.1 and 2.2 may be opened as a PR of their own before Task 2.3, on the owner's word, if the branch is large to read as one. Not used: the three tasks opened as one PR.
+- [x] A reviewer on another model in a `git archive` copy, told to break the publish: a kill of LLM Router between the stop and the start, a second LLM Router starting during it, a trial left running, a stop and a remove called during it. Confirmed findings are fixed with a test that failed first.
+- [x] The PR opens on the owner's word.
+
+### PR 2 as built
+
+Merged as PR 271 (`cd844048`) on 2026-12-04 UTC, not released. Three review rounds ran: the parent's read of each task's diff, a whole-branch review in a `git archive` copy with seven attack tests and 52 mutations before the PR opened, then six review agents before the merge. What they left open is F-GATEWAY-113 in the register. The Intel Mac job failed once on the first head, because five publish tests read a restart as pending under the registry's 1 s backoff, and they now hold it through timings a test sets on the registry.
+
+What differs from the text above:
+
+- **The supervisor's handle is `{ process(), recover(), swap(candidate, active), trial(version) }`.** There is no `release()`: the act lets the row go itself when it ends stopped. `swap` takes both versions, because the restore needs the active one and the act holds it. `recover()` carries the rule for an error after the old process was ended, and it leaves a restart due whatever it meets.
+- **"The same bytes" is one hash of the stored document,** the hash a publish event carries. It is stricter than the three comparisons above, so its error is a restart that was not needed.
+- **A publish of the same bytes renumbers the ownership marker** (`recordAppsGatewayVersionNumber`), which step 4 did not say. Without it the next start would not vouch for the running process.
+- **A swap whose candidate is refused before the old process is touched leaves that process running and watched.** Every refusal a start can make before a file, the marker or a signal is in `prepareSpawn`. The swap then answers `restored` with no `started`, and the event says the running gateway was not touched.
+- **A candidate left by a kill goes back to draft at a publish's claim too,** not only at a start, because a publish that adopts the gateway runs no start. Step 1 has no "a version is candidate" refusal.
+- **Once a promote or an activate has committed, the answer is `published`.** The binary's version, the marker's number and the event are written after it, and a failure of one is a warning. The event's write never throws, so a `failed` or an `outage` keeps its lines.
+- **A stop cancels a restart that a publish scheduled.** A stop, a remove or a quit called during a publish that ends in an outage would otherwise be undone a second later.
+- **The marker's drain is used only for the process it names.** A marker written for a spawn names no pid, so the process found is given the wait of an unknown drain.
+- **The 5 s after the drain is a timing,** `drainMarginMs`, with `beforeSpawn` beside it as the tests' hook. The registry takes timings from a test through `setAppsGatewaySupervisorTimings`.
+- **A publish refused on a gateway with no supervisor in the process leaves none,** so the boot's start still starts the gateway.
+- **A start reads the active version before it looks for the binary,** so a refusal for a missing `claude` records the version.
+- **`checks` is an empty list.** Step 10 is Task 3.2's.
+- **The fake gateway has more modes than Step 1 lists:** `exit-after-ready`, `sleep-after-ready`, a `fake-exits-when` file, `"check": "fail"` and `"fail-blank"`, `"lines": N` and `"exitAfterMs"`.
+
+For PR 3:
+
+- `preflightAppsGatewayVersion(gateway, document, limitMs?)` is exported for `checkAppsGatewayDraft`. It answers the binary's version or the problems, and not the binary's path or the live gateway's version, which Task 3.2 asks for.
+- The resolver is called once, after the refusals by the gateway's state and before the preflight, and an error it throws answers `refused` with its message. Two tests pin that order.
+- A running process read with no supervisor carries `unwatched: true`. Task 4.1 writes its words.
+- A publish whose active version cannot be read rejects, where the other refusals answer `refused`.
+- What "PR 1 as built" lists for PR 3 is unchanged.
 
 ## PR 3: who may publish, and the RPC methods
 
