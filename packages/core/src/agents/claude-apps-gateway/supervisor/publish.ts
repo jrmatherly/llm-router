@@ -1,0 +1,195 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { runAppsGatewayCommand } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
+import { appsGatewayDocumentNeedsLoopback, pickAppsGatewayDocument, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import {
+  appsGatewayBinaryMissing,
+  appsGatewayEnv,
+  appsGatewayFiles,
+  findAppsGatewayBinary,
+  hideAppsGatewaySecrets,
+  type OwnedAppsGateway
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
+import { recordAppsGatewayVersionNumber } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
+import { publishThroughAppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
+import { type AppsGatewayPublishHandle, readAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
+import {
+  activateAppsGatewayDraft,
+  failAppsGatewayVersion,
+  markAppsGatewayCandidate,
+  promoteAppsGatewayVersion,
+  readActiveAppsGatewayVersion,
+  readAppsGatewayCandidateNumber,
+  readAppsGatewayVersion,
+  recordAppsGatewayBinaryVersion,
+  recordAppsGatewayEvent,
+  returnAppsGatewayDraft
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { loadAppConfig } from "@llmr/core/config/config";
+import type { AppsGatewayActor, AppsGatewayDocument, AppsGatewayProcess, AppsGatewayPublishBasis, AppsGatewayPublishResult } from "@llmr/core/contracts/app";
+import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
+
+export type AppsGatewayPublisher = { actor: AppsGatewayActor; basis: AppsGatewayPublishBasis };
+export type AppsGatewayPublishRequest = { number: number; rollbackOf?: number; updatedAt: string };
+export type AppsGatewayPreflight = { binaryVersion: string; problems?: undefined } | { problems: string[] };
+
+const commandLimitMs = 10_000;
+
+function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function refused(...problems: string[]): AppsGatewayPublishResult {
+  return { outcome: "refused", problems };
+}
+
+// Over the stored text, so unlike the version's sha256 it covers the drain time and the secret references (Q-4).
+function documentHash(document: AppsGatewayDocument): string {
+  return createHash("sha256").update(JSON.stringify(pickAppsGatewayDocument(document))).digest("hex");
+}
+
+// Step 3. Stops nothing, and writes only in a scratch folder, as the create's check does. A publish never depends on
+// --check, so it runs only when the binary's help lists it.
+export async function preflightAppsGatewayVersion(gateway: OwnedAppsGateway, document: AppsGatewayDocument): Promise<AppsGatewayPreflight> {
+  const binary = findAppsGatewayBinary(gateway);
+  if (!binary) return { problems: [appsGatewayBinaryMissing(gateway)] };
+  const llmrBaseUrl = document.upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
+  const { envNames, yaml } = renderAppsGatewayConfig(document, { llmrBaseUrl });
+  const secrets = await readAppsGatewaySecrets(gateway, envNames);
+  if (secrets.missing) return { problems: [secrets.missing] };
+  const scratch = mkdtempSync(path.join(os.tmpdir(), "llmr-apps-gateway-preflight-"));
+  try {
+    const files = appsGatewayFiles(scratch);
+    for (const dir of [files.homeDir, files.claudeDir]) mkdirSync(dir, { mode: 0o700 });
+    const plainEnv = appsGatewayEnv(files, {}, process.env, { loopback: false });
+    const version = await runAppsGatewayCommand(binary, ["--version"], plainEnv, commandLimitMs);
+    if (!version.ok) return { problems: [`${binary} --version failed: ${version.output.trim()}`] };
+    const help = await runAppsGatewayCommand(binary, ["gateway", "--help"], plainEnv, commandLimitMs);
+    if (help.ok && help.output.includes("--check")) {
+      writeFileSync(files.configFile, yaml, { mode: 0o600 });
+      const env = appsGatewayEnv(files, secrets.values, process.env, { loopback: appsGatewayDocumentNeedsLoopback(document, { llmrBaseUrl }) });
+      const check = await runAppsGatewayCommand(binary, ["gateway", "--config", files.configFile, "--check", "config"], env, commandLimitMs);
+      if (!check.ok) return { problems: hideAppsGatewaySecrets(Object.values(secrets.values))(check.output).split("\n").filter(Boolean) };
+    }
+    return { binaryVersion: version.output.trim() };
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+}
+
+// The steps of "The publish" in the phase 5 plan, as one queued act of the gateway's supervisor, which holds the process.
+export function publishAppsGatewayVersion(
+  gatewayId: string,
+  request: AppsGatewayPublishRequest,
+  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>
+): Promise<AppsGatewayPublishResult> {
+  return publishThroughAppsGatewaySupervisor(gatewayId, (gateway, handle) => runPublish(gateway, request, resolvePublisher, handle));
+}
+
+async function runPublish(
+  gateway: OwnedAppsGateway,
+  { number, rollbackOf, updatedAt }: AppsGatewayPublishRequest,
+  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>,
+  handle: AppsGatewayPublishHandle
+): Promise<AppsGatewayPublishResult> {
+  const version = await readAppsGatewayVersion(gateway.id, number);
+  if (!version) return refused(`The gateway has no version ${number}.`);
+  if (version.state !== "draft") return refused(`Version ${number} is ${version.state}, and only the draft is published. Copy it into the draft to publish it again.`);
+  if (Date.parse(version.updatedAt) !== Date.parse(updatedAt)) return refused("The draft changed since you opened it.");
+  if (await readAppsGatewayCandidateNumber(gateway.id) !== undefined) return refused("A publish is running.");
+
+  const current = handle.process();
+  if (current.state === "owned-elsewhere") return refused(`Another LLM Router, pid ${current.ownerPid}, runs this gateway.`);
+  if (current.state === "unsupported") return refused("LLM Router does not run a gateway on Windows.");
+  if (current.state === "stopped") return refused("Start the gateway to publish.");
+  let publisher: AppsGatewayPublisher;
+  try {
+    publisher = await resolvePublisher(current);
+  } catch (error) {
+    return refused(formatError(error));
+  }
+
+  const preflight = await preflightAppsGatewayVersion(gateway, version.document);
+  if (preflight.problems) return refused(...preflight.problems);
+  const active = await readActiveAppsGatewayVersion(gateway.id);
+  if (!active) return refused("This gateway has no active version.");
+  const hash = documentHash(version.document);
+  const record = (result: "published" | "failed" | "outage", outcome: string) => recordAppsGatewayEvent(gateway.id, {
+    action: rollbackOf === undefined ? "publish" : "rollback",
+    actor: publisher.actor,
+    at: new Date().toISOString(),
+    basis: publisher.basis,
+    detail: JSON.stringify({ document: hash, result }),
+    outcome,
+    version: number
+  });
+
+  // The same bytes: the running gateway already runs this file with these secrets.
+  if (current.state === "running" && hash === documentHash(active.document)) {
+    try {
+      await activateAppsGatewayDraft(gateway.id, number, updatedAt);
+    } catch (error) {
+      return refused(formatError(error));
+    }
+    await recordAppsGatewayVersionNumber(gateway.id, number);
+    await record("published", `Published version ${number} with no restart: the gateway already runs its file.`);
+    return { checks: [], outcome: "published", restarted: false, version: number };
+  }
+
+  try {
+    await markAppsGatewayCandidate(gateway.id, number, updatedAt);
+  } catch (error) {
+    return refused(formatError(error));
+  }
+  let candidate = true;
+  let swapping = false;
+  try {
+    const trial = await handle.trial(version);
+    if (!trial.ok) {
+      const activeTrial = await handle.trial(active);
+      if (!activeTrial.ok) {
+        await returnAppsGatewayDraft(gateway.id, number);
+        candidate = false;
+        await record("outage", `Version ${number} and the active version ${active.number} both failed their trial. Nothing was stopped.`);
+        return { lines: [...trial.lines, ...activeTrial.lines], outcome: "outage", version: number };
+      }
+      await failAppsGatewayVersion(gateway.id, number, trial.lines);
+      candidate = false;
+      await record("failed", `Version ${number} failed its trial. Nothing was stopped.`);
+      return { lines: trial.lines, outcome: "failed", version: number };
+    }
+
+    swapping = true;
+    const swapped = await handle.swap({ document: version.document, number }, active);
+    if (swapped.outcome === "ready") {
+      await promoteAppsGatewayVersion(gateway.id, number);
+      candidate = false;
+      swapping = false;
+      await recordAppsGatewayBinaryVersion(gateway.id, number, preflight.binaryVersion);
+      await record("published", `Published version ${number}. ${swapped.started}`);
+      return { checks: [], outcome: "published", restarted: true, version: number };
+    }
+    if (swapped.outcome === "restored") {
+      await failAppsGatewayVersion(gateway.id, number, swapped.lines);
+      candidate = false;
+      if (swapped.started) await recordAppsGatewayBinaryVersion(gateway.id, active.number, preflight.binaryVersion);
+      await record("failed", `Version ${number} failed after its trial, and version ${active.number} runs. ${swapped.started ?? "The running gateway was not touched."}`);
+      return { lines: swapped.lines, outcome: "failed", version: number };
+    }
+    await returnAppsGatewayDraft(gateway.id, number);
+    candidate = false;
+    await record("outage", `Version ${number} failed after its trial, and version ${active.number} did not start again. A restart is due.`);
+    return { lines: [...swapped.lines, ...swapped.restoreLines], outcome: "outage", version: number };
+  } catch (error) {
+    // The draft goes back first, so the start inside the recovery finds no candidate.
+    if (candidate) await returnAppsGatewayDraft(gateway.id, number).catch(warn(gateway, "could not return its draft"));
+    if (swapping) await handle.recover().catch(warn(gateway, "could not start its active version again"));
+    throw error;
+  }
+}
+
+function warn(gateway: OwnedAppsGateway, what: string): (error: unknown) => void {
+  return (error) => console.warn(`[apps-gateway] After a failed publish, gateway ${gateway.id} ${what}: ${formatError(error)}`);
+}

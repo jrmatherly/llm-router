@@ -73,6 +73,11 @@ export function findAppsGatewayBinary(gateway: Pick<OwnedAppsGateway, "binaryPat
     .find(isExecutableFile);
 }
 
+// What a start or a publish says when findAppsGatewayBinary finds none: the record's path too, when it names one.
+export function appsGatewayBinaryMissing(gateway: Pick<OwnedAppsGateway, "binaryPath">): string {
+  return `No claude command was found, on PATH or in ~/.local/bin.${gateway.binaryPath === undefined ? "" : ` ${gateway.binaryPath} is not an executable file.`}`;
+}
+
 export function spawnAppsGateway(binary: string, files: AppsGatewayFiles, env: NodeJS.ProcessEnv): ChildProcess {
   for (const dir of [path.dirname(files.configFile), files.homeDir, files.claudeDir]) {
     mkdirSync(dir, { mode: 0o700, recursive: true });

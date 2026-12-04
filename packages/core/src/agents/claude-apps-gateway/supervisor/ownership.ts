@@ -75,6 +75,16 @@ export async function recordAppsGatewayProcess(gatewayId: string, pid: number, s
   });
 }
 
+// A publish of the running version's file keeps its process, so the marker names that process by the new number, or the
+// next start would not vouch for it.
+export async function recordAppsGatewayVersionNumber(gatewayId: string, version: number, self: Self = thisProcess()): Promise<void> {
+  await updatePersistedRuntimeState(ownershipKey(gatewayId), (current) => {
+    const marker = parseMarker(current);
+    if (!marker || !isOwner(marker, self)) throw new Error(`Process ${self.pid} is not the owner of gateway ${gatewayId}.`);
+    return { ...marker, version };
+  });
+}
+
 export async function releaseAppsGateway(gatewayId: string, self: Self = thisProcess()): Promise<void> {
   await updatePersistedRuntimeState(ownershipKey(gatewayId), (current) => {
     if (current === undefined) return undefined;

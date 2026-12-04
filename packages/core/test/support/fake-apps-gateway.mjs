@@ -13,7 +13,8 @@ import path from "node:path";
 // through `extra`. "exit" first writes the value of each ${VAR} it was given, so a test sees that its lines are hidden.
 // exitAfterMs is how long it takes to exit on SIGTERM, with a "drained" line as it does. Each signal it gets is appended
 // to fake-signals beside the config file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its
-// lines to stderr, as the real one does.
+// lines to stderr, as the real one does. A fake-exits-when file beside the config file exits at once when the config
+// file holds its text, so a version can pass its trial, whose folder holds no such file, and fail on the live path.
 const fakeSource = String.raw`
 const { spawn } = require("node:child_process");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
@@ -61,7 +62,9 @@ if (args[3] === "--check" && args[4] === "config") {
 // A test cannot reach the fake through its environment (an allow list), so a file beside the config file sets a mode.
 const configured = JSON.parse(/^"fake": (.*)$/m.exec(yaml)?.[1] ?? "{}");
 const modeNames = { exit: "fake-exits-at-once", "exit-after-ready": "fake-exits-after-ready", "never-ready": "fake-never-ready" };
-const mode = (name) => modeNames[configured.mode] === name || existsSync(join(dirname(configFile), name));
+const exitsWhen = join(dirname(configFile), "fake-exits-when");
+const mode = (name) => modeNames[configured.mode] === name || existsSync(join(dirname(configFile), name)) ||
+  (name === "fake-exits-at-once" && existsSync(exitsWhen) && yaml.includes(readFileSync(exitsWhen, "utf8")));
 const line = (value) => console.error(JSON.stringify(value));
 line({ at: Date.now(), msg: "started" });
 if (mode("fake-exits-at-once")) {

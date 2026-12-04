@@ -7,7 +7,13 @@ import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import { appsGatewayFiles, readAppsGatewayLogEvents, readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { claimAppsGateway, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
-import { createAppsGatewaySupervisor, readAppsGatewaySecrets, readUnwatchedAppsGateway, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
+import {
+  type AppsGatewayPublishHandle,
+  type AppsGatewaySupervisor,
+  createAppsGatewaySupervisor,
+  readAppsGatewaySecrets,
+  readUnwatchedAppsGateway
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
 import { deleteAppsGatewayData, readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { assertAppsGatewayStateDir, listedAppsGateway, loadAppConfig, removeApiKey, removeAppsGateway } from "@llmr/core/config/config";
 import {
@@ -15,6 +21,7 @@ import {
   type AppsGatewayActor,
   type AppsGatewayProcess,
   type AppsGatewayProcessView,
+  type AppsGatewayPublishResult,
   type AppsGatewayRemoval,
   type AppsGatewayStatus,
   appsGatewayActivityKinds,
@@ -124,6 +131,29 @@ export async function superviseAppsGateway(gatewayId: string, actor?: AppsGatewa
   refuseRemoving(entry.gateway.id);
   refuseStopping();
   return entry.supervisor.start(actor);
+}
+
+function refusedPublish(gatewayId: string): AppsGatewayPublishResult | undefined {
+  try {
+    refuseStopping();
+    refuseRemoving(gatewayId);
+    return undefined;
+  } catch (error) {
+    return { outcome: "refused", problems: [formatError(error)] };
+  }
+}
+
+// One act of the gateway's supervisor, made here as a start makes one. Quit and remove refuse it as they refuse a start.
+export async function publishThroughAppsGatewaySupervisor(
+  gatewayId: string,
+  run: (gateway: OwnedAppsGateway, handle: AppsGatewayPublishHandle) => Promise<AppsGatewayPublishResult>
+): Promise<AppsGatewayPublishResult> {
+  const gateway = await ownedRecord(gatewayId);
+  const early = refusedPublish(gateway.id);
+  if (early) return early;
+  const entry = entryFor(gateway);
+  await entry.ready;
+  return refusedPublish(gateway.id) ?? entry.supervisor.publish((handle) => run(entry.gateway, handle));
 }
 
 export async function haltAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {

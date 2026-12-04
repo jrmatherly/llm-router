@@ -918,7 +918,7 @@ test("with no claude anywhere a start is refused with today's words and the miss
 const readyFake = { fake: { mode: "ready" } };
 
 function swapTo(supervisor, candidate, active) {
-  return supervisor.act(({ swap }) => swap(candidate, active));
+  return supervisor.publish(({ swap }) => swap(candidate, active));
 }
 
 test("a swap in a queued act ends the old process and starts on the new file, with the row this process's and the marker on the new version with no pid at the spawn", { skip }, async (t) => {

@@ -1962,6 +1962,12 @@ export type AppsGatewayDraftRequest = {
 };
 
 export type AppsGatewayPublishBasis = "admin" | "gateway-down" | "no-admin-group" | "sign-in-failing";
+export type AppsGatewayPublishCheck = { detail: string; name: "reachable" | "models" | "admin"; ok: boolean | "skipped" };
+export type AppsGatewayPublishResult =
+  | { outcome: "refused"; problems: string[] }
+  | { checks: AppsGatewayPublishCheck[]; outcome: "published"; restarted: boolean; version: number }
+  | { lines: string[]; outcome: "failed"; version: number }
+  | { lines: string[]; outcome: "outage"; version: number };
 
 export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor" };
 

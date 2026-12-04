@@ -42,6 +42,13 @@ export function freeLoopbackPort(): Promise<number> {
   });
 }
 
+// A trial left behind ran a document of its own, so its drain is unknown. The live gateway is matched by its own config
+// path, so it is never one of these.
+export async function endAppsGatewayTrials(stateDir: string, timings: Pick<AppsGatewaySupervisorTimings, "drainMarginMs" | "pollMs" | "stopLimitMs">): Promise<void> {
+  const { configFile } = appsGatewayFiles(path.join(stateDir, "trial"));
+  for (const left of findGatewayProcesses(configFile)) await endAppsGateway(left, configFile, appsGatewayStopWaitMs(timings), timings.pollMs);
+}
+
 // Boots a version beside the live gateway, on another port with its own folder, and ends it. Only the port differs from
 // the live render, so `public_url`, the issuer of the live gateway's tokens, is the same. `secrets` holds the value of
 // each ${VAR} the render names.
@@ -55,8 +62,7 @@ export async function trialAppsGateway(
   const trialDir = path.join(gateway.stateDir, "trial");
   const files = appsGatewayFiles(trialDir);
   const { configFile } = files;
-  // A trial left behind ran a document of its own, so its drain is unknown.
-  for (const left of findGatewayProcesses(configFile)) await endAppsGateway(left, configFile, appsGatewayStopWaitMs(timings), timings.pollMs);
+  await endAppsGatewayTrials(gateway.stateDir, timings);
   rmSync(trialDir, { force: true, recursive: true });
   mkdirSync(trialDir, { mode: 0o700, recursive: true });
   chmodSync(trialDir, 0o700);

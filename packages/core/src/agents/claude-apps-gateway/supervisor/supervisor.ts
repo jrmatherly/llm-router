@@ -5,6 +5,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
+  appsGatewayBinaryMissing,
   appsGatewayEnv,
   appsGatewayFiles,
   findAppsGatewayBinary,
@@ -23,7 +24,13 @@ import {
   releaseAppsGateway
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
 import { findGatewayProcesses, isGatewayProcess, isSameProcess, readProcessIdentity } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
-import { readActiveAppsGatewayVersion, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { type AppsGatewayTrialResult, endAppsGatewayTrials, trialAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/trial";
+import {
+  readActiveAppsGatewayVersion,
+  readAppsGatewayCandidateNumber,
+  recordAppsGatewayEvent,
+  returnAppsGatewayDraft
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { loadAppConfig } from "@llmr/core/config/config";
 import { loadPersistedApiKeys, loadPersistedSecret } from "@llmr/core/config/config-repository";
 import type { AppsGatewayActor, AppsGatewayDocument, AppsGatewayEvent, AppsGatewayProcess } from "@llmr/core/contracts/app";
@@ -44,8 +51,15 @@ export type AppsGatewaySupervisorTimings = {
   stopLimitMs?: number;
 };
 
-// A queued act's handle. The swap keeps the claim, and restores the active version when the candidate is not ready.
-export type AppsGatewayActHandle = { swap(candidate: AppsGatewayStartable, active: AppsGatewayStartable): Promise<AppsGatewaySwapResult> };
+// A publish's handle, inside its queued act. `process` is the state once the act claimed the row. The swap keeps the
+// claim, and restores the active version when the candidate is not ready. `recover` ends a process the marker does not
+// vouch for with the active version and starts that version, with the restart backoff when it cannot.
+export type AppsGatewayPublishHandle = {
+  process(): AppsGatewayProcess;
+  recover(): Promise<void>;
+  swap(candidate: AppsGatewayStartable, active: AppsGatewayStartable): Promise<AppsGatewaySwapResult>;
+  trial(version: Pick<AppsGatewayStartable, "document">): Promise<AppsGatewayTrialResult>;
+};
 export type AppsGatewayStartable = { document: AppsGatewayDocument; number: number };
 // `started` is the start's sentence, naming the binary, and a restore has none when the old process was never touched.
 // `lines` are the candidate's, `restoreLines` the active version's.
@@ -55,8 +69,9 @@ export type AppsGatewaySwapResult =
   | { lines: string[]; outcome: "not-restored"; restoreLines: string[] };
 
 export type AppsGatewaySupervisor = {
-  // Runs `run` as one act of the queue, so no start or stop runs during it.
-  act<T>(run: (handle: AppsGatewayActHandle) => Promise<T>): Promise<T>;
+  // Runs `run` as one act of the queue, so no start or stop runs during it. The act claims the row first, adopts a
+  // process the marker vouches for when it holds none, and lets the row go when it ends with the gateway stopped.
+  publish<T>(run: (handle: AppsGatewayPublishHandle) => Promise<T>): Promise<T>;
   snapshot(): Promise<AppsGatewayProcess>;
   // Each resolves with the state its act left, so a caller never reads a refusal from a later snapshot.
   start(actor?: AppsGatewayActor): Promise<AppsGatewayProcess>;
@@ -346,7 +361,7 @@ export function createAppsGatewaySupervisor(
     const binary = findAppsGatewayBinary(gateway);
     // The record's path falls back to the claude on PATH, so the event says which one was started.
     const missing = gateway.binaryPath !== undefined && binary !== gateway.binaryPath ? gateway.binaryPath : undefined;
-    if (!binary) throw new StartRefused(`No claude command was found, on PATH or in ~/.local/bin.${missing === undefined ? "" : ` ${missing} is not an executable file.`}`);
+    if (!binary) throw new StartRefused(appsGatewayBinaryMissing(gateway));
     const { drainSeconds, listen, upstream } = version.document;
     if (portFree && await portAccepts(listen.host, listen.port)) throw new StartRefused(`The port ${listen.port} is in use by another process.`);
     const llmrBaseUrl = upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
@@ -436,6 +451,7 @@ export function createAppsGatewaySupervisor(
       // A restart claims too: a claim by the owner itself owns again, so it never reads its own row as another owner's.
       const claim = await claimAppsGateway(gateway.id);
       if (!claim.owned) return refuse(claim.by);
+      await endAppsGatewayTrials(gateway.stateDir, timings);
       const found = liveGateways(claim.previous);
       if (found.length > 1) {
         throw new StartRefused(`${found.length} gateway processes run this config file (pids ${found.map(({ pid }) => pid).join(", ")}). None was signalled.`);
@@ -443,6 +459,9 @@ export function createAppsGatewaySupervisor(
       const version = await readActiveAppsGatewayVersion(gateway.id);
       if (!version) throw new StartRefused("This gateway has no active version.");
       read.version = version.number;
+      // A publish cut short by a kill. Inside a publish's own act the candidate went back already.
+      const candidate = await readAppsGatewayCandidateNumber(gateway.id);
+      if (candidate !== undefined) await returnAppsGatewayDraft(gateway.id, candidate);
       // Any other process may run a file the active version did not write: a publish cut short, or another build's.
       if (found.length === 1 && vouches(claim.previous, found[0], version.number)) return await adopt(found[0], actor, gen);
       const { outcome, result } = await spawnGateway(gen, version, found.length === 1 ? { drainSeconds: markedDrain(claim.previous, found[0]), target: found[0] } : undefined);
@@ -466,6 +485,8 @@ export function createAppsGatewaySupervisor(
     unwatch();
     failures = 0;
     if (leaveRunning) {
+      // Only this process's trial: another LLM Router's may be running its own publish.
+      if ((await readAppsGatewayOwner(gateway.id))?.ownerPid === process.pid) await endAppsGatewayTrials(gateway.stateDir, timings);
       const pid = held?.pid;
       held = undefined;
       lastExit = undefined;
@@ -477,6 +498,7 @@ export function createAppsGatewaySupervisor(
     }
     const claim = await claimAppsGateway(gateway.id);
     if (!claim.owned) return refuse(claim.by);
+    await endAppsGatewayTrials(gateway.stateDir, timings);
     const targets = held ? [held, ...liveGateways(claim.previous).filter(({ pid }) => pid !== held?.pid)] : liveGateways(claim.previous);
     held = undefined;
     for (const target of targets) await endAppsGateway(target, configFile, stopWait(markedDrain(claim.previous, target)), timings.pollMs);
@@ -526,6 +548,52 @@ export function createAppsGatewaySupervisor(
     }
   }
 
+  // A version that cannot be started fails its trial with the refusal, as one that exits does.
+  async function trial(version: Pick<AppsGatewayStartable, "document">): Promise<AppsGatewayTrialResult> {
+    try {
+      const { values } = await prepareSpawn(version, false);
+      return await trialAppsGateway(gateway, version, values, { timings });
+    } catch (error) {
+      if (!(error instanceof StartRefused)) throw error;
+      return { lines: [error.message], ok: false };
+    }
+  }
+
+  // Only inside a publish's act, after a fault. A held process the marker vouches for is the active version and is kept.
+  async function recover(): Promise<void> {
+    const left = held;
+    const marker = await readAppsGatewayOwner(gateway.id);
+    if (left && !vouches(marker, left, (await readActiveAppsGatewayVersion(gateway.id))?.number)) {
+      unwatch();
+      held = undefined;
+      await endAppsGateway(left, configFile, stopWait(markedDrain(marker, left)), timings.pollMs);
+      lastExit = undefined;
+    }
+    const result = await runStart(ownActor, "restart");
+    // A refusal schedules nothing in a start, and a gateway is never left down with nothing due.
+    if (result.state === "crashed" && result.nextStartAt === undefined) scheduleRestart(generation);
+  }
+
+  // Claimed for the whole act. A gateway this supervisor does not hold or is not trying to run is stopped, unless a
+  // process the marker vouches for runs on the config path, which is adopted. Any other process is left for a start.
+  async function takeForPublish(): Promise<void> {
+    if (process.platform === "win32") {
+      state = { state: "unsupported" };
+      return;
+    }
+    const claim = await claimAppsGateway(gateway.id);
+    if (!claim.owned) {
+      refuse(claim.by);
+      return;
+    }
+    await endAppsGatewayTrials(gateway.stateDir, timings);
+    if (held || state.state === "crashed") return;
+    const found = liveGateways(claim.previous);
+    const active = await readActiveAppsGatewayVersion(gateway.id);
+    if (found.length === 1 && vouches(claim.previous, found[0], active?.number)) await adopt(found[0], ownActor, generation);
+    else setState("stopped");
+  }
+
   // Every start and stop runs once the act called before it has finished, so a start never meets a stop half done.
   function enqueue<T>(act: () => Promise<T>): Promise<T> {
     const run = queue.then(act);
@@ -550,8 +618,16 @@ export function createAppsGatewaySupervisor(
   }
 
   return {
-    act(run) {
-      return enqueue(() => run({ swap }));
+    publish(run) {
+      return enqueue(async () => {
+        try {
+          await takeForPublish();
+          return await run({ process: () => ({ ...state }), recover, swap, trial });
+        } finally {
+          // A stopped gateway holds no row, so another LLM Router can still start it.
+          if (state.state === "stopped") await releaseAppsGateway(gateway.id);
+        }
+      });
     },
     // A refused supervisor holds nothing, so it reads the row each time: the owner may have died since.
     async snapshot() {
