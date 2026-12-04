@@ -13,6 +13,7 @@ import {
 } from "@llmr/core/config/config-repository.ts";
 import { appsGatewayVersionSha256, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document.ts";
 import {
+  activateAppsGatewayDraft,
   appsGatewaySecretRef,
   copyAppsGatewayVersionToDraft,
   deleteAppsGatewayData,
@@ -23,8 +24,10 @@ import {
   markAppsGatewayCandidate,
   promoteAppsGatewayVersion,
   readActiveAppsGatewayVersion,
+  readAppsGatewayCandidateNumber,
   readAppsGatewayEvents,
   readAppsGatewayVersion,
+  recordAppsGatewayBinaryVersion,
   recordAppsGatewayEvent,
   returnAppsGatewayDraft,
   saveAppsGatewayDraft,
@@ -638,4 +641,40 @@ test("a draft's new value never writes over an existing reference", async () => 
   }, appsGatewaySecretRef(gatewayId, "")), /UNIQUE/);
   assert.equal(await loadPersistedSecret(ref), "old-secret");
   assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number }) => number), [1]);
+});
+
+test("a draft of the active version's bytes goes straight to active in one change, only with the time its publisher loaded", async () => {
+  const { document, gatewayId, updatedAt } = await gatewayWithVersion1();
+  const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, note: "same", updatedAt });
+  await assert.rejects(activateAppsGatewayDraft(gatewayId, 1, updatedAt), /Version 1 is not the draft/);
+  await assert.rejects(activateAppsGatewayDraft(gatewayId, draft.number, updatedAt), /^Error: The draft changed since you opened it\.$/);
+  assert.equal((await readAppsGatewayVersion(gatewayId, 1)).state, "active");
+  assert.equal((await readAppsGatewayVersion(gatewayId, draft.number)).state, "draft");
+
+  const active = await activateAppsGatewayDraft(gatewayId, draft.number, draft.updatedAt);
+  assert.equal(active.state, "active");
+  assert.ok(Date.parse(active.updatedAt) > Date.parse(draft.updatedAt));
+  assert.equal((await readAppsGatewayVersion(gatewayId, 1)).state, "superseded");
+  assert.equal((await readActiveAppsGatewayVersion(gatewayId)).number, draft.number);
+});
+
+test("a version's binary is written on its row and read back, and a version that does not exist is refused", async () => {
+  const { gatewayId } = await gatewayWithVersion1();
+  assert.equal((await readAppsGatewayVersion(gatewayId, 1)).binaryVersion, undefined);
+  const before = await readAppsGatewayVersion(gatewayId, 1);
+  await recordAppsGatewayBinaryVersion(gatewayId, 1, "2.1.336");
+  assert.deepEqual(await readAppsGatewayVersion(gatewayId, 1), { ...before, binaryVersion: "2.1.336" });
+  await assert.rejects(recordAppsGatewayBinaryVersion(gatewayId, 9, "2.1.336"), /has no version 9/);
+});
+
+test("the candidate's number is read while another version cannot be read, and is absent when no version is a candidate", async () => {
+  const { document, gatewayId, updatedAt } = await gatewayWithVersion1();
+  assert.equal(await readAppsGatewayCandidateNumber(gatewayId), undefined);
+  const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document, { adminGroups: ["two"] }), gatewayId, updatedAt });
+  await markAppsGatewayCandidate(gatewayId, draft.number, draft.updatedAt);
+  await insertPersistedAppsGatewayVersion({ createdAt: new Date().toISOString(), documentJson: "{", gatewayId, number: 9, sha256: "0".repeat(64), state: "superseded" });
+  await assert.rejects(listAppsGatewayVersions(gatewayId), /version 9 .* cannot be read/);
+  assert.equal(await readAppsGatewayCandidateNumber(gatewayId), draft.number);
+  assert.equal((await returnAppsGatewayDraft(gatewayId, draft.number)).state, "draft");
+  assert.equal(await readAppsGatewayCandidateNumber(gatewayId), undefined);
 });

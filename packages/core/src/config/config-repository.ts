@@ -288,11 +288,12 @@ export class ConfigRepository {
     secureDatabaseFilePermissions(this.dbFile);
   }
 
-  // Draft to candidate, or candidate to active (the old active to superseded), failed or back to draft, in one transaction.
+  // Draft to candidate or straight to active, or candidate to active, failed or back to draft, in one transaction. A
+  // change to active sets the old active to superseded.
   async changeAppsGatewayVersionState(
     gatewayId: string,
     number: number,
-    change: { from: "draft"; to: "candidate"; updatedAt: string } | { from: "candidate"; to: "active" | "draft" } | { failureJson: string; from: "candidate"; to: "failed" },
+    change: { from: "draft"; to: "active" | "candidate"; updatedAt: string } | { from: "candidate"; to: "active" | "draft" } | { failureJson: string; from: "candidate"; to: "failed" },
     secretPrefix: string
   ): Promise<void> {
     const database = await this.getDatabase();
@@ -309,6 +310,14 @@ export class ConfigRepository {
       setAppsGatewayVersionState(database, version, change.to, "failureJson" in change ? change.failureJson : undefined);
       sweepAppsGatewaySecrets(database, gatewayId, secretPrefix);
     });
+    secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  // Not a change of the version, so its updated_at stays, and an editor that loaded it is not refused.
+  async setAppsGatewayVersionBinary(gatewayId: string, number: number, binaryVersion: string): Promise<void> {
+    const database = await this.getDatabase();
+    const { changes } = database.prepare("UPDATE apps_gateway_versions SET binary_version = ? WHERE gateway_id = ? AND number = ?").run(binaryVersion, gatewayId, number);
+    if (changes === 0) throw new Error(`The gateway ${gatewayId} has no version ${number}.`);
     secureDatabaseFilePermissions(this.dbFile);
   }
 
@@ -526,6 +535,10 @@ export async function changePersistedAppsGatewayVersionState(
   ...args: Parameters<ConfigRepository["changeAppsGatewayVersionState"]>
 ): Promise<void> {
   await configRepository.changeAppsGatewayVersionState(...args);
+}
+
+export async function setPersistedAppsGatewayVersionBinary(gatewayId: string, number: number, binaryVersion: string): Promise<void> {
+  await configRepository.setAppsGatewayVersionBinary(gatewayId, number, binaryVersion);
 }
 
 export async function insertPersistedAppsGatewayEvent(gatewayId: string, event: AppsGatewayEventRow): Promise<void> {
