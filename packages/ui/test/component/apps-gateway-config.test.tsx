@@ -195,6 +195,23 @@ test("a confirmation shows its lines and asks before the act, as Remove does", (
   assert.match(render({ confirm: { act: "copy", lines: ["Copy version 2 into a new draft?"], number: 2 } }), />Yes, copy<\/button>/);
 });
 
+test("an open confirmation locks the form, so nothing typed or saved after it is lost or sent unseen, and leaves its No", () => {
+  const open = { form: appsGatewayConfigReducer(loadAppsGatewayConfig(draft), { field: "ttlHours", type: "field", value: "9" }), load: loaded([draft, ...history]) };
+  assert.doesNotMatch(button(render(open), "Save draft") ?? "", / disabled=""/);
+  const html = render({ ...open, confirm: { act: "discard", lines: ["Discard the draft, version 4?"], number: 4 } });
+  for (const label of ["Issuer", "Client secret", "Add to Admin groups", "Include the built-in models", "Drop signing secret 2"]) assert.match(input(html, label) ?? "", / disabled=""/, label);
+  assert.match(html, /<textarea[^>]*aria-label="Raw block"[^>]*disabled=""/);
+  for (const label of ["Save draft", "Discard draft"]) assert.match(button(html, label) ?? "", / disabled=""/, label);
+  assert.doesNotMatch(button(html, "No") ?? "", / disabled=""/);
+});
+
+test("an error shows beside the form, before the version list", () => {
+  const html = render({ error: "LLM Router could not publish: socket hang up", form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) });
+  const at = html.indexOf("socket hang up");
+  assert.ok(at > html.indexOf(">Save draft<"));
+  assert.ok(at < html.indexOf("aria-label=\"Versions\""));
+});
+
 test("a publish's result shows its checks and what no check can find before a person signs in", () => {
   const html = text(render({ result: { checks: [{ detail: "401", name: "reachable", ok: true }, { detail: "No one is signed in.", name: "models", ok: "skipped" }], outcome: "published", restarted: true, version: 4 } }));
   assert.match(html, /Version 4 is live\. The gateway restarted on it\./);

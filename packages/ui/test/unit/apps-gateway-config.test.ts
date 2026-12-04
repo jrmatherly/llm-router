@@ -5,7 +5,7 @@ import {
 } from "@llmr/core/contracts/app.ts";
 import {
   appsGatewayConfigChanged, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayConfigFormAfterRead, appsGatewayExportLine, appsGatewayRollbackCandidate, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState, appsGatewayCopyConfirmLines,
-  appsGatewayDiscardConfirmLines, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayPublishConfirmLines, appsGatewayPublishHint, appsGatewayPublishResultLines,
+  appsGatewayDiscardConfirmLines, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayPublishConfirmLines, appsGatewayPublishHint, appsGatewayPublishResultLines, appsGatewayPublishUnasked,
   appsGatewayRollbackAfterChecks, appsGatewayRollbackConfirmLines, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
 } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
 
@@ -321,7 +321,7 @@ test("a publish of the same config says it did not restart and shows no checks",
 
 test("a failed version and an outage give the gateway's lines", () => {
   assert.deepEqual(appsGatewayPublishResultLines({ lines: ["error: postgres auth"], outcome: "failed", version: 3 }), [
-    "Version 3 failed. Nothing else changed, so the gateway is as it was before. Copy it into the draft to correct it.",
+    "Version 3 failed. The active version stays active. If it failed after the restart, the gateway was started again on the active version. Copy it into the draft to correct it.",
     "error: postgres auth"
   ]);
   assert.deepEqual(appsGatewayPublishResultLines({ lines: ["error: db down", "error: db down"], outcome: "outage", version: 3 }), [
@@ -417,6 +417,12 @@ test("a publish asks nothing when the check has problems, when there is no activ
   assert.equal(appsGatewayConfirmation({ act: "publish", number: 3, versions }), undefined);
   assert.equal(appsGatewayConfirmation({ act: "publish", number: 2, preflight: binary, versions }), undefined);
   assert.equal(appsGatewayConfirmation({ act: "publish", number: 3, preflight: binary, versions: listed([version(3, "draft")]) }), undefined);
+});
+
+test("a publish that passes the check and still asks nothing answers the server's words for the refusal it would get", () => {
+  assert.equal(appsGatewayPublishUnasked(3, [version(3, "draft")]), "This gateway has no active version.");
+  assert.equal(appsGatewayPublishUnasked(2, [version(3, "draft"), version(2, "active")]), "Version 2 is active, and only the draft is published. Copy it into the draft to publish it again.");
+  assert.equal(appsGatewayPublishUnasked(9, [version(3, "draft"), version(2, "active")]), "The gateway has no version 9.");
 });
 
 test("a copy and a discard send only what their acts take", () => {

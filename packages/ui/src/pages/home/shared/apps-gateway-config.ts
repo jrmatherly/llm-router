@@ -293,6 +293,14 @@ export function appsGatewayConfirmation({ act, form, number, preflight, versions
   }
 }
 
+// A check that passed with no confirmation to show: the refusal the server would give, in its words and its order.
+export function appsGatewayPublishUnasked(number: number, versions: AppsGatewayVersion[]): string {
+  const version = versions.find((version) => version.number === number);
+  if (!version) return `The gateway has no version ${number}.`;
+  if (version.state !== "draft") return `Version ${number} is ${version.state}, and only the draft is published. Copy it into the draft to publish it again.`;
+  return "This gateway has no active version.";
+}
+
 export type AppsGatewayConfirmRequest =
   | { act: "copy"; request: AppsGatewayCopyRequest }
   | { act: "discard"; request: AppsGatewayProcessRequest }
@@ -351,8 +359,12 @@ export function appsGatewayPublishResultLines(result: AppsGatewayPublishResult):
           ]
         : [`Version ${result.version} is live. The gateway already ran the same config, so it did not restart.`];
     case "failed":
-      // A failed trial or a swap refused before it touched anything leaves a crashed gateway down, so this says only that nothing changed.
-      return [`Version ${result.version} failed. Nothing else changed, so the gateway is as it was before. Copy it into the draft to correct it.`, ...result.lines];
+      // A failed trial leaves a crashed gateway down, so this never says the gateway runs. A swap refused before it
+      // touched anything cannot happen on a crashed gateway.
+      return [
+        `Version ${result.version} failed. The active version stays active. If it failed after the restart, the gateway was started again on the active version. Copy it into the draft to correct it.`,
+        ...result.lines
+      ];
     case "outage":
       return [
         `Version ${result.version} is the draft again. The active version failed as well, so the fault is likely outside the config, such as the database or the identity provider.`,

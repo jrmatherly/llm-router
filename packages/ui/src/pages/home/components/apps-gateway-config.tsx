@@ -4,7 +4,7 @@ import { type AppsGatewayLoad, loadAppsGatewaySection } from "../shared/apps-gat
 import {
   type AppsGatewayConfigAct, appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigFormAfterRead, type AppsGatewayConfigList, appsGatewayConfigReducer, type AppsGatewayConfigState,
   type AppsGatewayConfirm, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayExportLine, appsGatewayPublishHint, appsGatewayPublishResultLines,
-  appsGatewayRollbackAfterChecks, type AppsGatewayValueSecret, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
+  appsGatewayPublishUnasked, appsGatewayRollbackAfterChecks, type AppsGatewayValueSecret, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
 } from "../shared/apps-gateway-config";
 import { appsGatewayActorLabel } from "../shared/apps-gateway-process";
 import { Badge, Button, Checkbox, Copy, copyTextToClipboard, Field, formatAppError, Input, LoaderCircle, Textarea, useEffect, useRef, useState, X } from "../shared/index";
@@ -82,13 +82,13 @@ function CheckLine({ checked, disabled, label, onChange }: { checked: boolean; d
   );
 }
 
-function DraftForm({ busy, form, hasDraft, hint, on }: { busy: boolean; form: AppsGatewayConfigState; hasDraft: boolean; hint: string | undefined; on: ConfigHandlers }) {
+function DraftForm({ busy, form, hasDraft, hint, locked, on }: { busy: boolean; form: AppsGatewayConfigState; hasDraft: boolean; hint: string | undefined; locked: boolean; on: ConfigHandlers }) {
   const extraProblemId = useId();
   const { current } = form;
   const changed = appsGatewayConfigChanged(form);
   const extraProblem = parseAppsGatewayExtra(current.extra);
   const text = (label: string, key: Extract<AppsGatewayConfigAction, { type: "field" }>["field"], optional?: boolean) => (
-    <AppsGatewayTextField disabled={busy} label={label} onChange={(value) => on.form({ field: key, type: "field", value })} optional={optional} value={current[key]} />
+    <AppsGatewayTextField disabled={locked} label={label} onChange={(value) => on.form({ field: key, type: "field", value })} optional={optional} value={current[key]} />
   );
   return (
     <div className="space-y-3 rounded-lg border border-border bg-background p-3">
@@ -100,7 +100,7 @@ function DraftForm({ busy, form, hasDraft, hint, on }: { busy: boolean; form: Ap
           const secret = current.secrets[name];
           return secret ? (
             <AppsGatewayTextField
-              disabled={busy}
+              disabled={locked}
               key={name}
               label={secretLabels[name]}
               onChange={(value) => on.form(value ? { name, type: "secret-set", value } : { name, type: "secret-clear" })}
@@ -114,30 +114,30 @@ function DraftForm({ busy, form, hasDraft, hint, on }: { busy: boolean; form: Ap
         {text("Session length in hours", "ttlHours")}
         {text("Drain time in seconds", "drainSeconds")}
       </div>
-      <ListField busy={busy} list="adminGroups" onForm={on.form} values={current.adminGroups} />
-      <ListField busy={busy} list="allowedEmailDomains" onForm={on.form} values={current.allowedEmailDomains} />
-      <ListField busy={busy} list="allowedGroups" onForm={on.form} values={current.allowedGroups} />
-      <CheckLine checked={current.autoIncludeBuiltinModels} disabled={busy} label="Include the built-in models" onChange={(value) => on.form({ type: "auto-include", value })} />
+      <ListField busy={locked} list="adminGroups" onForm={on.form} values={current.adminGroups} />
+      <ListField busy={locked} list="allowedEmailDomains" onForm={on.form} values={current.allowedEmailDomains} />
+      <ListField busy={locked} list="allowedGroups" onForm={on.form} values={current.allowedGroups} />
+      <CheckLine checked={current.autoIncludeBuiltinModels} disabled={locked} label="Include the built-in models" onChange={(value) => on.form({ type: "auto-include", value })} />
       <div className="space-y-1">
         <div className="text-[12px] font-medium text-muted-foreground">Signing secrets</div>
         <AppsGatewayMuted>{`${current.signing.secrets.length === 1 ? "One secret is saved" : `${current.signing.secrets.length} secrets are saved`}. The first signs new tokens, and every one is accepted.`}</AppsGatewayMuted>
         {current.signing.secrets.map((kept, position) => (position === 0 ? null : (
           <CheckLine
             checked={kept === "dropped"}
-            disabled={busy}
+            disabled={locked}
             key={position}
             label={`Drop signing secret ${position + 1}`}
             onChange={(dropped) => on.form({ dropped, position, type: "signing-drop" })}
           />
         )))}
-        <CheckLine checked={current.signing.rotate} disabled={busy} label="Put a new signing secret first" onChange={(rotate) => on.form({ rotate, type: "rotate" })} />
+        <CheckLine checked={current.signing.rotate} disabled={locked} label="Put a new signing secret first" onChange={(rotate) => on.form({ rotate, type: "rotate" })} />
       </div>
       <Field label="Raw block">
         <Textarea
           aria-describedby={"problem" in extraProblem ? extraProblemId : undefined}
           aria-label="Raw block"
           className="min-h-24 font-mono text-[11px]"
-          disabled={busy}
+          disabled={locked}
           onChange={(event) => on.form({ field: "extra", type: "field", value: event.target.value })}
           placeholder="{}"
           spellCheck={false}
@@ -149,18 +149,18 @@ function DraftForm({ busy, form, hasDraft, hint, on }: { busy: boolean; form: Ap
       {"problem" in extraProblem ? <div className="break-words text-destructive" id={extraProblemId}>{extraProblem.problem}</div> : null}
       {text("Note", "note", true)}
       <div className={actsClass}>
-        {hasDraft ? <Button disabled={busy || changed} onClick={on.check} size="sm" type="button" variant="outline">Check</Button> : null}
-        <Button disabled={busy || !changed} onClick={on.save} size="sm" type="button" variant="outline">
+        {hasDraft ? <Button disabled={locked || changed} onClick={on.check} size="sm" type="button" variant="outline">Check</Button> : null}
+        <Button disabled={locked || !changed} onClick={on.save} size="sm" type="button" variant="outline">
           {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
           Save draft
         </Button>
         {hasDraft ? (
           <>
-            <Button disabled={busy} onClick={() => on.ask("discard", current.number)} size="sm" type="button" variant="outline">Discard draft</Button>
-            <Button disabled={busy || changed || hint !== undefined} onClick={() => on.ask("publish", current.number)} size="sm" type="button">Publish</Button>
+            <Button disabled={locked} onClick={() => on.ask("discard", current.number)} size="sm" type="button" variant="outline">Discard draft</Button>
+            <Button disabled={locked || changed || hint !== undefined} onClick={() => on.ask("publish", current.number)} size="sm" type="button">Publish</Button>
           </>
         ) : (
-          <Button disabled={busy} onClick={on.close} size="sm" type="button" variant="outline">Close</Button>
+          <Button disabled={locked} onClick={on.close} size="sm" type="button" variant="outline">Close</Button>
         )}
       </div>
       {hasDraft && changed ? <AppsGatewayMuted>Save the draft to check or publish it.</AppsGatewayMuted> : null}
@@ -237,6 +237,7 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
         </div>
       ) : null}
       {stale ? <Button disabled={busy} onClick={on.reload} size="sm" type="button" variant="outline">Load the draft again</Button> : null}
+      {error ? <ErrorBox message={error} /> : null}
     </>
   );
   return (
@@ -249,7 +250,7 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
           return (
             <>
               {warning ? <AppsGatewayMuted>{warning}</AppsGatewayMuted> : null}
-              {form ? <DraftForm busy={busy} form={form} hasDraft={hasDraft} hint={appsGatewayPublishHint(process)} on={on} /> : hasDraft ? null : (
+              {form ? <DraftForm busy={busy} form={form} hasDraft={hasDraft} hint={appsGatewayPublishHint(process)} locked={busy || confirm !== undefined} on={on} /> : hasDraft ? null : (
                 <Button disabled={busy} onClick={on.edit} size="sm" type="button" variant="outline">Edit</Button>
               )}
               {answers}
@@ -274,7 +275,6 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
           </div>
         </div>
       ) : null}
-      {error ? <ErrorBox message={error} /> : null}
     </div>
   );
 }
@@ -360,7 +360,9 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
     void act(async (api) => {
       const answer = await runCheck(api);
       if (answer.problems) setCheck(answer);
-      setConfirm(appsGatewayConfirmation({ act: which, form, number, preflight: answer, versions }));
+      const asked = appsGatewayConfirmation({ act: which, form, number, preflight: answer, versions });
+      if (!answer.problems && !asked) setProblems([appsGatewayPublishUnasked(number, versions.versions)]);
+      setConfirm(asked);
     });
   }
 
@@ -379,9 +381,9 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
         // A publish that throws may have restarted the gateway and has written its fault event, so the page re-reads either way.
         try {
           setResult(chosen.act === "publish" ? await api.publishAppsGatewayVersion(chosen.request) : await api.rollbackAppsGateway(chosen.request));
-        } finally {
-          // A rollback discards the form's unsaved changes, so the re-read loads what the server now holds.
+          // A rollback that answered discarded the form's unsaved changes, so the re-read loads what the server now holds.
           if (chosen.act === "rollback") setForm(undefined);
+        } finally {
           onPublished();
         }
       }
