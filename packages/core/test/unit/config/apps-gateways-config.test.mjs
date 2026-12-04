@@ -178,3 +178,43 @@ test("an owned record without a state folder is refused and nothing is stored", 
 
   assert.deepEqual((await loadPersistedAppConfig()).appsGateways, before.appsGateways);
 });
+
+test("removing a remote gateway deletes its versions, events, supervisors and turn, and nothing of another", async () => {
+  const { appsGatewayTurnKey, loadPersistedRuntimeState, replacePersistedRuntimeState } = await import("@llmr/core/config/config-repository.ts");
+  const { readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
+  const { addAppsGatewaySupervisor, listAppsGatewaySupervisors } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts");
+  const document = {
+    adminGroups: [],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://id.example.com" },
+    session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
+    store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
+    upstream: { apiKeyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+  };
+  const ids = [];
+  for (const name of ["Gone", "Kept"]) {
+    const id = (await addAppsGateway({ name, url: `https://${name.toLowerCase()}-${Date.now()}.example.test` })).at(-1).id;
+    ids.push(id);
+    await writeAppsGatewayVersion(id, document);
+    await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
+    await addAppsGatewaySupervisor(id, "edge");
+    await replacePersistedRuntimeState(appsGatewayTurnKey(id), { supervisor: "edge" });
+  }
+  const [removed, other] = ids;
+  await removeAppsGateway(removed, { refuseOwned: true });
+
+  assert.equal((await loadAppConfig()).appsGateways.some(({ id }) => id === removed), false);
+  assert.equal(await readActiveAppsGatewayVersion(removed), undefined);
+  assert.deepEqual(await readAppsGatewayEvents(removed, 10), []);
+  assert.deepEqual(await listAppsGatewaySupervisors(removed), []);
+  assert.equal(await loadPersistedRuntimeState(appsGatewayTurnKey(removed)), undefined);
+
+  assert.equal((await readActiveAppsGatewayVersion(other)).number, 1);
+  assert.equal((await readAppsGatewayEvents(other, 10)).length, 1);
+  assert.equal((await listAppsGatewaySupervisors(other)).length, 1);
+  assert.deepEqual(await loadPersistedRuntimeState(appsGatewayTurnKey(other)), { supervisor: "edge" });
+  await removeAppsGateway(other);
+});

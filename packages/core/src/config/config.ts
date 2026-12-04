@@ -6,6 +6,7 @@ import {
   appConfigRevision,
   appsGatewayAdminKeyRefPrefix,
   archiveLegacyJsonConfigFiles,
+  deletePersistedAppsGatewayData,
   deletePersistedSecret,
   loadPersistedApiKeys,
   loadPersistedAppConfig,
@@ -496,9 +497,12 @@ async function appendAppsGateway(entry: { url: string } & Record<string, unknown
 // `refuseOwned` guards the plain remove, which an owned gateway must not go through: removing its record alone would
 // leave its process, key and folder.
 // It refuses only an entry that loads as owned: one the loader skips has no RPC of its own and would block its address.
+// A remote gateway's versions, events, supervisors and turn go before its record, so a remove that fails between the two
+// is finished by the next, and no supervisor's token outlives the record.
 export async function removeAppsGateway(id: unknown, options: { refuseOwned?: boolean } = {}): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
-    await loadAppConfig();
+    const remote = (await loadAppConfig()).appsGateways.find((gateway) => storedIdIs(gateway, id) && gateway.mode === "remote");
+    if (remote) await deletePersistedAppsGatewayData(remote.id);
     let next: ManagedAppsGateway[] = [];
     let removedRefs: string[] = [];
     await updatePersistedAppConfig((current) => {

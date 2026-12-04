@@ -49,6 +49,10 @@ export function isAppsGatewayEnvRef(ref: string): boolean {
   return typeof ref === "string" && ref.startsWith(envRefPrefix);
 }
 
+export function isValidAppsGatewayEnvRef(ref: string): boolean {
+  return isAppsGatewayEnvRef(ref) && envRefName.test(ref.slice(envRefPrefix.length));
+}
+
 // The variable the file names for `ref`: an env: reference's own, so a rotation renumbers nothing, else `fallback`.
 function secretVariable(field: string, ref: string, fallback: string): string {
   if (!isAppsGatewayEnvRef(ref)) return fallback;

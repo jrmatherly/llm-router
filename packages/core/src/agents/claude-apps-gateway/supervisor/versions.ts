@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { appsGatewayVersionSha256, pickAppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayVersionSha256, isValidAppsGatewayEnvRef, pickAppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   type AppsGatewayVersionRow,
   changePersistedAppsGatewayVersionState,
@@ -41,7 +41,8 @@ export function newAppsGatewaySecretRef(gatewayId: string, name: string): string
   return appsGatewaySecretRef(gatewayId, `${name}-${randomBytes(8).toString("hex")}`);
 }
 
-// A ref is handed to the gateway's environment by name and deleted with the gateway, so it must be this gateway's own.
+// A ref is handed to the gateway's environment by name and deleted with the gateway, so it must be this gateway's own,
+// or a variable of the supervisor's environment. Which kind a record may use is decided by its RPC, not here.
 function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): void {
   const prefix = appsGatewaySecretPrefix(gatewayId);
   const refs: Array<[string, unknown]> = [
@@ -49,10 +50,11 @@ function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): 
     ...document.session.jwtSecretRefs.map((ref, index): [string, unknown] => [`session.jwtSecretRefs[${index}]`, ref]),
     ["store.postgresUrlRef", document.store.postgresUrlRef]
   ];
-  if (document.upstream.kind === "anthropic") refs.push(["upstream.apiKeyRef", document.upstream.apiKeyRef]);
+  if (document.upstream.kind !== "llmr") refs.push(["upstream.apiKeyRef", document.upstream.apiKeyRef]);
   for (const [field, ref] of refs) {
-    if (typeof ref !== "string" || !ref.startsWith(prefix) || ref.length === prefix.length) {
-      throw new Error(`The gateway's ${field} must name one of this gateway's own secrets.`);
+    const own = typeof ref === "string" && ref.startsWith(prefix) && ref.length > prefix.length;
+    if (!own && !(typeof ref === "string" && isValidAppsGatewayEnvRef(ref))) {
+      throw new Error(`The gateway's ${field} must name one of this gateway's own secrets, or a variable as env:GATEWAY_SECRET_<NAME>.`);
     }
   }
 }
@@ -230,6 +232,11 @@ export async function discardAppsGatewayDraft(gatewayId: string): Promise<void> 
   await discardPersistedAppsGatewayDraft(gatewayId, appsGatewaySecretPrefix(gatewayId));
 }
 
+// The supervisor's own store takes each version it is sent as its draft, whatever draft it had.
+export async function replaceAppsGatewayDraft(gatewayId: string, document: AppsGatewayDocument, author?: AppsGatewayActor): Promise<AppsGatewayVersion> {
+  return readChanged(gatewayId, await saveDraft(gatewayId, document, { author, loaded: "replace" }));
+}
+
 // A failed or superseded version is published again through the draft, so a candidate always came from the draft.
 export async function copyAppsGatewayVersionToDraft(gatewayId: string, number: number, note?: string, author?: AppsGatewayActor): Promise<AppsGatewayVersion> {
   const source = await readChanged(gatewayId, number);
@@ -293,8 +300,10 @@ export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatew
   });
 }
 
-const appsGatewayActions: ReadonlySet<string> = new Set<AppsGatewayEvent["action"]>(["create", "start", "stop", "restart", "adopt", "remove", "publish", "rollback"]);
-const appsGatewayPublishBases: ReadonlySet<string> = new Set<AppsGatewayPublishBasis>(["admin", "gateway-down", "no-admin-group", "sign-in-failing"]);
+const appsGatewayActions: ReadonlySet<string> = new Set<AppsGatewayEvent["action"]>([
+  "create", "start", "stop", "restart", "adopt", "remove", "publish", "rollback", "claim", "verdict", "cancel", "supervisor-add", "supervisor-revoke"
+]);
+const appsGatewayPublishBases: ReadonlySet<string> = new Set<AppsGatewayPublishBasis>(["admin", "first-supervisor", "gateway-down", "llmr", "no-admin-group", "sign-in-failing"]);
 
 function isAppsGatewayAction(action: string): action is AppsGatewayEvent["action"] {
   return appsGatewayActions.has(action);

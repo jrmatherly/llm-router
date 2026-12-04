@@ -2013,6 +2013,43 @@ export type AppsGatewayEvent = {
   version?: number;
 };
 
+// A supervisor runs a remote gateway on its own machine and pulls its versions. Times are LLM Router's clock only.
+export type AppsGatewaySupervisor = {
+  createdAt: string;
+  name: string;
+  refusedInstanceAt?: string;
+  report?: AppsGatewaySupervisorReport;
+  revokedAt?: string;
+  seenAt?: string;
+  stale: boolean;
+};
+export type AppsGatewaySupervisors = {
+  api: null | { host: string; port: number };
+  events: AppsGatewayEvent[];
+  supervisors: AppsGatewaySupervisor[];
+  turn?: { kind: "canary" | "follow"; number: number; seenAt: string; supervisor: string };
+};
+// A wire hash is a version's `documentHash` as LLM Router sent it. `running` is absent unless `state` is "running";
+// `failed.turn` is the `takenAt` of the turn that failed.
+export type AppsGatewaySupervisorReport = {
+  applying?: string;
+  binary?: string;
+  failed?: { documentHash: string; lines: string[]; outcome: "failed" | "outage" | "refused"; turn: string };
+  instance: string;
+  protocol: 1;
+  running?: string;
+  signIns?: { failed: boolean; reachesBack: boolean; succeeded: boolean };
+  state: AppsGatewayProcess["state"];
+};
+export type AppsGatewayWireVersion = { document: AppsGatewayDocument; documentHash: string; number: number; sha256: string };
+export type AppsGatewaySupervisorAnswer = {
+  active: null | AppsGatewayWireVersion;
+  gatewayId: string;
+  gatewayName: string;
+  supervisor: string;
+  turn?: AppsGatewayWireVersion & { kind: "canary" | "follow"; takenAt: string };
+};
+
 export type AppsGatewayProcess =
   | { state: "unsupported" }
   | { ownerPid: number; state: "owned-elsewhere" }
