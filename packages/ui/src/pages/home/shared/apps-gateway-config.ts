@@ -303,6 +303,13 @@ export function appsGatewayPublishResultLines(result: AppsGatewayPublishResult):
   }
 }
 
+// A failed check changes no state, so the way back is the version that was live before this one.
+export function appsGatewayRollbackAfterChecks(result: AppsGatewayPublishResult | undefined, versions: AppsGatewayVersion[]): number | undefined {
+  if (result?.outcome !== "published" || !result.checks.some((check) => check.ok === false)) return undefined;
+  const before = versions.filter((version) => version.state === "superseded").map((version) => version.number);
+  return before.length === 0 ? undefined : Math.max(...before);
+}
+
 // `claude --version` prints "2.1.336 (Claude Code)", and the landing page may give the bare release.
 function releaseOf(version: string): number[] | undefined {
   return version.match(/\d+(?:\.\d+)+/)?.[0].split(".").map(Number);

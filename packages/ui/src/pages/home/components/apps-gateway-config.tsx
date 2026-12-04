@@ -3,7 +3,7 @@ import { type AppsGatewayLoad, loadAppsGatewaySection } from "../shared/apps-gat
 import {
   appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigFormAfterRead, type AppsGatewayConfigList, appsGatewayConfigReducer, type AppsGatewayConfigState,
   appsGatewayCopyConfirmLines, appsGatewayDiscardConfirmLines, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayExportLine, appsGatewayPublishConfirmLines, appsGatewayPublishHint,
-  appsGatewayPublishResultLines, appsGatewayRollbackCandidate, appsGatewayRollbackConfirmLines, type AppsGatewayValueSecret, appsGatewayVersionStateLabel, appsGatewayVersionWarning,
+  appsGatewayPublishResultLines, appsGatewayRollbackAfterChecks, appsGatewayRollbackCandidate, appsGatewayRollbackConfirmLines, type AppsGatewayValueSecret, appsGatewayVersionStateLabel, appsGatewayVersionWarning,
   loadAppsGatewayConfig, parseAppsGatewayExtra
 } from "../shared/apps-gateway-config";
 import { appsGatewayActorLabel } from "../shared/apps-gateway-process";
@@ -204,6 +204,7 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
   result?: AppsGatewayPublishResult;
 }) {
   const stale = appsGatewayDraftStale(problems) || (result?.outcome === "refused" && appsGatewayDraftStale(result.problems));
+  const before = load.state === "loaded" ? appsGatewayRollbackAfterChecks(result, load.result.versions.versions) : undefined;
   return (
     <div className="space-y-2 text-[12px]">
       <SectionTitle>Config</SectionTitle>
@@ -238,6 +239,7 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
       {result ? (
         <div className="space-y-1 rounded-lg border border-border p-3" role="status">
           {appsGatewayPublishResultLines(result).map((line, index) => <div className={index === 0 ? "break-words font-semibold" : "break-words"} key={`${index}-${line}`}>{line}</div>)}
+          {before === undefined ? null : <Button disabled={busy} onClick={() => on.ask("rollback", before)} size="sm" type="button" variant="outline">{`Roll back to version ${before}`}</Button>}
         </div>
       ) : null}
       {stale ? <Button disabled={busy} onClick={on.reload} size="sm" type="button" variant="outline">Load the draft again</Button> : null}

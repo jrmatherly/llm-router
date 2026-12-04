@@ -219,3 +219,12 @@ test("the version warning, and the error box for a failed load", () => {
   const failed = render({ load: { error: "LLM Router could not read the versions.", state: "failed" } });
   assert.match(failed, /role="alert"[^>]*>(?:(?!<\/div>).)*LLM Router could not read the versions\./);
 });
+
+test("a failed check after a publish offers the version that was live before, and a passed one does not", () => {
+  const published = { outcome: "published", restarted: true, version: 4 } as const;
+  const versions = loaded([version(4, "active"), version(3, "superseded"), version(2, "failed"), version(1, "superseded")]);
+  const failed = render({ load: versions, result: { ...published, checks: [{ detail: "403", name: "reachable", ok: false }] } });
+  assert.ok(button(failed, "Roll back to version 3"));
+  const passed = render({ load: versions, result: { ...published, checks: [{ detail: "401", name: "reachable", ok: true }, { detail: "No one is signed in.", name: "admin", ok: "skipped" }] } });
+  assert.equal(button(passed, "Roll back to version 3"), undefined);
+});
