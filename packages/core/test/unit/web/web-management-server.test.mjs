@@ -997,6 +997,176 @@ test("setAppsGatewayOnQuit answers the gateway list, and removeOwnedAppsGateway 
   assert.equal(JSON.stringify(removed.body).includes(forwarderKey), false);
 });
 
+const configMethods = [
+  ["getAppsGatewayVersions", {}],
+  ["saveAppsGatewayDraft", { fields: {}, updatedAt: "2026-12-04T00:00:00.000Z" }],
+  ["discardAppsGatewayDraft", {}],
+  ["checkAppsGatewayDraft", {}],
+  ["publishAppsGatewayVersion", { number: 2, updatedAt: "2026-12-04T00:00:00.000Z" }],
+  ["copyAppsGatewayVersionToDraft", { number: 1 }],
+  ["rollbackAppsGateway", { number: 1 }],
+  ["exportAppsGatewayVersion", { number: 1 }]
+];
+
+test("every config method refuses a gateway LLM Router does not run", async (t) => {
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, `http://127.0.0.1:${await reserveLoopbackPort()}`);
+  for (const [method, request] of configMethods) {
+    const response = await rpcResponse(runtime.url, authToken, method, [{ ...request, gatewayId }]);
+    assert.equal(response.status, 500, method);
+    assert.equal(response.body.error.message, "This gateway is not run by LLM Router.", method);
+  }
+});
+
+// The draft's fields as the editor sends them back, from a version's document.
+function draftFields(document, change = {}) {
+  const { adminGroups, autoIncludeBuiltinModels, drainSeconds, extra, oidc, session } = document;
+  const { clientSecretRef: _ref, ...oidcFields } = oidc;
+  return { adminGroups, autoIncludeBuiltinModels, drainSeconds, extra, oidc: oidcFields, ttlHours: session.ttlHours, ...change };
+}
+
+test("a draft's save, the list, the check and the export answer an owned gateway and hold no secret value", { skip: process.platform === "win32" }, async (t) => {
+  const { gateway, refs } = await ownedAppsGatewayFixture(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const known = "known-client-secret-4f1c";
+  const secrets = [known, ...refs.map((ref) => `value-of-${ref}`)];
+  const noSecret = (answer, what) => {
+    for (const secret of secrets) assert.equal(JSON.stringify(answer).includes(secret), false, `${what}: ${secret}`);
+  };
+
+  const listed = (await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value;
+  assert.equal(listed.editorsVersion, "2.1.336");
+  assert.deepEqual(listed.newSecrets, []);
+  const [active] = listed.versions;
+  const saved = await rpcResponse(runtime.url, authToken, "saveAppsGatewayDraft", [{
+    fields: draftFields(active.document, { ttlHours: 4 }),
+    gatewayId: gateway.id,
+    note: "Shorter sessions",
+    secrets: { clientSecret: known },
+    signing: { rotate: true },
+    updatedAt: active.updatedAt
+  }]);
+  assert.equal(saved.status, 200);
+  noSecret(saved.body, "save");
+  const { draft } = saved.body.value;
+  assert.equal(draft.number, 2);
+  assert.equal(draft.state, "draft");
+  assert.equal(draft.note, "Shorter sessions");
+  assert.equal(draft.document.session.ttlHours, 4);
+
+  const list = await rpcResponse(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }]);
+  noSecret(list.body, "list");
+  assert.deepEqual(list.body.value.versions.map(({ number, state }) => ({ number, state })), [{ number: 2, state: "draft" }, { number: 1, state: "active" }]);
+  assert.deepEqual(list.body.value.newSecrets, ["clientSecret", "signingSecret"]);
+
+  const stale = (await rpc(runtime.url, authToken, "saveAppsGatewayDraft", [{ fields: draftFields(active.document), gatewayId: gateway.id, updatedAt: active.updatedAt }])).value;
+  assert.deepEqual(stale, { problems: ["The draft changed since you opened it."] });
+  // A list where the render writes a scalar would put its ${VAR} in the file unchecked.
+  const notAString = (await rpc(runtime.url, authToken, "saveAppsGatewayDraft", [{
+    fields: draftFields(active.document, { oidc: { ...draftFields(active.document).oidc, clientId: ["${APPS_GATEWAY_POSTGRES_URL}"] } }),
+    gatewayId: gateway.id,
+    updatedAt: draft.updatedAt
+  }])).value;
+  assert.equal(notAString.problems.length, 1);
+  assert.match(notAString.problems[0], /oidc\.clientId must be a string/);
+
+  const check = await rpcResponse(runtime.url, authToken, "checkAppsGatewayDraft", [{ gatewayId: gateway.id }]);
+  noSecret(check.body, "check");
+  assert.equal(check.body.value.binaryVersion, "2.1.334 (Claude Code)");
+  assert.equal(check.body.value.binaryPath, gateway.binaryPath);
+
+  for (const number of [1, 2]) {
+    const exported = await rpcResponse(runtime.url, authToken, "exportAppsGatewayVersion", [{ gatewayId: gateway.id, number }]);
+    assert.equal(exported.status, 200, `export ${number}`);
+    noSecret(exported.body, `export ${number}`);
+    const { envNames, filename, yaml } = exported.body.value;
+    assert.equal(filename, `gateway-v${number}.yaml`);
+    assert.match(yaml, /client_secret: \$\{APPS_GATEWAY_OIDC_CLIENT_SECRET\}/);
+    assert.match(yaml, new RegExp(`public_url: "${gateway.url}"`));
+    assert.equal(yaml.includes("apps-gateway-secret:"), false);
+    assert.deepEqual(envNames, number === 1
+      ? ["APPS_GATEWAY_OIDC_CLIENT_SECRET", "APPS_GATEWAY_POSTGRES_URL", "APPS_GATEWAY_JWT_SECRET_1", "APPS_GATEWAY_UPSTREAM_API_KEY"]
+      : ["APPS_GATEWAY_OIDC_CLIENT_SECRET", "APPS_GATEWAY_POSTGRES_URL", "APPS_GATEWAY_JWT_SECRET_1", "APPS_GATEWAY_JWT_SECRET_2", "APPS_GATEWAY_UPSTREAM_API_KEY"]);
+  }
+
+  assert.equal((await rpcResponse(runtime.url, authToken, "discardAppsGatewayDraft", [{ gatewayId: gateway.id }])).status, 200);
+  const afterDiscard = (await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value;
+  assert.deepEqual(afterDiscard.versions.map(({ number }) => number), [1]);
+  assert.deepEqual((await rpc(runtime.url, authToken, "checkAppsGatewayDraft", [{ gatewayId: gateway.id }])).value, { problems: ["The gateway has no draft."] });
+
+  const copied = (await rpc(runtime.url, authToken, "copyAppsGatewayVersionToDraft", [{ gatewayId: gateway.id, note: "Again", number: 1 }])).value;
+  assert.deepEqual({ note: copied.note, number: copied.number, state: copied.state }, { note: "Again", number: 2, state: "draft" });
+});
+
+// A signed-in person for this browser, whom the fake answers `adminStatus` on the admin read.
+async function webAdmin(t, gateway, adminStatus) {
+  const { dropAppsGatewayAdminSession, keepAppsGatewayAdminSession } = await import("@llmr/core/agents/claude-apps-gateway/admin-sessions.ts");
+  mkdirSync(gateway.stateDir, { recursive: true });
+  writeFileSync(path.join(gateway.stateDir, "fake-answers"), JSON.stringify({ "/managed/settings": 200, "/v1/organizations/spend_limits": adminStatus }));
+  const claims = Buffer.from(JSON.stringify({ email: "ada@example.com", sub: "user-ada" })).toString("base64url");
+  const accessToken = `header.${claims}.signature`;
+  const adminHandle = keepAppsGatewayAdminSession({ accessToken, expiresAt: Math.floor(Date.now() / 1000) + 3600, gatewayUrl: gateway.url, models: [] });
+  t.after(() => dropAppsGatewayAdminSession(adminHandle, gateway.url));
+  return { accessToken, adminHandle };
+}
+
+async function savedDraft(baseUrl, authToken, gateway, change) {
+  const { versions } = (await rpc(baseUrl, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value;
+  const base = versions.find(({ state }) => state === "draft") ?? versions.find(({ state }) => state === "active");
+  return (await rpc(baseUrl, authToken, "saveAppsGatewayDraft", [{ fields: draftFields(base.document, change), gatewayId: gateway.id, updatedAt: base.updatedAt }])).value.draft;
+}
+
+test("a publish needs the publisher: with no session on a ready gateway with an admin group it is refused, and as an admin it publishes", { skip: process.platform === "win32" }, async (t) => {
+  const { gateway } = await ownedAppsGatewayFixture(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const { accessToken, adminHandle } = await webAdmin(t, gateway, 200);
+  assert.equal((await rpc(runtime.url, authToken, "startAppsGateway", [{ gatewayId: gateway.id }])).value.state, "running");
+  const draft = await savedDraft(runtime.url, authToken, gateway, { ttlHours: 4 });
+
+  const refused = (await rpc(runtime.url, authToken, "publishAppsGatewayVersion", [{ gatewayId: gateway.id, number: draft.number, updatedAt: draft.updatedAt }])).value;
+  assert.deepEqual(refused, { outcome: "refused", problems: ["Sign in to this gateway as an admin to publish."] });
+
+  const published = await rpcResponse(runtime.url, authToken, "publishAppsGatewayVersion", [{ adminHandle, gatewayId: gateway.id, number: draft.number, updatedAt: draft.updatedAt }]);
+  assert.equal(published.body.value.outcome, "published");
+  assert.equal(published.body.value.restarted, true);
+  // The session reached the checks, and no answer carries it.
+  assert.deepEqual(published.body.value.checks.map(({ name, ok }) => ({ name, ok })), [{ name: "reachable", ok: true }, { name: "models", ok: true }, { name: "admin", ok: true }]);
+  assert.equal(JSON.stringify(published.body).includes(accessToken), false);
+  const view = (await rpc(runtime.url, authToken, "getAppsGatewayProcess", [{ gatewayId: gateway.id }])).value;
+  const event = view.events.find(({ action }) => action === "publish");
+  assert.deepEqual({ actor: event.actor, basis: event.basis, version: event.version }, { actor: { email: "ada@example.com", kind: "person", sub: "user-ada" }, basis: "admin", version: 2 });
+  assert.equal(JSON.stringify(view).includes(accessToken), false);
+});
+
+test("a rollback is one act: a caller who may not publish, or saw another draft, leaves the draft as it was, and an admin's writes a rollback event", { skip: process.platform === "win32" }, async (t) => {
+  const { gateway } = await ownedAppsGatewayFixture(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const { adminHandle } = await webAdmin(t, gateway, 200);
+  await rpc(runtime.url, authToken, "startAppsGateway", [{ gatewayId: gateway.id }]);
+  const first = await savedDraft(runtime.url, authToken, gateway, { ttlHours: 4 });
+  assert.equal((await rpc(runtime.url, authToken, "publishAppsGatewayVersion", [{ adminHandle, gatewayId: gateway.id, number: first.number, updatedAt: first.updatedAt }])).value.outcome, "published");
+  const draft = await savedDraft(runtime.url, authToken, gateway, { ttlHours: 2 });
+  const versions = async () => (await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value.versions;
+  const before = await versions();
+
+  const notAdmin = (await rpc(runtime.url, authToken, "rollbackAppsGateway", [{ gatewayId: gateway.id, number: 1, updatedAt: draft.updatedAt }])).value;
+  assert.deepEqual(notAdmin, { outcome: "refused", problems: ["Sign in to this gateway as an admin to publish."] });
+  assert.deepEqual(await versions(), before);
+  const stale = (await rpc(runtime.url, authToken, "rollbackAppsGateway", [{ adminHandle, gatewayId: gateway.id, number: 1 }])).value;
+  assert.deepEqual(stale, { outcome: "refused", problems: ["The draft changed since you opened it."] });
+  assert.deepEqual(await versions(), before);
+
+  const rolled = (await rpc(runtime.url, authToken, "rollbackAppsGateway", [{ adminHandle, gatewayId: gateway.id, number: 1, updatedAt: draft.updatedAt }])).value;
+  assert.equal(rolled.outcome, "published");
+  const after = await versions();
+  assert.deepEqual(after.map(({ number, state }) => ({ number, state })), [{ number: 3, state: "active" }, { number: 2, state: "superseded" }, { number: 1, state: "superseded" }]);
+  assert.equal(after[0].note, "Rollback to version 1");
+  assert.equal(after[0].document.session.ttlHours, 8);
+  const { events } = (await rpc(runtime.url, authToken, "getAppsGatewayProcess", [{ gatewayId: gateway.id }])).value;
+  const rollback = events.find(({ action }) => action === "rollback");
+  assert.deepEqual({ basis: rollback.basis, version: rollback.version }, { basis: "admin", version: 3 });
+});
+
 // A listed owned gateway with its secrets and version 1. Every gateway on its config file and every supervisor here are stopped afterwards.
 async function ownedAppsGatewayFixture(t, { llmr = false } = {}) {
   const { randomUUID } = await import("node:crypto");

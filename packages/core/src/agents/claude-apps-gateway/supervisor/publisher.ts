@@ -15,21 +15,22 @@ export async function resolveAppsGatewayPublisher(
   const { session: held } = await target();
   const session = held && !claudeAppsGatewaySessionExpired(held) ? held : undefined;
   let actor: AppsGatewayActor = { kind: "operator" };
+  const by = (basis: AppsGatewayPublisher["basis"]): AppsGatewayPublisher => ({ actor, basis, ...(session ? { session } : {}) });
   if (session) {
     const claims = claudeAppsGatewayTokenClaims(session.accessToken);
     const email = session.email ?? claims.email;
     actor = { ...(email ? { email } : {}), kind: "person", ...(claims.sub ? { sub: claims.sub } : {}) };
-    if ((await readAdmin(session)).admin === "yes") return { actor, basis: "admin" };
+    if ((await readAdmin(session)).admin === "yes") return by("admin");
   }
   if (process.state === "crashed" || (process.state === "running" && (await readAppsGatewayStatus(gateway.url)).state !== "ready")) {
-    return { actor, basis: "gateway-down" };
+    return by("gateway-down");
   }
   const active = await readActiveAppsGatewayVersion(gateway.id);
-  if (active && active.document.adminGroups.length === 0) return { actor, basis: "no-admin-group" };
+  if (active && active.document.adminGroups.length === 0) return by("no-admin-group");
   const liveSince = active && (await readAppsGatewayVersion(gateway.id, active.number))?.updatedAt;
   if (liveSince) {
     const signIns = readAppsGatewaySignIns(gateway.stateDir, Date.parse(liveSince));
-    if (signIns.failedMint && !signIns.succeeded) return { actor, basis: "sign-in-failing" };
+    if (signIns.failedMint && !signIns.succeeded) return by("sign-in-failing");
   }
   throw new Error("Sign in to this gateway as an admin to publish.");
 }

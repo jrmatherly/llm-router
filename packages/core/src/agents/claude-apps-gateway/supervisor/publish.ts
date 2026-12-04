@@ -19,11 +19,13 @@ import { publishThroughAppsGatewaySupervisor } from "@llmr/core/agents/claude-ap
 import { type AppsGatewayPublishHandle, readAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
 import {
   activateAppsGatewayDraft,
+  copyAppsGatewayVersionToDraft,
   failAppsGatewayVersion,
   markAppsGatewayCandidate,
   promoteAppsGatewayVersion,
   readActiveAppsGatewayVersion,
   readAppsGatewayCandidateNumber,
+  readAppsGatewayDraft,
   readAppsGatewayVersion,
   recordAppsGatewayBinaryVersion,
   recordAppsGatewayEvent,
@@ -33,6 +35,7 @@ import { loadAppConfig } from "@llmr/core/config/config";
 import type {
   AppsGatewayActor,
   AppsGatewayDocument,
+  AppsGatewayPreflight,
   AppsGatewayProcess,
   AppsGatewayPublishBasis,
   AppsGatewayPublishCheck,
@@ -43,7 +46,6 @@ import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe
 // `session` is the publisher's own, which the checks after a promotion ask with.
 export type AppsGatewayPublisher = { actor: AppsGatewayActor; basis: AppsGatewayPublishBasis; session?: ClaudeAppsGatewayAdminSession };
 export type AppsGatewayPublishRequest = { number: number; rollbackOf?: number; updatedAt: string };
-export type AppsGatewayPreflight = { binaryPath: string; binaryVersion: string; liveVersion?: string; problems?: undefined } | { problems: string[] };
 
 const commandLimitMs = 10_000;
 const checkRequestOptions: GatewayRequestOptions = { maxBytes: 65536, redirect: "manual", timeoutMs: 5000 };
@@ -106,6 +108,42 @@ export function publishAppsGatewayVersion(
   return publishThroughAppsGatewaySupervisor(gatewayId, (gateway, handle) => runPublish(gateway, request, resolvePublisher, handle));
 }
 
+// The copy and its publish are one act, and the publisher is resolved before the copy, so a caller who may not publish,
+// or who saw another draft, leaves the draft as it was.
+export function rollbackAppsGatewayVersion(
+  gatewayId: string,
+  { draftUpdatedAt, number }: { draftUpdatedAt?: string; number: number },
+  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>
+): Promise<AppsGatewayPublishResult> {
+  return publishThroughAppsGatewaySupervisor(gatewayId, async (gateway, handle) => {
+    const source = await readAppsGatewayVersion(gateway.id, number);
+    if (!source) return refused(`The gateway has no version ${number}.`);
+    if (source.state !== "superseded") return refused(`Version ${number} is ${source.state}, and only a superseded version is rolled back to.`);
+    const draft = await readAppsGatewayDraft(gateway.id);
+    const sawDraft = draft === undefined ? draftUpdatedAt === undefined : draftUpdatedAt !== undefined && Date.parse(draft.updatedAt) === Date.parse(draftUpdatedAt);
+    if (!sawDraft) return refused("The draft changed since you opened it.");
+    const resolved = await publisherIn(handle.process(), resolvePublisher);
+    if ("outcome" in resolved) return resolved;
+    const copy = await copyAppsGatewayVersionToDraft(gateway.id, number, `Rollback to version ${number}`, resolved.actor);
+    return runPublish(gateway, { number: copy.number, rollbackOf: number, updatedAt: copy.updatedAt }, async () => resolved, handle);
+  });
+}
+
+// The refusals by the gateway's state come first, so the resolver judges a gateway a publish can reach.
+async function publisherIn(
+  current: AppsGatewayProcess,
+  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>
+): Promise<AppsGatewayPublisher | AppsGatewayPublishResult> {
+  if (current.state === "owned-elsewhere") return refused(`Another LLM Router, pid ${current.ownerPid}, runs this gateway.`);
+  if (current.state === "unsupported") return refused("LLM Router does not run a gateway on Windows.");
+  if (current.state === "stopped") return refused("Start the gateway to publish.");
+  try {
+    return await resolvePublisher(current);
+  } catch (error) {
+    return refused(formatError(error));
+  }
+}
+
 async function runPublish(
   gateway: OwnedAppsGateway,
   { number, rollbackOf, updatedAt }: AppsGatewayPublishRequest,
@@ -118,15 +156,9 @@ async function runPublish(
   if (Date.parse(version.updatedAt) !== Date.parse(updatedAt)) return refused("The draft changed since you opened it.");
 
   const current = handle.process();
-  if (current.state === "owned-elsewhere") return refused(`Another LLM Router, pid ${current.ownerPid}, runs this gateway.`);
-  if (current.state === "unsupported") return refused("LLM Router does not run a gateway on Windows.");
-  if (current.state === "stopped") return refused("Start the gateway to publish.");
-  let publisher: AppsGatewayPublisher;
-  try {
-    publisher = await resolvePublisher(current);
-  } catch (error) {
-    return refused(formatError(error));
-  }
+  const resolved = await publisherIn(current, resolvePublisher);
+  if ("outcome" in resolved) return resolved;
+  const publisher = resolved;
 
   const preflight = await preflightAppsGatewayVersion(gateway, version.document);
   if (preflight.problems) return refused(...preflight.problems);

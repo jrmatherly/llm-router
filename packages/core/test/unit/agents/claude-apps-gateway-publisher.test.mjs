@@ -90,8 +90,10 @@ function sessionFor(gateway, overrides = {}) {
   return { accessToken: token({ email: person.email, sub: person.sub }), expiresAt: Math.floor(Date.now() / 1000) + 3600, gatewayUrl: gateway.url, models: [], ...overrides };
 }
 
-function resolve(gateway, process, session) {
-  return core.resolveAppsGatewayPublisher(async () => ({ gateway, session }), gateway, process);
+// The actor and the basis. The session the checks ask with is the last test's.
+async function resolve(gateway, process, session) {
+  const { session: _held, ...publisher } = await core.resolveAppsGatewayPublisher(async () => ({ gateway, session }), gateway, process);
+  return publisher;
 }
 
 // One audit line of the gateway's log, `offsetMs` after the active version went live.
@@ -213,4 +215,19 @@ test("an expired session with no refresh is treated as no session", { skip }, as
   const expired = sessionFor(gateway, { expiresAt: Math.floor(Date.now() / 1000) - 10 });
   await assert.rejects(resolve(gateway, running, expired), { message: refusal });
   assert.deepEqual(await resolve(gateway, { restarts: 1, since: 1, state: "crashed" }, expired), { actor: operator, basis: "gateway-down" });
+});
+
+test("the publisher carries the unexpired session it was resolved with, for the checks after a promotion, and no other", { skip }, async (t) => {
+  const { gateway } = await gatewayWith(t, { answers: { [adminRoute]: 200 }, serve: "ready" });
+  const session = sessionFor(gateway);
+  const target = (held) => async () => ({ gateway, session: held });
+  assert.deepEqual(await core.resolveAppsGatewayPublisher(target(session), gateway, running), { actor: person, basis: "admin", session });
+  const down = (await gatewayWith(t)).gateway;
+  const downTarget = (held) => async () => ({ gateway: down, session: held });
+  const crashed = { restarts: 1, since: 1, state: "crashed" };
+  const downSession = sessionFor(down);
+  assert.deepEqual(await core.resolveAppsGatewayPublisher(downTarget(downSession), down, crashed), { actor: person, basis: "gateway-down", session: downSession });
+  const expired = sessionFor(down, { expiresAt: Math.floor(Date.now() / 1000) - 10 });
+  assert.equal("session" in await core.resolveAppsGatewayPublisher(downTarget(expired), down, crashed), false);
+  assert.equal("session" in await core.resolveAppsGatewayPublisher(downTarget(undefined), down, crashed), false);
 });
