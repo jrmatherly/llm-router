@@ -161,6 +161,35 @@ test("an unchanged save sends no secrets and no signing, a groups claim when one
   assert.equal("request" in noNote ? noNote.request.note : "missing", undefined);
 });
 
+test("the save's request carries the lists and the built-in models as edited, not as loaded", () => {
+  const edited = run(
+    loaded,
+    { list: "adminGroups", type: "list-add", value: "admins" },
+    { list: "allowedGroups", type: "list-add", value: "eng" },
+    { index: 0, list: "allowedEmailDomains", type: "list-remove" },
+    { type: "auto-include", value: false }
+  );
+  const built = appsGatewayDraftRequest(edited, "g-1");
+  assert.ok("request" in built);
+  assert.deepEqual(built.request.fields.adminGroups, ["ops", "admins"]);
+  assert.deepEqual(built.request.fields.oidc.allowedGroups, ["eng"]);
+  assert.deepEqual(built.request.fields.oidc.allowedEmailDomains, []);
+  assert.equal(built.request.fields.autoIncludeBuiltinModels, false);
+});
+
+test("a rotation alone sends only the rotation, with no list of secrets to drop", () => {
+  const built = appsGatewayDraftRequest(run(loaded, { rotate: true, type: "rotate" }), "g-1");
+  assert.ok("request" in built);
+  assert.deepEqual(built.request.signing, { rotate: true });
+});
+
+test("a drain with a decimal goes as NaN, and a padded issuer is trimmed", () => {
+  const drain = appsGatewayDraftRequest(run(loaded, { field: "drainSeconds", type: "field", value: "1.5" }), "g-1");
+  assert.ok("request" in drain && Number.isNaN(drain.request.fields.drainSeconds));
+  const issuer = appsGatewayDraftRequest(run(loaded, { field: "issuer", type: "field", value: "  https://idp2.example.test  " }), "g-1");
+  assert.equal("request" in issuer ? issuer.request.fields.oidc.issuer : undefined, "https://idp2.example.test");
+});
+
 test("a save with a raw block that is not a JSON object answers the problem and no request", () => {
   assert.deepEqual(appsGatewayDraftRequest(run(loaded, { field: "extra", type: "field", value: "[1]" }), "g-1"), { problems: ["The raw block must be a JSON object."] });
 });
@@ -403,6 +432,17 @@ test("a rollback's Yes sends the draft its confirmation saw, so a draft saved af
   assert.equal(appsGatewayConfirmation({ act: "rollback", number: 9, versions: listed([version(2, "active")]) }), undefined);
 });
 
+test("a rollback's confirmation ends with the publish lines of its copy, numbered after every version but the draft, and the binary of the last check", () => {
+  const preflight = { ...binary, binaryVersion: "2.1.340 (Claude Code)", liveVersion: "2.1.336" };
+  const asked = appsGatewayConfirmation({ act: "rollback", number: 1, preflight, versions: listed([version(4, "draft"), version(3, "active"), version(2, "failed"), version(1, "superseded")]) });
+  assert.ok(asked);
+  assert.deepEqual(asked.lines.slice(-3), [
+    "Publish version 4? It is tried beside the live gateway first, and the gateway restarts on it only if the trial passes.",
+    restartLine,
+    "The trial and the restart run claude 2.1.340 (Claude Code). The live gateway runs 2.1.336."
+  ]);
+});
+
 test("a publish's Yes sends the draft its confirmation described, not the one the form holds at the click", () => {
   const draft = version(3, "draft", { updatedAt: "2026-12-04T10:00:00.000Z" });
   const asked = appsGatewayConfirmation({ act: "publish", number: 3, preflight: binary, versions: listed([draft, version(2, "active")]) });
@@ -447,11 +487,15 @@ test("a copy or a rollback asked over unsaved changes says they are discarded an
   const typed = run(opened, { field: "issuer", type: "field", value: "https://typed.example.test" }, { name: "clientSecret", type: "secret-set", value: "typed-secret" });
   const discarded = "The unsaved changes in the form are discarded, among them the new values for the client secret.";
   for (const [act, number] of [["copy", 2], ["rollback", 1]] as const) {
-    const lines = appsGatewayConfirmation({ act, form: typed, number, versions })?.lines ?? [];
-    assert.ok(lines.includes(discarded), act);
-    assert.ok(!lines.join(" ").includes("typed-secret"), act);
-    assert.ok(!(appsGatewayConfirmation({ act, form: opened, number, versions })?.lines ?? []).some((line) => line.includes("unsaved")), act);
-    assert.ok(!(appsGatewayConfirmation({ act, number, versions })?.lines ?? []).some((line) => line.includes("unsaved")), act);
+    const lines = (form?: AppsGatewayConfigState) => {
+      const asked = appsGatewayConfirmation({ act, form, number, versions });
+      assert.ok(asked, act);
+      return asked.lines;
+    };
+    assert.ok(lines(typed).includes(discarded), act);
+    assert.ok(!lines(typed).join(" ").includes("typed-secret"), act);
+    assert.ok(!lines(opened).some((line) => line.includes("unsaved")), act);
+    assert.ok(!lines().some((line) => line.includes("unsaved")), act);
   }
   const noSecret = run(opened, { field: "issuer", type: "field", value: "https://typed.example.test" });
   assert.ok(appsGatewayConfirmation({ act: "copy", form: noSecret, number: 2, versions })?.lines.includes("The unsaved changes in the form are discarded."));
@@ -464,6 +508,7 @@ test("a failed check offers the version before only once the list shows the publ
   assert.equal(appsGatewayRollbackAfterChecks(failed, [version(4, "draft"), version(3, "active"), version(2, "failed"), version(1, "superseded")]), undefined);
   assert.equal(appsGatewayRollbackAfterChecks(failed, [version(4, "candidate"), version(3, "active"), version(1, "superseded")]), undefined);
   assert.equal(appsGatewayRollbackAfterChecks({ ...failed, checks: [{ detail: "401", name: "reachable", ok: true }] }, after), undefined);
+  assert.equal(appsGatewayRollbackAfterChecks({ ...failed, version: 5 }, [version(5, "active"), version(4, "failed"), version(3, "superseded")]), 3);
 });
 
 test("the export line names the file and the variables it needs, never a value", () => {

@@ -372,7 +372,7 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
         setForm(loadAppsGatewayConfig(await api.copyAppsGatewayVersionToDraft(chosen.request)));
         await read();
       } else {
-        // A publish that throws may have restarted the gateway and has written its fault event, so the page re-reads either way.
+        // A publish that throws may have restarted the gateway or written a fault event, so the page re-reads either way.
         try {
           setResult(chosen.act === "publish" ? await api.publishAppsGatewayVersion(chosen.request) : await api.rollbackAppsGateway(chosen.request));
           // A rollback that answered discarded the form's unsaved changes, so the re-read loads what the server now holds.

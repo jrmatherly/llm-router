@@ -73,7 +73,6 @@ test("an owned gateway mounts Config after Process, and a remote one has none", 
 
 test("the version list shows each version's number, state, author, time and note, with the active one marked", () => {
   const html = text(render());
-  assert.match(html, /Config/);
   assert.match(html, /Version 3 Active ana@example\.test/);
   assert.ok(html.includes(new Date(at).toLocaleString()));
   assert.match(html, /longer sessions/);
@@ -125,6 +124,13 @@ test("an editor opened from the active version saves a draft or closes, and cann
   assert.ok(button(html, "Close"));
   assert.equal(button(html, "Publish"), undefined);
   assert.equal(button(html, "Discard draft"), undefined);
+  assert.equal(button(html, "Check"), undefined);
+  assert.match(html, />New draft from version 3</);
+  assert.match(render({ form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) }), />Draft, version 4</);
+});
+
+test("the signing secrets say how many are saved", () => {
+  assert.match(render({ form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) }), /2 secrets are saved\./);
 });
 
 test("a draft shows its form with every field labelled, and Check, Save draft, Discard draft and Publish", () => {
@@ -156,7 +162,7 @@ test("secrets are password fields that say a value is saved and never show one",
   for (const ref of ["ref-client-secret", "ref-postgres-url", "ref-api-key", "ref-jwt-1", "ref-jwt-2"]) assert.doesNotMatch(html, new RegExp(ref));
 });
 
-test("the raw block is a labelled text area with its warning, and an invalid one shows the server's words", () => {
+test("the raw block is a labelled text area with its warning, and one that is not a JSON object says so", () => {
   const html = render({ form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) });
   assert.match(html, /<textarea[^>]*aria-label="Raw block"/);
   assert.match(html, /This block is stored and exported as you type it\. Do not put a secret in it\./);
@@ -213,7 +219,9 @@ test("an error shows beside the form, before the version list", () => {
 });
 
 test("a publish's result shows its checks and what no check can find before a person signs in", () => {
-  const html = text(render({ result: { checks: [{ detail: "401", name: "reachable", ok: true }, { detail: "No one is signed in.", name: "models", ok: "skipped" }], outcome: "published", restarted: true, version: 4 } }));
+  const markup = render({ result: { checks: [{ detail: "401", name: "reachable", ok: true }, { detail: "No one is signed in.", name: "models", ok: "skipped" }], outcome: "published", restarted: true, version: 4 } });
+  assert.match(markup, /role="status"[^>]*><div[^>]*>Version 4 is live\./);
+  const html = text(markup);
   assert.match(html, /Version 4 is live\. The gateway restarted on it\./);
   assert.match(html, /Reachable with no token: passed\. 401/);
   assert.match(html, /Models with your sign-in: skipped\. No one is signed in\./);
@@ -276,6 +284,7 @@ test("an export is a read-only text area with the file's text and a Copy button"
   assert.ok(button(html, "Copy"));
   assert.match(text(html), /set LLMR_GATEWAY_CLIENT_SECRET where the gateway reads it/);
   assert.match(text(render({ copied: true, exported: { envNames: [], filename: "gateway-v3.yaml", number: 3, yaml: "x" } })), /Copied\./);
+  assert.match(text(render({ copied: false, exported: { envNames: [], filename: "gateway-v3.yaml", number: 3, yaml: "x" } })), /The text could not be copied\. Select it and copy it by hand\./);
 });
 
 test("the version warning, and the error box for a failed load", () => {

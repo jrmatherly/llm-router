@@ -31,8 +31,8 @@ export type AppsGatewayConfigAction =
   | { rotate: boolean; type: "rotate" }
   | { dropped: boolean; position: number; type: "signing-drop" };
 
-// From the editor of a version with no draft, this is the active version: a save then sends its `updatedAt`. Its note
-// describes that version, such as a rollback's, so a new draft starts with none.
+// With no draft, `version` is the active one, and a save sends its `updatedAt`. Its note describes that version, a
+// rollback's say, so a new draft starts with none.
 export function loadAppsGatewayConfig(version: AppsGatewayVersion): AppsGatewayConfigState {
   const { document } = version;
   const form: AppsGatewayConfigForm = {
@@ -114,7 +114,8 @@ export function appsGatewayConfigChanged(state: AppsGatewayConfigState): boolean
 }
 
 const extraNotObject = "The raw block must be a JSON object.";
-// LLM Router's render writes these blocks itself (document.ts, which the renderer cannot import).
+// LLM Router's render writes these blocks itself. The twin is in
+// packages/core/src/agents/claude-apps-gateway/supervisor/document.ts, which the renderer cannot import.
 const typedTopLevelKeys: ReadonlySet<string> = new Set(["listen", "oidc", "session", "store", "upstreams", "admin", "auto_include_builtin_models"]);
 
 function holdsExpansion(value: unknown): boolean {
@@ -124,7 +125,7 @@ function holdsExpansion(value: unknown): boolean {
   return false;
 }
 
-// The server's checks, in its order, so the form shows its words before a save.
+// The server's checks in its order, with its words for `${` and a reserved key, so the form shows them before a save.
 export function parseAppsGatewayExtra(text: string): { extra: Record<string, unknown> } | { problem: string } {
   if (!text.trim()) return { extra: {} };
   let extra: unknown;
@@ -140,7 +141,8 @@ export function parseAppsGatewayExtra(text: string): { extra: Record<string, unk
   return { extra: extra as Record<string, unknown> };
 }
 
-// As the first-run form reads a port: Number() would take "1e3". NaN reaches the server, which answers its problem.
+// As the first-run form reads a port: Number() would take "1e3". A value that is not a number goes as NaN, which is
+// null over JSON, and the server answers its problem.
 function wholeNumber(text: string): number {
   return /^\d+$/.test(text.trim()) ? Number(text.trim()) : Number.NaN;
 }
@@ -197,7 +199,7 @@ export function appsGatewayVersionStateLabel(state: AppsGatewayVersionState): st
   return versionStateLabels[state];
 }
 
-// P-7. A running gateway that no LLM Router watches is published to, so it gets no hint.
+// A running gateway that no LLM Router watches is published to, so it gets no hint.
 export function appsGatewayPublishHint(process: AppsGatewayProcess): string | undefined {
   return process.state === "stopped" ? "Start the gateway to publish." : undefined;
 }
@@ -264,7 +266,7 @@ export function appsGatewayConfirmation({ act, form, number, preflight, versions
     case "copy":
       return asked([...(draft ? [`Copy version ${number} into the draft?`, draftLine("replaces", draft, versions.newSecrets)] : [`Copy version ${number} into a new draft?`]), ...unsavedLine(form)]);
     case "publish":
-      // The confirmation names the binary the trial runs, so it waits for a check that passed.
+      // The check's problems stop the publish, so the confirmation waits for a check that passed and can name its binary.
       return draft?.number === number && active && passed ? asked(appsGatewayPublishConfirmLines({ active, candidate: draft, preflight: passed })) : undefined;
     case "rollback": {
       const target = versions.versions.find((version) => version.number === number);

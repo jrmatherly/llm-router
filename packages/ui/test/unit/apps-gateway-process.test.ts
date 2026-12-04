@@ -56,7 +56,7 @@ test("a publish and a rollback name their version and why no admin was needed, a
   assert.equal(appsGatewayEventWords(event("stop", "Stopped.")), "stop");
 });
 
-test("Q-4: a publish or a rollback shows the first 8 characters of its document and how it ended", () => {
+test("a publish or a rollback shows the first 8 characters of its document and how it ended", () => {
   const hash = `1a2b3c4d${"e".repeat(56)}`;
   const publish = (action: AppsGatewayEvent["action"], result: string): AppsGatewayEvent => ({
     ...event(action, "ok"), basis: "admin", detail: JSON.stringify({ document: hash, result }), version: 4
@@ -69,21 +69,21 @@ test("Q-4: a publish or a rollback shows the first 8 characters of its document 
   assert.equal(appsGatewayEventWords(publish("rollback", "fault")), "tried to roll back with version 4 as a gateway admin, document 1a2b3c4d, and it failed with an error");
 });
 
-test("Q-4: a detail that does not parse shows no document", () => {
+test("a detail that does not parse shows no document", () => {
   const words = (detail: string) => appsGatewayEventWords({ ...event("publish", "ok"), basis: "admin", detail, version: 4 });
-  for (const detail of ["not json", "null", "{}", JSON.stringify({ document: 5, result: "published" }), JSON.stringify({ document: "short", result: "published" })]) {
+  for (const detail of ["not json", "null", "{}", JSON.stringify({ document: 5, result: "published" }), JSON.stringify({ document: "short", result: "published" }), JSON.stringify({ document: "a".repeat(63), result: "published" })]) {
     assert.equal(words(detail), "published version 4 as a gateway admin", detail);
   }
 });
 
-test("Q-4: a result named like a property of every object shows no result words", () => {
+test("a result named like a property of every object shows no result words", () => {
   for (const result of ["toString", "constructor", "hasOwnProperty", "__proto__", "valueOf"]) {
     const words = appsGatewayEventWords({ ...event("publish", "ok"), basis: "admin", detail: JSON.stringify({ result }), version: 4 });
     assert.equal(words, "published version 4 as a gateway admin", result);
   }
 });
 
-test("Q-2: a running process no LLM Router watches says so, with no since", () => {
+test("a running process no LLM Router watches says so, with no since", () => {
   assert.deepEqual(appsGatewayProcessLines({ pid: 4242, restarts: 0, since, state: "running", unwatched: true }, []), [
     "Running as process 4242. No LLM Router is watching it, so it is not restarted if it exits. Start takes it over."
   ]);
