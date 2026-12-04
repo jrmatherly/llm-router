@@ -46,6 +46,7 @@ None of these is a question. Each was carried from the old register's standing t
 | Apps gateway phases 3 to 7 | Go, 2026-12-02 UTC: the next priority after the package updates of PR 252, and before the VM pass. Phase 3's plan is the first step | His answer to the lead, in that session only |
 | F-GATEWAY-58 | Yes, 2026-11-30. Built in PR 252 (`1c4a41f3`), 2026-12-02 UTC, not released | Old register, standing table |
 | F-GATEWAY-54 | No. The code matches | Its own row |
+| The questions of F-GATEWAY-108, 109, 110 and 112 | All five accepted as recommended, 2026-12-04 UTC: the `binaryPath` fall back stays and is named; a gateway nobody watches reads running; a gateway's API key row has no Remove; a draft's number is used again and the event carries a document hash; an admin key's reference does not name its gateway, a limit | [`2026-12-04-apps-gateway-phase-5.md`](2026-12-04-apps-gateway-phase-5.md), "The questions of rows F-GATEWAY-108 to 112" |
 | F-PRICE-44 | No, C3's mark only, 2026-11-30 | Its own row |
 | F-LABEL-5 | The first-value rule was dropped, 2026-11-27. That drops a fix. It does not close the row, which stays a limit | Its own row |
 | F-LABEL-8, the key-name half | Keep, GATE D-1, 2026-11-28 | Post-research plan, status paragraphs |
@@ -219,10 +220,10 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-GATEWAY-100: Check for the cancel before the save, or remove the saved session when the cancel won
 - F-GATEWAY-101: Write the row back when a load strips a token, or accept as a limit
 - F-GATEWAY-105: Act on the first match only, or refuse when two stored entries share an id
-- F-GATEWAY-108: PR 267 took the first three; decide the `binaryPath` fallback; the rest when a phase reaches them
-- F-GATEWAY-109: Decide what the page shows with no supervisor in the process (the proof of PR 268 saw Stopped over a gateway that answers); registry timings a test can set; the rest when a phase reaches them
-- F-GATEWAY-110: Run the desktop quit and the update install path in the VM pass; decide whether the API Keys page warns before a gateway's key is deleted; the page rows with the Apps gateway UI batch; the rest when a phase reaches them
-- F-GATEWAY-112: The three functions of the publish in PR 2 of phase 5; the copy's check, the scalar checks and the note with the RPC methods of PR 3; the draft's number and whether a reference names its gateway when the owner asks; the rest when a phase reaches them
+- F-GATEWAY-108: PR 267 took the first three; the `binaryPath` fall back stays and every start names its binary (owner, 2026-12-04 UTC, Q-1 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built in Task 2.1 of phase 5; the rest when a phase reaches them
+- F-GATEWAY-109: The page reads running and unwatched for a gateway no LLM Router in the process runs (owner, 2026-12-04 UTC, Q-2 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built in Tasks 2.2 and 4.1 of phase 5; registry timings a test can set; the rest when a phase reaches them
+- F-GATEWAY-110: Run the desktop quit and the update install path in the VM pass; the API Keys row of a gateway's key names the gateway, has no Remove, and its Edit cannot clear Trusted forwarder or set an expiry (owner, 2026-12-04 UTC, Q-3 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built with the Apps gateway UI batch; the page rows with the Apps gateway UI batch; the rest when a phase reaches them
+- F-GATEWAY-112: The three functions of the publish in PR 2 of phase 5; the copy's check, the scalar checks and the note with the RPC methods of PR 3; a draft's number is used again and each publish event carries a hash of the stored document, built in Task 2.3 of phase 5, and an admin key's reference does not name its gateway, a stated limit (owner, 2026-12-04 UTC, Q-4 and Q-5 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`); the rest when a phase reaches them
 - F-TEST-122: A Playwright case on the web interface against a fake gateway, or a hook test once the harness can run effects
 
 ### B8: Gateway process: start, stop, launch
