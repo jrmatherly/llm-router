@@ -51,7 +51,11 @@ function documentHash(document: AppsGatewayDocument): string {
 
 // Step 3. Stops nothing, and writes only in a scratch folder, as the create's check does. A publish never depends on
 // --check, so it runs only when the binary's help lists it.
-export async function preflightAppsGatewayVersion(gateway: OwnedAppsGateway, document: AppsGatewayDocument): Promise<AppsGatewayPreflight> {
+export async function preflightAppsGatewayVersion(
+  gateway: OwnedAppsGateway,
+  document: AppsGatewayDocument,
+  limitMs = commandLimitMs
+): Promise<AppsGatewayPreflight> {
   const binary = findAppsGatewayBinary(gateway);
   if (!binary) return { problems: [appsGatewayBinaryMissing(gateway)] };
   const llmrBaseUrl = document.upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
@@ -63,14 +67,15 @@ export async function preflightAppsGatewayVersion(gateway: OwnedAppsGateway, doc
     const files = appsGatewayFiles(scratch);
     for (const dir of [files.homeDir, files.claudeDir]) mkdirSync(dir, { mode: 0o700 });
     const plainEnv = appsGatewayEnv(files, {}, process.env, { loopback: false });
-    const version = await runAppsGatewayCommand(binary, ["--version"], plainEnv, commandLimitMs);
+    const version = await runAppsGatewayCommand(binary, ["--version"], plainEnv, limitMs);
     if (!version.ok) return { problems: [`${binary} --version failed: ${version.output.trim()}`] };
-    const help = await runAppsGatewayCommand(binary, ["gateway", "--help"], plainEnv, commandLimitMs);
+    const help = await runAppsGatewayCommand(binary, ["gateway", "--help"], plainEnv, limitMs);
     if (help.ok && help.output.includes("--check")) {
       writeFileSync(files.configFile, yaml, { mode: 0o600 });
       const env = appsGatewayEnv(files, secrets.values, process.env, { loopback: appsGatewayDocumentNeedsLoopback(document, { llmrBaseUrl }) });
-      const check = await runAppsGatewayCommand(binary, ["gateway", "--config", files.configFile, "--check", "config"], env, commandLimitMs);
-      if (!check.ok) return { problems: hideAppsGatewaySecrets(Object.values(secrets.values))(check.output).split("\n").filter(Boolean) };
+      const check = await runAppsGatewayCommand(binary, ["gateway", "--config", files.configFile, "--check", "config"], env, limitMs);
+      const lines = hideAppsGatewaySecrets(Object.values(secrets.values))(check.output).split("\n").filter((line) => line.trim());
+      if (!check.ok) return { problems: lines.length > 0 ? lines : [`${binary} gateway --check config failed and wrote nothing.`] };
     }
     return { binaryVersion: version.output.trim() };
   } finally {
@@ -114,6 +119,7 @@ async function runPublish(
   const active = await readActiveAppsGatewayVersion(gateway.id);
   if (!active) return refused("This gateway has no active version.");
   const hash = documentHash(version.document);
+  // Never throws: the answer stands when its event cannot be written.
   const record = (result: "published" | "failed" | "outage", outcome: string) => recordAppsGatewayEvent(gateway.id, {
     action: rollbackOf === undefined ? "publish" : "rollback",
     actor: publisher.actor,
@@ -122,16 +128,16 @@ async function runPublish(
     detail: JSON.stringify({ document: hash, result }),
     outcome,
     version: number
-  });
+  }).catch(warn(gateway, "could not record its event"));
 
   // The same bytes: the running gateway already runs this file with these secrets.
   if (current.state === "running" && hash === documentHash(active.document)) {
     try {
-      await activateAppsGatewayDraft(gateway.id, number, updatedAt);
+      await activated(gateway, number, activateAppsGatewayDraft(gateway.id, number, updatedAt));
     } catch (error) {
       return refused(formatError(error));
     }
-    await recordAppsGatewayVersionNumber(gateway.id, number);
+    await recordAppsGatewayVersionNumber(gateway.id, number).catch(warn(gateway, "could not name the version on the marker"));
     await record("published", `Published version ${number} with no restart: the gateway already runs its file.`);
     return { checks: [], outcome: "published", restarted: false, version: number };
   }
@@ -162,17 +168,17 @@ async function runPublish(
     swapping = true;
     const swapped = await handle.swap({ document: version.document, number }, active);
     if (swapped.outcome === "ready") {
-      await promoteAppsGatewayVersion(gateway.id, number);
+      await activated(gateway, number, promoteAppsGatewayVersion(gateway.id, number));
       candidate = false;
       swapping = false;
-      await recordAppsGatewayBinaryVersion(gateway.id, number, preflight.binaryVersion);
+      await recordAppsGatewayBinaryVersion(gateway.id, number, preflight.binaryVersion).catch(warn(gateway, "could not record the binary's version"));
       await record("published", `Published version ${number}. ${swapped.started}`);
       return { checks: [], outcome: "published", restarted: true, version: number };
     }
     if (swapped.outcome === "restored") {
       await failAppsGatewayVersion(gateway.id, number, swapped.lines);
       candidate = false;
-      if (swapped.started) await recordAppsGatewayBinaryVersion(gateway.id, active.number, preflight.binaryVersion);
+      if (swapped.started) await recordAppsGatewayBinaryVersion(gateway.id, active.number, preflight.binaryVersion).catch(warn(gateway, "could not record the binary's version"));
       await record("failed", `Version ${number} failed after its trial, and version ${active.number} runs. ${swapped.started ?? "The running gateway was not touched."}`);
       return { lines: swapped.lines, outcome: "failed", version: number };
     }
@@ -188,6 +194,17 @@ async function runPublish(
   }
 }
 
+// The change commits before its read-back, so a version found active after an error was published.
+async function activated(gateway: OwnedAppsGateway, number: number, change: Promise<unknown>): Promise<void> {
+  try {
+    await change;
+  } catch (error) {
+    const state = await readAppsGatewayVersion(gateway.id, number).then((version) => version?.state, () => undefined);
+    if (state !== "active") throw error;
+    warn(gateway, "could not read back the version it activated")(error);
+  }
+}
+
 function warn(gateway: OwnedAppsGateway, what: string): (error: unknown) => void {
-  return (error) => console.warn(`[apps-gateway] After a failed publish, gateway ${gateway.id} ${what}: ${formatError(error)}`);
+  return (error) => console.warn(`[apps-gateway] A publish of gateway ${gateway.id} ${what}: ${formatError(error)}`);
 }

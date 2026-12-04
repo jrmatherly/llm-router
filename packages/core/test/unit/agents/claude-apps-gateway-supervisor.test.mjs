@@ -40,6 +40,7 @@ let readAppsGatewaySecrets;
 let readProcessIdentity;
 let recordAppsGatewayProcess;
 let recordAppsGatewaySpawn;
+let releaseAppsGateway;
 let renderAppsGatewayConfig;
 let replacePersistedSecret;
 let spawnAppsGateway;
@@ -48,7 +49,7 @@ let writeAppsGatewayVersion;
 test.before(async () => {
   ({ renderAppsGatewayConfig } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/document.ts"));
   ({ appsGatewayEnv, appsGatewayFiles, appsGatewayLogCapBytes, spawnAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts"));
-  ({ claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess, recordAppsGatewaySpawn } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts"));
+  ({ claimAppsGateway, readAppsGatewayOwner, recordAppsGatewayProcess, recordAppsGatewaySpawn, releaseAppsGateway } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts"));
   ({ findGatewayProcesses, isSameProcess, readProcessIdentity } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts"));
   ({ appsGatewayStopWaitMs, createAppsGatewaySupervisor, defaultAppsGatewayTimings, readAppsGatewaySecrets } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisor.ts"));
   ({ appsGatewaySecretRef, readAppsGatewayEvents, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts"));
@@ -1136,4 +1137,27 @@ test("a stop waits a caller's stop limit, else the marker's drain and the margin
   assert.ok(waited >= 1000 && waited < 5000, `waited ${waited} ms`);
   assert.deepEqual(gatewayPids(configFile), []);
   assert.ok(!signals(gateway.stateDir).includes("SIGHUP"));
+});
+
+test("a publish act whose row another owner took ends with the act's answer, and a warning in place of the release's error", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+  const sleep = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+  t.after(() => sleep.kill("SIGKILL"));
+  const other = await waitFor(() => {
+    const read = readProcessIdentity(sleep.pid);
+    return read?.command.includes("sleep") ? { pid: read.pid, start: read.start } : undefined;
+  }, "the sleep's command line");
+  const warned = t.mock.method(console, "warn", () => {});
+
+  const answer = await supervisor.publish(async ({ process }) => {
+    assert.equal(process().state, "stopped");
+    await releaseAppsGateway(gateway.id);
+    await claimAppsGateway(gateway.id, other);
+    return "the act's answer";
+  });
+
+  assert.equal(answer, "the act's answer");
+  assert.equal(warned.mock.callCount(), 1);
+  assert.match(warned.mock.calls[0].arguments[0], /could not let go of its row: Process \d+ is not the owner/);
 });

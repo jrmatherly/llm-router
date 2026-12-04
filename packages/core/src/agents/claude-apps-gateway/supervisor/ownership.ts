@@ -53,6 +53,15 @@ export async function claimAppsGateway(gatewayId: string, self: Self = thisProce
   return result;
 }
 
+// An update of the row by its owner, refused when this process does not own it.
+async function updateOwnMarker(gatewayId: string, self: Self, update: (marker: Marker) => Marker): Promise<void> {
+  await updatePersistedRuntimeState(ownershipKey(gatewayId), (current) => {
+    const marker = parseMarker(current);
+    if (!marker || !isOwner(marker, self)) throw new Error(`Process ${self.pid} is not the owner of gateway ${gatewayId}.`);
+    return update(marker);
+  });
+}
+
 // Written before a spawn, with the file the process will read: until the process is identified the marker names no
 // pid, so a kill in between leaves a marker that vouches for no process.
 export async function recordAppsGatewaySpawn(
@@ -60,27 +69,18 @@ export async function recordAppsGatewaySpawn(
   spawning: { drainSeconds: number; version: number },
   self: Self = thisProcess()
 ): Promise<void> {
-  await updatePersistedRuntimeState(ownershipKey(gatewayId), (current) => {
-    const marker = parseMarker(current);
-    if (!marker || !isOwner(marker, self)) throw new Error(`Process ${self.pid} is not the owner of gateway ${gatewayId}.`);
-    return { drainSeconds: spawning.drainSeconds, ownerPid: marker.ownerPid, ownerStart: marker.ownerStart, version: spawning.version };
-  });
+  await updateOwnMarker(gatewayId, self, (marker) => ({ drainSeconds: spawning.drainSeconds, ownerPid: marker.ownerPid, ownerStart: marker.ownerStart, version: spawning.version }));
 }
 
 export async function recordAppsGatewayProcess(gatewayId: string, pid: number, start: string, self: Self = thisProcess()): Promise<void> {
-  await updatePersistedRuntimeState(ownershipKey(gatewayId), (current) => {
-    const marker = parseMarker(current);
-    if (!isOwner(marker, self)) throw new Error(`Process ${self.pid} is not the owner of gateway ${gatewayId}.`);
-    return { ...marker, gatewayPid: pid, gatewayStart: start };
-  });
+  await updateOwnMarker(gatewayId, self, (marker) => ({ ...marker, gatewayPid: pid, gatewayStart: start }));
 }
 
 // A publish of the running version's file keeps its process, so the marker names that process by the new number, or the
-// next start would not vouch for it.
+// next start would not vouch for it. A marker with no drain would drop the number at its next read.
 export async function recordAppsGatewayVersionNumber(gatewayId: string, version: number, self: Self = thisProcess()): Promise<void> {
-  await updatePersistedRuntimeState(ownershipKey(gatewayId), (current) => {
-    const marker = parseMarker(current);
-    if (!marker || !isOwner(marker, self)) throw new Error(`Process ${self.pid} is not the owner of gateway ${gatewayId}.`);
+  await updateOwnMarker(gatewayId, self, (marker) => {
+    if (marker.drainSeconds === undefined) throw new Error(`The marker of gateway ${gatewayId} names no drain, so it cannot name a version.`);
     return { ...marker, version };
   });
 }

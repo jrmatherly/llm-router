@@ -10,10 +10,10 @@ import path from "node:path";
 // how it answers before any config exists: fake-version-hangs, fake-help-fails, fake-help-without-check.
 // A trial's folder is emptied before it starts, so a mode also comes from the config file itself, as a top-level
 // `"fake": {"mode": "exit" | "exit-after-ready" | "never-ready" | "ready" | "sleep-after-ready", "exitAfterMs": N,
-// "check": "fail"}` that a test renders through `extra`. "exit" first writes the value of each ${VAR} it was given, so a
-// test sees that its lines are hidden. "sleep-after-ready" writes its pid to fake-pid and execs /bin/sleep on the last
+// "check": "fail" | "fail-blank", "lines": N}` that a test renders through `extra`. "exit" first writes the value of each
+// ${VAR} it was given, so a test sees that its lines are hidden, then N more lines. "sleep-after-ready" writes its pid to fake-pid and execs /bin/sleep on the last
 // readiness path, whose answer the helper writes, so the process that answered no longer runs the gateway and never
-// exits. "check": "fail" makes --check fail once it has echoed the values it filled.
+// exits. "check": "fail" makes --check fail once it has echoed the values it filled, and "fail-blank" fail with a blank line.
 // exitAfterMs is how long it takes to exit on SIGTERM, with a "drained" line as it does. Each signal it gets is appended
 // to fake-signals beside the config file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its
 // lines to stderr, as the real one does. A fake-exits-when file beside the config file exits at once when the config
@@ -51,6 +51,10 @@ if (!configFile) {
 }
 const yaml = readFileSync(configFile, "utf8");
 if (args[3] === "--check" && args[4] === "config") {
+  if (/^"fake": .*"check":"fail-blank"/m.test(yaml)) {
+    console.log("");
+    process.exit(1);
+  }
   const names = [...new Set([...yaml.matchAll(/\$\{(\w+)\}/g)].map((match) => match[1]))];
   const missing = names.find((name) => process.env[name] === undefined);
   if (missing) {
@@ -76,6 +80,7 @@ const line = (value) => console.error(JSON.stringify(value));
 line({ at: Date.now(), msg: "started" });
 if (mode("fake-exits-at-once")) {
   for (const [, name] of yaml.matchAll(/\$\{(\w+)\}/g)) line({ msg: "cannot start with " + name + "=" + process.env[name] });
+  for (let index = 0; index < (configured.lines ?? 0); index += 1) process.stderr.write("line " + index + "\n");
   process.exit(1);
 }
 const neverReady = mode("fake-never-ready");

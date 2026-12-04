@@ -132,7 +132,10 @@ export async function readUnwatchedAppsGateway(gatewayId: string, configFile: st
   const since = Date.now();
   const pid = owner?.gatewayPid;
   if (pid !== undefined && owner?.gatewayStart !== undefined && owner.version !== undefined && isGatewayProcess(pid, owner.gatewayStart, configFile)) {
-    const active = await readActiveAppsGatewayVersion(gatewayId).catch(() => undefined);
+    const active = await readActiveAppsGatewayVersion(gatewayId).catch((error) => {
+      console.warn(`[apps-gateway] Gateway ${gatewayId} reads as stopped, because its active version cannot be read: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    });
     if (vouches(owner, { pid, start: owner.gatewayStart }, active?.number)) return { pid, restarts: 0, since, state: "running", unwatched: true };
   }
   return { restarts: 0, since, state: "stopped" };
@@ -564,17 +567,20 @@ export function createAppsGatewaySupervisor(
 
   // Only inside a publish's act, after a fault. A held process the marker vouches for is the active version and is kept.
   async function recover(): Promise<void> {
-    const left = held;
-    const marker = await readAppsGatewayOwner(gateway.id);
-    if (left && !vouches(marker, left, (await readActiveAppsGatewayVersion(gateway.id))?.number)) {
-      unwatch();
-      held = undefined;
-      await endAppsGateway(left, configFile, stopWait(markedDrain(marker, left)), timings.pollMs);
-      lastExit = undefined;
+    try {
+      const left = held;
+      const marker = await readAppsGatewayOwner(gateway.id);
+      if (left && !vouches(marker, left, (await readActiveAppsGatewayVersion(gateway.id))?.number)) {
+        unwatch();
+        held = undefined;
+        await endAppsGateway(left, configFile, stopWait(markedDrain(marker, left)), timings.pollMs);
+        lastExit = undefined;
+      }
+      await runStart(ownActor, "restart");
+    } finally {
+      // Whatever failed above, and a refused start schedules nothing, a gateway is never left down with nothing due.
+      if (!held && !restartTimer && state.state !== "owned-elsewhere") scheduleRestart(generation);
     }
-    const result = await runStart(ownActor, "restart");
-    // A refusal schedules nothing in a start, and a gateway is never left down with nothing due.
-    if (result.state === "crashed" && result.nextStartAt === undefined) scheduleRestart(generation);
   }
 
   // Claimed for the whole act. A gateway this supervisor does not hold or is not trying to run is stopped, unless a
@@ -631,7 +637,11 @@ export function createAppsGatewaySupervisor(
           return await run({ process: () => ({ ...state }), recover, swap, trial });
         } finally {
           // A stopped gateway holds no row, so another LLM Router can still start it.
-          if (state.state === "stopped") await releaseAppsGateway(gateway.id);
+          if (state.state === "stopped") {
+            await releaseAppsGateway(gateway.id).catch((error) => {
+              console.warn(`[apps-gateway] After a publish, gateway ${gateway.id} could not let go of its row: ${error instanceof Error ? error.message : String(error)}`);
+            });
+          }
         }
       });
     },

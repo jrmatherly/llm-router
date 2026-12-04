@@ -10,6 +10,7 @@ import { claimAppsGateway, releaseAppsGateway } from "@llmr/core/agents/claude-a
 import {
   type AppsGatewayPublishHandle,
   type AppsGatewaySupervisor,
+  type AppsGatewaySupervisorTimings,
   createAppsGatewaySupervisor,
   readAppsGatewaySecrets,
   readUnwatchedAppsGateway
@@ -40,6 +41,12 @@ const supervisors = new Map<string, Entry>();
 const removing = new Set<string>();
 // Set once a quit began: a start the boot chain or an RPC reaches after it would leave a gateway the quit never stops.
 let stopping = false;
+let supervisorTimings: Partial<AppsGatewaySupervisorTimings> | undefined;
+
+// For tests: the timings of each supervisor made from here on, or the defaults when unset.
+export function setAppsGatewaySupervisorTimings(timings?: Partial<AppsGatewaySupervisorTimings>): void {
+  supervisorTimings = timings;
+}
 
 function refuseStopping(): void {
   if (stopping) throw new Error("LLM Router is stopping.");
@@ -60,7 +67,7 @@ function formatError(error: unknown): string {
 
 function addEntry(gateway: OwnedAppsGateway, ready: Promise<unknown> = Promise.resolve()): Entry {
   refuseStopping();
-  const entry = { gateway, ready, supervisor: createAppsGatewaySupervisor(gateway) };
+  const entry = { gateway, ready, supervisor: createAppsGatewaySupervisor(gateway, { timings: supervisorTimings }) };
   supervisors.set(gateway.id, entry);
   return entry;
 }
@@ -157,11 +164,13 @@ export async function publishThroughAppsGatewaySupervisor(
   const entry = entryFor(gateway);
   if (created) entry.publishOnly = true;
   await entry.ready;
-  const result = refusedPublish(gateway.id) ?? await entry.supervisor.publish((handle) => run(entry.gateway, handle));
-  // A stopped supervisor holds nothing, and the boot's start skips a gateway that has one.
-  const left = await entry.supervisor.snapshot();
-  if (entry.publishOnly && left.state === "stopped" && supervisors.get(gateway.id) === entry) supervisors.delete(gateway.id);
-  return result;
+  try {
+    return refusedPublish(gateway.id) ?? await entry.supervisor.publish((handle) => run(entry.gateway, handle));
+  } finally {
+    // A stopped supervisor holds nothing, and the boot's start skips a gateway that has one.
+    const left = await entry.supervisor.snapshot();
+    if (entry.publishOnly && left.state === "stopped" && supervisors.get(gateway.id) === entry) supervisors.delete(gateway.id);
+  }
 }
 
 export async function haltAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {

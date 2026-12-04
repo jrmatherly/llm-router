@@ -128,6 +128,12 @@ function detail(document, result) {
   return JSON.stringify({ document: createHash("sha256").update(JSON.stringify(document)).digest("hex"), result });
 }
 
+// Longer than any test, so a restart a test reads as due never runs during it, however slow the machine.
+function holdRestarts(t, timings = {}) {
+  core.setAppsGatewaySupervisorTimings({ backoffBaseMs: 600_000, backoffMaxMs: 600_000, ...timings });
+  t.after(() => core.setAppsGatewaySupervisorTimings());
+}
+
 async function crashedWithRestartDue(owned) {
   const { pid } = await core.superviseAppsGateway(owned.id);
   process.kill(pid, "SIGKILL");
@@ -167,16 +173,61 @@ async function leaveTrial({ document, trialConfig }) {
   return waitFor(() => core.findGatewayProcesses(trialConfig)[0], "the left trial's command line");
 }
 
-// A fault planted in the store: the change of this gateway's version to `state` aborts.
-function plantFault(t, id, state) {
+let planted = 0;
+
+// A fault planted in the store: the write that `when` names aborts.
+function plantTrigger(t, when) {
   const database = core.createBetterSqliteDatabase(core.APP_CONFIG_DB_FILE);
-  const name = `planted_${id.replaceAll("-", "")}`;
-  database.exec(`CREATE TRIGGER ${name} BEFORE UPDATE OF state ON apps_gateway_versions WHEN NEW.gateway_id = '${id}' AND NEW.state = '${state}' BEGIN SELECT RAISE(ABORT, 'planted fault'); END`);
+  planted += 1;
+  const name = `planted_${planted}`;
+  database.exec(`CREATE TRIGGER ${name} ${when} BEGIN SELECT RAISE(ABORT, 'planted fault'); END`);
   t.after(() => {
     database.exec(`DROP TRIGGER IF EXISTS ${name}`);
     database.close();
   });
 }
+
+// The change of this gateway's version to `state` aborts.
+function plantFault(t, id, state) {
+  plantTrigger(t, `BEFORE UPDATE OF state ON apps_gateway_versions WHEN NEW.gateway_id = '${id}' AND NEW.state = '${state}'`);
+}
+
+function plantEventFault(t, id, action) {
+  plantTrigger(t, `BEFORE INSERT ON apps_gateway_events WHEN NEW.gateway_id = '${id}' AND NEW.action = '${action}'`);
+}
+
+function plantBinaryVersionFault(t, id) {
+  plantTrigger(t, `BEFORE UPDATE OF binary_version ON apps_gateway_versions WHEN NEW.gateway_id = '${id}'`);
+}
+
+// The stored hash of the version no longer matches, so every read of it fails.
+function corruptVersion(id, number) {
+  const database = core.createBetterSqliteDatabase(core.APP_CONFIG_DB_FILE);
+  try {
+    database.prepare("UPDATE apps_gateway_versions SET sha256 = ? WHERE gateway_id = ? AND number = ?").run("0".repeat(64), id, number);
+  } finally {
+    database.close();
+  }
+}
+
+function quietWarnings(t) {
+  return t.mock.method(console, "warn", () => {});
+}
+
+// A live process that is not this one, to own a gateway's row as another LLM Router would.
+async function otherOwner(t) {
+  const sleep = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+  t.after(() => sleep.kill("SIGKILL"));
+  const identity = await waitFor(() => {
+    const read = core.readProcessIdentity(sleep.pid);
+    return read?.command.includes("sleep") ? read : undefined;
+  }, "the sleep's command line");
+  return { pid: sleep.pid, start: identity.start };
+}
+
+const notCalled = async () => {
+  throw new Error("The resolver was called.");
+};
 
 test("a good draft on a running gateway is published: restarted, active, the old version superseded, one publish event with its basis, detail and the binary it started", { skip }, async (t) => {
   const owned = await ownedGateway(t);
@@ -207,6 +258,9 @@ test("a good draft on a running gateway is published: restarted, active, the old
     outcome: `Published version 2. Running, pid ${now.pid}. Started ${fakeBinary}.`,
     version: 2
   }]);
+
+  assert.deepEqual(await publish(id, draft), { outcome: "refused", problems: ["Version 2 is active, and only the draft is published. Copy it into the draft to publish it again."] });
+  assert.equal((await publishEvents(id)).length, 1);
 });
 
 test("a draft with the active version's bytes is published with no restart, no checks and no trial, and the marker names the running process by the new number", { skip }, async (t) => {
@@ -256,6 +310,7 @@ test("a draft that changes only drainSeconds is trialled and swapped, not adopte
 });
 
 test("on a crashed gateway a draft with the active version's bytes is trialled and started, and the event names the binary", { skip }, async (t) => {
+  holdRestarts(t);
   const owned = await ownedGateway(t);
   const { configFile, id } = owned;
   await crashedWithRestartDue(owned);
@@ -274,6 +329,7 @@ test("on a crashed gateway a draft with the active version's bytes is trialled a
 
 for (const how of ["with a restart pending", "with none after a refused start"]) {
   test(`a crashed gateway ${how} is published to: started on the new file, nothing pending`, { skip }, async (t) => {
+  holdRestarts(t);
     const owned = await ownedGateway(t);
     const { configFile, id, port } = owned;
     if (how === "with a restart pending") {
@@ -297,17 +353,18 @@ for (const how of ["with a restart pending", "with none after a refused start"])
   });
 }
 
-test("a draft whose trial fails while the active version's passes is failed with its lines, and the running gateway is untouched", { skip }, async (t) => {
+test("a draft whose trial fails while the active version's passes is failed with its last 40 lines, and the running gateway is untouched", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const { id } = owned;
   const { pid } = await core.superviseAppsGateway(id);
-  const draft = await saveDraft(id, owned.document, { fields: { extra: exits } });
+  const draft = await saveDraft(id, owned.document, { fields: { extra: { fake: { lines: 50, mode: "exit" } } } });
 
   const answer = await publish(id, draft);
 
   assert.equal(answer.outcome, "failed");
   assert.equal(answer.version, 2);
-  assert.equal(answer.lines.at(-1), "The gateway exited with code 1.");
+  assert.equal(answer.lines.length, 40);
+  assert.deepEqual(answer.lines.slice(-2), ["line 49", "The gateway exited with code 1."]);
   assert.ok(answer.lines.every((line) => !line.includes("value-of-")), "the secrets are hidden");
   const failed = await core.readAppsGatewayVersion(id, 2);
   assert.deepEqual([failed.state, failed.failure], ["failed", answer.lines]);
@@ -351,11 +408,13 @@ test("a trial that passes and a swap that does not: failed after a restore, the 
   assert.equal(now.state, "running");
   assert.equal(readFileSync(configFile, "utf8"), core.renderAppsGatewayConfig(owned.document, {}).yaml);
   assert.equal((await core.readAppsGatewayOwner(id)).version, 1);
+  assert.equal((await core.readAppsGatewayVersion(id, 1)).binaryVersion, "2.1.334 (Claude Code)");
   const [event] = await publishEvents(id);
   assert.equal(event.outcome, `Version 2 failed after its trial, and version 1 runs. Running, pid ${now.pid}. Started ${fakeBinary}.`);
 });
 
 test("a trial that passes and a swap whose restore fails too: an outage, the version a draft again, a restart due", { skip }, async (t) => {
+  holdRestarts(t);
   const owned = await ownedGateway(t);
   const { configFile, gateway, id } = owned;
   await core.superviseAppsGateway(id);
@@ -375,7 +434,7 @@ test("a trial that passes and a swap whose restore fails too: an outage, the ver
 });
 
 for (const how of ["never started", "stopped by the operator"]) {
-  test(`a gateway ${how} is refused with "Start the gateway to publish.", the version still a draft, no event, and no owner on the row`, { skip }, async (t) => {
+  test(`a gateway ${how} is refused with "Start the gateway to publish.", the resolver not called, the version still a draft, no event, and no owner on the row`, { skip }, async (t) => {
     const owned = await ownedGateway(t);
     const { id } = owned;
     if (how === "stopped by the operator") {
@@ -384,7 +443,7 @@ for (const how of ["never started", "stopped by the operator"]) {
     }
     const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
 
-    assert.deepEqual(await publish(id, draft), { outcome: "refused", problems: ["Start the gateway to publish."] });
+    assert.deepEqual(await publish(id, draft, notCalled), { outcome: "refused", problems: ["Start the gateway to publish."] });
 
     assert.equal(await stateOf(id, 2), "draft");
     assert.deepEqual(await publishEvents(id), []);
@@ -411,6 +470,7 @@ test("a fault in the promote, after the old process was ended, starts the active
 });
 
 test("a fault in the promote when the active version cannot start either leaves a restart due and no process", { skip }, async (t) => {
+  holdRestarts(t);
   const owned = await ownedGateway(t);
   const { configFile, id } = owned;
   await core.superviseAppsGateway(id);
@@ -467,7 +527,7 @@ test("a fault inside the act before anything was stopped leaves the version a dr
   assert.equal((await snapshot(owned)).pid, pid);
 });
 
-test("a missing secret is refused before any trial, the version still a draft", { skip }, async (t) => {
+test("a missing secret is refused before any trial and after the resolver, the version still a draft", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const { id } = owned;
   await core.superviseAppsGateway(id);
@@ -475,6 +535,9 @@ test("a missing secret is refused before any trial, the version still a draft", 
   await core.deletePersistedSecret(draft.document.oidc.clientSecretRef);
 
   assert.deepEqual(await publish(id, draft), { outcome: "refused", problems: [missingClientSecret] });
+  assert.deepEqual(await publish(id, draft, async () => {
+    throw new Error("X");
+  }), { outcome: "refused", problems: ["X"] }, "the resolver runs before the preflight");
 
   assert.equal(await stateOf(id, 2), "draft");
   assert.equal(existsSync(path.dirname(owned.trialConfig)), false);
@@ -556,19 +619,14 @@ test("a publish during a quit, and during a remove, is refused", { skip }, async
   await removing;
 });
 
-test("a gateway another LLM Router owns is refused with its owner", { skip }, async (t) => {
+test("a gateway another LLM Router owns is refused with its owner, and the resolver is not called", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const { id } = owned;
-  const sleep = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
-  t.after(() => sleep.kill("SIGKILL"));
-  const identity = await waitFor(() => {
-    const read = core.readProcessIdentity(sleep.pid);
-    return read?.command.includes("sleep") ? read : undefined;
-  }, "the sleep's command line");
-  await core.claimAppsGateway(id, { pid: sleep.pid, start: identity.start });
+  const other = await otherOwner(t);
+  await core.claimAppsGateway(id, other);
   const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
 
-  assert.deepEqual(await publish(id, draft), { outcome: "refused", problems: [`Another LLM Router, pid ${sleep.pid}, runs this gateway.`] });
+  assert.deepEqual(await publish(id, draft, notCalled), { outcome: "refused", problems: [`Another LLM Router, pid ${other.pid}, runs this gateway.`] });
   assert.equal(await stateOf(id, 2), "draft");
 });
 
@@ -599,6 +657,7 @@ test("a publish that carries a stale updatedAt is refused with the draft's messa
 });
 
 test("on a crashed gateway a refused preflight, a failed trial and an outage at the trial each leave the pending restart in place", { skip }, async (t) => {
+  holdRestarts(t);
   const owned = await ownedGateway(t);
   const { gateway, id } = owned;
   await core.superviseAppsGateway(id);
@@ -782,4 +841,184 @@ test("a rollback is recorded as a rollback", { skip }, async (t) => {
   assert.equal((await publish(id, draft, undefined, { rollbackOf: 1 })).outcome, "published");
 
   assert.deepEqual((await publishEvents(id)).map(({ action }) => action), ["rollback"]);
+});
+
+test("a fault in the promote when the active version cannot start and its restart's event cannot be written either leaves a restart due and no process", { skip }, async (t) => {
+  holdRestarts(t);
+  const owned = await ownedGateway(t);
+  const { configFile, id } = owned;
+  await core.superviseAppsGateway(id);
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready }, secrets: { clientSecret: "the draft's own" } });
+  await core.deletePersistedSecret(owned.refs[0]);
+  plantFault(t, id, "active");
+  plantEventFault(t, id, "restart");
+  const warned = quietWarnings(t);
+
+  await assert.rejects(publish(id, draft), /planted fault/);
+
+  const now = await snapshot(owned);
+  assert.equal(now.state, "crashed");
+  assert.ok(now.nextStartAt > now.since);
+  assert.deepEqual(gatewayPids(configFile), []);
+  assert.ok(warned.mock.calls.some(({ arguments: [text] }) => text.includes("could not start its active version again")));
+});
+
+test("a publish whose binary version and event cannot be written after the promote answers published, the version active and running", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { configFile, id } = owned;
+  await core.superviseAppsGateway(id);
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
+  plantBinaryVersionFault(t, id);
+  plantEventFault(t, id, "publish");
+  const warned = quietWarnings(t);
+
+  assert.deepEqual(await publish(id, draft), { checks: [], outcome: "published", restarted: true, version: 2 });
+
+  assert.equal(await stateOf(id, 2), "active");
+  const now = await snapshot(owned);
+  assert.equal(now.state, "running");
+  assert.deepEqual(gatewayPids(configFile), [now.pid]);
+  assert.equal(readFileSync(configFile, "utf8"), core.renderAppsGatewayConfig(draft.document, {}).yaml);
+  assert.deepEqual(await publishEvents(id), []);
+  assert.equal(warned.mock.callCount(), 2);
+});
+
+test("a publish of the active version's bytes whose event cannot be written answers published, the version active", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { id } = owned;
+  const { pid } = await core.superviseAppsGateway(id);
+  const draft = await saveDraft(id, owned.document);
+  plantEventFault(t, id, "publish");
+  quietWarnings(t);
+
+  assert.deepEqual(await publish(id, draft), { checks: [], outcome: "published", restarted: false, version: 2 });
+
+  assert.equal(await stateOf(id, 2), "active");
+  assert.equal((await snapshot(owned)).pid, pid);
+  assert.equal((await core.readAppsGatewayOwner(id)).version, 2);
+});
+
+for (const outcome of ["failed", "outage"]) {
+  test(`a publish that ends ${outcome} whose event cannot be written still answers ${outcome} with its lines`, { skip }, async (t) => {
+    const owned = await ownedGateway(t);
+    const { id } = owned;
+    const { pid } = await core.superviseAppsGateway(id);
+    const draft = await saveDraft(id, owned.document, { fields: { extra: exits }, secrets: { clientSecret: "the draft's own" } });
+    if (outcome === "outage") await core.deletePersistedSecret(owned.refs[0]);
+    plantEventFault(t, id, "publish");
+    quietWarnings(t);
+
+    const answer = await publish(id, draft);
+
+    assert.equal(answer.outcome, outcome);
+    assert.ok(answer.lines.includes("The gateway exited with code 1."));
+    assert.equal(await stateOf(id, 2), outcome === "failed" ? "failed" : "draft");
+    assert.equal((await snapshot(owned)).pid, pid);
+  });
+}
+
+test("a publish that rejects on a gateway with no supervisor in this process leaves none, so the boot's start starts the gateway", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { gateway, id } = owned;
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
+  corruptVersion(id, 2);
+
+  await assert.rejects(publish(id, draft), /does not match its hash/);
+  await core.startOwnedAppsGateways([gateway]);
+
+  assert.equal((await snapshot(owned)).state, "running");
+});
+
+test("with no supervisor in this process, a gateway whose active version cannot be read reads as stopped, with a warning that names it", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { id } = owned;
+  await startOrphan(t, owned, 1);
+  corruptVersion(id, 1);
+  const warned = quietWarnings(t);
+
+  assert.equal((await snapshot(owned)).state, "stopped");
+
+  assert.equal(warned.mock.callCount(), 1);
+  assert.match(warned.mock.calls[0].arguments[0], new RegExp(`Gateway ${id} reads as stopped.*does not match its hash`));
+});
+
+test("a preflight whose --check fails with a blank line answers one line that names the check", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+
+  const { problems } = await core.preflightAppsGatewayVersion(owned.gateway, { ...owned.document, extra: { fake: { check: "fail-blank" } } });
+
+  assert.deepEqual(problems, [`${fakeBinary} gateway --check config failed and wrote nothing.`]);
+});
+
+test("a preflight on a binary whose help lists no --check skips the check, and one whose --version hangs is stopped at the limit", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const dir = path.join(testTempRoot, `apps-gateway-publish-${randomUUID()}`);
+  const gateway = { ...owned.gateway, binaryPath: writeFakeAppsGateway(dir) };
+  const failing = { ...owned.document, extra: { fake: { check: "fail" } } };
+  writeFileSync(path.join(dir, "fake-help-without-check"), "");
+
+  assert.deepEqual(await core.preflightAppsGatewayVersion(gateway, failing), { binaryVersion: "2.1.334 (Claude Code)" });
+
+  writeFileSync(path.join(dir, "fake-version-hangs"), "");
+  const { problems } = await core.preflightAppsGatewayVersion(gateway, failing, 300);
+  assert.deepEqual(problems, [`${gateway.binaryPath} --version failed: Stopped after 0.3 s.`]);
+});
+
+test("a publish called while a start is still running publishes after it: one process on the config file, the version active", { skip }, async (t) => {
+  let publishing;
+  let seen;
+  const owned = await ownedGateway(t);
+  const { configFile, id } = owned;
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
+  core.setAppsGatewaySupervisorTimings({
+    beforeSpawn: () => {
+      publishing ??= publish(id, draft, async (process) => {
+        seen = process.state;
+        return operator;
+      });
+    }
+  });
+  t.after(() => core.setAppsGatewaySupervisorTimings());
+
+  await core.superviseAppsGateway(id);
+
+  assert.deepEqual(await publishing, { checks: [], outcome: "published", restarted: true, version: 2 });
+  assert.equal(seen, "running");
+  assert.equal(await stateOf(id, 2), "active");
+  const now = await snapshot(owned);
+  assert.deepEqual(gatewayPids(configFile), [now.pid]);
+});
+
+test("during a publish's trial on a crashed gateway another LLM Router's claim is refused", { skip }, async (t) => {
+  holdRestarts(t, { readinessLimitMs: 800 });
+  const owned = await ownedGateway(t);
+  const { id, trialConfig } = owned;
+  await crashedWithRestartDue(owned);
+  const other = await otherOwner(t);
+  const draft = await saveDraft(id, owned.document, { fields: { extra: { fake: { mode: "never-ready" } } } });
+
+  const publishing = publish(id, draft);
+  await waitFor(() => core.findGatewayProcesses(trialConfig)[0], "the trial");
+  const claim = await core.claimAppsGateway(id, other);
+
+  assert.deepEqual([claim.owned, claim.by?.ownerPid], [false, process.pid]);
+  assert.equal((await publishing).outcome, "failed");
+});
+
+test("a swap refused before the old process was touched is recorded as failed with the running gateway not touched", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { id } = owned;
+  const { pid } = await core.superviseAppsGateway(id);
+  // The trial takes 0.8 s to end, so its secret can go while it runs: read by the trial, missing at the swap.
+  const draft = await saveDraft(id, owned.document, { fields: { extra: { fake: { exitAfterMs: 800, mode: "ready" } } }, secrets: { clientSecret: "the draft's own" } });
+
+  const publishing = publish(id, draft);
+  await waitFor(() => core.findGatewayProcesses(owned.trialConfig)[0], "the trial");
+  await core.deletePersistedSecret(draft.document.oidc.clientSecretRef);
+  const answer = await publishing;
+
+  assert.deepEqual(answer, { lines: [missingClientSecret], outcome: "failed", version: 2 });
+  assert.equal((await snapshot(owned)).pid, pid);
+  const [event] = await publishEvents(id);
+  assert.equal(event.outcome, "Version 2 failed after its trial, and version 1 runs. The running gateway was not touched.");
 });

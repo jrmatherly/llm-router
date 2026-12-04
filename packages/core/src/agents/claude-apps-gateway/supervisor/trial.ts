@@ -89,7 +89,7 @@ export async function trialAppsGateway(
   const child = spawnAppsGateway(binary, files, env);
   child.unref();
   let failure: string | undefined;
-  child.once("error", (error) => {
+  child.on("error", (error) => {
     failure ??= `The gateway could not be started: ${error.message}`;
   });
   child.once("exit", (code, signal) => {
@@ -105,7 +105,12 @@ export async function trialAppsGateway(
   } catch (error) {
     return failedWith(error instanceof Error ? error.message : String(error));
   } finally {
-    for (const left of findGatewayProcesses(configFile)) await endAppsGateway(left, configFile, appsGatewayStopWaitMs(timings, document.drainSeconds), timings.pollMs);
+    for (const left of findGatewayProcesses(configFile)) {
+      // A trial that cannot be ended is a leftover the next start or stop ends, not the trial's result.
+      await endAppsGateway(left, configFile, appsGatewayStopWaitMs(timings, document.drainSeconds), timings.pollMs).catch((error) => {
+        console.warn(`[apps-gateway] The trial of gateway ${gateway.id}, pid ${left.pid}, could not be ended: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    }
     // The search matches the command line, which a child that has not exec'd yet, or no longer runs the gateway, lacks.
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   }

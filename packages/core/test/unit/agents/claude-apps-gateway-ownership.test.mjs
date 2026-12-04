@@ -12,6 +12,7 @@ import {
   readAppsGatewayOwner,
   recordAppsGatewayProcess,
   recordAppsGatewaySpawn,
+  recordAppsGatewayVersionNumber,
   releaseAppsGateway
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership.ts";
 
@@ -180,4 +181,19 @@ test("a marker whose version or drain is missing or not a whole number reads wit
     await configRepository.updateRuntimeState(`apps-gateway:${id}`, () => ({ ownerPid: self.pid, ownerStart: self.start, ...extra }));
     assert.deepEqual(await readAppsGatewayOwner(id), { ownerPid: self.pid, ownerStart: self.start });
   }
+});
+
+test("a version number written over a marker with no drain throws and changes nothing, and over one with a drain names the version", { skip }, async (t) => {
+  const id = randomUUID();
+  const dead = await deadOwner(t);
+  await claimAppsGateway(id, dead);
+  await recordAppsGatewayProcess(id, 4242, "gateway start", dead);
+  const before = await readAppsGatewayOwner(id);
+
+  await assert.rejects(recordAppsGatewayVersionNumber(id, 2, dead), /names no drain/);
+  assert.deepEqual(await readAppsGatewayOwner(id), before);
+
+  await recordAppsGatewaySpawn(id, { drainSeconds: 25, version: 1 }, dead);
+  await recordAppsGatewayVersionNumber(id, 2, dead);
+  assert.equal((await readAppsGatewayOwner(id)).version, 2);
 });
