@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import path from "node:path";
 import test from "node:test";
@@ -44,6 +45,11 @@ const operator = { actor: { kind: "operator" }, basis: "admin" };
 const ready = { fake: { mode: "ready" } };
 const exits = { fake: { mode: "exit" } };
 const missingClientSecret = "The secret behind APPS_GATEWAY_OIDC_CLIENT_SECRET is missing.";
+const signedOutChecks = [
+  { detail: "/v1/models with no token answered 401.", name: "reachable", ok: true },
+  { detail: "No one is signed in.", name: "models", ok: "skipped" },
+  { detail: "No one is signed in.", name: "admin", ok: "skipped" }
+];
 
 async function waitFor(read, what) {
   for (let i = 0; i < 250; i += 1) {
@@ -238,7 +244,7 @@ test("a good draft on a running gateway is published: restarted, active, the old
 
   const answer = await publish(id, draft, async () => person);
 
-  assert.deepEqual(answer, { checks: [], outcome: "published", restarted: true, version: 2 });
+  assert.deepEqual(answer, { checks: signedOutChecks, outcome: "published", restarted: true, version: 2 });
   const now = await snapshot(owned);
   assert.equal(now.state, "running");
   assert.notEqual(now.pid, pid);
@@ -261,6 +267,58 @@ test("a good draft on a running gateway is published: restarted, active, the old
 
   assert.deepEqual(await publish(id, draft), { outcome: "refused", problems: ["Version 2 is active, and only the draft is published. Copy it into the draft to publish it again."] });
   assert.equal((await publishEvents(id)).length, 1);
+});
+
+function signedIn({ gateway }) {
+  return async () => ({ ...operator, session: { accessToken: "publisher-token", expiresAt: Date.now() + 3_600_000, gatewayUrl: gateway.url, models: [] } });
+}
+
+test("after a swap, with the publisher's session, the models and admin checks carry the gateway's status", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { id } = owned;
+  await core.superviseAppsGateway(id);
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
+
+  const answer = await publish(id, draft, signedIn(owned));
+
+  assert.deepEqual(answer.checks, [
+    { detail: "/v1/models with no token answered 401.", name: "reachable", ok: true },
+    { detail: "/v1/models answered 200.", name: "models", ok: true },
+    { detail: "The admin read answered 404.", name: "admin", ok: false }
+  ]);
+  assert.equal(await stateOf(id, 2), "active");
+});
+
+test("a 403 to the request with no token fails the reachable check, and a failed check leaves the version active", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { gateway, id } = owned;
+  await core.superviseAppsGateway(id);
+  writeFileSync(path.join(gateway.stateDir, "fake-answers"), JSON.stringify({ "/v1/models": 403, "/v1/organizations/spend_limits": 200 }));
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
+
+  const answer = await publish(id, draft, signedIn(owned));
+
+  assert.equal(answer.outcome, "published");
+  assert.deepEqual(answer.checks, [
+    { detail: "/v1/models with no token answered 403: an address rule blocks LLM Router.", name: "reachable", ok: false },
+    { detail: "/v1/models answered 403.", name: "models", ok: false },
+    { detail: "The admin read answered 200.", name: "admin", ok: true }
+  ]);
+  assert.equal(await stateOf(id, 2), "active");
+  assert.equal(await stateOf(id, 1), "superseded");
+  assert.equal((await snapshot(owned)).state, "running");
+});
+
+test("a preflight answers the binary's path and version, and the live gateway's version from its landing page when it can be read", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const binary = { binaryPath: fakeBinary, binaryVersion: "2.1.334 (Claude Code)" };
+
+  assert.deepEqual(await core.preflightAppsGatewayVersion(owned.gateway, owned.document), binary);
+
+  const landing = createHttpServer((request, response) => response.end(request.url === "/" ? "<footer>Version <b>2.1.333</b></footer>" : ""));
+  await new Promise((resolve) => landing.listen(owned.port, "127.0.0.1", resolve));
+  t.after(() => landing.close());
+  assert.deepEqual(await core.preflightAppsGatewayVersion(owned.gateway, owned.document), { ...binary, liveVersion: "2.1.333" });
 });
 
 test("a draft with the active version's bytes is published with no restart, no checks and no trial, and the marker names the running process by the new number", { skip }, async (t) => {
@@ -318,7 +376,7 @@ test("on a crashed gateway a draft with the active version's bytes is trialled a
 
   const answer = await publish(id, draft);
 
-  assert.deepEqual(answer, { checks: [], outcome: "published", restarted: true, version: 2 });
+  assert.deepEqual(answer, { checks: signedOutChecks, outcome: "published", restarted: true, version: 2 });
   assert.ok(existsSync(path.join(path.dirname(owned.trialConfig), "gateway.log")), "a trial ran");
   const now = await snapshot(owned);
   assert.equal(now.state, "running");
@@ -467,6 +525,16 @@ test("a fault in the promote, after the old process was ended, starts the active
   assert.deepEqual(gatewayPids(configFile), [now.pid]);
   assert.equal(readFileSync(configFile, "utf8"), core.renderAppsGatewayConfig(owned.document, {}).yaml);
   assert.equal((await core.readAppsGatewayOwner(id)).version, 1);
+  const events = await publishEvents(id);
+  assert.deepEqual(events, [{
+    action: "publish",
+    actor: operator.actor,
+    at: events[0].at,
+    basis: "admin",
+    detail: detail(draft.document, "fault"),
+    outcome: "Publishing version 2 failed with an error after the running gateway was stopped. A restart of version 1 is due.",
+    version: 2
+  }]);
 });
 
 test("a fault in the promote when the active version cannot start either leaves a restart due and no process", { skip }, async (t) => {
@@ -485,6 +553,20 @@ test("a fault in the promote when the active version cannot start either leaves 
   assert.equal(now.state, "crashed");
   assert.ok(now.nextStartAt > now.since);
   assert.deepEqual(gatewayPids(configFile), []);
+});
+
+test("a fault in the promote on a crashed gateway records that no running gateway was stopped and a restart is due", { skip }, async (t) => {
+  holdRestarts(t);
+  const owned = await ownedGateway(t);
+  const { id } = owned;
+  await crashedWithRestartDue(owned);
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
+  plantFault(t, id, "active");
+
+  await assert.rejects(publish(id, draft), /planted fault/);
+
+  const [event] = await publishEvents(id);
+  assert.deepEqual([event.detail, event.outcome], [detail(draft.document, "fault"), "Publishing version 2 failed with an error while the gateway was being started. A restart of version 1 is due."]);
 });
 
 test("a fault after a swap answered restored keeps the restored gateway, which the marker vouches for, and the publish rejects", { skip }, async (t) => {
@@ -525,6 +607,8 @@ test("a fault inside the act before anything was stopped leaves the version a dr
 
   assert.equal(await stateOf(id, 2), "draft");
   assert.equal((await snapshot(owned)).pid, pid);
+  const [event] = await publishEvents(id);
+  assert.deepEqual([event.detail, event.outcome], [detail(draft.document, "fault"), "Publishing version 2 failed with an error. The running gateway was not stopped."]);
 });
 
 test("a missing secret is refused before any trial and after the resolver, the version still a draft", { skip }, async (t) => {
@@ -642,7 +726,7 @@ test("a failed version is refused, and publishes once it is copied into the draf
 
   const copy = await core.copyAppsGatewayVersionToDraft(id, 2);
   const corrected = await saveDraft(id, copy.document, { fields: { extra: ready } });
-  assert.deepEqual(await publish(id, corrected), { checks: [], outcome: "published", restarted: true, version: 3 });
+  assert.deepEqual(await publish(id, corrected), { checks: signedOutChecks, outcome: "published", restarted: true, version: 3 });
 });
 
 test("a publish that carries a stale updatedAt is refused with the draft's message", { skip }, async (t) => {
@@ -690,7 +774,7 @@ test("with no supervisor in this process, a live process the marker names with t
   const orphan = await startOrphan(t, owned, 1);
   const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
 
-  assert.deepEqual(await publish(id, draft), { checks: [], outcome: "published", restarted: true, version: 2 });
+  assert.deepEqual(await publish(id, draft), { checks: signedOutChecks, outcome: "published", restarted: true, version: 2 });
 
   assert.equal(core.isSameProcess(orphan.pid, orphan.start), false);
   const now = await snapshot(owned);
@@ -713,7 +797,7 @@ test("with no supervisor in this process, a candidate a killed LLM Router left g
     assert.equal(await stateOf(id, 2), "draft");
   }
   const answer = first.outcome === "refused" ? await publish(id, await core.readAppsGatewayVersion(id, 2)) : first;
-  assert.deepEqual(answer, { checks: [], outcome: "published", restarted: true, version: 2 });
+  assert.deepEqual(answer, { checks: signedOutChecks, outcome: "published", restarted: true, version: 2 });
   assert.equal(await stateOf(id, 2), "active");
 });
 
@@ -872,7 +956,7 @@ test("a publish whose binary version and event cannot be written after the promo
   plantEventFault(t, id, "publish");
   const warned = quietWarnings(t);
 
-  assert.deepEqual(await publish(id, draft), { checks: [], outcome: "published", restarted: true, version: 2 });
+  assert.deepEqual(await publish(id, draft), { checks: signedOutChecks, outcome: "published", restarted: true, version: 2 });
 
   assert.equal(await stateOf(id, 2), "active");
   const now = await snapshot(owned);
@@ -957,7 +1041,7 @@ test("a preflight on a binary whose help lists no --check skips the check, and o
   const failing = { ...owned.document, extra: { fake: { check: "fail" } } };
   writeFileSync(path.join(dir, "fake-help-without-check"), "");
 
-  assert.deepEqual(await core.preflightAppsGatewayVersion(gateway, failing), { binaryVersion: "2.1.334 (Claude Code)" });
+  assert.deepEqual(await core.preflightAppsGatewayVersion(gateway, failing), { binaryPath: gateway.binaryPath, binaryVersion: "2.1.334 (Claude Code)" });
 
   writeFileSync(path.join(dir, "fake-version-hangs"), "");
   const { problems } = await core.preflightAppsGatewayVersion(gateway, failing, 300);
@@ -982,7 +1066,7 @@ test("a publish called while a start is still running publishes after it: one pr
 
   await core.superviseAppsGateway(id);
 
-  assert.deepEqual(await publishing, { checks: [], outcome: "published", restarted: true, version: 2 });
+  assert.deepEqual(await publishing, { checks: signedOutChecks, outcome: "published", restarted: true, version: 2 });
   assert.equal(seen, "running");
   assert.equal(await stateOf(id, 2), "active");
   const now = await snapshot(owned);
