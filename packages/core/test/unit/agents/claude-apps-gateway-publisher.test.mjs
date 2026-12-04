@@ -210,6 +210,37 @@ test("a log cut past that time with no failure left in it is refused", { skip },
   await assert.rejects(resolve(gateway, running), { message: refusal });
 });
 
+// More than the 8 MB the scan reads, in one write.
+function bulkDenied(gateway, liveSince, from) {
+  const lines = [];
+  for (let i = 0; i < 160_000; i += 1) lines.push(JSON.stringify({ evt: "auth.denied", ts: new Date(liveSince + from + i).toISOString() }));
+  appendFileSync(path.join(gateway.stateDir, "gateway.log"), `${lines.join("\n")}\n`);
+}
+
+test("a success since go-live pushed out of the 8 MB the scan reads, then a failed sign-in, is refused", { skip }, async (t) => {
+  const { gateway, liveSince } = await gatewayWith(t, { serve: "ready" });
+  logLine(gateway, liveSince, 1000, "session.mint", "success");
+  bulkDenied(gateway, liveSince, 2000);
+  logLine(gateway, liveSince, 200_000, "session.mint", "invalid_client");
+  await assert.rejects(resolve(gateway, running), { message: refusal });
+});
+
+test("a success since go-live that the trim cut, then a failed sign-in, is refused", { skip }, async (t) => {
+  const { gateway, liveSince } = await gatewayWith(t, { serve: "ready" });
+  logLine(gateway, liveSince, 1000, "session.mint", "success");
+  noise(gateway, liveSince, 2000);
+  core.trimAppsGatewayLog(gateway.stateDir, 4096);
+  logLine(gateway, liveSince, 5000, "session.mint", "invalid_client");
+  await assert.rejects(resolve(gateway, running), { message: refusal });
+});
+
+test("a short log that starts after go-live, as a fresh quiet gateway's does, with a failed sign-in, is sign-in failing", { skip }, async (t) => {
+  const { gateway, liveSince } = await gatewayWith(t, { serve: "ready" });
+  appendFileSync(path.join(gateway.stateDir, "gateway.log"), "the gateway's own first message\n");
+  logLine(gateway, liveSince, 1000, "session.mint", "invalid_client");
+  assert.deepEqual(await resolve(gateway, running), { actor: operator, basis: "sign-in-failing" });
+});
+
 test("an expired session with no refresh is treated as no session", { skip }, async (t) => {
   const { gateway } = await gatewayWith(t, { answers: { [adminRoute]: 200 }, serve: "ready" });
   const expired = sessionFor(gateway, { expiresAt: Math.floor(Date.now() / 1000) - 10 });

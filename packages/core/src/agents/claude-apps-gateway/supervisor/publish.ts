@@ -220,6 +220,8 @@ async function runPublish(
       return { checks: await checkFromOutside(gateway, publisher.session), outcome: "published", restarted: true, version: number };
     }
     if (swapped.outcome === "restored") {
+      // With no start, the swap refused before it touched the running gateway, so a fault from here stopped nothing.
+      if (!swapped.started) swapping = false;
       await failAppsGatewayVersion(gateway.id, number, swapped.lines);
       if (swapped.started) await recordAppsGatewayBinaryVersion(gateway.id, active.number, preflight.binaryVersion).catch(warn(gateway, "could not record the binary's version"));
       await record("failed", `Version ${number} failed after its trial, and version ${active.number} runs. ${swapped.started ?? "The running gateway was not touched."}`);
@@ -234,8 +236,9 @@ async function runPublish(
     await readAppsGatewayCandidateNumber(gateway.id)
       .then((left) => (left === number ? returnAppsGatewayDraft(gateway.id, number) : undefined))
       .catch(warn(gateway, "could not return its draft"));
+    // A throw inside the swap may come before or after it ended the running gateway, so this sentence holds either way.
     await record("fault", swapping
-      ? `Publishing version ${number} failed with an error ${current.state === "running" ? "after the running gateway was stopped" : "while the gateway was being started"}. A restart of version ${active.number} is due.`
+      ? `Publishing version ${number} failed with an error during the swap. LLM Router starts version ${active.number} again if the gateway is not running.`
       : `Publishing version ${number} failed with an error. The running gateway was not stopped.`);
     if (swapping) await handle.recover().catch(warn(gateway, "could not start its active version again"));
     throw error;

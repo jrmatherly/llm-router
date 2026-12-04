@@ -1167,6 +1167,45 @@ test("a rollback is one act: a caller who may not publish, or saw another draft,
   assert.deepEqual({ basis: rollback.basis, version: rollback.version }, { basis: "admin", version: 3 });
 });
 
+test("the list names a new Postgres address and a new upstream key by name", { skip: process.platform === "win32" }, async (t) => {
+  const { gateway } = await ownedAppsGatewayFixture(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const [active] = (await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value.versions;
+  await rpc(runtime.url, authToken, "saveAppsGatewayDraft", [{
+    fields: draftFields(active.document),
+    gatewayId: gateway.id,
+    secrets: { postgresUrl: "postgres://u:p@db/new", upstreamApiKey: "sk-new" },
+    updatedAt: active.updatedAt
+  }]);
+
+  assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value.newSecrets, ["postgresUrl", "upstreamApiKey"]);
+});
+
+test("a number that is not whole, a note or updatedAt that is not text, and a publish with no updatedAt are refused", { skip: process.platform === "win32" }, async (t) => {
+  const { gateway } = await ownedAppsGatewayFixture(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const refusal = async (method, request) => (await rpcResponse(runtime.url, authToken, method, [{ ...request, gatewayId: gateway.id }])).body.error?.message;
+
+  assert.equal(await refusal("copyAppsGatewayVersionToDraft", { number: 1.5 }), "A version's number must be a whole number.");
+  assert.equal(await refusal("exportAppsGatewayVersion", { number: "1" }), "A version's number must be a whole number.");
+  assert.equal(await refusal("copyAppsGatewayVersionToDraft", { note: 5, number: 1 }), "The note must be text.");
+  assert.equal(await refusal("rollbackAppsGateway", { number: 1, updatedAt: 5 }), "The updatedAt must be text.");
+  assert.equal(await refusal("publishAppsGatewayVersion", { number: 2 }), "A publish needs the updatedAt of the draft it was given.");
+  assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value.versions.map(({ number }) => number), [1]);
+});
+
+test("the export of a version whose upstream is LLM Router holds LLM Router's own address", { skip: process.platform === "win32" }, async (t) => {
+  const { loadAppConfig } = await import("@llmr/core/config/config.ts");
+  const { publicGatewayEndpoint } = await import("@llmr/core/gateway/existing-gateway-probe.ts");
+  const { gateway } = await ownedAppsGatewayFixture(t, { llmr: true });
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+
+  const { envNames, yaml } = (await rpc(runtime.url, authToken, "exportAppsGatewayVersion", [{ gatewayId: gateway.id, number: 1 }])).value;
+
+  assert.ok(yaml.includes(`    base_url: ${JSON.stringify(publicGatewayEndpoint(await loadAppConfig()))}\n`), yaml);
+  assert.ok(envNames.includes("APPS_GATEWAY_FORWARDER_KEY"));
+});
+
 // A listed owned gateway with its secrets and version 1. Every gateway on its config file and every supervisor here are stopped afterwards.
 async function ownedAppsGatewayFixture(t, { llmr = false } = {}) {
   const { randomUUID } = await import("node:crypto");

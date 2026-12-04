@@ -30,7 +30,7 @@ export async function resolveAppsGatewayPublisher(
   const liveSince = active && (await readAppsGatewayVersion(gateway.id, active.number))?.updatedAt;
   if (liveSince) {
     const signIns = readAppsGatewaySignIns(gateway.stateDir, Date.parse(liveSince));
-    if (signIns.failedMint && !signIns.succeeded) return by("sign-in-failing");
+    if (signIns.failedMint && !signIns.succeeded && signIns.reachesBack) return by("sign-in-failing");
   }
   throw new Error("Sign in to this gateway as an admin to publish.");
 }

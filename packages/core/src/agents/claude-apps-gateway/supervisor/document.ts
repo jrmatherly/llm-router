@@ -16,7 +16,8 @@ export function pickAppsGatewayDocument(document: AppsGatewayDocument): AppsGate
     adminGroups: [...adminGroups],
     autoIncludeBuiltinModels,
     drainSeconds,
-    extra: structuredClone(extra),
+    // Through JSON text, as it is stored, so the ${ check sees what a read will: a String object becomes a string.
+    extra: JSON.parse(JSON.stringify(extra)),
     listen: { host: listen.host, port: listen.port },
     oidc: {
       allowedEmailDomains: [...oidc.allowedEmailDomains],

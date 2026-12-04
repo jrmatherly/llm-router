@@ -20,7 +20,8 @@ import path from "node:path";
 // one does. With a fake-exits-when file beside the config file, the fake exits at once when the config file holds its
 // text, so a version can pass its trial, whose folder holds no such file, and fail on the live path. A fake-answers file
 // beside the config file, JSON of a path with no query to a status, sets the answer of that path, read at each request:
-// the admin route and /managed/settings are answered only through it. /v1/models answers 401 with no bearer and 200 with one.
+// the admin route and /managed/settings are answered only through it. A key of the path, a space and the authorization
+// header ("/v1/models Bearer x") answers a request that carries that header, before the path's own key. /v1/models answers 401 with no bearer and 200 with one.
 const fakeSource = String.raw`
 const { spawn } = require("node:child_process");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
@@ -82,6 +83,11 @@ const mode = (name) => modeNames[configured.mode] === name || existsSync(join(di
 const line = (value) => console.error(JSON.stringify(value));
 const answersFile = join(dirname(configFile), "fake-answers");
 const answers = () => existsSync(answersFile) ? JSON.parse(readFileSync(answersFile, "utf8")) : {};
+const answerOf = (request) => {
+  const path = request.url.split("?")[0];
+  const all = answers();
+  return all[path + " " + request.headers.authorization] ?? all[path];
+};
 line({ at: Date.now(), msg: "started" });
 if (mode("fake-exits-at-once")) {
   for (const [, name] of yaml.matchAll(/\$\{(\w+)\}/g)) line({ msg: "cannot start with " + name + "=" + process.env[name] });
@@ -117,8 +123,8 @@ const server = createServer((request, response) => {
     response.end(discovery);
   } else if (request.url === "/become-sleep") {
     response.end("ok", () => process.execve("/bin/sleep", ["sleep", "60"]));
-  } else if (answers()[request.url.split("?")[0]] !== undefined) {
-    response.statusCode = answers()[request.url.split("?")[0]];
+  } else if (answerOf(request) !== undefined) {
+    response.statusCode = answerOf(request);
     response.end();
   } else if (request.url === "/v1/models") {
     response.statusCode = request.headers.authorization ? 200 : 401;
