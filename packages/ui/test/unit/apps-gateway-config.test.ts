@@ -4,7 +4,7 @@ import {
   type AppsGatewayDocument, type AppsGatewayPublishBasis, type AppsGatewayPublishResult, type AppsGatewayVersion, type AppsGatewayVersionState, appsGatewayEditorsVersion
 } from "@llmr/core/contracts/app.ts";
 import {
-  appsGatewayBasisLabel, appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState, appsGatewayCopyConfirmLines,
+  appsGatewayBasisLabel, appsGatewayConfigChanged, appsGatewayConfigFormAfterRead, appsGatewayExportLine, appsGatewayRollbackCandidate, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState, appsGatewayCopyConfirmLines,
   appsGatewayDiscardConfirmLines, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayPublishConfirmLines, appsGatewayPublishHint, appsGatewayPublishResultLines,
   appsGatewayRollbackConfirmLines, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
 } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
@@ -339,4 +339,35 @@ test("Start the gateway to publish shows only for a stopped gateway, not for one
   assert.equal(appsGatewayPublishHint({ pid: 4242, restarts: 0, since, state: "running", unwatched: true }), undefined);
   assert.equal(appsGatewayPublishHint({ restarts: 0, since, state: "crashed" }), undefined);
   assert.equal(appsGatewayPublishHint({ ownerPid: 77, state: "owned-elsewhere" }), undefined);
+});
+
+test("a re-read keeps what the person typed, follows a changed draft, and closes an editor whose version is gone", () => {
+  const draft = version(3, "draft", { updatedAt: "2026-12-04T10:00:00.000Z" });
+  const active = version(2, "active");
+  const fromDraft = loadAppsGatewayConfig(draft);
+  const typed = run(fromDraft, { name: "clientSecret", type: "secret-set", value: "typed" });
+  assert.equal(appsGatewayConfigFormAfterRead(typed, [active]), typed);
+  assert.equal(appsGatewayConfigFormAfterRead(fromDraft, [draft, active]), fromDraft);
+  const newer = version(3, "draft", { updatedAt: "2026-12-04T11:00:00.000Z" });
+  assert.equal(appsGatewayConfigFormAfterRead(fromDraft, [newer, active])?.loaded.updatedAt, newer.updatedAt);
+  assert.equal(appsGatewayConfigFormAfterRead(undefined, [draft, active])?.loaded.number, 3);
+  const fromActive = loadAppsGatewayConfig(active);
+  assert.equal(appsGatewayConfigFormAfterRead(fromActive, [active]), fromActive);
+  assert.equal(appsGatewayConfigFormAfterRead(fromActive, [version(2, "superseded"), version(3, "active", { updatedAt: "2026-12-04T12:00:00.000Z" })]), undefined);
+  assert.equal(appsGatewayConfigFormAfterRead(fromDraft, [version(3, "active", { updatedAt: "2026-12-04T12:00:00.000Z" })]), undefined);
+  assert.equal(appsGatewayConfigFormAfterRead(undefined, [active]), undefined);
+});
+
+test("a rollback publishes a copy that takes the number after every version but the draft it replaces", () => {
+  const target = version(1, "superseded", { note: "first" });
+  assert.deepEqual(appsGatewayRollbackCandidate(target, [version(4, "draft"), version(3, "active"), version(2, "failed"), target]), { ...target, number: 4, state: "draft" });
+  assert.equal(appsGatewayRollbackCandidate(target, [version(2, "active"), target]).number, 3);
+});
+
+test("the export line names the file and the variables it needs, never a value", () => {
+  assert.equal(
+    appsGatewayExportLine(3, { envNames: ["LLMR_GATEWAY_CLIENT_SECRET", "LLMR_GATEWAY_POSTGRES_URL"], filename: "gateway-v3.yaml" }),
+    "Version 3 as gateway-v3.yaml. The file names its secrets and holds none of them: set LLMR_GATEWAY_CLIENT_SECRET and LLMR_GATEWAY_POSTGRES_URL where the gateway reads it."
+  );
+  assert.equal(appsGatewayExportLine(1, { envNames: [], filename: "gateway-v1.yaml" }), "Version 1 as gateway-v1.yaml. The file holds no secret.");
 });

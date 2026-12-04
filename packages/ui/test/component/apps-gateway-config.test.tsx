@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { type AppsGatewayDocument, appsGatewayEditorsVersion, type AppsGatewayVersion, type AppsGatewayVersionState, type ManagedAppsGateway } from "@llmr/core/contracts/app.ts";
+import { AppsGatewayView } from "@llmr/ui/pages/home/components/apps-gateway.tsx";
+import { type AppsGatewayConfigLoaded, ConfigSection } from "@llmr/ui/pages/home/components/apps-gateway-config.tsx";
+import type { AppsGatewayLoad } from "@llmr/ui/pages/home/shared/apps-gateway-admin.ts";
+import { appsGatewayConfigReducer, loadAppsGatewayConfig } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
+import { appConfigFixture } from "../fixtures/index.ts";
+
+const noop = () => undefined;
+const at = "2026-12-04T09:00:00.000Z";
+const owned: ManagedAppsGateway = { id: "g-1", mode: "owned", name: "Team", stateDir: "/data/apps-gateways/g-1", url: "http://127.0.0.1:18080" };
+const remote: ManagedAppsGateway = { id: "g-2", mode: "remote", name: "Remote", url: "https://gw.example.test" };
+const document: AppsGatewayDocument = {
+  adminGroups: ["ops"],
+  autoIncludeBuiltinModels: true,
+  drainSeconds: 25,
+  extra: {},
+  listen: { host: "127.0.0.1", port: 18080 },
+  oidc: { allowedEmailDomains: ["example.test"], allowedGroups: [], clientId: "llmr", clientSecretRef: "ref-client-secret", issuer: "https://idp.example.test" },
+  session: { jwtSecretRefs: ["ref-jwt-1", "ref-jwt-2"], ttlHours: 8 },
+  store: { postgresUrlRef: "ref-postgres-url" },
+  upstream: { apiKeyRef: "ref-api-key", kind: "anthropic" }
+};
+
+function version(number: number, state: AppsGatewayVersionState, overrides: Partial<AppsGatewayVersion> = {}): AppsGatewayVersion {
+  return { createdAt: at, document, number, sha256: "a".repeat(64), state, updatedAt: at, ...overrides };
+}
+
+const active = version(3, "active", { author: { email: "ana@example.test", kind: "person" }, note: "longer sessions" });
+const history = [active, version(2, "failed", { failure: ["error: unknown key frobnicate", "error: the gateway did not start"] }), version(1, "superseded", { author: { kind: "operator" } })];
+const draft = version(4, "draft", { note: "try 9 hours", updatedAt: "2026-12-04T10:00:00.000Z" });
+
+function loaded(versions: AppsGatewayVersion[], state: "running" | "stopped" = "running"): AppsGatewayLoad<AppsGatewayConfigLoaded> {
+  const process = state === "running" ? { pid: 4242, restarts: 0, since: Date.parse(at), state } as const : { restarts: 0, since: Date.parse(at), state } as const;
+  return { result: { process, versions: { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions } }, state: "loaded" };
+}
+
+function render(props: Partial<Parameters<typeof ConfigSection>[0]> = {}) {
+  return renderToStaticMarkup(
+    <ConfigSection
+      busy={false}
+      error=""
+      load={loaded(history)}
+      on={new Proxy({}, { get: () => noop }) as Parameters<typeof ConfigSection>[0]["on"]}
+      problems={[]}
+      {...props}
+    />
+  );
+}
+
+function button(html: string, label: string): string | undefined {
+  return html.match(new RegExp(`<button[^>]*>(?:(?!</button>).)*${label}</button>`))?.[0];
+}
+
+function input(html: string, label: string): string | undefined {
+  return html.match(new RegExp(`<input[^>]*aria-label="${label}"[^>]*>`))?.[0];
+}
+
+function text(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/&quot;/g, "\"").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+}
+
+test("an owned gateway mounts Config after Process, and a remote one has none", () => {
+  const page = (appsGateways: ManagedAppsGateway[]) => renderToStaticMarkup(
+    <AppsGatewayView config={{ ...appConfigFixture(), appsGateways }} onAddGateway={async () => undefined} onChangeKey={async () => undefined} onCreateOwnedGateway={async () => undefined} onRemoveGateway={async () => undefined} />
+  );
+  const ownedHtml = page([owned]);
+  assert.ok(ownedHtml.indexOf(">Config<") > ownedHtml.indexOf(">Process<"));
+  assert.doesNotMatch(page([remote]), />Config</);
+});
+
+test("the version list shows each version's number, state, author, time and note, with the active one marked", () => {
+  const html = text(render());
+  assert.match(html, /Config/);
+  assert.match(html, /Version 3 Active ana@example\.test/);
+  assert.ok(html.includes(new Date(at).toLocaleString()));
+  assert.match(html, /longer sessions/);
+  assert.match(html, /Version 2 Failed/);
+  assert.match(html, /Version 1 Superseded Operator/);
+  assert.match(render(), /aria-current="true"[^>]*>(?:(?!<\/li>).)*Version 3/);
+});
+
+test("each version offers its acts: roll back a superseded one, copy a failed one, export every one", () => {
+  const html = render();
+  assert.equal(html.match(/>Roll back to this version<\/button>/g)?.length, 1);
+  assert.equal(html.match(/>Copy to draft<\/button>/g)?.length, 1);
+  assert.equal(html.match(/>Export<\/button>/g)?.length, 3);
+});
+
+test("a failed version's lines sit in a named region that a keyboard can reach and scroll", () => {
+  const region = render().match(/<pre[^>]*aria-label="Why version 2 failed"[^>]*>[^<]*<\/pre>/)?.[0] ?? "";
+  assert.match(region, /role="region"/);
+  assert.match(region, /tabindex="0"/);
+  assert.match(region, /overflow-auto/);
+  assert.match(region, /error: unknown key frobnicate\nerror: the gateway did not start/);
+});
+
+test("with no draft the section offers Edit and no form", () => {
+  const html = render();
+  assert.ok(button(html, "Edit"));
+  assert.equal(button(html, "Save draft"), undefined);
+  assert.equal(button(html, "Publish"), undefined);
+});
+
+test("an editor opened from the active version saves a draft or closes, and cannot check or publish what is not saved", () => {
+  const html = render({ form: loadAppsGatewayConfig(active) });
+  assert.equal(button(html, "Edit"), undefined);
+  assert.ok(button(html, "Save draft"));
+  assert.ok(button(html, "Close"));
+  assert.equal(button(html, "Publish"), undefined);
+  assert.equal(button(html, "Discard draft"), undefined);
+});
+
+test("a draft shows its form with every field labelled, and Check, Save draft, Discard draft and Publish", () => {
+  const html = render({ form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) });
+  for (const label of ["Issuer", "Client ID", "Client secret", "Postgres address", "Anthropic API key", "Groups claim", "Session length in hours", "Drain time in seconds", "Note"]) {
+    assert.ok(input(html, label), label);
+  }
+  for (const label of ["Add to Admin groups", "Add to Allowed email domains", "Add to Allowed groups"]) assert.ok(input(html, label), label);
+  assert.match(input(html, "Issuer") ?? "", /value="https:\/\/idp\.example\.test"/);
+  assert.ok(button(html, "Remove ops from Admin groups") ?? html.includes('aria-label="Remove ops from Admin groups"'));
+  assert.ok(input(html, "Include the built-in models"));
+  assert.ok(input(html, "Put a new signing secret first"));
+  assert.ok(input(html, "Drop signing secret 2"));
+  assert.equal(input(html, "Drop signing secret 1"), undefined);
+  for (const label of ["Check", "Save draft", "Discard draft", "Publish"]) assert.ok(button(html, label), label);
+  assert.equal(button(html, "Edit"), undefined);
+  assert.match(button(html, "Save draft") ?? "", / disabled=""/);
+  assert.doesNotMatch(button(html, "Publish") ?? "", / disabled=""/);
+});
+
+test("secrets are password fields that say a value is saved and never show one", () => {
+  const html = render({ form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) });
+  for (const label of ["Client secret", "Postgres address", "Anthropic API key"]) {
+    const field = input(html, label) ?? "";
+    assert.match(field, /type="password"/, label);
+    assert.match(field, /placeholder="A value is saved\."/, label);
+    assert.match(field, /value=""/, label);
+  }
+  for (const ref of ["ref-client-secret", "ref-postgres-url", "ref-api-key", "ref-jwt-1", "ref-jwt-2"]) assert.doesNotMatch(html, new RegExp(ref));
+});
+
+test("the raw block is a labelled text area with its warning, and an invalid one shows the server's words", () => {
+  const html = render({ form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) });
+  assert.match(html, /<textarea[^>]*aria-label="Raw block"/);
+  assert.match(html, /This block is stored and exported as you type it\. Do not put a secret in it\./);
+  const typed = appsGatewayConfigReducer(loadAppsGatewayConfig(draft), { field: "extra", type: "field", value: "[1]" });
+  assert.match(render({ form: typed, load: loaded([draft, ...history]) }), /The raw block must be a JSON object\./);
+});
+
+test("unsaved changes hold Check and Publish back until the draft is saved", () => {
+  const typed = appsGatewayConfigReducer(loadAppsGatewayConfig(draft), { field: "ttlHours", type: "field", value: "9" });
+  const html = render({ form: typed, load: loaded([draft, ...history]) });
+  assert.match(button(html, "Publish") ?? "", / disabled=""/);
+  assert.match(button(html, "Check") ?? "", / disabled=""/);
+  assert.doesNotMatch(button(html, "Save draft") ?? "", / disabled=""/);
+  assert.match(html, /Save the draft to check or publish it\./);
+});
+
+test("a stopped gateway says to start it, and Publish waits", () => {
+  const html = render({ form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history], "stopped") });
+  assert.match(html, /Start the gateway to publish\./);
+  assert.match(button(html, "Publish") ?? "", / disabled=""/);
+});
+
+test("an act in flight disables every act", () => {
+  const html = render({ busy: true, form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) });
+  for (const label of ["Check", "Discard draft", "Publish", "Roll back to this version", "Copy to draft", "Export"]) assert.match(button(html, label) ?? "", / disabled=""/, label);
+});
+
+test("a confirmation shows its lines and asks before the act, as Remove does", () => {
+  const lines = ["Publish version 4? It is tried beside the live gateway first, and the gateway restarts on it only if the trial passes.", "While it restarts, connections are refused for up to 25 seconds, and a reply still streaming then is cut."];
+  const html = render({ confirm: { act: "publish", lines, number: 4 }, form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]) });
+  for (const line of lines) assert.ok(text(html).includes(line), line);
+  assert.ok(button(html, "Yes, publish"));
+  assert.ok(button(html, "No"));
+  assert.match(render({ confirm: { act: "rollback", lines: ["Roll back to version 1?"], number: 1 } }), />Yes, roll back<\/button>/);
+  assert.match(render({ confirm: { act: "discard", lines: ["Discard the draft, version 4?"], number: 4 } }), />Yes, discard<\/button>/);
+  assert.match(render({ confirm: { act: "copy", lines: ["Copy version 2 into a new draft?"], number: 2 } }), />Yes, copy<\/button>/);
+});
+
+test("a publish's result shows its checks and what no check can find before a person signs in", () => {
+  const html = text(render({ result: { checks: [{ detail: "401", name: "reachable", ok: true }, { detail: "No one is signed in.", name: "models", ok: "skipped" }], outcome: "published", restarted: true, version: 4 } }));
+  assert.match(html, /Version 4 is live\. The gateway restarted on it\./);
+  assert.match(html, /Reachable with no token: passed\. 401/);
+  assert.match(html, /Models with your sign-in: skipped\. No one is signed in\./);
+  assert.match(html, /No check can find, before a person signs in, a wrong client secret/);
+});
+
+test("a stale draft says so and offers to load the draft again, from a save or a refused publish", () => {
+  const stale = "The draft changed since you opened it.";
+  const saved = render({ form: loadAppsGatewayConfig(draft), load: loaded([draft, ...history]), problems: [stale] });
+  assert.ok(text(saved).includes(stale));
+  assert.ok(button(saved, "Load the draft again"));
+  const refused = render({ result: { outcome: "refused", problems: [stale] } });
+  assert.ok(button(refused, "Load the draft again"));
+  assert.equal(button(render({ result: { outcome: "refused", problems: ["Sign in to this gateway as an admin to publish."] } }), "Load the draft again"), undefined);
+});
+
+test("a check shows the binary it ran on, or its problems", () => {
+  assert.match(text(render({ check: { binaryPath: "/usr/bin/claude", binaryVersion: "2.1.336 (Claude Code)" } })), /The check passed on claude 2\.1\.336 \(Claude Code\)\./);
+  assert.match(render({ check: { problems: ["the gateway's extra must not hold listen"] } }), /role="alert"[^>]*>(?:(?!<\/div>).)*the gateway&#x27;s extra must not hold listen/);
+});
+
+test("an export is a read-only text area with the file's text and a Copy button", () => {
+  const html = render({ exported: { envNames: ["LLMR_GATEWAY_CLIENT_SECRET"], filename: "gateway-v3.yaml", number: 3, yaml: "listen:\n  port: 18080\n" } });
+  assert.match(html, /<textarea[^>]*aria-label="gateway-v3\.yaml"[^>]*readOnly=""/);
+  assert.match(html, /listen:\n {2}port: 18080/);
+  assert.ok(button(html, "Copy"));
+  assert.match(text(html), /set LLMR_GATEWAY_CLIENT_SECRET where the gateway reads it/);
+  assert.match(text(render({ copied: true, exported: { envNames: [], filename: "gateway-v3.yaml", number: 3, yaml: "x" } })), /Copied\./);
+});
+
+test("the version warning, and the error box for a failed load", () => {
+  const older = render({ gatewayVersion: "2.1.300" });
+  assert.match(older, /older than 2\.1\.336/);
+  const failed = render({ load: { error: "LLM Router could not read the versions.", state: "failed" } });
+  assert.match(failed, /role="alert"[^>]*>(?:(?!<\/div>).)*LLM Router could not read the versions\./);
+});

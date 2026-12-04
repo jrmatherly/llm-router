@@ -1,5 +1,5 @@
 import type {
-  AppsGatewayDraftRequest, AppsGatewayDraftSecret, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayPublishBasis, AppsGatewayPublishCheck, AppsGatewayPublishResult, AppsGatewayVersion,
+  AppsGatewayDraftRequest, AppsGatewayDraftSecret, AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayPublishBasis, AppsGatewayPublishCheck, AppsGatewayPublishResult, AppsGatewayVersion,
   AppsGatewayVersionState
 } from "@llmr/core/contracts/app";
 import { appsGatewayPublishBasisWords } from "./apps-gateway-process";
@@ -51,6 +51,21 @@ export function loadAppsGatewayConfig(version: AppsGatewayVersion): AppsGatewayC
     updatedAt: version.updatedAt
   };
   return { current: form, loaded: form };
+}
+
+// A re-read never overwrites what the person typed: a stale save then answers the server's sentence instead.
+export function appsGatewayConfigFormAfterRead(form: AppsGatewayConfigState | undefined, versions: AppsGatewayVersion[]): AppsGatewayConfigState | undefined {
+  if (form && appsGatewayConfigChanged(form)) return form;
+  const shown = versions.find((version) => version.state === "draft");
+  const opened = (version: AppsGatewayVersion | undefined) => version && form?.loaded.number === version.number && form.loaded.updatedAt === version.updatedAt;
+  if (shown) return opened(shown) ? form : loadAppsGatewayConfig(shown);
+  return opened(versions.find((version) => version.state === "active")) ? form : undefined;
+}
+
+// The copy replaces the draft, which always holds the highest number, so it takes the number after every other version.
+export function appsGatewayRollbackCandidate(target: AppsGatewayVersion, versions: AppsGatewayVersion[]): AppsGatewayVersion {
+  const number = Math.max(0, ...versions.filter((version) => version.state !== "draft").map((version) => version.number)) + 1;
+  return { ...target, number, state: "draft" };
 }
 
 function edit(state: AppsGatewayConfigState, change: Partial<AppsGatewayConfigForm>): AppsGatewayConfigState {
@@ -248,6 +263,11 @@ const staleDraft = "The draft changed since you opened it.";
 // The server tells a stale draft from its other refusals only by this sentence.
 export function appsGatewayDraftStale(problems: string[]): boolean {
   return problems.includes(staleDraft);
+}
+
+export function appsGatewayExportLine(number: number, { envNames, filename }: Pick<AppsGatewayExport, "envNames" | "filename">): string {
+  const named = `Version ${number} as ${filename}.`;
+  return envNames.length === 0 ? `${named} The file holds no secret.` : `${named} The file names its secrets and holds none of them: set ${list.format(envNames)} where the gateway reads it.`;
 }
 
 const checkLabels: Record<AppsGatewayPublishCheck["name"], string> = {
