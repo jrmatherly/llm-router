@@ -98,3 +98,131 @@ The author checked W-1, W-2, W-3, W-5, W-7 and M-2 against the code and the spec
 Checked on the author's Mac: there is no `~/.llm-router/config.json`, so W-3 would have removed nothing there. It would have in a container of LLM Router's image.
 
 The edits went in as many small replacements. The phase 4a plan showed that such a patched plan can contradict itself, so one more whole read on another model is due before any build.
+
+## Second review
+
+A fresh read of the patched plan on another model, 2026-12-04 UTC, against `main` at `b5f9fa10`. Read: the plan top to bottom, the spec in full, the README, `code-facts.md`, this file, and the code the tasks name (`supervisor/{publish,publisher,registry,versions,document,supervisor,create}.ts`, `config-repository.ts` transactions, `contracts/app.ts:1881-2037`, `entrypoints/server.ts`, `web/management-server.ts:186-250`, `cli.ts` serve and daemon paths, `build/esbuild.config.mjs:314-375`, `docker/pm2.config.cjs`, `components/apps-gateway{,-config}.tsx`, `shared/apps-gateway-config.ts`, the web and registry tests that pin the remote refusal). Nothing was run. Plan line numbers are bare (`:N`). Each of the first audit's 36 points was checked for its text in the plan; all are present, and the two that are not consistent everywhere are 2W-6 (W-6) and 2W-7 (M-8). Rows are ranked by harm within each table.
+
+### Wrong
+
+| Id | Plan | What the code, the spec or another line says | Smallest fix |
+|---|---|---|---|
+| 2W-1 | :159 "A `refused` is what phase 5's publish answers ... for a variable that machine has not got or a file `--check config` rejects, and it means the version cannot run there"; :199 maps every `refused` to `failed`; :78 "a supervisor always tries to run its gateway, so the case does not arise" | The local publish also refuses for the machine, not the version: "LLM Router is stopping." from `refusedPublish` once SIGTERM began (`registry.ts:167-175, 190`), "Start the gateway to publish." while stopped (`publish.ts:140`), owned-elsewhere (`:138`), a missing or hanging binary and a `--version` past its 10 s (`publish.ts:75-87`, `create.ts:141`), "This gateway has no active version." (`:166`), a stale draft (`:157`). Each would mark a good candidate `failed` on LLM Router at the canary. | The follower checks the document's `env:` names against its environment itself before it publishes, and reports `refused` only for that and for a `--check config` rejection (the preflight's problems after `--version` answered). Every other `refused` is reported as `outage`. Say so at :159, :199, in the `nextFollowerStep` cases (:392) and drop :78's last clause. |
+| 2W-2 | :165 "An outage never blocks a turn"; :263 "a follower's `outage` frees its turn and it is given the turn again"; :150 polls at once when work ends | Settle (step 2) and give (step 3) run in one poll, so a follower whose database is down is handed a new turn in the answer that settles its outage, applies at once, and loops two trials per cycle with no backoff. It holds the only turn, so no other follower moves, and it is always the poller when the turn frees, so it takes every new candidate as canary and returns each to `draft`. One broken replica blocks publishing for the fleet. | A supervisor whose last report holds an `outage` less than 2 minutes old is given no turn of either kind. Test: two followers, one in outage, the other is given the next turn; a candidate published meanwhile is claimed by the healthy one. |
+| 2W-3 | :165 "A follower that failed the active version stays on its old one until it restarts"; :529 "It tries after a restart" | :409 keeps "what failed" in a `runtime_state` row, and :151 reports the last failure "on every poll until something newer replaces it", so a restarted follower reports the same `failed` and step 3 keeps refusing it a turn. | Either keep the failure in memory only (and say a restart clears it, with a Task 3.1 test), or drop "until it restarts" at :165 and :529. |
+| 2W-4 | :165 step 3 refuses a follow turn when the report names the active **document** in `failed`; :152 and the U-2 fix try a new turn for the same document | A version republished after its outside cause was fixed (spec :224) is retried by a supervisor that takes the canary, but never by one that would follow: its old `failed` names the same document hash. | Block a follow turn only when `failed.document` is the active document and `failed.turn` is later than the active version's `updatedAt`. |
+| 2W-5 | :161 a follow turn is freed with no event; :164-165 only a canary take writes `claim` | :493 the proof's pass is "the record names the publisher and both supervisors", and spec :251 records "every ... claim, verdict". A follower appears in no event. | A follow take writes `claim` and its settle writes `verdict`, with the turn's kind in `detail`; add both to Task 1.2's tests. |
+| 2W-6 | :500 "a second container on replica a's token is refused and exits" | :149 and :427 (W-6 as applied): a 409 never ends the process; it logs once and polls on. | ":... is refused, logs it once, starts no gateway and keeps polling." |
+| 2W-7 | :542 "The proof breaks the client secret on Dex." | No box of :492-500 breaks it, and nothing produces `signIns` (2M-2), so P-5's third case is neither built end to end nor proven. | Add the box (break the client secret, publish a repair with no one signed in, record reads `sign-in-failing` naming the supervisor), or say at :542 that it is not run. |
+| 2W-8 | :201 and :490 a container's grace period is "the longest publish, about 5 minutes" | A stop waits behind the publish and then ends the gateway with its own drain, up to `drain + 5 s` per signal (`supervisor.ts:112-113`, `endAppsGateway` :225-238). The worst case is the publish plus 125 s, over 7 minutes; at 5 the runtime kills the gateway with no drain. | "the longest publish plus the drain, about 8 minutes". |
+
+### Missing
+
+| Id | Plan | What the code, the spec or another line says | Smallest fix |
+|---|---|---|---|
+| 2M-1 | :199, :388 a render that does not give the sent `sha256` "records a failure ... and touches nothing" | No outcome is given, so no settle rule of :158-162 matches it: a canary holds the turn, keeps polling, and the candidate waits for good (the 6 minutes never pass for a holder that polls). | Report it as `refused` with the sentence, so a canary fails the version (the releases differ) and a follower frees its turn. Add the outcome to the :388 case. |
+| 2M-2 | :116 the report's `signIns` and :111 `binary`; :64 P-5 reads them | No step of Task 3.1 computes them. `readAppsGatewaySignIns(stateDir, since)` (`publisher.ts:34`) and the version's `binaryVersion` (`publish.ts:218`) are what the follower would report. | Task 3.1: the follower reports `signIns` from its own log since its running version went live, and `binary` from its preflight; one loop test each. |
+| 2M-3 | :80 no Process for a remote gateway; :462 event lines; :493 "the record names" | Events reach the page only through `readAppsGatewayProcess` (`registry.ts:300-310`), which refuses a remote record and stays refused (web test `:863-875`). No new method returns a remote gateway's events, so `claim`, `verdict`, `cancel`, `supervisor-add` and the publishes' bases are written and never shown. | `getAppsGatewaySupervisors` also returns the gateway's last 20 events; Task 2.3 test and Task 4.2 renders them. |
+| 2M-4 | Task 4.2 :473 "the remote fields, the create form, the waiting state" | The panel's read calls `getAppsGatewayProcess` beside the versions (`apps-gateway-config.tsx:307`), which refuses a remote record, so the panel fails to load. The publish hint keys on the process (`shared/apps-gateway-config.ts:203-205`). The publish confirmation needs a passed preflight with `binaryVersion` (`:262, :270`, `contracts/app.ts:1980`), and :351 gives the remote check no answer shape, so Publish shows no confirmation and "This gateway has no active version." (`:288-293`). | Say the remote panel reads the supervisors in place of the process, its hint is "No supervisor is asking" from the rows, and `checkAppsGatewayDraft` answers a third arm `{ rendered: true }` that the confirmation accepts. Add the three to Task 4.1/4.2 tests. |
+| 2M-5 | Task 2.3 :350 the remote draft save takes names, `signing.add`, an `llmr-at` `baseUrl` | `refuseFixedFields` refuses any `upstream` field (`versions.ts:155-159`); `saveAppsGatewayDraft` takes values and makes refs (`:179-206`) and rotate generates a value (`:169`); `AppsGatewayDraftRequest` has no names or `signing.add` (`contracts/app.ts:1948-1963`); `newDraftSecrets` compares refs as "new values" (`registry.ts:347-354`). No Files list names these. | Add `versions.ts` (`saveAppsGatewayDraft`, `refuseFixedFields`, `signingRefs`) and the request type to Task 2.3's Files, and say the remote request shape. |
+| 2M-6 | :330 `createAppsGatewayRemoteConfig(gatewayId, fields, ...)` | `fields` has no type, and no rule says which checks apply: the owned create refuses an issuer that is `http` to a named host (`create.ts:46, 71-75`). The proof (:491) runs Dex in a container, and the issuer must be one URL that both the gateways in containers and the browser on the Mac reach; with the owned rule it cannot be `http://host.docker.internal:<p>` or `http://dex:<p>`. | Name the request type in the data shape, state the issuer rule for a remote gateway (or that phase 7 decides it), and state the proof's issuer, `publicUrl` and network. |
+| 2M-7 | :105-108 `AppsGatewaySupervisor`; :456 "refused by another instance on its token"; :460 the turn's lines; :348 `stale` and the API address | Step 1 of the poll writes nothing on a 409, so LLM Router has no record of the refused instance. No type carries the turn (holder, kind, `seenAt`) to the page, nor the `stale` flag or the API's address. | Add `refusedInstanceAt?` written by the 409, and a `getAppsGatewaySupervisors` answer type `{ api: { host, port } \| null; supervisors; turn?: { kind, number, seenAt, supervisor } }`. |
+| 2M-8 | :181 a cancel turns a held canary turn into a follow turn for its busy holder; :382-393 | `nextFollowerStep` has no case for a turn that arrives while another turn's work runs. "a turn otherwise: apply" would queue a second local publish behind the first (`registry.ts:190`). | Case: while `applying`, any turn is left until the work ends, then judged afresh. |
+| 2M-9 | Task 2.1 :293 the two flags in `cli.ts` | `llmr serve --daemon` rebuilds the child's arguments by hand (`cli.ts:418-428`) and reuses a running service whatever its flags (`:407-409`); `start` and `ui` share `parseWebArgs`. | Forward both flags to the daemon child, and say what a reuse does when the running service has the API off. |
+| 2M-10 | :101-103 the contracts' changes | `AppsGatewayPublishDetail["result"]` has no `waiting` (`contracts/app.ts:1966`), and the page's `publishResultWords` is a record over it (`shared/apps-gateway-process.ts:58`), so a waiting publish would read "published". | Add `waiting` to the detail's result in the data shape and a line for it in Task 4.1. |
+
+### Unclear
+
+| Id | Plan | Question | Smallest fix |
+|---|---|---|---|
+| 2U-1 | :67 P-8 "a signed-in gateway admin, or one of P-5's cases" | The reason given is that "its first supervisor needs no admin", but `gateway-down` holds whenever LLM Router cannot read the address and no supervisor asked for 2 minutes, which is every 2-minute silence when LLM Router cannot reach the gateway's address at all. A web-token holder then adds a supervisor, reports `signIns.failed` with `reachesBack`, and publishes with no admin by P-5's third case, the way the first audit's D-1 named. The narrower rule D-1 proposed was dropped as covered by P-8. | Add or revoke with no admin only when the gateway has no supervisor row that is not revoked (and `no-admin-group` as for a publish); test that a second add on a quiet, unreachable gateway is refused. |
+| 2U-2 | :181, :163 a cancel's converted turn; a publish right after it | The converted follow turn's `takenAt` and `document` are not given, nor whether `failed` matches a turn by `takenAt` alone. The holder finishes the cancelled document, then follows the active one, and only then is free; a candidate published meanwhile waits up to two publishes and is then given to that same holder, while :460 says "a is trying it". | The conversion writes `document` = the active hash and a new `takenAt`; a follow turn is freed at its holder's first report without `applying` when a candidate exists; :460's lines key on the turn's kind. |
+| 2U-3 | :67 P-8, :523 a hand-run gateway is moved by replacing its process | A gateway that runs by hand, answers ready, has broken sign-in and no supervisor: no case of P-5 holds, so no one can create its config or add a supervisor until it is stopped on its machine. | Say so in P-8 and the guide. |
+| 2U-4 | :122 `AppsGatewaySupervisorAnswer.name` | The gateway's name or the supervisor's? The follower needs the gateway's for its record (:191). | Rename to `gatewayName`, or say which. |
+| 2U-5 | :112, :138, :125 | `document` is a hash in the turn row and in `failed`, and a whole document in `AppsGatewayWireVersion`. | Name the hashes `documentHash` in the row and in `failed`. |
+| 2U-6 | :245 `pollAppsGatewaySupervisor(tokenSha256, report, now)` "a pure function of the store and the clock" | The 6-minute rule needs this process's start time (:138, test :257), which the signature lacks. The poll must run in one `BEGIN IMMEDIATE` with a synchronous body (`config-repository.ts:157-169, 1298-1311`), so it cannot call `versions.ts`'s state changers, each of which opens its own transaction (`:293-313`). | Add `processStartedAt` to the signature, and say `config-repository.ts` exports one synchronous poll transaction holding the version moves, the event inserts and the turn row (the same for the cancel). |
+| 2U-7 | :497 "Cancel on a candidate while its canary is stopped" | Stopped how: a stop waits behind the publish (:201), and Docker's default 10 s grace kills it mid-publish; either way the box's result depends on when. | Pause the canary from its `claim` until after the Cancel, then unpause; or state the grace and the moment. |
+| 2U-8 | :491 "The record's address is replica a's published loopback port" | A gateway in a container whose `public_url` is the host's loopback address was not run (the prototype used a named host, README :33), and the same document gives both replicas one listen port. | State `publicUrl`, each container's published port, and that this shape is first run in the proof. |
+| 2U-9 | :499, :181, :165 | A revoked supervisor's gateway, and a canary that ran a cancelled document and then failed the active one, run a document that is neither active nor candidate with no turn pending. | One line under "What stays unproven" or the design: these rows show the hash they run and stay so until a restart or a newer version. |
+
+### Minor
+
+| Id | Plan | What the code, the spec or another line says | Smallest fix |
+|---|---|---|---|
+| 2m-1 | :117 `state: AppsGatewayProcessState` | No such type; it is `AppsGatewayProcess["state"]` (`contracts/app.ts:2001-2013`), which includes `owned-elsewhere` and `unsupported`. | Use that name. |
+| 2m-2 | :138 the 6-minute arithmetic | Leaves out the preflight's three commands of up to 10 s each (`publish.ts:51, 86-92`) and each trial process's end, up to its drain (`trial.ts:102`); counts two trials where a swap follows one. | Restate the sum; 6 minutes still holds when processes end on SIGTERM. |
+| 2m-3 | :431 "The three new test files" | PR 3 creates two. | "The two". |
+| 2m-4 | :295, :419 "the CLI's argument tests" | No unit test parses CLI arguments; `packages/cli/test/integration/cli-help.test.mjs` is the nearest. | Name the file. |
+| 2m-5 | Task 2.3 tests | `web-management-server.test.mjs:1011-1019` asserts "This gateway is not run by LLM Router." for all eight Config methods on a remote record; the message becomes "This gateway has no config in LLM Router yet." `claude-apps-gateway-registry.test.mjs` is not listed though `registry.ts` changes. | Say the test changes, and list the registry test. |
+| 2m-6 | :294 `docker/entrypoint.sh`, `pm2.config.cjs` | pm2 already passes `...process.env` (`pm2.config.cjs:23-26`), so if the server reads the variables neither file changes. In a container the default loopback host is unreachable from other containers. | Drop the two files or say why; the guide says `LLMR_SUPERVISOR_API_HOST=0.0.0.0` in a container. |
+| 2m-7 | :191 the local record takes "the id LLM Router sent" | An owned record needs a lower-case UUID (`config.ts:684-698`); a remote record parses with any id (`config.ts:712-734`), as tests use `"good"` and `"g1"`. | `createAppsGatewayRemoteConfig` refuses a record whose id is not one. |
+| 2m-8 | :191 the local record's address `http://127.0.0.1:<listen.port>` | Wrong for a document that listens on one non-loopback address; readiness probes the listen host (`supervisor.ts:143-145, 205-212`). | Loopback for `0.0.0.0`/`::`, else the listen host. |
+| 2m-9 | :432 `npm run build:assets` once | It rewrites `models.json` and the generated options (AGENTS.md, "Generated files"). | Add the `git checkout --` restore. |
+| 2m-10 | :141 a remote remove deletes versions and supervisors | Remove is one click in the header with the web token alone (`apps-gateway.tsx:340-345`), and every supervisor then gets 401 and keeps its gateway as it is. | Task 4.2: the remove's words say both. |
+| 2m-11 | :178 "promoted in one transaction" | The same-bytes publish's event is a second write today (F-GATEWAY-113). | Say whether the event joins the transaction. |
+| 2m-12 | :158 settle as active | Phase 5 records the binary's version on promotion (`publish.ts:218`); the remote settle does not say it writes the report's `binary`. | One clause. |
+| 2m-13 | :69 the spec lines this plan changes | Lists five picks and the hash; the table below finds more. | Point :69 at the table. |
+
+### Spec lines the plan makes false or incomplete once accepted
+
+| Spec line | Says | Changed by |
+|---|---|---|
+| :3 | Status: draft, eight picks, the build order "calls the phase small" | Acceptance of the plan |
+| :149 | "A new RPC that returns anything outside `AppConfig` ... must not carry a secret at all" | Task 2.3 :347: `addAppsGatewaySupervisor` returns the token once, unredacted |
+| :169 | Process for remote is "the row per supervisor: version, last poll, last verdict" | PR 4's Supervisors section (:80); "version" is a document hash (:135) |
+| :171 | Without a supervisor a remote gateway's Config "can still author a version and export the file" | `createAppsGatewayRemoteConfig` needs a publisher (:330); a publish needs a live supervisor (:175) |
+| :179 | LLMR refuses to import as a provider an owned gateway whose upstream is this LLMR | P-4's `llmr-at`: the loop check for a remote gateway is not stated |
+| :191 | "The loop and the publish states are identical in both" | :179 `waiting`; the candidate waits for a turn |
+| :195 | Boot from "the last good file"; written only after a config became ready; "no active version: stay not ready" | P-1: the local store's active version, started "whatever LLM Router says" (:195 of the plan) |
+| :196 | Every 30 s: canary a candidate offered, else apply a changed active version; adopt a new number with the same bytes | P-3: only with a turn; numbers are never adopted (:200), the document hash decides |
+| :197 | "Report `ok`, or report failure with the last 40 lines ... the candidate is never applied twice" | The wire (:151-152): the whole report each poll; applied again when the result was lost; `refused` and `outage` outcomes |
+| :200 | A token can "fetch a version, claim a candidate and report a verdict, and nothing else" | P-5: its reports also open a publish with no admin |
+| :201 | "The address must be `https` unless it is loopback" | P-2 `--allow-http` |
+| :199 | "Its own door ... off until the operator turns it on" | P-6: flags and environment variables, not stored |
+| :211 | A row per name: "the version it runs" | :135 by document hash |
+| :212 | Random delay up to 20 s for two; a lease beyond two | P-3: one turn for any number, lost after 6 minutes |
+| :213 | "Stop is `SIGTERM` and a wait of up to the drain time" | :201 a supervisor's stop waits behind a publish; P-7 stops the gateway |
+| :217 | "the gateway keeps serving its last good file" | P-1 wording |
+| :218 | An owned gateway listens on loopback unless `listen.host` says otherwise | :133 a remote document with `publicUrl` takes any listen host; owned keeps the render's loopback rule |
+| :223 | The supervisor says what it runs "by LLMR's own hash" | :135 the document hash (trap 19) |
+| :224 | Cancel returns a candidate to draft | :181 it also turns a held canary turn into a follow turn |
+| :230 | "Every other supervisor follows on its next poll" | P-3: one at a time |
+| :231 | Not ready: restore, then `failed` or outage | :159 a refusal on the supervisor's machine also fails the version (and 2W-1) |
+| :233 | "after a promotion LLMR checks from outside" | :183 only when a page watched the candidate become active |
+| :234 | The three no-admin cases, read from the local process and log | P-5's remote readings from supervisor reports |
+| :243 | A remote gateway's values live in its supervisor's environment; `${file:}` for file fields | `env:GATEWAY_SECRET_*` references rendered as `${NAME}` (:131); `${file:}` not for remote (:530) |
+| :250 | Who may publish | P-8 adds the same rule to adding and revoking a supervisor |
+| :251 | LLMR records "every start, stop, publish, cancel, claim, verdict and rollback" | Adds `supervisor-add` and `supervisor-revoke`; follow turns write no event as planned (2W-5) |
+| :256 | The supervisor pulls "from the LLMR service" of a Compose file | P-2 needs `--allow-http` there |
+| :271 | Phase 6 ships "the lease for more than two" | P-3's turn for every count |
+| :274 | "Phase 6 is small by comparison" | The plan's "This phase is not small" |
+| :288 | O-7: a server leaves an owned gateway running | P-7: the remote supervisor's local record is `onQuit: "stop"` |
+| :299 | O-5 revised: "Not run: the Linux binary inside LLMR's image" | The prototype ran it on the image's base (README :21) |
+
+### Not checked
+
+- No test, build, `llmr`, `claude` or Docker was run; every finding is read from source and inferred.
+- Whether `claude gateway` in a container accepts a `public_url` on the host's loopback address, or calls its own `public_url` (2U-8).
+- The Electron handlers and preload for the six new methods, `web-client-bridge.ts`, and `redactWebRpcValue` on a top-level `token` field.
+- The planted-gateway scratch test of PR 267 that Task 4.2 Step 4 extends (it lives outside the repo).
+- The 6-minute bound against a real gateway that ignores SIGTERM during a trial (2m-2).
+- PR 4's guide file and Task 4.3's proof scripts, which do not exist yet.
+
+## What was done with the second review, 2026-12-04 UTC
+
+The author checked six of its code claims before changing the plan (`registry.ts:165-176`, `apps-gateway-config.tsx:300-310`, `pm2.config.cjs:20-27`, `cli.ts:405-428`, `contracts/app.ts:1964-1968`, `net/loopback.ts:10-16`). Each held. All 40 points are applied. "The data shape", "The wire", "The publish to a remote gateway" and "The supervisor's process" were written again whole, and the tasks were patched to match. Where the fix differs from the one proposed:
+
+| Id | Applied as |
+|---|---|
+| 2W-1 | The supervisor checks three things itself before the publish and reports `refused` only for those: a variable its environment lacks, a render that differs, and a `--check config` rejection, which the preflight now marks with `rejected`. Every other refusal is an `outage`. |
+| 2W-2 | LLM Router writes the time it settled an outage to the supervisor's row and gives that supervisor no turn for 2 minutes. |
+| 2W-3 | A failure is kept in memory only, so a restart clears it. |
+| 2M-6 | A remote document's issuer keeps the owned rule, `https` or loopback `http`. The proof meets it with a small forwarder in each supervisor's network, which is the proof's plumbing and not the product's. No new pick. |
+| 2U-1 | P-8 is narrowed: with no admin, an add is allowed only for a gateway that never had a supervisor, revoked ones counted, or one with no admin group. The owner had accepted P-8 as first written, so the plan's row says what changed and why. |
+| 2U-2 | A cancel's converted turn takes the active version's hash and a new `takenAt`. A follow turn whose holder is not at work is freed when a candidate exists. |
+| 2m-2 | The turn is lost after 8 minutes, not 6, since the longest publish is a little over 5. |
+| 2m-6 | No Docker file changes. The guide names the host to set in a container. |
+
+The spec's 31 lines: 28 are marked "2026-12-04, phase 6", with the status line and the build order row rewritten. Line :218 needed no mark, because an owned gateway's rule is unchanged, and :169 is covered by the mark on :211.
+
+Not re-read by another model: the four sections as rewritten and the task patches of this round. The rewrite was done to avoid what the first round's patching caused, and it is still one author's text.
