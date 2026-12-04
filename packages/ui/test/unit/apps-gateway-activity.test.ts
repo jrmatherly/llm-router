@@ -157,8 +157,22 @@ test("cents that are not whole digits take the fallback row, never $NaN", () => 
   assert.doesNotMatch(`${upsert.what} ${blocked.what}`, /NaN/);
 });
 
-test("the fallback row leaves out the cloud request id", () => {
-  assert.deepEqual(appsGatewayActivityLine(event("gateway.new_thing", { upstream_cloud_request_id: "cloud-1", what: "x" })), { what: "gateway.new_thing, what x" });
+test("the fallback row leaves out the upstream and cloud request ids", () => {
+  assert.deepEqual(
+    appsGatewayActivityLine(event("gateway.new_thing", { upstream_cloud_request_id: "cloud-1", upstream_request_id: "up-1", what: "x" })),
+    { what: "gateway.new_thing, what x" }
+  );
+});
+
+test("a cap change for a user with no scope id takes the fallback row", () => {
+  const line = appsGatewayActivityLine(event("admin.limit.upsert", { actor: "admin-key:ops", amount: "50000", period: "monthly", scope_type: "user" }));
+  assert.match(line.what, /^admin\.limit\.upsert, /);
+  assert.doesNotMatch(line.what, /undefined/);
+});
+
+test("a renewal with an error result reads as could not be renewed", () => {
+  const failed = event("session.refresh", { client_ip: "127.0.0.1", email, err: "server_error", request_id: "req-1", result: "error" });
+  assert.deepEqual(appsGatewayActivityLine(failed), { what: "A sign-in could not be renewed: server_error" });
 });
 
 test("a time is shown in local form, and a value that is not a time as it is", () => {

@@ -323,7 +323,9 @@ test("a kind walks back past any number of other events, to the limit of that ki
   const read = readAppsGatewayLogEvents(stateDir, { kind: "sign-in", limit: 200 }, []);
   assert.deepEqual(read.events.map(({ evt }) => evt), ["session.mint"]);
   assert.equal(read.oldestAt, "2026-12-03T20:00:00.000Z");
-  assert.equal(readAppsGatewayLogEvents(stateDir, { kind: "request", limit: 200 }, []).events.length, 200);
+  const requests = readAppsGatewayLogEvents(stateDir, { kind: "request", limit: 200 }, []);
+  assert.equal(requests.events.length, 200);
+  assert.equal(requests.oldestAt, "2026-12-03T20:00:00.000Z");
 });
 
 test("a failed renewal and a denied sign-in are refused, not sign-ins, and an unknown event has no kind", () => {
@@ -393,4 +395,37 @@ test("the tail leaves out the audit lines and keeps the last ordinary ones", () 
   for (let index = 0; index < 100; index += 1) lines.push(inference(new Date(Date.UTC(2026, 11, 3, 21, 0, index)).toISOString()));
 
   assert.deepEqual(readAppsGatewayLogTail(writeLog(lines), 40, []), lines.slice(0, 30));
+});
+
+test("a secret inside an object field is hidden", () => {
+  const stateDir = writeLog([auditLine({ evt: "proof.plant", nested: { k: "nested-secret-value" }, ts: "2026-12-03T20:07:53.000Z" })]);
+
+  const [event] = readAppsGatewayLogEvents(stateDir, { limit: 200 }, ["nested-secret-value"]).events;
+  assert.equal(event.fields.nested, '{"k":"[hidden]"}');
+});
+
+test("the tail of a log past the cap drops the line the window cut", () => {
+  const head = ordinaryLine(0);
+  const target = appsGatewayLogCapBytes - Math.floor(head.length / 2);
+  const audit = [];
+  let size = 0;
+  for (let index = 0; size < target - 1000; index += 1) {
+    const line = inference(new Date(Date.UTC(2026, 11, 3, 21, 0, 0, index)).toISOString());
+    audit.push(line);
+    size += line.length + 1;
+  }
+  const padded = (pad) => auditLine({ evt: "inference", pad, ts: "2026-12-03T20:59:59.000Z" });
+  audit.unshift(padded("x".repeat(target - size - padded("").length - 1)));
+  const stateDir = writeLog([head, ...audit]);
+  const from = statSync(path.join(stateDir, "gateway.log")).size - appsGatewayLogCapBytes - 1;
+  assert.ok(from > 0 && from < head.length, `from ${from}`);
+
+  assert.deepEqual(readAppsGatewayLogTail(stateDir, 40, []), []);
+});
+
+test("a line with ts and no evt stays in the tail and is no event", () => {
+  const stateDir = writeLog(['{"ts":"x","message":"m"}']);
+
+  assert.deepEqual(readAppsGatewayLogTail(stateDir, 40, []), ['{"ts":"x","message":"m"}']);
+  assert.deepEqual(readAppsGatewayLogEvents(stateDir, { limit: 200 }, []).events, []);
 });

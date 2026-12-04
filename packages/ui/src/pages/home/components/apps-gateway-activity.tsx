@@ -35,7 +35,7 @@ export function ActivitySection({ kind, load, onKindChange }: {
         />
       </Field>
       <AppsGatewayLoadBody load={load}>
-        {({ events, more, oldestAt, withheld }) => withheld ?<AppsGatewayMuted>Activity is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : (
+        {({ events, more, oldestAt, withheld }) => withheld ? <AppsGatewayMuted>Activity is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : (
           <>
             {events.length === 0 ? <AppsGatewayMuted>{kind ? "Nothing of this kind in the log." : "The gateway has recorded nothing yet."}</AppsGatewayMuted> : (
               <div aria-label="Gateway activity" className={cn(rowListClass, "max-h-80 overflow-auto")} role="region" tabIndex={0}>
