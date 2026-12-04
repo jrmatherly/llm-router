@@ -52,6 +52,11 @@ const privateFileMode = 0o600;
 const backupDedupMigrationId = "legacy-storage-backup-dedup-v1";
 const cleanupQueueBackfillMigrationId = "legacy-storage-cleanup-queue-v1";
 const unifiedConfigMigrationId = "unified-config-store-v1";
+const appsGatewayAdminKeyRefsMigrationId = "apps-gateway-admin-key-refs-v1";
+// A record names its secret by ref, so only a ref this code wrote, marked by this prefix, is read or deleted.
+export const appsGatewayAdminKeyRefPrefix = "apps-gateway-admin-key:";
+// 9.3.0 to 9.4.0 stored an admin key under a bare UUID, a form no other secret takes.
+const olderAdminKeyRef = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const legacyJsonConfigFiles = [
   LEGACY_ACTIVE_CONFIG_FILE,
   LEGACY_CONFIG_FILE
@@ -336,6 +341,7 @@ export class ConfigRepository {
       createSchema(database);
       migrateLegacySqliteStores(database, this.removeFile);
       migrateLegacyOnboardingMarker(database, this.removeFile);
+      clearOlderAppsGatewayAdminKeys(database);
       drainLegacyCleanup(database, this.removeFile, "legacy-json-config");
     } catch (error) {
       database.close();
@@ -619,6 +625,32 @@ function migrateLegacySqliteStores(database: SqlDatabase, removeFile: (file: str
       `[config] Preserving legacy SQLite source${incompleteFiles.length === 1 ? "" : "s"} for a future migration retry: ${incompleteFiles.join(", ")}`
     );
   }
+}
+
+// A delete takes only a prefixed ref, so an older key would never be deleted: it is cleared once, record and secret.
+// A config that does not parse is left for the load to report, and the clear runs at a later open.
+function clearOlderAppsGatewayAdminKeys(database: SqlDatabase): void {
+  runTransaction(database, () => {
+    if (queryRows(database, "SELECT 1 FROM config_schema_migrations WHERE id = ?", [appsGatewayAdminKeyRefsMigrationId]).length > 0) return;
+    const valueJson = readString(queryRows(database, "SELECT value_json FROM app_config WHERE key = ?", [appConfigKey])[0]?.value_json);
+    const config = valueJson ? parseJsonOrUndefined(valueJson) : {};
+    if (!isObject(config)) return;
+    const cleared: string[] = [];
+    if (Array.isArray(config.appsGateways)) {
+      const appsGateways = config.appsGateways.map((gateway) => {
+        if (!isObject(gateway) || !isObject(gateway.adminKey) || typeof gateway.adminKey.keyRef !== "string" || !olderAdminKeyRef.test(gateway.adminKey.keyRef)) {
+          return gateway;
+        }
+        cleared.push(gateway.adminKey.keyRef);
+        const { adminKey: _older, ...rest } = gateway;
+        return rest;
+      });
+      if (cleared.length > 0) replaceAppConfigRow(database, appConfigKey, { ...config, appsGateways });
+      for (const ref of cleared) database.prepare("DELETE FROM secrets WHERE ref = ?").run(ref);
+    }
+    database.prepare("INSERT INTO config_schema_migrations (id, applied_at, details_json) VALUES (?, ?, ?)")
+      .run(appsGatewayAdminKeyRefsMigrationId, new Date().toISOString(), JSON.stringify({ clearedAdminKeys: cleared.length }));
+  });
 }
 
 function migrateLegacyOnboardingMarker(database: SqlDatabase, removeFile: (file: string) => void): void {

@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   AppConfigConflictError,
   appConfigRevision,
+  appsGatewayAdminKeyRefPrefix,
   archiveLegacyJsonConfigFiles,
   deletePersistedSecret,
   loadPersistedApiKeys,
@@ -553,9 +554,6 @@ export async function listedAppsGateway(id: unknown): Promise<ManagedAppsGateway
   return gateway;
 }
 
-// A record names its secret by ref, so only a ref this code wrote, marked by this prefix, is read.
-const appsGatewayAdminKeyRefPrefix = "apps-gateway-admin-key:";
-
 export async function setAppsGatewayAdminKey(gatewayId: string, key: string, access: AppsGatewayAdminKeyAccess): Promise<ManagedAppsGateway[]> {
   return enqueueAppConfigWrite(async () => {
     const gateway = await listedAppsGateway(gatewayId);
@@ -635,8 +633,11 @@ function storedUrl(gateway: unknown): string | undefined {
   }
 }
 
+// A record may name any reference, so a delete takes only one this code wrote as an admin key.
 function storedAdminKeyRef(gateway: unknown): string[] {
-  return isObject(gateway) && isObject(gateway.adminKey) && typeof gateway.adminKey.keyRef === "string" && gateway.adminKey.keyRef ? [gateway.adminKey.keyRef] : [];
+  return isObject(gateway) && isObject(gateway.adminKey) && typeof gateway.adminKey.keyRef === "string" && gateway.adminKey.keyRef.startsWith(appsGatewayAdminKeyRefPrefix)
+    ? [gateway.adminKey.keyRef]
+    : [];
 }
 
 function parseAppsGatewayAdminKey(value: unknown): ManagedAppsGateway["adminKey"] {
