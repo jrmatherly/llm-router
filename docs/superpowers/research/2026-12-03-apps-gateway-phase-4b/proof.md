@@ -1,6 +1,6 @@
 # Phase 4b: the proof on the real binary
 
-This is the proof Task 3 of [the phase 4b plan](../../plans/2026-12-03-apps-gateway-phase-4b.md) asks for. It ran on 2026-12-03 (2026-12-04 00:15 to 00:31 UTC) on macOS against the branch `feat/apps-gateway-activity` at `888a8d57` with the guide edit, built with `npm run build:assets`. The full report, the scripts, the logs and the screenshots are kept outside the repo.
+This is the proof Task 3 of [the phase 4b plan](../../plans/completed/2026-12-03-apps-gateway-phase-4b.md) asks for. It ran on 2026-12-03 (2026-12-04 00:15 to 00:31 UTC) on macOS against the branch `feat/apps-gateway-activity` at `888a8d57` with the guide edit, built with `npm run build:assets`. The full report, the scripts, the logs and the screenshots are kept outside the repo.
 
 ## Setup
 
@@ -55,6 +55,15 @@ Before the first process and after the last, size, modification time and sha256 
 ## Cleanup
 
 The browser page was closed. The two servers, the gateway and the mock were stopped by pid, and no process of the run is left. `docker compose -f docker/claude-apps-gateway/compose.yaml down -v` removed the containers, the volume and the network. The rendered Dex file was deleted.
+
+## After the proof
+
+2026-12-04 UTC. The live box above ran at `888a8d57`, before either review round.
+
+- The first review round (`c74e3098`) was followed by a browser check on planted gateways under a temporary home, at 1366 and 390 wide with no overflow. Seen: the Show label, each Show option, the choice going back to All on another gateway, a time that is not a date shown as its raw text, an event named `constructor` shown as a row, and a secret that is a number hidden. The perf box was run again after this round, as its second paragraph says.
+- The PR review round (`f7413248`) and the tests-only commit (`0e6b84c3`) were not followed by another live run or browser check. The perf probe was not rerun after `f7413248`. The sentence "Only the newest 200 are shown." was not looked at in a browser.
+- The suites on the final head: core 3,261 pass, UI 543 and architecture 245, with no failure. Electron (48) and CLI (21) ran on the commit before the tests-only one.
+- The PR was merged as PR 269 (`f70d58ed`). What it leaves open is register row F-GATEWAY-111.
 
 ## Not checked
 

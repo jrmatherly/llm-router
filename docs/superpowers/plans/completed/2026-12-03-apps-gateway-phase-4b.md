@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 4b Implementation Plan
 
-> **Status, 2026-12-03 UTC: accepted, nothing built.** The owner gave the word to start phase 4b ("Yes, start 4b"). The measurement below ran the same day, and an audit and a second review on another model are applied. He accepted all five picks as recommended ("Accept all five"). The build starts on his word.
+> **Status, 2026-12-04 UTC: accepted, complete. Built and merged as PR 269 (`f70d58ed`), not released.** The owner gave the word to start phase 4b ("Yes, start 4b"). The measurement below ran the same day, and an audit and a second review on another model are applied. He accepted all five picks as recommended ("Accept all five"). The build starts on his word.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,13 +10,13 @@
 
 **Tech Stack:** TypeScript, React, `node:test` with `node:assert/strict`.
 
-**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md). Gap G-10 and the "Build order" row for phase 4b come from it. Read "Owner's decisions" (D-1 to D-6), the Activity row of "One page, sections by capability" and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
+**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../../specs/2026-11-24-claude-apps-gateway-management.md). Gap G-10 and the "Build order" row for phase 4b come from it. Read "Owner's decisions" (D-1 to D-6), the Activity row of "One page, sections by capability" and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
 
-**Evidence status.** The gateway's log lines were measured on 2026-12-03 UTC on macOS against `claude gateway` 2.1.335, with Postgres and Dex in containers, a mock upstream and a scratch home. What ran and what it showed is in [`../research/2026-12-03-apps-gateway-phase-4b/README.md`](../research/2026-12-03-apps-gateway-phase-4b/README.md). The logs and scripts are in `private/research/2026-12-03-apps-gateway-phase-4b/` (git-ignored). The code this plan names was read in `main` at `bc541e87`. Nothing was run on Linux. No production code was written.
+**Evidence status.** The gateway's log lines were measured on 2026-12-03 UTC on macOS against `claude gateway` 2.1.335, with Postgres and Dex in containers, a mock upstream and a scratch home. What ran and what it showed is in [`../research/2026-12-03-apps-gateway-phase-4b/README.md`](../../research/2026-12-03-apps-gateway-phase-4b/README.md). The logs and scripts are in `private/research/2026-12-03-apps-gateway-phase-4b/` (git-ignored). The code this plan names was read in `main` at `bc541e87`. Nothing was run on Linux. No production code was written.
 
-**Audit, 2026-12-03 UTC.** A reviewer on another model checked the draft against the code and the saved logs, recounted the lines, reran the read timings and read the event emitters in the 2.1.335 binary as text. It found 4 wrong, 9 missing, 5 unclear and 4 minor points, and all are applied here. The author rechecked the four that changed a task against the code (the two functions with one name, the supervisor test that assumes 1 MiB, how `rpcHandlers` is checked, and that the log is cut only while a supervisor holds the gateway) and each held. It tried to overturn the four picks of the draft and none fell. The fifth pick came out of it. Not checked by the audit: the search for secrets in the logs, Linux, the page in a browser. Its findings and what was done with each are in [`plan-audit.md`](../research/2026-12-03-apps-gateway-phase-4b/plan-audit.md).
+**Audit, 2026-12-03 UTC.** A reviewer on another model checked the draft against the code and the saved logs, recounted the lines, reran the read timings and read the event emitters in the 2.1.335 binary as text. It found 4 wrong, 9 missing, 5 unclear and 4 minor points, and all are applied here. The author rechecked the four that changed a task against the code (the two functions with one name, the supervisor test that assumes 1 MiB, how `rpcHandlers` is checked, and that the log is cut only while a supervisor holds the gateway) and each held. It tried to overturn the four picks of the draft and none fell. The fifth pick came out of it. Not checked by the audit: the search for secrets in the logs, Linux, the page in a browser. Its findings and what was done with each are in [`plan-audit.md`](../../research/2026-12-03-apps-gateway-phase-4b/plan-audit.md).
 
-**Second review, 2026-12-03 UTC.** After the audit's findings were patched in and the picks were accepted, a fresh reviewer on another model read the plan as it then stood, and ran its kind rules and its words table over every audit line in the saved logs. It found 5 wrong, 10 missing, 4 unclear and 4 minor points. Two of the wrong ones were faults the patching had made: a re-read that would have wiped a failed Start's error, and a null `model` cited as measured when no log holds one. All are applied but two: `access.public_client` keeps the generic row, because what the event means is not established, and no test is added for the panel's click wiring, which the UI tests cannot reach (F-GATEWAY-109). The author rechecked the two that named a missing thing (no module under `.test-dist/core`, no null `model` in any log) and ran the bundle command the perf box now gives. Its findings are the second half of [`plan-audit.md`](../research/2026-12-03-apps-gateway-phase-4b/plan-audit.md).
+**Second review, 2026-12-03 UTC.** After the audit's findings were patched in and the picks were accepted, a fresh reviewer on another model read the plan as it then stood, and ran its kind rules and its words table over every audit line in the saved logs. It found 5 wrong, 10 missing, 4 unclear and 4 minor points. Two of the wrong ones were faults the patching had made: a re-read that would have wiped a failed Start's error, and a null `model` cited as measured when no log holds one. All are applied but two: `access.public_client` keeps the generic row, because what the event means is not established, and no test is added for the panel's click wiring, which the UI tests cannot reach (F-GATEWAY-109). The author rechecked the two that named a missing thing (no module under `.test-dist/core`, no null `model` in any log) and ran the bundle command the perf box now gives. Its findings are the second half of [`plan-audit.md`](../../research/2026-12-03-apps-gateway-phase-4b/plan-audit.md).
 
 ## Facts this plan rests on
 
@@ -86,6 +86,43 @@ Rules that follow from the shape:
 
 ## PR 1: the Activity section
 
+**Built and merged as PR 269 (`f70d58ed`) on 2026-12-04 UTC, not released.** The branch had six commits: the read and the RPC method (`6dbbc521`), the section (`888a8d57`), the guide and the proof (`0525650a`), and three from the two review rounds.
+
+### As built
+
+What the first review round changed (`c74e3098`). A reviewer on another model ran the branch in a copy, fed it bad input and mutated it:
+
+- An event named like a built-in object member (`constructor`, `__proto__`) crashed the page. A name is now looked up with `Object.hasOwn`.
+- A read whose window started exactly at a line start dropped that whole event.
+- A secret that appeared as a number value was not hidden.
+- A time that is not a date printed "Invalid Date". The row now shows the raw text.
+- A failed sign-in renewal showed an e-mail when the line had one. The table in Task 2 says none.
+- The Show choice came back when the page returned to a gateway. It now goes back to All.
+- The Show select had no visible label.
+- Finding a sign-in in a full 8 MiB log took a median of 36.6 ms against the 50 ms fail line, because every line's `fields` were built before the kind filter dropped the line. The kind is now decided first: 15.0 ms, measured interleaved with the old code.
+
+What the PR review round changed (`f7413248`, and the tests in `0e6b84c3`). Five reviewers on another model read the PR:
+
+- The list stopped at 200 and did not say so, and "The log reaches back to" then named a time older than the last row.
+- The Process section's empty line was false after a cut of the log.
+- The kind could differ between the line the read filtered and the event it returned, when `result` was an object, a list, or a number a secret rewrote.
+- The union of kinds, the server's check and the Show options were three lists.
+- The seven real gaps a mutation run left now have tests. Two concern secrets: a secret inside a field whose value is an object, and the line the read window cuts through.
+
+Where the build departs from the task text below:
+
+- `AppsGatewayActivity` and the read's answer carry `more?: true` when the log holds more events than the 200 returned, and the page then says "Only the newest 200 are shown."
+- The Process section's empty line reads "No messages of its own in the log.", where Task 2 has "The gateway has written no messages of its own yet."
+- Two rows of the words table are reworded: "A sign-in from `<client_ip>` could not finish: `<result>`" for `device.callback`, and "A sign-in code from `<client_ip>` was refused: `<result>`" for a `device.verify` that is not a redirect.
+- The Show select has a visible label, under the section's title.
+- The secrets are hidden in number values as well as in strings, so a number that holds a secret's value is shown with it hidden.
+- The read decides an event's kind on the `result` the event carries, after the value is made text and the secrets are hidden in it, and not on the raw line's.
+- The kinds are one list, `appsGatewayActivityKinds` in `contracts/app.ts`. The type, the server's check and the Show options are built from it.
+- The read of the log's last `capBytes` starts one byte before them, so a line that begins exactly there is kept. The cut of the log reads from one byte before its half for the same reason.
+- Not done: the scope of a `spend.blocked` row is printed as the event has it, as the table says. A reviewer's proposal to map it through the scope label was rejected, because the event carries no id for it.
+- Task 3's live box ran on `claude` 2.1.336 at `888a8d57`, before both review rounds. What ran after it is in [`proof.md`](../../research/2026-12-03-apps-gateway-phase-4b/proof.md), "After the proof".
+- Left open as a register row: F-GATEWAY-111.
+
 Branch `feat/apps-gateway-activity`, from `main`. It depends on nothing unmerged. The tasks touch disjoint files except `contracts/app.ts`, which Task 1 owns, so Task 2 starts when Task 1 is committed.
 
 ### Task 1: the read and the RPC method
@@ -97,7 +134,7 @@ Branch `feat/apps-gateway-activity`, from `main`. It depends on nothing unmerged
 - Modify: `packages/core/src/contracts/ipc-channels.ts`, `packages/core/src/web/management-server.ts`, `packages/electron/src/main/ipc.ts`, `packages/electron/src/main/preload.ts`, `packages/ui/src/types/electron.d.ts`, `packages/ui/src/web-client-bridge.ts`
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-process.test.mjs`, `claude-apps-gateway-registry.test.mjs` and `claude-apps-gateway-supervisor.test.mjs` in the same folder, `packages/core/test/unit/web/web-management-server.test.mjs`
 
-- [ ] **Step 1: failing tests for the parse.** In `claude-apps-gateway-process.test.mjs`, against a log written from the measured lines in the research note (the fixture uses the Dex mock user and a made-up `sub`):
+- [x] **Step 1: failing tests for the parse.** In `claude-apps-gateway-process.test.mjs`, against a log written from the measured lines in the research note (the fixture uses the Dex mock user and a made-up `sub`):
   - a log of ordinary lines, audit lines and one broken first line yields only the audit lines, newest first, with `at`, `evt` and `fields`;
   - a limit of 2 yields the newest two;
   - `kind: "sign-in"` with one `session.mint` followed by 300 `inference` lines and a limit of 200 yields that one event;
@@ -108,17 +145,17 @@ Branch `feat/apps-gateway-activity`, from `main`. It depends on nothing unmerged
   - with the secret `postgres://gw:pw@127.0.0.1/db` and an event that has a field named `pwd` and a value `pwned`, the event is returned with its key `pwd` intact and the value as `[hidden]ned`;
   - with `capBytes` of 4096, as the trim tests pass (`claude-apps-gateway-process.test.mjs:142`), a file of three times that yields only events from its last 4096 bytes, and the first, cut line is not among them;
   - with P-3 accepted: `readAppsGatewayLogTail` with `lines` of 40, over 30 ordinary lines followed by 100 audit lines, returns the 30 ordinary lines.
-- [ ] **Step 2: run them and see them fail.** `node build/test.mjs core && node --test .test-dist/core/test/unit/agents/claude-apps-gateway-process.test.js`. The first failure is the bundle, which cannot find the new exports. That is the expected failure: do not change the build.
-- [ ] **Step 3: write the read.** In `gateway-process.ts`:
+- [x] **Step 2: run them and see them fail.** `node build/test.mjs core && node --test .test-dist/core/test/unit/agents/claude-apps-gateway-process.test.js`. The first failure is the bundle, which cannot find the new exports. That is the expected failure: do not change the build.
+- [x] **Step 3: write the read.** In `gateway-process.ts`:
   - One function reads the last `capBytes` of the log as lines (open, `fstat`, read from `size - capBytes`, drop the first line when the read did not start at 0). No file is no lines. `capBytes` defaults to one exported constant, which `trimAppsGatewayLog` also uses as its default.
   - One function parses a line into an event or nothing.
   - `readAppsGatewayLogEvents(stateDir, options: { capBytes?: number; kind?: AppsGatewayActivityKind; limit: number }, secretValues: string[]): { events: AppsGatewayActivityEvent[]; oldestAt?: string }`. It walks the lines from the end for `events` and from the start for `oldestAt`, and hides the secrets in each string value of an event it returns.
   - `readAppsGatewayLogTail` reads through the first function. With P-3 accepted it drops the lines the second function parses, and then takes the last `lines` of what is left.
-- [ ] **Step 4: with P-2 accepted, the cap.** The constant becomes `8 * 1_048_576`. In `claude-apps-gateway-supervisor.test.mjs:762-771`, the test "the log is cut back while the supervisor holds the gateway" writes 2 MiB and waits for 1 MiB under the default cap: it writes 9 MiB and waits for the constant.
-- [ ] **Step 5: the registry read.** In `registry.ts`, take the part of `readAppsGatewayProcess` that yields the secret values to hide, or says they cannot be known, into one function, and use it in both reads. `readAppsGatewayActivity(request: unknown): Promise<AppsGatewayActivity>` checks the record first, as `readAppsGatewayProcess` does, so a remote gateway gets "This gateway is not run by LLM Router." whatever else the request holds. Then it refuses a `kind` that is not one of the four with an error naming them, reads with a limit of 200, and answers `{ events: [], withheld: true }` when the secrets cannot be known. It takes no admin target (P-5). Tests in `claude-apps-gateway-registry.test.mjs`: a remote gateway's id is refused, an unknown kind is refused, a missing secret gives `withheld`, and the Process read's existing tests still pass.
-- [ ] **Step 6: the RPC method `getAppsGatewayActivity`** in the six wiring files, each beside `getAppsGatewayProcess`, with the type imports in `preload.ts` and `electron.d.ts` and the function imports in `ipc.ts` and `management-server.ts`. Add it to `processMethods` in `web-management-server.test.mjs`, and add one test that reads events over the web RPC from a log the test writes.
-- [ ] **Step 7: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:electron`, `npm run test:architecture`. All pass.
-- [ ] **Step 8: commit.** `feat(apps-gateway): read the gateway's audit events from its log`
+- [x] **Step 4: with P-2 accepted, the cap.** The constant becomes `8 * 1_048_576`. In `claude-apps-gateway-supervisor.test.mjs:762-771`, the test "the log is cut back while the supervisor holds the gateway" writes 2 MiB and waits for 1 MiB under the default cap: it writes 9 MiB and waits for the constant.
+- [x] **Step 5: the registry read.** In `registry.ts`, take the part of `readAppsGatewayProcess` that yields the secret values to hide, or says they cannot be known, into one function, and use it in both reads. `readAppsGatewayActivity(request: unknown): Promise<AppsGatewayActivity>` checks the record first, as `readAppsGatewayProcess` does, so a remote gateway gets "This gateway is not run by LLM Router." whatever else the request holds. Then it refuses a `kind` that is not one of the four with an error naming them, reads with a limit of 200, and answers `{ events: [], withheld: true }` when the secrets cannot be known. It takes no admin target (P-5). Tests in `claude-apps-gateway-registry.test.mjs`: a remote gateway's id is refused, an unknown kind is refused, a missing secret gives `withheld`, and the Process read's existing tests still pass.
+- [x] **Step 6: the RPC method `getAppsGatewayActivity`** in the six wiring files, each beside `getAppsGatewayProcess`, with the type imports in `preload.ts` and `electron.d.ts` and the function imports in `ipc.ts` and `management-server.ts`. Add it to `processMethods` in `web-management-server.test.mjs`, and add one test that reads events over the web RPC from a log the test writes.
+- [x] **Step 7: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:electron`, `npm run test:architecture`. All pass.
+- [x] **Step 8: commit.** `feat(apps-gateway): read the gateway's audit events from its log`
 
 ### Task 2: the section
 
@@ -129,7 +166,7 @@ Branch `feat/apps-gateway-activity`, from `main`. It depends on nothing unmerged
 - Modify: `packages/ui/src/pages/home/components/apps-gateway-process.tsx` (export `rowListClass` and `rowClass`. With P-3 accepted, the empty line reads "The gateway has written no messages of its own yet.")
 - Test: `packages/ui/test/unit/apps-gateway-activity.test.ts`, `packages/ui/test/component/apps-gateway-activity.test.tsx`, and with P-3 the changed line in `packages/ui/test/component/apps-gateway-process.test.tsx`
 
-- [ ] **Step 1: failing tests for the words.** `appsGatewayActivityLine(event): { what: string; who?: string }` is a pure function. One test per row, from the measured lines. Square brackets mark a part that is left out when its field is missing.
+- [x] **Step 1: failing tests for the words.** `appsGatewayActivityLine(event): { what: string; who?: string }` is a pure function. One test per row, from the measured lines. Square brackets mark a part that is left out when its field is missing.
 
 | Event | `what` | `who` |
 |---|---|---|
@@ -159,13 +196,13 @@ Branch `feat/apps-gateway-activity`, from `main`. It depends on nothing unmerged
   - `<scope of source>` on `spend.blocked`: `organization` reads "Everyone", and any other value is printed as it is.
   - `who` from an `actor`: `admin-key:<id>` reads "Admin key `<id>`", and `oidc:<sub>` reads the `sub`.
   - A row's time, and the "reaches back to" time, are `new Date(at).toLocaleString()`, as the Process events are (`apps-gateway-process.tsx:65`).
-- [ ] **Step 2: run them and see them fail.** `node build/test.mjs ui && node --test .test-dist/ui/test/unit/apps-gateway-activity.test.js`. The first failure is the bundle, which cannot find the new file. That is the expected failure.
-- [ ] **Step 3: write `apps-gateway-activity.ts`**: the function above, `type AppsGatewayActivityApi = Pick<NonNullable<Window["llmr"]>, "getAppsGatewayActivity">` as `apps-gateway-process.ts:9-11` does, and `loadAppsGatewayActivity(api, gatewayId, kind)`, built on `loadAppsGatewaySection` as `loadAppsGatewayProcess` is, with a unit test of a read that answers and one that rejects, as `apps-gateway-process.test.ts:105` has.
-- [ ] **Step 4: failing component test**, static markup as the other sections' tests are: the title "Activity", one row per event with its time, `who` and `what`, the line "The log reaches back to" with the time, "The gateway has recorded nothing yet." for no events, "Nothing of this kind in the log." for none under a kind, the withheld line "Activity is not shown, because a secret to hide in it could not be read.", and the error box for a load that failed. The test builds each expected time with the same `toLocaleString` call, so it does not depend on the time zone.
-- [ ] **Step 5: write `apps-gateway-activity.tsx`.** `ActivitySection` is the markup, and `AppsGatewayActivityPanel({ gateway, reads })` holds the load, as the Process panel does: it reads when the gateway, `reads` or the kind changes, and only the newest read sets the section. A `Select` labelled "Show" offers All, Sign-ins, Requests, Refused and Cap changes, and goes back to All when another gateway is selected. The rows use the Process section's row classes, and each row's text sits in a `min-w-0 flex-1` block with `break-words`, as the Process events do, so a long error or path wraps. The list has a maximum height and scrolls, is labelled and can take focus, as the Process log is. No timer: Check again re-reads it.
-- [ ] **Step 6: mount it** in `apps-gateway.tsx` after `AppsGatewayProcessPanel`, with a counter of its own: `const [activityReads, setActivityReads] = useState(0)`, raised in `checkAgain` and in the Process panel's `onActed`, and passed as `reads={activityReads}`. A Start then shows its `config.load` without Check again. `processReads` stays as it is: raising it in `onActed` would re-run the Process panel's effect (`apps-gateway-process.tsx:128-135`), which clears the error a failed Start has just shown and reads a second time.
-- [ ] **Step 7: checks.** `npm run typecheck`, `npm run lint`, `npm run test:ui`, `npm run build:assets`, then `git checkout -- packages/core/models.json packages/ui/src/generated`. All pass.
-- [ ] **Step 8: commit.** `feat(apps-gateway): the Activity section for a gateway LLM Router runs`
+- [x] **Step 2: run them and see them fail.** `node build/test.mjs ui && node --test .test-dist/ui/test/unit/apps-gateway-activity.test.js`. The first failure is the bundle, which cannot find the new file. That is the expected failure.
+- [x] **Step 3: write `apps-gateway-activity.ts`**: the function above, `type AppsGatewayActivityApi = Pick<NonNullable<Window["llmr"]>, "getAppsGatewayActivity">` as `apps-gateway-process.ts:9-11` does, and `loadAppsGatewayActivity(api, gatewayId, kind)`, built on `loadAppsGatewaySection` as `loadAppsGatewayProcess` is, with a unit test of a read that answers and one that rejects, as `apps-gateway-process.test.ts:105` has.
+- [x] **Step 4: failing component test**, static markup as the other sections' tests are: the title "Activity", one row per event with its time, `who` and `what`, the line "The log reaches back to" with the time, "The gateway has recorded nothing yet." for no events, "Nothing of this kind in the log." for none under a kind, the withheld line "Activity is not shown, because a secret to hide in it could not be read.", and the error box for a load that failed. The test builds each expected time with the same `toLocaleString` call, so it does not depend on the time zone.
+- [x] **Step 5: write `apps-gateway-activity.tsx`.** `ActivitySection` is the markup, and `AppsGatewayActivityPanel({ gateway, reads })` holds the load, as the Process panel does: it reads when the gateway, `reads` or the kind changes, and only the newest read sets the section. A `Select` labelled "Show" offers All, Sign-ins, Requests, Refused and Cap changes, and goes back to All when another gateway is selected. The rows use the Process section's row classes, and each row's text sits in a `min-w-0 flex-1` block with `break-words`, as the Process events do, so a long error or path wraps. The list has a maximum height and scrolls, is labelled and can take focus, as the Process log is. No timer: Check again re-reads it.
+- [x] **Step 6: mount it** in `apps-gateway.tsx` after `AppsGatewayProcessPanel`, with a counter of its own: `const [activityReads, setActivityReads] = useState(0)`, raised in `checkAgain` and in the Process panel's `onActed`, and passed as `reads={activityReads}`. A Start then shows its `config.load` without Check again. `processReads` stays as it is: raising it in `onActed` would re-run the Process panel's effect (`apps-gateway-process.tsx:128-135`), which clears the error a failed Start has just shown and reads a second time.
+- [x] **Step 7: checks.** `npm run typecheck`, `npm run lint`, `npm run test:ui`, `npm run build:assets`, then `git checkout -- packages/core/models.json packages/ui/src/generated`. All pass.
+- [x] **Step 8: commit.** `feat(apps-gateway): the Activity section for a gateway LLM Router runs`
 
 ### Task 3: the guide and the proof
 
@@ -173,9 +210,9 @@ Branch `feat/apps-gateway-activity`, from `main`. It depends on nothing unmerged
 - Modify: `docs/src/content/docs/en/guides/claude-apps-gateway.md`
 - Create: `docs/superpowers/research/2026-12-03-apps-gateway-phase-4b/proof.md`
 
-- [ ] **Step 1: the guide.** A new `### The Activity section` after `### The Process section`: what it lists, that it comes from the gateway's own log and so reaches back only as far as that log, that it shows each person's e-mail and the address they connected from and to whom (P-5), and that cost per request is not in it. With P-2 accepted, correct "cut back when it passes 1 MiB" to 8 MiB, and say the log is cut only while LLM Router is running the gateway. With P-3 accepted, the Process paragraph says its log shows the gateway's own messages.
-- [ ] **Step 2: unit box.** The suites pass on the branch: `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
-- [ ] **Step 3: live box, on the real binary.** The recipe is the one in [`../research/2026-12-03-apps-gateway-phase-4a/proof.md`](../research/2026-12-03-apps-gateway-phase-4a/proof.md): `llmr serve` built from the branch under `env -i` with a scratch home, Dex and Postgres from `docker/claude-apps-gateway/compose.yaml`, a mock upstream, and the real home hashed before and after. Create a gateway with the form, then:
+- [x] **Step 1: the guide.** A new `### The Activity section` after `### The Process section`: what it lists, that it comes from the gateway's own log and so reaches back only as far as that log, that it shows each person's e-mail and the address they connected from and to whom (P-5), and that cost per request is not in it. With P-2 accepted, correct "cut back when it passes 1 MiB" to 8 MiB, and say the log is cut only while LLM Router is running the gateway. With P-3 accepted, the Process paragraph says its log shows the gateway's own messages.
+- [x] **Step 2: unit box.** The suites pass on the branch: `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
+- [x] **Step 3: live box, on the real binary.** The recipe is the one in [`../research/2026-12-03-apps-gateway-phase-4a/proof.md`](../../research/2026-12-03-apps-gateway-phase-4a/proof.md): `llmr serve` built from the branch under `env -i` with a scratch home, Dex and Postgres from `docker/claude-apps-gateway/compose.yaml`, a mock upstream, and the real home hashed before and after. Create a gateway with the form, then:
   - sign in with the device flow. **Pass:** the Activity region holds "Signed in from 127.0.0.1" with the mock user's e-mail. The page's own "Signed in" section does not count.
   - send one request. **Pass:** Activity shows the model, the upstream and 200, with the same e-mail.
   - send one request with a bad bearer. **Pass:** Activity shows the refusal with `invalid_token`, and Show: Refused lists it and no request and no successful sign-in.
@@ -184,15 +221,15 @@ Branch `feat/apps-gateway-activity`, from `main`. It depends on nothing unmerged
   - quit the server with the gateway left running (the server default), start `llmr serve --no-gateway` on the same home, and read again. **Pass:** the same events are shown.
   - compare the real home's hashes. **Pass:** no file of the gateway's or LLM Router's changed.
   - take one screenshot of the section in the browser at 1366 wide and one at 390 wide. **Pass:** no row overflows the card.
-- [ ] **Step 4: perf box.** Metric: the time `readAppsGatewayLogEvents` takes on a log at its cap. Probe: a script outside the repo. `.test-dist/core` holds bundled tests and no module to import, so the script's folder first gets a bundle: `npx esbuild packages/core/src/agents/claude-apps-gateway/supervisor/gateway-process.ts --bundle --platform=node --format=esm --outfile=<scratch>/gateway-process.mjs`, run from the repo root (run on `main` on 2026-12-03, done in 8 ms, and the file exports the module's functions). The script imports that file, writes a log of measured `inference` lines at the cap, and times 7 reads with no kind and 7 with `kind: "sign-in"`, the worst case, a walk of every line. Baseline, from before the code existed, all at 8 MiB: 4.2 ms for the plain read, 12.2 ms for a walk that parses every line (the second review's run), and 19.2 ms for a walk with the secrets hidden in the whole text (the audit's run). **Fails at** a median over 50 ms.
-- [ ] **Step 5: write `proof.md`** with what ran, each pass or fail, the numbers and what did not run. The full report and the screenshots go to `private/research/2026-12-03-apps-gateway-phase-4b/`.
-- [ ] **Step 6: commit.** `docs(apps-gateway): the Activity section in the guide, and the phase 4b proof`
+- [x] **Step 4: perf box.** Metric: the time `readAppsGatewayLogEvents` takes on a log at its cap. Probe: a script outside the repo. `.test-dist/core` holds bundled tests and no module to import, so the script's folder first gets a bundle: `npx esbuild packages/core/src/agents/claude-apps-gateway/supervisor/gateway-process.ts --bundle --platform=node --format=esm --outfile=<scratch>/gateway-process.mjs`, run from the repo root (run on `main` on 2026-12-03, done in 8 ms, and the file exports the module's functions). The script imports that file, writes a log of measured `inference` lines at the cap, and times 7 reads with no kind and 7 with `kind: "sign-in"`, the worst case, a walk of every line. Baseline, from before the code existed, all at 8 MiB: 4.2 ms for the plain read, 12.2 ms for a walk that parses every line (the second review's run), and 19.2 ms for a walk with the secrets hidden in the whole text (the audit's run). **Fails at** a median over 50 ms.
+- [x] **Step 5: write `proof.md`** with what ran, each pass or fail, the numbers and what did not run. The full report and the screenshots go to `private/research/2026-12-03-apps-gateway-phase-4b/`.
+- [x] **Step 6: commit.** `docs(apps-gateway): the Activity section in the guide, and the phase 4b proof`
 
 ### Review and landing
 
-- [ ] A reviewer on another model reads the whole branch in a `git archive` copy. Confirmed findings are fixed on the branch, each with a test that failed first.
-- [ ] The PR opens on the owner's word. It changes what the page shows, so it waits for his review before the merge.
-- [ ] After the merge: the spec's status line and build-order row, this plan moved to `plans/completed/` with its references repointed, the register rows for what the build leaves open, and the release-note line in `private/release-notes/next-draft.md`.
+- [x] A reviewer on another model reads the whole branch in a `git archive` copy. Confirmed findings are fixed on the branch, each with a test that failed first.
+- [x] The PR opens on the owner's word. It changes what the page shows, so it waits for his review before the merge.
+- [x] After the merge: the spec's status line and build-order row, this plan moved to `plans/completed/` with its references repointed, the register rows for what the build leaves open, and the release-note line in `private/release-notes/next-draft.md`.
 
 ## Not in this plan
 

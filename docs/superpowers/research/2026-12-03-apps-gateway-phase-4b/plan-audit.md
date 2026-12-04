@@ -1,6 +1,6 @@
 # Phase 4b plan: the audit and what was done with it
 
-A reviewer on another model audited the draft of [`2026-12-03-apps-gateway-phase-4b.md`](../../plans/2026-12-03-apps-gateway-phase-4b.md) on 2026-12-03 UTC, read-only. It read the code at `main` `bc541e87`, recounted the saved logs, reran the read timings and read the event emitters in the 2.1.335 binary as text. This is the author's record of its findings. "Rechecked" means the author read the code again and the finding held.
+A reviewer on another model audited the draft of [`2026-12-03-apps-gateway-phase-4b.md`](../../plans/completed/2026-12-03-apps-gateway-phase-4b.md) on 2026-12-03 UTC, read-only. It read the code at `main` `bc541e87`, recounted the saved logs, reran the read timings and read the event emitters in the 2.1.335 binary as text. This is the author's record of its findings. "Rechecked" means the author read the code again and the finding held.
 
 ## Wrong
 
