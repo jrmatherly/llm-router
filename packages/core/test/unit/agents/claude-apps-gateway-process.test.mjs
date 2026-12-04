@@ -233,6 +233,27 @@ test("a log whose kept half holds no line start keeps that half rather than empt
   assert.ok(size > 0 && size <= cap, `size ${size}`);
 });
 
+test("a trim whose cut marker cannot be written cuts nothing and does not throw, and one with the marker present cuts", { skip }, () => {
+  const stateDir = tempDir();
+  mkdirSync(stateDir, { recursive: true });
+  const log = path.join(stateDir, "gateway.log");
+  const cap = 4096;
+  const text = "a line of the log\n".repeat(1000);
+  writeFileSync(log, text);
+
+  chmodSync(stateDir, 0o500);
+  try {
+    trimAppsGatewayLog(stateDir, cap);
+  } finally {
+    chmodSync(stateDir, 0o700);
+  }
+  assert.equal(readFileSync(log, "utf8"), text);
+
+  writeFileSync(path.join(stateDir, "gateway.log.cut"), "");
+  trimAppsGatewayLog(stateDir, cap);
+  assert.ok(statSync(log).size <= cap);
+});
+
 const email = "kilgore@kilgore.trout";
 const sub = "sub-test-1";
 

@@ -4,12 +4,14 @@ import {
   chmodSync,
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   ftruncateSync,
   mkdirSync,
   openSync,
   readSync,
   statSync,
+  writeFileSync,
   writeSync
 } from "node:fs";
 import os from "node:os";
@@ -26,6 +28,9 @@ export type OwnedAppsGateway = Extract<ManagedAppsGateway, { mode: "owned" }>;
 
 const proxyNames = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
 const logName = "gateway.log";
+// Written by the first trim that finds none, before its cut, and never removed, so a reader can tell a log that lost
+// its start from one that is short.
+const logCutName = "gateway.log.cut";
 export const appsGatewayLogCapBytes = 8 * 1_048_576;
 
 // Where one gateway process keeps its files: the live gateway in its state folder, a trial in a folder of its own.
@@ -113,6 +118,12 @@ export function trimAppsGatewayLog(stateDir: string, capBytes = appsGatewayLogCa
     // With no line start inside the tail, the tail is kept whole rather than emptying the file.
     const lineStart = tail.indexOf(10) + 1;
     const kept = tail.subarray(lineStart < tail.length ? lineStart : 0);
+    try {
+      writeFileSync(path.join(stateDir, logCutName), "", { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      // Uncut, the log is read as cut once past the cap anyway, and a throw here would fail the start that trims.
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return;
+    }
     writeSync(fd, kept, 0, kept.length, 0);
     ftruncateSync(fd, kept.length);
   } finally {
@@ -152,13 +163,13 @@ function hiddenStrings(secretValues: string[]): string[] {
 }
 
 // A log nothing cuts can grow past the cap, so only its last capBytes are read, less the line the start cut through.
-// `since` is a byte offset at a line start, of a log not cut since.
-function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapBytes, since = 0): string[] {
+// `since` is a byte offset at a line start, of a log not cut since. `cut` says the read did not start at the file's start.
+function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapBytes, since = 0): { cut: boolean; lines: string[] } {
   let fd: number;
   try {
     fd = openSync(path.join(stateDir, logName), "r");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { cut: false, lines: [] };
     throw error;
   }
   try {
@@ -170,7 +181,7 @@ function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapB
     const read = readSync(fd, buffer, 0, buffer.length, from);
     const lines = buffer.subarray(0, read).toString("utf8").split("\n");
     if (from > start) lines.shift();
-    return lines.filter(Boolean);
+    return { cut: from > 0, lines: lines.filter(Boolean) };
   } finally {
     closeSync(fd);
   }
@@ -204,7 +215,7 @@ export function readAppsGatewayLogEvents(
   options: { capBytes?: number; kind?: AppsGatewayActivityKind; limit: number },
   secretValues: string[]
 ): { events: AppsGatewayActivityEvent[]; more?: true; oldestAt?: string } {
-  const lines = readAppsGatewayLogLines(stateDir, options.capBytes);
+  const { lines } = readAppsGatewayLogLines(stateDir, options.capBytes);
   const hide = hideAppsGatewaySecrets(secretValues);
   const events: AppsGatewayActivityEvent[] = [];
   // One past the limit, so the page can say there are more.
@@ -225,9 +236,31 @@ export function readAppsGatewayLogEvents(
   return { events, ...(more ? { more: true as const } : {}), ...(oldestAt ? { oldestAt } : {}) };
 }
 
+// Reads every line the log read returns, not the Activity read, which stops at the newest 200 of a kind. `reachesBack` says
+// the lines read hold all since `afterMs`: the log was never cut, or its oldest audit line read is not later.
+export function readAppsGatewaySignIns(stateDir: string, afterMs: number): { failedMint: boolean; reachesBack: boolean; succeeded: boolean } {
+  const { cut, lines } = readAppsGatewayLogLines(stateDir);
+  let failedMint = false;
+  let succeeded = false;
+  let oldestMs: number | undefined;
+  for (const line of lines) {
+    if (oldestMs === undefined) {
+      const ts = parseAppsGatewayAuditLine(line)?.ts;
+      if (ts !== undefined) oldestMs = Date.parse(ts);
+    }
+    if (!line.includes("session.")) continue;
+    const audit = parseAppsGatewayAuditLine(line);
+    if (!audit || (audit.evt !== "session.mint" && audit.evt !== "session.refresh") || !(Date.parse(audit.ts) > afterMs)) continue;
+    if (audit.result === "success") succeeded = true;
+    else if (audit.evt === "session.mint") failedMint = true;
+  }
+  const reachesBack = !(cut || existsSync(path.join(stateDir, logCutName))) || (oldestMs !== undefined && oldestMs <= afterMs);
+  return { failedMint, reachesBack, succeeded };
+}
+
 // The audit lines are shown by Activity, so the tail keeps the gateway's own messages.
 export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[], since?: number): string[] {
-  const own = readAppsGatewayLogLines(stateDir, appsGatewayLogCapBytes, since).filter((line) => !parseAppsGatewayAuditLine(line));
+  const own = readAppsGatewayLogLines(stateDir, appsGatewayLogCapBytes, since).lines.filter((line) => !parseAppsGatewayAuditLine(line));
   return own.slice(Math.max(0, own.length - lines)).map(hideAppsGatewaySecrets(secretValues));
 }
 

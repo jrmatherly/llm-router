@@ -7,6 +7,8 @@ import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import { appsGatewayFiles, readAppsGatewayLogEvents, readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { claimAppsGateway, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
+import { preflightAppsGatewayVersion, publishAppsGatewayVersion, rollbackAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/publish";
+import { resolveAppsGatewayPublisher } from "@llmr/core/agents/claude-apps-gateway/supervisor/publisher";
 import {
   type AppsGatewayPublishHandle,
   type AppsGatewaySupervisor,
@@ -15,17 +17,37 @@ import {
   readAppsGatewaySecrets,
   readUnwatchedAppsGateway
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
-import { deleteAppsGatewayData, readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import {
+  copyAppsGatewayVersionToDraft,
+  deleteAppsGatewayData,
+  discardAppsGatewayDraft,
+  listAppsGatewayVersions,
+  readActiveAppsGatewayVersion,
+  readAppsGatewayDraft,
+  readAppsGatewayEvents,
+  readAppsGatewayVersion,
+  recordAppsGatewayEvent,
+  saveAppsGatewayDraft
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { assertAppsGatewayStateDir, listedAppsGateway, loadAppConfig, removeApiKey, removeAppsGateway } from "@llmr/core/config/config";
 import {
   type AppsGatewayActivity,
   type AppsGatewayActor,
+  type AppsGatewayDocument,
+  type AppsGatewayDraftRequest,
+  type AppsGatewayDraftSaved,
+  type AppsGatewayDraftSecret,
+  type AppsGatewayExport,
+  type AppsGatewayPreflight,
   type AppsGatewayProcess,
   type AppsGatewayProcessView,
   type AppsGatewayPublishResult,
   type AppsGatewayRemoval,
   type AppsGatewayStatus,
+  type AppsGatewayVersion,
+  type AppsGatewayVersions,
   appsGatewayActivityKinds,
+  appsGatewayEditorsVersion,
   isAppsGatewayActivityKind,
   type ManagedAppsGateway
 } from "@llmr/core/contracts/app";
@@ -307,6 +329,86 @@ export async function startAppsGatewayProcess(request: unknown, target: AdminTar
 export async function stopAppsGatewayProcess(request: unknown, target: AdminTarget): Promise<AppsGatewayProcess> {
   const gateway = await ownedRecord(requestedGatewayId(request));
   return refuseOwnedElsewhere(await haltAppsGateway(gateway.id, await actorFrom(target)), "stopped");
+}
+
+function requestedNumber(request: unknown): number {
+  const number = (request as { number?: unknown } | undefined)?.number;
+  if (!Number.isInteger(number)) throw new Error("A version's number must be a whole number.");
+  return number as number;
+}
+
+function requestedString(request: unknown, field: "draftUpdatedAt" | "note" | "updatedAt"): string | undefined {
+  const value = (request as Record<string, unknown> | undefined)?.[field];
+  if (value !== undefined && typeof value !== "string") throw new Error(`The ${field} must be text.`);
+  return value;
+}
+
+// Compared by ref name: a secret given in a draft always takes a new ref.
+function newDraftSecrets(draft: AppsGatewayDocument, active: AppsGatewayDocument): AppsGatewayDraftSecret[] {
+  const names: AppsGatewayDraftSecret[] = [];
+  if (draft.oidc.clientSecretRef !== active.oidc.clientSecretRef) names.push("clientSecret");
+  if (draft.store.postgresUrlRef !== active.store.postgresUrlRef) names.push("postgresUrl");
+  if (draft.session.jwtSecretRefs.some((ref) => !active.session.jwtSecretRefs.includes(ref))) names.push("signingSecret");
+  if (draft.upstream.kind === "anthropic" && active.upstream.kind === "anthropic" && draft.upstream.apiKeyRef !== active.upstream.apiKeyRef) names.push("upstreamApiKey");
+  return names;
+}
+
+export async function readAppsGatewayVersionList(request: unknown): Promise<AppsGatewayVersions> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  const versions = await listAppsGatewayVersions(gateway.id);
+  const draft = versions.find(({ state }) => state === "draft");
+  const active = versions.find(({ state }) => state === "active");
+  return { editorsVersion: appsGatewayEditorsVersion, newSecrets: draft && active ? newDraftSecrets(draft.document, active.document) : [], versions };
+}
+
+// Any error of the save, a stale updatedAt among them, is the draft's problem, for the editor to show beside it.
+export async function saveAppsGatewayDraftRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayDraftSaved> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  try {
+    return { draft: await saveAppsGatewayDraft({ ...(request as AppsGatewayDraftRequest), gatewayId: gateway.id }, await actorFrom(target)) };
+  } catch (error) {
+    return { problems: [formatError(error)] };
+  }
+}
+
+export async function discardAppsGatewayDraftRecord(request: unknown): Promise<void> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  await discardAppsGatewayDraft(gateway.id);
+}
+
+export async function checkAppsGatewayDraftRecord(request: unknown): Promise<AppsGatewayPreflight> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  const draft = await readAppsGatewayDraft(gateway.id);
+  if (!draft) return { problems: ["The gateway has no draft."] };
+  return preflightAppsGatewayVersion(gateway, draft.document);
+}
+
+export async function publishAppsGatewayDraftRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayPublishResult> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  const updatedAt = requestedString(request, "updatedAt");
+  if (updatedAt === undefined) throw new Error("A publish needs the updatedAt of the draft it was given.");
+  return publishAppsGatewayVersion(gateway.id, { number: requestedNumber(request), updatedAt }, (process) => resolveAppsGatewayPublisher(target, gateway, process));
+}
+
+export async function copyAppsGatewayVersionRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayVersion> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  return copyAppsGatewayVersionToDraft(gateway.id, requestedNumber(request), requestedString(request, "note"), await actorFrom(target));
+}
+
+export async function rollbackAppsGatewayRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayPublishResult> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  return rollbackAppsGatewayVersion(gateway.id, { draftUpdatedAt: requestedString(request, "draftUpdatedAt"), number: requestedNumber(request) }, (process) => resolveAppsGatewayPublisher(target, gateway, process));
+}
+
+// The file as the gateway reads it, at LLM Router's own address, with ${VAR} names where the secrets go.
+export async function exportAppsGatewayVersionRecord(request: unknown): Promise<AppsGatewayExport> {
+  const gateway = await ownedRecord(requestedGatewayId(request));
+  const number = requestedNumber(request);
+  const version = await readAppsGatewayVersion(gateway.id, number);
+  if (!version) throw new Error(`The gateway has no version ${number}.`);
+  const llmrBaseUrl = version.document.upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
+  const { envNames, yaml } = renderAppsGatewayConfig(version.document, { llmrBaseUrl });
+  return { envNames: Object.keys(envNames), filename: `gateway-v${number}.yaml`, yaml };
 }
 
 export async function removeOwnedAppsGatewayRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayRemoval> {

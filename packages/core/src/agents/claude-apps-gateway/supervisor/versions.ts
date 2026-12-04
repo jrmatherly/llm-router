@@ -132,6 +132,10 @@ export async function readActiveAppsGatewayVersion(
   return version && { document: version.document, number: version.number, sha256: version.sha256 };
 }
 
+export function readAppsGatewayDraft(gatewayId: string): Promise<AppsGatewayVersion | undefined> {
+  return readAppsGatewayVersionInState(gatewayId, "draft");
+}
+
 export async function readAppsGatewayVersion(gatewayId: string, number: number): Promise<AppsGatewayVersion | undefined> {
   const row = await loadPersistedAppsGatewayVersion(gatewayId, number);
   return row ? toAppsGatewayVersion(gatewayId, row) : undefined;

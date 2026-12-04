@@ -16,7 +16,8 @@ export function pickAppsGatewayDocument(document: AppsGatewayDocument): AppsGate
     adminGroups: [...adminGroups],
     autoIncludeBuiltinModels,
     drainSeconds,
-    extra: structuredClone(extra),
+    // Through JSON text, as it is stored, so the ${ check sees what a read will: a String object becomes a string.
+    extra: JSON.parse(JSON.stringify(extra)),
     listen: { host: listen.host, port: listen.port },
     oidc: {
       allowedEmailDomains: [...oidc.allowedEmailDomains],
@@ -172,6 +173,8 @@ export function appsGatewayDocumentNeedsLoopback(document: AppsGatewayDocument, 
 
 // Every free string is written through here. The gateway fills ${NAME} anywhere in a quoted scalar, so one holding it could read a secret.
 function scalar(field: string, value: string): string {
+  // A draft arrives over RPC untyped, and an array's includes("${") matches only an element equal to "${".
+  if (typeof value !== "string") throw new Error(`the gateway's ${field} must be a string`);
   if (value.includes("${")) {
     throw new Error(`the gateway's ${field} must not hold "\${"`);
   }

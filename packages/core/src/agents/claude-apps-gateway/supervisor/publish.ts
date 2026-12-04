@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { type ClaudeAppsGatewayAdminSession, gatewayRequest, type GatewayRequestOptions, normalizeClaudeAppsGatewayUrl } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { errorMessage, readAppsGatewayVersion as readLiveAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/status";
 import { runAppsGatewayCommand } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import { appsGatewayDocumentNeedsLoopback, pickAppsGatewayDocument, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
@@ -17,25 +19,38 @@ import { publishThroughAppsGatewaySupervisor } from "@llmr/core/agents/claude-ap
 import { type AppsGatewayPublishHandle, readAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
 import {
   activateAppsGatewayDraft,
+  copyAppsGatewayVersionToDraft,
   failAppsGatewayVersion,
   markAppsGatewayCandidate,
   promoteAppsGatewayVersion,
   readActiveAppsGatewayVersion,
   readAppsGatewayCandidateNumber,
+  readAppsGatewayDraft,
   readAppsGatewayVersion,
   recordAppsGatewayBinaryVersion,
   recordAppsGatewayEvent,
   returnAppsGatewayDraft
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { loadAppConfig } from "@llmr/core/config/config";
-import type { AppsGatewayActor, AppsGatewayDocument, AppsGatewayProcess, AppsGatewayPublishBasis, AppsGatewayPublishResult } from "@llmr/core/contracts/app";
+import type {
+  AppsGatewayActor,
+  AppsGatewayDocument,
+  AppsGatewayPreflight,
+  AppsGatewayProcess,
+  AppsGatewayPublishBasis,
+  AppsGatewayPublishCheck,
+  AppsGatewayPublishDetail,
+  AppsGatewayPublishResult
+} from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
-export type AppsGatewayPublisher = { actor: AppsGatewayActor; basis: AppsGatewayPublishBasis };
+// `session` is the publisher's own, which the checks after a promotion ask with.
+export type AppsGatewayPublisher = { actor: AppsGatewayActor; basis: AppsGatewayPublishBasis; session?: ClaudeAppsGatewayAdminSession };
 export type AppsGatewayPublishRequest = { number: number; rollbackOf?: number; updatedAt: string };
-export type AppsGatewayPreflight = { binaryVersion: string; problems?: undefined } | { problems: string[] };
 
 const commandLimitMs = 10_000;
+const checkRequestOptions: GatewayRequestOptions = { maxBytes: 65536, redirect: "manual", timeoutMs: 5000 };
+const signedOut = "No one is signed in.";
 
 function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -78,7 +93,8 @@ export async function preflightAppsGatewayVersion(
       const lines = hideAppsGatewaySecrets(Object.values(secrets.values))(check.output).split("\n").filter((line) => line.trim());
       if (!check.ok) return { problems: lines.length > 0 ? lines : [`${binary} gateway --check config failed and wrote nothing.`] };
     }
-    return { binaryVersion: version.output.trim() };
+    const liveVersion = await readLiveAppsGatewayVersion(gateway.url);
+    return { binaryPath: binary, binaryVersion: version.output.trim(), ...(liveVersion ? { liveVersion } : {}) };
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }
@@ -93,6 +109,42 @@ export function publishAppsGatewayVersion(
   return publishThroughAppsGatewaySupervisor(gatewayId, (gateway, handle) => runPublish(gateway, request, resolvePublisher, handle));
 }
 
+// The copy and its publish are one act, and the publisher is resolved before the copy, so a caller who may not publish,
+// or who saw another draft, leaves the draft as it was.
+export function rollbackAppsGatewayVersion(
+  gatewayId: string,
+  { draftUpdatedAt, number }: { draftUpdatedAt?: string; number: number },
+  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>
+): Promise<AppsGatewayPublishResult> {
+  return publishThroughAppsGatewaySupervisor(gatewayId, async (gateway, handle) => {
+    const source = await readAppsGatewayVersion(gateway.id, number);
+    if (!source) return refused(`The gateway has no version ${number}.`);
+    if (source.state !== "superseded") return refused(`Version ${number} is ${source.state}, and only a superseded version is rolled back to.`);
+    const draft = await readAppsGatewayDraft(gateway.id);
+    const sawDraft = draft === undefined ? draftUpdatedAt === undefined : draftUpdatedAt !== undefined && Date.parse(draft.updatedAt) === Date.parse(draftUpdatedAt);
+    if (!sawDraft) return refused("The draft changed since you opened it.");
+    const resolved = await publisherIn(handle.process(), resolvePublisher);
+    if ("outcome" in resolved) return resolved;
+    const copy = await copyAppsGatewayVersionToDraft(gateway.id, number, `Rollback to version ${number}`, resolved.actor);
+    return runPublish(gateway, { number: copy.number, rollbackOf: number, updatedAt: copy.updatedAt }, async () => resolved, handle);
+  });
+}
+
+// The refusals by the gateway's state come first, so the resolver judges a gateway a publish can reach.
+async function publisherIn(
+  current: AppsGatewayProcess,
+  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>
+): Promise<AppsGatewayPublisher | AppsGatewayPublishResult> {
+  if (current.state === "owned-elsewhere") return refused(`Another LLM Router, pid ${current.ownerPid}, runs this gateway.`);
+  if (current.state === "unsupported") return refused("LLM Router does not run a gateway on Windows.");
+  if (current.state === "stopped") return refused("Start the gateway to publish.");
+  try {
+    return await resolvePublisher(current);
+  } catch (error) {
+    return refused(formatError(error));
+  }
+}
+
 async function runPublish(
   gateway: OwnedAppsGateway,
   { number, rollbackOf, updatedAt }: AppsGatewayPublishRequest,
@@ -105,15 +157,8 @@ async function runPublish(
   if (Date.parse(version.updatedAt) !== Date.parse(updatedAt)) return refused("The draft changed since you opened it.");
 
   const current = handle.process();
-  if (current.state === "owned-elsewhere") return refused(`Another LLM Router, pid ${current.ownerPid}, runs this gateway.`);
-  if (current.state === "unsupported") return refused("LLM Router does not run a gateway on Windows.");
-  if (current.state === "stopped") return refused("Start the gateway to publish.");
-  let publisher: AppsGatewayPublisher;
-  try {
-    publisher = await resolvePublisher(current);
-  } catch (error) {
-    return refused(formatError(error));
-  }
+  const publisher = await publisherIn(current, resolvePublisher);
+  if ("outcome" in publisher) return publisher;
 
   const preflight = await preflightAppsGatewayVersion(gateway, version.document);
   if (preflight.problems) return refused(...preflight.problems);
@@ -121,12 +166,12 @@ async function runPublish(
   if (!active) return refused("This gateway has no active version.");
   const hash = documentHash(version.document);
   // Never throws: the answer stands when its event cannot be written.
-  const record = (result: "published" | "failed" | "outage", outcome: string) => recordAppsGatewayEvent(gateway.id, {
+  const record = (result: AppsGatewayPublishDetail["result"], outcome: string) => recordAppsGatewayEvent(gateway.id, {
     action: rollbackOf === undefined ? "publish" : "rollback",
     actor: publisher.actor,
     at: new Date().toISOString(),
     basis: publisher.basis,
-    detail: JSON.stringify({ document: hash, result }),
+    detail: JSON.stringify({ document: hash, result } satisfies AppsGatewayPublishDetail),
     outcome,
     version: number
   }).catch(warn(gateway, "could not record its event"));
@@ -172,9 +217,11 @@ async function runPublish(
       swapping = false;
       await recordAppsGatewayBinaryVersion(gateway.id, number, preflight.binaryVersion).catch(warn(gateway, "could not record the binary's version"));
       await record("published", `Published version ${number}. ${swapped.started}`);
-      return { checks: [], outcome: "published", restarted: true, version: number };
+      return { checks: await checkFromOutside(gateway, publisher.session), outcome: "published", restarted: true, version: number };
     }
     if (swapped.outcome === "restored") {
+      // With no start, the swap refused before it touched the running gateway, so a fault from here stopped nothing.
+      if (!swapped.started) swapping = false;
       await failAppsGatewayVersion(gateway.id, number, swapped.lines);
       if (swapped.started) await recordAppsGatewayBinaryVersion(gateway.id, active.number, preflight.binaryVersion).catch(warn(gateway, "could not record the binary's version"));
       await record("failed", `Version ${number} failed after its trial, and version ${active.number} runs. ${swapped.started ?? "The running gateway was not touched."}`);
@@ -189,9 +236,35 @@ async function runPublish(
     await readAppsGatewayCandidateNumber(gateway.id)
       .then((left) => (left === number ? returnAppsGatewayDraft(gateway.id, number) : undefined))
       .catch(warn(gateway, "could not return its draft"));
+    // From the swap on, a throw may come before or after the old process ended, so the swap sentence holds either way.
+    await record("fault", swapping
+      ? `Publishing version ${number} failed with an error during the swap. LLM Router starts version ${active.number} again if the gateway is not running.`
+      : `Publishing version ${number} failed with an error. The gateway's process was not touched.`);
     if (swapping) await handle.recover().catch(warn(gateway, "could not start its active version again"));
     throw error;
   }
+}
+
+// A failed check changes no state; the caller decides whether to roll back.
+async function checkFromOutside(gateway: OwnedAppsGateway, session: ClaudeAppsGatewayAdminSession | undefined): Promise<AppsGatewayPublishCheck[]> {
+  const url = normalizeClaudeAppsGatewayUrl(gateway.url);
+  const status = (route: string, bearer?: string) => gatewayRequest(`${url}${route}`, {
+    headers: { accept: "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+    method: "GET"
+  }, "publish check", checkRequestOptions).then(({ response }) => response.status, errorMessage);
+  const answered = (what: string, answer: number | string) => typeof answer === "number" ? `${what} answered ${answer}.` : `${what} failed: ${answer}`;
+  const [open, models, admin] = await Promise.all([
+    status("/v1/models"),
+    session && status("/v1/models", session.accessToken),
+    session && status("/v1/organizations/spend_limits?limit=1", session.accessToken)
+  ]);
+  return [
+    open === 403
+      ? { detail: "/v1/models with no token answered 403: an address rule blocks LLM Router.", name: "reachable", ok: false }
+      : { detail: answered("/v1/models with no token", open), name: "reachable", ok: open === 401 },
+    models === undefined ? { detail: signedOut, name: "models", ok: "skipped" } : { detail: answered("/v1/models", models), name: "models", ok: models === 200 },
+    admin === undefined ? { detail: signedOut, name: "admin", ok: "skipped" } : { detail: answered("The admin read", admin), name: "admin", ok: admin === 200 }
+  ];
 }
 
 // The change commits before its read-back, so a version found active after an error was published.

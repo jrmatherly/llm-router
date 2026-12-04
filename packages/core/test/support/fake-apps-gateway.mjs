@@ -18,7 +18,13 @@ import path from "node:path";
 // SIGTERM, with a "drained" line as it does. Each SIGTERM and SIGHUP it gets is appended to fake-signals beside the
 // config file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its lines to stderr, as the real
 // one does. With a fake-exits-when file beside the config file, the fake exits at once when the config file holds its
-// text, so a version can pass its trial, whose folder holds no such file, and fail on the live path.
+// text, so a version can pass its trial, whose folder holds no such file, and fail on the live path. A fake-answers file
+// beside the config file, JSON of a path with no query to a status, sets the answer of any path but the ones the fake
+// answers first (readiness, health, discovery, /become-sleep), read at each request: the admin route and
+// /managed/settings are answered only through it. A key of the path, a space and the authorization header
+// ("/v1/models Bearer x") answers a request that carries that header, before the path's own key. The answer "destroy"
+// closes the socket with no answer. Without an answer, /v1/models answers 401 with no authorization header and 200
+// with one.
 const fakeSource = String.raw`
 const { spawn } = require("node:child_process");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
@@ -78,6 +84,13 @@ const exitsWhen = join(dirname(configFile), "fake-exits-when");
 const mode = (name) => modeNames[configured.mode] === name || existsSync(join(dirname(configFile), name)) ||
   (name === "fake-exits-at-once" && existsSync(exitsWhen) && yaml.includes(readFileSync(exitsWhen, "utf8")));
 const line = (value) => console.error(JSON.stringify(value));
+const answersFile = join(dirname(configFile), "fake-answers");
+const answers = () => existsSync(answersFile) ? JSON.parse(readFileSync(answersFile, "utf8")) : {};
+const answerOf = (request) => {
+  const path = request.url.split("?")[0];
+  const all = answers();
+  return all[path + " " + request.headers.authorization] ?? all[path];
+};
 line({ at: Date.now(), msg: "started" });
 if (mode("fake-exits-at-once")) {
   for (const [, name] of yaml.matchAll(/\$\{(\w+)\}/g)) line({ msg: "cannot start with " + name + "=" + process.env[name] });
@@ -113,6 +126,15 @@ const server = createServer((request, response) => {
     response.end(discovery);
   } else if (request.url === "/become-sleep") {
     response.end("ok", () => process.execve("/bin/sleep", ["sleep", "60"]));
+  } else if (answerOf(request) === "destroy") {
+    request.socket.destroy();
+  } else if (answerOf(request) !== undefined) {
+    response.statusCode = answerOf(request);
+    response.end();
+  } else if (request.url === "/v1/models") {
+    response.statusCode = request.headers.authorization ? 200 : 401;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ data: [] }));
   } else {
     response.statusCode = 404;
     response.end();

@@ -1946,6 +1946,7 @@ export type AppsGatewayVersion = {
 // loaded: the draft's when there is one, else the active version's. A secret given takes a new reference.
 // `signing.drop` holds positions in the list, never 0, the secret that signs.
 export type AppsGatewayDraftRequest = {
+  adminHandle?: string;
   fields: {
     adminGroups: string[];
     autoIncludeBuiltinModels: boolean;
@@ -1962,12 +1963,27 @@ export type AppsGatewayDraftRequest = {
 };
 
 export type AppsGatewayPublishBasis = "admin" | "gateway-down" | "no-admin-group" | "sign-in-failing";
+export type AppsGatewayPublishDetail = { document: string; result: "published" | "failed" | "outage" | "fault" };
 export type AppsGatewayPublishCheck = { detail: string; name: "reachable" | "models" | "admin"; ok: boolean | "skipped" };
 export type AppsGatewayPublishResult =
   | { outcome: "refused"; problems: string[] }
   | { checks: AppsGatewayPublishCheck[]; outcome: "published"; restarted: boolean; version: number }
   | { lines: string[]; outcome: "failed"; version: number }
   | { lines: string[]; outcome: "outage"; version: number };
+
+// The release of `claude` whose config reference the typed fields were written against.
+export const appsGatewayEditorsVersion = "2.1.336";
+// Names of the draft's secrets that hold a value the active version does not. Never a value.
+export type AppsGatewayDraftSecret = "clientSecret" | "postgresUrl" | "signingSecret" | "upstreamApiKey";
+export type AppsGatewayVersions = { editorsVersion: string; newSecrets: AppsGatewayDraftSecret[]; versions: AppsGatewayVersion[] };
+export type AppsGatewayDraftSaved = { draft: AppsGatewayVersion; problems?: undefined } | { problems: string[] };
+export type AppsGatewayPreflight = { binaryPath: string; binaryVersion: string; liveVersion?: string; problems?: undefined } | { problems: string[] };
+export type AppsGatewayVersionRequest = AppsGatewayAdminRequest & { number: number };
+export type AppsGatewayCopyRequest = AppsGatewayVersionRequest & { note?: string };
+export type AppsGatewayPublishVersionRequest = AppsGatewayVersionRequest & { updatedAt: string };
+// Absent when the caller saw no draft.
+export type AppsGatewayRollbackRequest = AppsGatewayVersionRequest & { draftUpdatedAt?: string };
+export type AppsGatewayExport = { envNames: string[]; filename: string; yaml: string };
 
 export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor" };
 

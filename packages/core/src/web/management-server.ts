@@ -21,11 +21,19 @@ import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/peo
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import { checkOwnedAppsGatewayDraft, createOwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import {
+  checkAppsGatewayDraftRecord,
+  copyAppsGatewayVersionRecord,
+  discardAppsGatewayDraftRecord,
+  exportAppsGatewayVersionRecord,
   markAppsGatewayHostRunning,
+  publishAppsGatewayDraftRecord,
   readAppsGatewayActivity,
   readAppsGatewayProcess,
+  readAppsGatewayVersionList,
   readListedAppsGatewayStatus,
   removeOwnedAppsGatewayRecord,
+  rollbackAppsGatewayRecord,
+  saveAppsGatewayDraftRecord,
   startAppsGatewayProcess,
   startOwnedAppsGateways,
   stopAppsGatewayProcess,
@@ -445,6 +453,14 @@ const rpcHandlers: Record<string, RpcHandler> = {
   },
   getAppsGatewayActivity: (request) => readAppsGatewayActivity(request),
   getAppsGatewayProcess: (request) => readAppsGatewayProcess(request),
+  getAppsGatewayVersions: (request) => readAppsGatewayVersionList(request),
+  saveAppsGatewayDraft: (request) => saveAppsGatewayDraftRecord(request, () => webAppsGatewayAdminTarget(request)),
+  discardAppsGatewayDraft: (request) => discardAppsGatewayDraftRecord(request),
+  checkAppsGatewayDraft: (request) => checkAppsGatewayDraftRecord(request),
+  publishAppsGatewayVersion: (request) => publishAppsGatewayDraftRecord(request, () => webAppsGatewayAdminTarget(request)),
+  copyAppsGatewayVersionToDraft: (request) => copyAppsGatewayVersionRecord(request, () => webAppsGatewayAdminTarget(request)),
+  rollbackAppsGateway: (request) => rollbackAppsGatewayRecord(request, () => webAppsGatewayAdminTarget(request)),
+  exportAppsGatewayVersion: (request) => exportAppsGatewayVersionRecord(request),
   getAppsGatewayPeople: async (request) => readAppsGatewayPeople(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest | undefined)?.period),
   getAppsGatewayServed: async (request) => {
     const { session, sessionError } = await webAppsGatewayAdminTarget(request);

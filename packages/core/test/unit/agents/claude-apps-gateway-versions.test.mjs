@@ -430,6 +430,13 @@ test("a draft save that changes listen, or the kind of the upstream, is refused 
   assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number }) => number), [1]);
 });
 
+test("a draft save whose extra holds a String object of ${ is refused and stores nothing", async () => {
+  const { document, gatewayId, updatedAt } = await gatewayWithVersion1();
+  // Only Electron IPC can carry one.
+  await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(document, { extra: { managed: { key: new String("${NAME}") } } }), gatewayId, updatedAt }), /must not hold "\$\{"/);
+  assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number }) => number), [1]);
+});
+
 test("a draft save, a discard and a copy are refused while a version is a candidate", async () => {
   const { document, gatewayId, updatedAt } = await gatewayWithVersion1();
   const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document, { ttlHours: 4 }), gatewayId, updatedAt });

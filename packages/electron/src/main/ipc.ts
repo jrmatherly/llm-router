@@ -17,10 +17,18 @@ import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/peo
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import { checkOwnedAppsGatewayDraft, createOwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import {
+  checkAppsGatewayDraftRecord,
+  copyAppsGatewayVersionRecord,
+  discardAppsGatewayDraftRecord,
+  exportAppsGatewayVersionRecord,
+  publishAppsGatewayDraftRecord,
   readAppsGatewayActivity,
   readAppsGatewayProcess,
+  readAppsGatewayVersionList,
   readListedAppsGatewayStatus,
   removeOwnedAppsGatewayRecord,
+  rollbackAppsGatewayRecord,
+  saveAppsGatewayDraftRecord,
   startAppsGatewayProcess,
   stopAppsGatewayProcess
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
@@ -308,6 +316,30 @@ handle(IPC_CHANNELS.appGetAppsGatewayActivity, (_event, request: unknown) => {
 });
 handle(IPC_CHANNELS.appGetAppsGatewayProcess, (_event, request: unknown) => {
   return readAppsGatewayProcess(request);
+});
+handle(IPC_CHANNELS.appGetAppsGatewayVersions, (_event, request: unknown) => {
+  return readAppsGatewayVersionList(request);
+});
+handle(IPC_CHANNELS.appSaveAppsGatewayDraft, (_event, request: unknown) => {
+  return saveAppsGatewayDraftRecord(request, () => desktopAppsGatewayAdminTarget(request));
+});
+handle(IPC_CHANNELS.appDiscardAppsGatewayDraft, (_event, request: unknown) => {
+  return discardAppsGatewayDraftRecord(request);
+});
+handle(IPC_CHANNELS.appCheckAppsGatewayDraft, (_event, request: unknown) => {
+  return checkAppsGatewayDraftRecord(request);
+});
+handle(IPC_CHANNELS.appPublishAppsGatewayVersion, (_event, request: unknown) => {
+  return publishAppsGatewayDraftRecord(request, () => desktopAppsGatewayAdminTarget(request));
+});
+handle(IPC_CHANNELS.appCopyAppsGatewayVersionToDraft, (_event, request: unknown) => {
+  return copyAppsGatewayVersionRecord(request, () => desktopAppsGatewayAdminTarget(request));
+});
+handle(IPC_CHANNELS.appRollbackAppsGateway, (_event, request: unknown) => {
+  return rollbackAppsGatewayRecord(request, () => desktopAppsGatewayAdminTarget(request));
+});
+handle(IPC_CHANNELS.appExportAppsGatewayVersion, (_event, request: unknown) => {
+  return exportAppsGatewayVersionRecord(request);
 });
 handle(IPC_CHANNELS.appStartAppsGateway, (_event, request: unknown) => {
   return startAppsGatewayProcess(request, () => desktopAppsGatewayAdminTarget(request));

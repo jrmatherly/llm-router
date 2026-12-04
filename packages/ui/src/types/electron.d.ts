@@ -25,20 +25,31 @@ import type {
   AppsGatewayCap,
   AppsGatewayCapCreateRequest,
   AppsGatewayCapDeleteRequest,
+  AppsGatewayCopyRequest,
+  AppsGatewayDraftRequest,
+  AppsGatewayDraftSaved,
+  AppsGatewayExport,
   AppsGatewayIdentity,
   AppsGatewayIdentityRequest,
   AppsGatewayOnQuitRequest,
   AppsGatewayPeople,
+  AppsGatewayPreflight,
   AppsGatewayProcess,
   AppsGatewayProcessRequest,
   AppsGatewayProcessView,
+  AppsGatewayPublishResult,
+  AppsGatewayPublishVersionRequest,
   AppsGatewayRemoval,
+  AppsGatewayRollbackRequest,
   AppsGatewayServed,
   AppsGatewaySignOutRequest,
   AppsGatewaySpend,
   AppsGatewaySpendRequest,
   AppsGatewayStatus,
   AppsGatewayStatusRequest,
+  AppsGatewayVersion,
+  AppsGatewayVersionRequest,
+  AppsGatewayVersions,
   ApiKeyConfig,
   BotGatewayQrLoginCancelRequest,
   BotGatewayQrLoginCancelResult,
@@ -155,6 +166,14 @@ declare global {
       getAppsGatewayIdentity: (request: AppsGatewayIdentityRequest) => Promise<AppsGatewayIdentity>;
       getAppsGatewayPeople: (request: AppsGatewaySpendRequest) => Promise<AppsGatewayAdminResult<AppsGatewayPeople>>;
       getAppsGatewayProcess: (request: AppsGatewayProcessRequest) => Promise<AppsGatewayProcessView>;
+      getAppsGatewayVersions: (request: AppsGatewayProcessRequest) => Promise<AppsGatewayVersions>;
+      saveAppsGatewayDraft: (request: AppsGatewayDraftRequest) => Promise<AppsGatewayDraftSaved>;
+      discardAppsGatewayDraft: (request: AppsGatewayProcessRequest) => Promise<void>;
+      checkAppsGatewayDraft: (request: AppsGatewayProcessRequest) => Promise<AppsGatewayPreflight>;
+      publishAppsGatewayVersion: (request: AppsGatewayPublishVersionRequest) => Promise<AppsGatewayPublishResult>;
+      copyAppsGatewayVersionToDraft: (request: AppsGatewayCopyRequest) => Promise<AppsGatewayVersion>;
+      rollbackAppsGateway: (request: AppsGatewayRollbackRequest) => Promise<AppsGatewayPublishResult>;
+      exportAppsGatewayVersion: (request: AppsGatewayVersionRequest) => Promise<AppsGatewayExport>;
       getAppsGatewayServed: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayServed>;
       getAppsGatewaySpend: (request: AppsGatewaySpendRequest) => Promise<AppsGatewayAdminResult<AppsGatewaySpend>>;
       getAppsGatewayStatus: (request: AppsGatewayStatusRequest) => Promise<AppsGatewayStatus>;

@@ -94,7 +94,7 @@ export async function readAppsGatewayIdentity(session: ClaudeAppsGatewayAdminSes
   };
 }
 
-async function readAdmin(session: ClaudeAppsGatewayAdminSession): Promise<{ admin: AppsGatewayAdmin | "rejected"; error?: string }> {
+export async function readAdmin(session: ClaudeAppsGatewayAdminSession): Promise<{ admin: AppsGatewayAdmin | "rejected"; error?: string }> {
   let status: number;
   try {
     status = (await get(`${session.gatewayUrl}/v1/organizations/spend_limits?limit=1`, "admin check", session.accessToken)).response.status;
@@ -124,7 +124,7 @@ function get(url: string, label: string, bearer?: string): ReturnType<typeof gat
   }, label, statusRequestOptions);
 }
 
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   // undici says only "fetch failed"; the reason, such as ECONNREFUSED, is in the cause.
   const cause = error.cause;
