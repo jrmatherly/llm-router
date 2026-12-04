@@ -1,16 +1,20 @@
-import type { AppsGatewayActivity, AppsGatewayActivityKind, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import { type AppsGatewayActivity, type AppsGatewayActivityKind, appsGatewayActivityKinds, type ManagedAppsGateway } from "@llmr/core/contracts/app";
 import { appsGatewayActivityLine, appsGatewayActivityTime, loadAppsGatewayActivity } from "../shared/apps-gateway-activity";
 import type { AppsGatewayLoad } from "../shared/apps-gateway-admin";
 import { cn, Field, Select, useEffect, useRef, useState } from "../shared/index";
 import { AppsGatewayLoadBody, AppsGatewayMuted, SectionTitle } from "./apps-gateway-parts";
 import { rowClass, rowListClass } from "./apps-gateway-process";
 
+const kindLabels = {
+  "sign-in": "Sign-ins",
+  request: "Requests",
+  refused: "Refused",
+  caps: "Cap changes"
+} satisfies Record<AppsGatewayActivityKind, string>;
+
 const showOptions: Array<{ label: string; value: AppsGatewayActivityKind | "all" }> = [
   { label: "All", value: "all" },
-  { label: "Sign-ins", value: "sign-in" },
-  { label: "Requests", value: "request" },
-  { label: "Refused", value: "refused" },
-  { label: "Cap changes", value: "caps" }
+  ...appsGatewayActivityKinds.map((value) => ({ label: kindLabels[value], value }))
 ];
 
 export function ActivitySection({ kind, load, onKindChange }: {
@@ -31,7 +35,7 @@ export function ActivitySection({ kind, load, onKindChange }: {
         />
       </Field>
       <AppsGatewayLoadBody load={load}>
-        {({ events, oldestAt, withheld }) => withheld ? <AppsGatewayMuted>Activity is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : (
+        {({ events, more, oldestAt, withheld }) => withheld ?<AppsGatewayMuted>Activity is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : (
           <>
             {events.length === 0 ? <AppsGatewayMuted>{kind ? "Nothing of this kind in the log." : "The gateway has recorded nothing yet."}</AppsGatewayMuted> : (
               <div aria-label="Gateway activity" className={cn(rowListClass, "max-h-80 overflow-auto")} role="region" tabIndex={0}>
@@ -48,6 +52,7 @@ export function ActivitySection({ kind, load, onKindChange }: {
                 })}
               </div>
             )}
+            {more ? <AppsGatewayMuted>{`Only the newest ${events.length} are shown.`}</AppsGatewayMuted> : null}
             {oldestAt ? <AppsGatewayMuted>{`The log reaches back to ${appsGatewayActivityTime(oldestAt)}.`}</AppsGatewayMuted> : null}
           </>
         )}

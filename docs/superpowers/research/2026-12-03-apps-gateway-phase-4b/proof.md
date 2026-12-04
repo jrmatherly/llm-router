@@ -44,9 +44,9 @@ The probe bundled `gateway-process.ts` with esbuild into a scratch folder, wrote
 | No kind | 3.8 ms | 3.6 to 4.7 ms | 4.2 ms |
 | `kind: "sign-in"`, no sign-in in the file | 36.6 ms | 34.6 to 49.8 ms | 12.2 ms |
 
-Both are under the 50 ms fail line, but the sign-in walk is three times its baseline, and one run came within 0.2 ms of the line. Over the same lines in memory, `JSON.parse` alone took 12.6 ms, matching the baseline, and parsing plus rebuilding each event's `fields` took 35.3 ms. The read builds every line's `fields` before the kind filter drops the line. That rebuild accounts for about two thirds of the walk.
+In this first run's numbers both are under the 50 ms fail line, but the sign-in walk is three times its baseline, and one run came within 0.2 ms of the line. Over the same lines in memory, `JSON.parse` alone took 12.6 ms, matching the baseline, and parsing plus rebuilding each event's `fields` took 35.3 ms. At `888a8d57` the read built every line's `fields` before the kind filter dropped the line. That rebuild accounted for about two thirds of the walk.
 
-2026-12-03, measured after the review's fix round, which decides an event's kind before it builds the event's `fields`: the same probe, 7 runs, on a machine with a load average near 69. Median of medians 3.9 ms (3.7 to 4.5 ms) with no kind, and 15.0 ms (14.7 to 17.2 ms) for `kind: "sign-in"`. The read before the fix, bundled from `0525650a` and run interleaved with it in the same session, gave 3.9 ms and 37.3 ms (36.1 to 41.0 ms). A first set of 7 runs during heavier load (near 75) gave 18.7 ms for the sign-in walk, against 54.5 ms before the fix, with one run at 77.6 ms; it was set aside for the noise.
+2026-12-03, measured after the review's fix round, which decides an event's kind before it builds the event's `fields`: the same probe, 7 runs, on a machine with a load average near 69. Median of medians 3.9 ms (3.7 to 4.5 ms) with no kind, and 15.0 ms (14.7 to 17.2 ms) for `kind: "sign-in"`. The read before the fix, bundled from `0525650a` and run interleaved with it in the same session, gave 3.9 ms and 37.3 ms (36.1 to 41.0 ms). A first set of 7 runs during heavier load (near 75) gave 18.7 ms for the sign-in walk, against 54.5 ms before the fix, with one run at 77.6 ms; it was set aside for the noise and is not counted against the 50 ms line.
 
 ## The real home
 

@@ -1939,16 +1939,20 @@ export type AppsGatewayProcess =
 
 export type AppsGatewayProcessRequest = { gatewayId: string };
 export type AppsGatewayProcessView = { events: AppsGatewayEvent[]; loopbackAllowed: boolean; process: AppsGatewayProcess; tail: string[]; tailWithheld?: true };
-export type AppsGatewayActivityKind = "sign-in" | "request" | "refused" | "caps";
+export const appsGatewayActivityKinds = ["sign-in", "request", "refused", "caps"] as const;
+export type AppsGatewayActivityKind = (typeof appsGatewayActivityKinds)[number];
+export function isAppsGatewayActivityKind(value: unknown): value is AppsGatewayActivityKind {
+  return (appsGatewayActivityKinds as readonly unknown[]).includes(value);
+}
 export type AppsGatewayActivityValue = string | number | boolean | null;
 export type AppsGatewayActivityEvent = { at: string; evt: string; fields: Record<string, AppsGatewayActivityValue> };
 export type AppsGatewayActivityRequest = { gatewayId: string; kind?: AppsGatewayActivityKind };
-export type AppsGatewayActivity = { events: AppsGatewayActivityEvent[]; oldestAt?: string; withheld?: true };
+export type AppsGatewayActivity = { events: AppsGatewayActivityEvent[]; more?: true; oldestAt?: string; withheld?: true };
 
 const refusedAppsGatewayEvents = new Set(["access.denied", "admin.denied", "auth.denied", "desktop_bootstrap.denied", "policy.blocked", "spend.blocked"]);
 
 // An event with no kind is shown only when no kind is asked for.
-export function appsGatewayActivityKind({ evt, fields }: Pick<AppsGatewayActivityEvent, "evt" | "fields">): AppsGatewayActivityKind | undefined {
+export function appsGatewayActivityKind({ evt, fields }: { evt: string; fields: Readonly<Record<string, unknown>> }): AppsGatewayActivityKind | undefined {
   const { result } = fields;
   if (refusedAppsGatewayEvents.has(evt) || (typeof result === "string" && result !== "success" && result !== "redirect")) return "refused";
   if (evt.startsWith("device.") || evt.startsWith("session.")) return "sign-in";

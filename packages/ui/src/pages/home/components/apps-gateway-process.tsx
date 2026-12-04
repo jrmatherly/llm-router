@@ -53,7 +53,7 @@ export function ProcessSection({ busy, confirmingRemove, error, gateway, load, o
                   </Button>
                 </div>
               ) : null}
-              {view.tailWithheld ? <AppsGatewayMuted>The log is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : view.tail.length === 0 ? <AppsGatewayMuted>The gateway has written no messages of its own yet.</AppsGatewayMuted> : (
+              {view.tailWithheld ? <AppsGatewayMuted>The log is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : view.tail.length === 0 ? <AppsGatewayMuted>No messages of its own in the log.</AppsGatewayMuted> : (
                 <pre aria-label="Gateway log" className="max-h-60 overflow-auto rounded-lg border border-border bg-muted/30 p-2 font-mono text-[11px]" role="region" tabIndex={0}>{view.tail.join("\n")}</pre>
               )}
               {view.events.length === 0 ? <AppsGatewayMuted>No events yet.</AppsGatewayMuted> : (

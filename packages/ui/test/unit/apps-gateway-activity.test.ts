@@ -28,8 +28,8 @@ test("a failed renewal gives the provider's error and no person", () => {
 test("the device sign-in steps each have their line", () => {
   assert.deepEqual(appsGatewayActivityLine(event("device.authorize", { client_ip: "127.0.0.1", request_id: "req-1", result: "success" })), { what: "A sign-in was started from 127.0.0.1" });
   assert.deepEqual(appsGatewayActivityLine(event("device.verify", { client_ip: "127.0.0.1", request_id: "req-1", result: "redirect" })), { what: "The sign-in page was opened from 127.0.0.1" });
-  assert.deepEqual(appsGatewayActivityLine(event("device.verify", { client_ip: "127.0.0.1", request_id: "req-1", result: "unknown_code" })), { what: "A sign-in code was refused from 127.0.0.1: unknown_code" });
-  assert.deepEqual(appsGatewayActivityLine(event("device.callback", { client_ip: "127.0.0.1", request_id: "req-1", result: "browser_mismatch" })), { what: "A sign-in could not finish from 127.0.0.1: browser_mismatch" });
+  assert.deepEqual(appsGatewayActivityLine(event("device.verify", { client_ip: "127.0.0.1", request_id: "req-1", result: "unknown_code" })), { what: "A sign-in code from 127.0.0.1 was refused: unknown_code" });
+  assert.deepEqual(appsGatewayActivityLine(event("device.callback", { client_ip: "127.0.0.1", request_id: "req-1", result: "browser_mismatch" })), { what: "A sign-in from 127.0.0.1 could not finish: browser_mismatch" });
   assert.deepEqual(
     appsGatewayActivityLine(event("device.deny", { client_ip: "127.0.0.1", request_id: "req-1", requested_at: at, requested_from: "127.0.0.1", result: "denied" })),
     { what: "A sign-in was denied" }

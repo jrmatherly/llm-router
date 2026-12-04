@@ -32,6 +32,14 @@ test("each event shows its time, who and what, and the log says how far back it 
   assert.ok(html.includes(`The log reaches back to ${new Date(older).toLocaleString()}.`));
 });
 
+test("a list cut at its limit says only the newest are shown, above how far back the log reaches", () => {
+  const html = render({ result: { ...activity, more: true }, state: "loaded" });
+  const cut = html.indexOf("Only the newest 2 are shown.");
+  assert.ok(cut > 0);
+  assert.ok(cut < html.indexOf("The log reaches back to"));
+  assert.doesNotMatch(render({ result: activity, state: "loaded" }), /Only the newest/);
+});
+
 test("an event with no person shows its line alone", () => {
   const html = render({ result: { events: [{ at: newer, evt: "device.deny", fields: { result: "denied" } }], oldestAt: newer }, state: "loaded" });
   assert.match(html, /A sign-in was denied/);

@@ -4,6 +4,7 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, statSync, writeFile
 import path from "node:path";
 import test from "node:test";
 import { appsGatewayStateDir } from "@llmr/core/config/config.ts";
+import { appsGatewayActivityKind } from "@llmr/core/contracts/app.ts";
 import { renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document.ts";
 import {
   appsGatewayEnv,
@@ -253,7 +254,7 @@ function writeLog(lines) {
   return stateDir;
 }
 
-test("the events are the audit lines of the log, newest first, with every other line skipped", () => {
+test("the events are the audit lines of the log, newest first, with every other line skipped, and oldestAt is the oldest event's time", () => {
   const stateDir = writeLog([
     '0.000Z","evt":"inference","status":200}',
     ordinaryLine(1),
@@ -278,8 +279,40 @@ test("the events are the audit lines of the log, newest first, with every other 
   assert.equal("ts" in read.events[2].fields || "evt" in read.events[2].fields, false);
   assert.deepEqual(read.events[2].fields, { client_ip: "127.0.0.1", email, request_id: read.events[2].fields.request_id, result: "success", sub, ttl_hours: 8 });
   assert.equal(read.oldestAt, "2026-12-03T20:07:49.793Z");
+});
 
+test("the events stop at the limit, keeping the newest", () => {
+  const stateDir = writeLog([sessionMint("2026-12-03T20:07:49.793Z"), inference("2026-12-03T20:07:50.580Z"), auditLine({ evt: "config.load", path: "/tmp/gateway.yaml", ts: "2026-12-03T20:07:51.000Z" })]);
   assert.deepEqual(readAppsGatewayLogEvents(stateDir, { limit: 2 }, []).events.map(({ evt }) => evt), ["config.load", "inference"]);
+});
+
+test("more is set when an event of the kind is left past the limit, and not when the limit holds them all", () => {
+  const lines = (count) => Array.from({ length: count }, (_, index) => inference(new Date(Date.UTC(2026, 11, 3, 21, 0, index)).toISOString()));
+  const over = readAppsGatewayLogEvents(writeLog([sessionMint("2026-12-03T20:00:00.000Z"), ...lines(201)]), { kind: "request", limit: 200 }, []);
+  assert.equal(over.events.length, 200);
+  assert.equal(over.more, true);
+  const exact = readAppsGatewayLogEvents(writeLog([sessionMint("2026-12-03T20:00:00.000Z"), ...lines(200)]), { kind: "request", limit: 200 }, []);
+  assert.equal(exact.events.length, 200);
+  assert.equal("more" in exact, false);
+  assert.equal(readAppsGatewayLogEvents(writeLog(lines(201)), { limit: 200 }, []).more, true);
+  assert.equal("more" in readAppsGatewayLogEvents(writeLog(lines(200)), { limit: 200 }, []), false);
+});
+
+test("the kind is decided on the result the event carries, so an object result is refused like its text", () => {
+  const stateDir = writeLog([auditLine({ evt: "session.mint", result: { a: 1 }, ts: "2026-12-03T20:07:53.000Z" })]);
+
+  const [event] = readAppsGatewayLogEvents(stateDir, { kind: "refused", limit: 200 }, []).events;
+  assert.equal(event?.fields.result, '{"a":1}');
+  assert.equal(appsGatewayActivityKind(event), "refused");
+});
+
+test("the kind is decided on the result after hiding, so a numeric result a secret rewrites is refused", () => {
+  const stateDir = writeLog([auditLine({ evt: "session.mint", result: 54321, ts: "2026-12-03T20:07:53.000Z" })]);
+
+  const [event] = readAppsGatewayLogEvents(stateDir, { kind: "refused", limit: 200 }, ["54321"]).events;
+  assert.equal(event?.fields.result, "[hidden]");
+  assert.equal(appsGatewayActivityKind(event), "refused");
+  assert.deepEqual(readAppsGatewayLogEvents(stateDir, { kind: "sign-in", limit: 200 }, ["54321"]).events, []);
 });
 
 test("a kind walks back past any number of other events, to the limit of that kind", () => {
@@ -354,7 +387,7 @@ test("the log's cap is 8 MiB", () => {
   assert.equal(appsGatewayLogCapBytes, 8 * 1_048_576);
 });
 
-test("the tail shows the gateway's ordinary lines only, once the audit lines move to Activity", () => {
+test("the tail leaves out the audit lines and keeps the last ordinary ones", () => {
   const lines = [];
   for (let index = 0; index < 30; index += 1) lines.push(ordinaryLine(index));
   for (let index = 0; index < 100; index += 1) lines.push(inference(new Date(Date.UTC(2026, 11, 3, 21, 0, index)).toISOString()));

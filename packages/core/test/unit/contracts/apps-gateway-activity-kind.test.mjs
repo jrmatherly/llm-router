@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { appsGatewayActivityKind } from "@llmr/core/contracts/app.ts";
 
-test("each event's kind follows the plan's rule, in its order", () => {
+test("each event name and result maps to its kind, a refusal before a sign-in", () => {
   const cases = [
     ["auth.denied", {}, "refused"],
     ["access.denied", {}, "refused"],

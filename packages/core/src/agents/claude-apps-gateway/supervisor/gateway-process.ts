@@ -189,23 +189,26 @@ export function readAppsGatewayLogEvents(
   stateDir: string,
   options: { capBytes?: number; kind?: AppsGatewayActivityKind; limit: number },
   secretValues: string[]
-): { events: AppsGatewayActivityEvent[]; oldestAt?: string } {
+): { events: AppsGatewayActivityEvent[]; more?: true; oldestAt?: string } {
   const lines = readAppsGatewayLogLines(stateDir, options.capBytes);
   const hide = hideAppsGatewaySecrets(secretValues);
   const events: AppsGatewayActivityEvent[] = [];
-  for (let index = lines.length - 1; index >= 0 && events.length < options.limit; index -= 1) {
+  // One past the limit, so the page can say there are more.
+  for (let index = lines.length - 1; index >= 0 && events.length <= options.limit; index -= 1) {
     const audit = parseAppsGatewayAuditLine(lines[index]);
-    // The kind is decided on the parsed line, so a line the kind drops costs no fields.
-    if (!audit || (options.kind && appsGatewayActivityKind({ evt: audit.evt, fields: audit as AppsGatewayActivityEvent["fields"] }) !== options.kind)) continue;
+    // The kind is checked on the result as the event will carry it, before the other fields are rebuilt and hidden, so a line it drops costs only its parse and that one field.
+    if (!audit || (options.kind && appsGatewayActivityKind({ evt: audit.evt, fields: { result: hideAppsGatewayField(audit.result, hide) } }) !== options.kind)) continue;
     const { evt, ts, ...rest } = audit;
     events.push({ at: ts, evt, fields: Object.fromEntries(Object.entries(rest).map(([key, field]) => [key, hideAppsGatewayField(field, hide)])) });
   }
+  const more = events.length > options.limit;
+  if (more) events.pop();
   let oldestAt: string | undefined;
   for (const line of lines) {
     oldestAt = parseAppsGatewayAuditLine(line)?.ts;
     if (oldestAt) break;
   }
-  return { events, ...(oldestAt ? { oldestAt } : {}) };
+  return { events, ...(more ? { more: true as const } : {}), ...(oldestAt ? { oldestAt } : {}) };
 }
 
 // The audit lines are shown by Activity, so the tail keeps the gateway's own messages.

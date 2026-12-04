@@ -11,7 +11,17 @@ import { isSameProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/
 import { createAppsGatewaySupervisor, readAppsGatewaySecrets, type AppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
 import { deleteAppsGatewayData, readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { assertAppsGatewayStateDir, listedAppsGateway, loadAppConfig, removeApiKey, removeAppsGateway } from "@llmr/core/config/config";
-import type { AppsGatewayActivity, AppsGatewayActivityKind, AppsGatewayActor, AppsGatewayProcess, AppsGatewayProcessView, AppsGatewayRemoval, AppsGatewayStatus, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import {
+  type AppsGatewayActivity,
+  type AppsGatewayActor,
+  type AppsGatewayProcess,
+  type AppsGatewayProcessView,
+  type AppsGatewayRemoval,
+  type AppsGatewayStatus,
+  appsGatewayActivityKinds,
+  isAppsGatewayActivityKind,
+  type ManagedAppsGateway
+} from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
 // `ready` settles once the supervisor this one replaced has let go of the gateway.
@@ -234,18 +244,16 @@ export async function readAppsGatewayProcess(request: unknown): Promise<AppsGate
   };
 }
 
-const activityKinds: AppsGatewayActivityKind[] = ["sign-in", "request", "refused", "caps"];
-
-// No admin sign-in: Activity shows whoever can open the page what the Process log already shows them.
+// No admin sign-in, like the Process log: whoever can open the page can already read this gateway's log.
 export async function readAppsGatewayActivity(request: unknown): Promise<AppsGatewayActivity> {
   const gateway = await ownedRecord(requestedGatewayId(request));
   const kind = (request as { kind?: unknown } | undefined)?.kind;
-  if (kind !== undefined && !activityKinds.includes(kind as AppsGatewayActivityKind)) {
-    throw new Error(`The kind must be one of ${activityKinds.join(", ")}.`);
+  if (kind !== undefined && !isAppsGatewayActivityKind(kind)) {
+    throw new Error(`The kind must be one of ${appsGatewayActivityKinds.join(", ")}.`);
   }
   const { secretValues } = await appsGatewaySecretsToHide(gateway);
   if (!secretValues) return { events: [], withheld: true };
-  return readAppsGatewayLogEvents(gateway.stateDir, { kind: kind as AppsGatewayActivityKind | undefined, limit: 200 }, secretValues);
+  return readAppsGatewayLogEvents(gateway.stateDir, { kind, limit: 200 }, secretValues);
 }
 
 export async function startAppsGatewayProcess(request: unknown, target: AdminTarget): Promise<AppsGatewayProcess> {
