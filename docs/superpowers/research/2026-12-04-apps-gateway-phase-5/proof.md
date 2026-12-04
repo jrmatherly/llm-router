@@ -10,12 +10,12 @@ This is the proof Task 4.3 of [the phase 5 plan](../../plans/2026-12-04-apps-gat
 
 ## Unit box
 
-Run by the lead at `3fd15bfe`, the branch's head after the review's fixes. Typecheck and lint passed.
+Run at `ebdca3f3`, the last commit that changes code, after the second round of fixes. Typecheck and lint passed.
 
 | Suite | Tests | Pass | Fail | Skipped |
 |---|---|---|---|---|
 | `npm run test:core` | 3,525 | 3,430 | 0 | 95 |
-| `npm run test:ui` | 610 | 610 | 0 | 0 |
+| `npm run test:ui` | 618 | 618 | 0 | 0 |
 | `npm run test:electron` | 48 | 48 | 0 | 0 |
 | `npm run test:cli` | 21 | 21 | 0 | 0 |
 | `npm run test:architecture` | 245 | 245 | 0 | 0 |
@@ -75,12 +75,16 @@ The browser page was closed. The server, the gateway and the mocks were stopped 
 
 A reviewer on another model read the whole branch at `78e5c59b` in its own copy while the live box ran. It found no way to get a secret's value out of the form, wrote six attack tests and ran 76 mutations, of which 22 got past the suite. The fixes are six commits, `cb326561` to `3fd15bfe`. They were not run on the real binary again. What they change in the page that the live box saw:
 
-- A confirmation's Yes sends the draft's time as the confirmation showed it. Before, it sent the time as the list had it at the click, so a draft another browser saved in between was published or replaced without a word.
+- A confirmation's Yes sends the draft's time as the confirmation showed it. Before, a rollback sent the draft's time as the list had it at the click and a publish sent the form's, so a draft another browser saved in between could be published or replaced without a word.
 - A copy or a rollback asked over unsaved changes says the changes are discarded.
 - The words for a failed publish, an outage and a rollback's confirmation say what holds in every case. The "failed" line no longer claims the gateway runs, which was false for a gateway that had crashed.
 - Start and Stop in Process re-read the Config section. The live box found this stale: after Stop, Publish stayed enabled until Check again.
 - The check's answer, a confirmation and a result sit after the form and before the version list, and a confirmation takes the focus. In the screenshots they sit below the list.
 - The result says that LLM Router made the check with no token and that Activity shows it as a refused request. The live box found that line in Activity with nothing saying where it came from, which the plan left open.
 - A form opened from the active version starts with an empty note.
+- A check that passes says it found no problem, since a binary without `--check` answers the same. The live box saw the older sentence.
+- The result's "Roll back to version N" waits until the list shows the published version as active.
 
 The focus move and the new order of the section were not seen in a browser. The panel's own wiring has no test, because the UI tests render static markup: the requests and the confirmations are pure functions with tests, and the calls between them are not.
+
+After the PR opened, six more reviewers read it, and their confirmed findings were fixed in `20849216` to `ebdca3f3`, with the guide and this note after them. The form locks while a confirmation is open, an error shows beside the form, and the "failed" line says the gateway may have been started again on the active version. These were not run on the real binary either.

@@ -102,7 +102,7 @@ To change the config afterwards, see [Change a gateway's config](#change-a-gatew
 
 For a gateway LLM Router runs, the page has a **Process** section: whether it is running, starting, stopped or crashed, its pid, how often it was restarted, the gateway's own last messages from its log (start-up lines, warnings and errors) with secrets hidden, and the last ten things done to it with who did each. The sign-ins, requests and refusals the gateway records are in **Activity** instead. **Start** and **Stop** act on the process. A gateway that dies is started again after a wait that grows with each failure.
 
-Two LLM Routers on one data folder see the same gateway, and only one of them runs it. The other shows which process runs it, offers no Start or Stop, and has Remove disabled. An LLM Router started with `--no-gateway` runs no gateway of its own: once the one that ran the gateway has quit and left it running, that page says the gateway runs as its process, that no LLM Router is watching it, so it is not restarted if it exits, and that **Start** takes it over.
+Two LLM Routers on one data folder see the same gateway, and only one of them runs it. The other shows which process runs it, offers no Start or Stop, and has Remove disabled. An LLM Router started with `--no-gateway` runs no gateway of its own: once the one that ran the gateway has quit and left it running, that page says "Running as process `<pid>`. No LLM Router is watching it, so it is not restarted if it exits. Start takes it over."
 
 **When LLM Router quits** sets what happens to the gateway:
 
@@ -131,7 +131,7 @@ For a gateway LLM Router runs, the page has a **Config** section after **Process
 
 ### Versions and the draft
 
-The config is kept as numbered versions. **Create** wrote version 1. The section lists every version, newest first, with its state, who saved it, its note and a time. The time is when the version last changed state, so a superseded version shows when it was replaced. The states are:
+The config is kept as numbered versions. **Create** wrote version 1. The section lists every version, newest first, with its state, who saved it, its note and a time. The time is when the version was last saved or changed state, so a superseded version shows when it was replaced. The states are:
 
 - **Active** is the version the gateway runs.
 - **Draft** is the one version you can edit. A gateway has at most one.
@@ -139,17 +139,17 @@ The config is kept as numbered versions. **Create** wrote version 1. The section
 - **Superseded** was active before a later version replaced it.
 - **Failed** was published and the gateway did not come up on it.
 
-Click **Edit** to open a form filled from the active version. Change what you need and click **Save draft**. The draft takes the next number. Nothing reaches the gateway until you publish. **Discard draft** deletes the draft, and the new secret values it holds, after asking.
+When a draft exists, the form opens on it and there is no **Edit** button. Otherwise click **Edit** to open a form filled from the active version. Change what you need and click **Save draft**. The draft takes the next number. Nothing reaches the gateway until you publish. **Discard draft** deletes the draft, and the new secret values it holds, after asking.
 
 The form has the issuer, the client id, the client secret, the Postgres address, the Anthropic API key when that is the upstream, the groups claim, the session length in hours, the drain time in seconds (1 to 120), the admin groups, the allowed email domains, the allowed groups, whether the built-in models are included, the signing secrets, a raw block and a note. A secret's field is empty and reads "A value is saved." Leave it empty to keep the saved value, or type a new one. The page never shows a saved value.
 
-If someone else saved the draft after you opened it, your save or publish answers "The draft changed since you opened it." Click **Load the draft again** to see what changed. If they already published it, your publish answers that only the draft is published. A publish or a rollback sends the draft as its confirmation showed it, so a draft saved after the confirmation appeared is refused the same way, never published or replaced unseen.
+If someone else saved the draft after you opened it, your save or publish answers "The draft changed since you opened it." Click **Load the draft again** to see what changed. If they published it before you clicked **Publish**, the check answers "The gateway has no draft." If they published it after your confirmation appeared, your publish answers that only the draft is published. A publish or a rollback sends the draft as its confirmation showed it, so a draft saved after the confirmation appeared is refused the same way, never published or replaced unseen.
 
 When the gateway's `claude` is older or newer than the release the form's fields were written for, the section says so. An older gateway can fail the check on a field it does not know. A key added in a newer release goes in the raw block.
 
 ### The raw block
 
-Every top-level block of the gateway's config that the form has no field for goes in **Raw block**, typed as one JSON object: `managed`, `models`, `access_control`, `pricing`, `telemetry`, `limits`, `timeouts`, `rate_limits`, `enforcement` and `login_notice`. The gateway checks its content, not LLM Router.
+The top-level keys the form has no field for go in **Raw block**, typed as one JSON object, such as `managed`, `models`, `access_control`, `pricing`, `telemetry`, `limits`, `timeouts`, `rate_limits`, `enforcement` and `login_notice`. LLM Router checks only that it is a JSON object with no `${` and no block it writes itself. The gateway checks the rest.
 
 The block is stored and exported as you type it, so do not put a secret in it. LLM Router cannot tell a token typed into a policy from any other text. The block may not hold `${`, and it may not hold a block that LLM Router writes itself: `listen`, `oidc`, `session`, `store`, `upstreams`, `admin` or `auto_include_builtin_models`.
 
@@ -160,16 +160,16 @@ The block is stored and exported as you type it, so do not put a secret in it. L
 **Publish** runs the same check, then asks. The confirmation names the version and says "It is tried beside the live gateway first, and the gateway restarts on it only if the trial passes." It also says how long connections can be refused. Click **Yes, publish**. LLM Router then does these steps in order:
 
 1. It decides who is publishing. See [Who may publish](#who-may-publish).
-2. It runs the check again. A problem ends the publish here, with the gateway's own lines.
+2. It runs the check again. A problem ends the publish here with its reason, and with the gateway's own lines when its check failed.
 3. It starts a second gateway process on a spare port of `127.0.0.1`, with the draft's config and the live gateway's database. Only the port differs. It waits for that process to be ready, then ends it. The live gateway serves throughout.
 4. When that trial passes, it ends the live process, starts the gateway on the new version and waits for it to be ready. The old process gets its drain time to finish open requests. While the gateway restarts, connections are refused for up to the drain time, and a reply still streaming at the end of it is cut. People stay signed in across the restart as long as the signing secret that signed their tokens is still in the list.
 5. When the gateway is ready, the new version is **Active** and the one before it **Superseded**.
 
-A publish ends in one of four ways:
+A publish ends in one of four ways, or with an error. After an error the page shows it and reads the gateway again.
 
-- **Published.** "Version N is live. The gateway restarted on it." A draft that is the same config as the active version becomes active with no trial and no restart, and the page says the gateway did not restart.
+- **Published.** "Version N is live. The gateway restarted on it." While the gateway runs, a draft that is the same config as the active version becomes active with no trial and no restart, and the page says the gateway did not restart. On a gateway that crashed, such a draft is still tried and started.
 - **Refused.** "Nothing was published." followed by the reason. No process was touched. The draft is unchanged, except after a rollback refused by the check or later, which has already replaced the draft with its copy. A publish to a gateway you stopped is refused with "Start the gateway to publish." A gateway that crashed is published to, with a start in place of the restart.
-- **Failed.** The trial failed, or the gateway did not become ready on the new version and LLM Router put the previous version back. Nothing else changed, so the gateway is as it was before the publish. The version is **Failed** and its row shows the gateway's last lines, with secrets hidden. Click **Copy to draft** on it to correct it and publish again.
+- **Failed.** The trial failed, or the gateway did not become ready on the new version and LLM Router put the previous version back. The active version stays active. If it failed after the restart, the gateway was started again on the active version. The version is **Failed** and its row shows the gateway's last lines, with secrets hidden. Click **Copy to draft** on it to correct it and publish again.
 - **Outage.** The trial failed and a trial of the active version failed as well, or the gateway came back on neither version. The fault is then likely outside the config, such as the database or the identity provider. The version is the draft again. When the gateway is down after it, LLM Router keeps trying to start the active version.
 
 ### What is checked after a publish
@@ -180,7 +180,7 @@ A gateway that starts is not proof that its config is right. After a publish tha
 - **Models with your sign-in.** The model list, asked as you.
 - **Admin read with your sign-in.** An admin request, asked as you.
 
-The last two are skipped with "No one is signed in." when you published without a sign-in. A failed check changes nothing: the version stays active. To go back, click **Roll back to this version** on the version before it.
+The last two are skipped with "No one is signed in." when you published without a sign-in. A failed check changes nothing: the version stays active. To go back, click **Roll back to version N** in the result, which shows once the list has the new version as active, or **Roll back to this version** on the version before it.
 
 Four faults pass every check, and the page says so after each publish that restarted the gateway: "No check can find, before a person signs in, a wrong client secret, an upstream that does not answer, an address rule that admits no one, or admin or allowed groups that no one is in." Sign in through the gateway yourself after a publish that touched any of them.
 
@@ -194,7 +194,7 @@ A publish goes through without an admin in three other cases, so that a gateway 
 - The active version names no admin group, so the gateway has no admin to ask. The confirmation of a publish that removes the last admin group says "After this, the gateway names no admin group, and a publish will need no admin."
 - Sign-in is failing: the gateway's log holds a failed sign-in after the active version went live, and no successful sign-in or renewed sign-in since the active version went live.
 
-LLM Router records every publish and rollback with who made it, the version and which of the four reasons allowed it. A refused one writes no record. The **Process** section shows that in its list of things done to the gateway, as "as a gateway admin" or, for example, "without an admin, because the gateway was down". Saving a draft, discarding it, **Check** and **Export** need no admin.
+LLM Router records every publish and rollback with who made it, the version, which of the four reasons allowed it and how it ended. A refused one writes no record. The **Process** section shows that in its list of things done to the gateway, as "as a gateway admin" or, for example, "without an admin, because the gateway was down". Saving a draft, discarding it, **Copy to draft**, **Check** and **Export** need no admin.
 
 In the web interface (`llmr serve` or Docker) the web token is the outer gate, and whoever holds it can already read LLM Router's config database and end processes on the machine. The rule is a check and a record for the people who share that token. It is not a wall against one of them. A gateway can still be removed and created again with any config.
 
@@ -211,7 +211,7 @@ The first secret cannot be dropped, so dropping the old one takes a second save,
 
 Click **Roll back to this version** on a superseded version. LLM Router copies that version into a new draft, with the note "Rollback to version N", and publishes it by the same steps and the same rule for who may publish. The copy replaces a draft that exists, and the confirmation names that draft and which of its secrets have new values, never a value. When the form holds unsaved changes, the confirmation says the rollback discards them. A refusal before the copy is made changes nothing. After the copy, a refusal, an outage or an error leaves the copy as the draft, and a failed trial or restart marks the copy **Failed** and leaves no draft.
 
-Every version is kept, and a secret's value is kept in LLM Router's config database for as long as any version names it. They go when the gateway is removed. So a rollback can put back a signing secret that was rotated out: if you rotated a secret because it leaked, do not roll back to a version from before the rotation.
+Every version but a discarded or replaced draft is kept, and a secret's value is kept in LLM Router's config database for as long as any version names it. They go when the gateway is removed. So a rollback can put back a signing secret that was rotated out: if you rotated a secret because it leaked, do not roll back to a version from before the rotation.
 
 ### Export a version
 
