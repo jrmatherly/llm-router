@@ -50,7 +50,9 @@ export function appsGatewayActorLabel(actor: AppsGatewayActor): string {
 
 const appsGatewayPublishBasisWords: Record<AppsGatewayPublishBasis, string> = {
   admin: "as a gateway admin",
+  "first-supervisor": "without an admin, because the gateway had never had a supervisor",
   "gateway-down": "without an admin, because the gateway was down",
+  llmr: "on LLM Router's word",
   "no-admin-group": "without an admin, because the gateway names no admin group",
   "sign-in-failing": "without an admin, because sign-in was failing"
 };
@@ -59,7 +61,8 @@ const publishResultWords: Record<AppsGatewayPublishDetail["result"], string | un
   failed: "it failed",
   fault: "it failed with an error",
   outage: "it ended in an outage",
-  published: undefined
+  published: undefined,
+  waiting: "it waits for a supervisor"
 };
 
 function publishDetail(detail: string | undefined): { document?: string; result?: AppsGatewayPublishDetail["result"] } {

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayDocumentNeedsLoopback, isAppsGatewayEnvRef, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   appsGatewayBinaryMissing,
   appsGatewayEnv,
@@ -141,8 +141,10 @@ export async function readUnwatchedAppsGateway(gatewayId: string, configFile: st
   return { restarts: 0, since, state: "stopped" };
 }
 
+// A gateway listening on every address is asked on loopback.
 function baseUrl(listen: AppsGatewayDocument["listen"]): string {
-  return `http://${listen.host.includes(":") ? `[${listen.host}]` : listen.host}:${listen.port}`;
+  const host = listen.host === "0.0.0.0" || listen.host === "::" ? "127.0.0.1" : listen.host;
+  return `http://${host.includes(":") ? `[${host}]` : host}:${listen.port}`;
 }
 
 export function portAccepts(host: string, port: number): Promise<boolean> {
@@ -168,7 +170,8 @@ async function answers(url: string, timeoutMs: number): Promise<boolean> {
   }
 }
 
-// The values the rendered file's ${VAR} names stand for. An llmr upstream's key is read from the API keys at each start.
+// The values the rendered file's ${VAR} names stand for. An llmr upstream's key is read from the API keys at each start,
+// and an env: reference from this process's environment.
 // A missing one is skipped, and `missing` is the reason for the first: the log tail hides what it finds, a start refuses.
 export async function readAppsGatewaySecrets(
   gateway: OwnedAppsGateway,
@@ -179,9 +182,9 @@ export async function readAppsGatewaySecrets(
   for (const [name, ref] of Object.entries(envNames)) {
     const value = ref === "forwarder-key"
       ? (await loadPersistedApiKeys()).find((key) => key.id === gateway.forwarderKeyId)?.key
-      : await loadPersistedSecret(ref);
-    if (value === undefined) missing ??= ref === "forwarder-key" ? forwarderKeyGone : `The secret behind ${name} is missing.`;
-    else values[name] = value;
+      : isAppsGatewayEnvRef(ref) ? process.env[name] : await loadPersistedSecret(ref);
+    if (value !== undefined) values[name] = value;
+    else missing ??= ref === "forwarder-key" ? forwarderKeyGone : isAppsGatewayEnvRef(ref) ? `The environment has no ${name}.` : `The secret behind ${name} is missing.`;
   }
   return missing === undefined ? { values } : { missing, values };
 }

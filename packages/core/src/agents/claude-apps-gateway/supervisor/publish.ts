@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type ClaudeAppsGatewayAdminSession, gatewayRequest, type GatewayRequestOptions, normalizeClaudeAppsGatewayUrl } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { errorMessage, readAppsGatewayVersion as readLiveAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/status";
 import { runAppsGatewayCommand } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
-import { appsGatewayDocumentNeedsLoopback, pickAppsGatewayDocument, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayDocumentHash, appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   appsGatewayBinaryMissing,
   appsGatewayEnv,
@@ -60,18 +59,13 @@ function refused(...problems: string[]): AppsGatewayPublishResult {
   return { outcome: "refused", problems };
 }
 
-// Over the stored text, so unlike the version's sha256 it covers the drain time and the secret references.
-function documentHash(document: AppsGatewayDocument): string {
-  return createHash("sha256").update(JSON.stringify(pickAppsGatewayDocument(document))).digest("hex");
-}
-
 // Stops nothing, and writes only in a scratch folder, as the create's check does. A publish never depends on
 // --check, so it runs only when the binary's help lists it.
 export async function preflightAppsGatewayVersion(
   gateway: OwnedAppsGateway,
   document: AppsGatewayDocument,
   limitMs = commandLimitMs
-): Promise<AppsGatewayPreflight> {
+): Promise<Exclude<AppsGatewayPreflight, { rendered: true }>> {
   const binary = findAppsGatewayBinary(gateway);
   if (!binary) return { problems: [appsGatewayBinaryMissing(gateway)] };
   const llmrBaseUrl = document.upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
@@ -91,7 +85,7 @@ export async function preflightAppsGatewayVersion(
       const env = appsGatewayEnv(files, secrets.values, process.env, { loopback: appsGatewayDocumentNeedsLoopback(document, { llmrBaseUrl }) });
       const check = await runAppsGatewayCommand(binary, ["gateway", "--config", files.configFile, "--check", "config"], env, limitMs);
       const lines = hideAppsGatewaySecrets(Object.values(secrets.values))(check.output).split("\n").filter((line) => line.trim());
-      if (!check.ok) return { problems: lines.length > 0 ? lines : [`${binary} gateway --check config failed and wrote nothing.`] };
+      if (!check.ok) return { problems: lines.length > 0 ? lines : [`${binary} gateway --check config failed and wrote nothing.`], rejected: true };
     }
     const liveVersion = await readLiveAppsGatewayVersion(gateway.url);
     return { binaryPath: binary, binaryVersion: version.output.trim(), ...(liveVersion ? { liveVersion } : {}) };
@@ -164,7 +158,7 @@ async function runPublish(
   if (preflight.problems) return refused(...preflight.problems);
   const active = await readActiveAppsGatewayVersion(gateway.id);
   if (!active) return refused("This gateway has no active version.");
-  const hash = documentHash(version.document);
+  const hash = appsGatewayDocumentHash(version.document);
   // Never throws: the answer stands when its event cannot be written.
   const record = (result: AppsGatewayPublishDetail["result"], outcome: string) => recordAppsGatewayEvent(gateway.id, {
     action: rollbackOf === undefined ? "publish" : "rollback",
@@ -177,7 +171,7 @@ async function runPublish(
   }).catch(warn(gateway, "could not record its event"));
 
   // The same stored document as the active version, which the running gateway was started on.
-  if (current.state === "running" && hash === documentHash(active.document)) {
+  if (current.state === "running" && hash === appsGatewayDocumentHash(active.document)) {
     try {
       await activated(gateway, number, activateAppsGatewayDraft(gateway.id, number, updatedAt));
     } catch (error) {

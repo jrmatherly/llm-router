@@ -221,7 +221,7 @@ function draftLine(verb: "deletes" | "replaces", draft: AppsGatewayVersion, newS
 export function appsGatewayPublishConfirmLines({ active, candidate, preflight }: {
   active: AppsGatewayVersion;
   candidate: AppsGatewayVersion;
-  preflight?: Pick<Exclude<AppsGatewayPreflight, { problems: string[] }>, "binaryVersion" | "liveVersion">;
+  preflight?: Pick<Extract<AppsGatewayPreflight, { binaryVersion: string }>, "binaryVersion" | "liveVersion">;
 }): string[] {
   const lines = [
     `Publish version ${candidate.number}? It is tried beside the live gateway first, and the gateway restarts on it only if the trial passes.`,
@@ -259,7 +259,7 @@ export function appsGatewayConfirmation({ act, form, number, preflight, versions
   const active = versions.versions.find((version) => version.state === "active");
   const asked = (lines: string[]): AppsGatewayConfirm => ({ act, lines, number, ...(draft ? { seen: draft.updatedAt } : {}) });
   // A rollback's confirmation names the binary of the last check that passed, since the binary is the gateway's.
-  const passed = preflight?.problems ? undefined : preflight;
+  const passed = preflight && "binaryVersion" in preflight ? preflight : undefined;
   switch (act) {
     case "discard":
       return draft ? asked([`Discard the draft, version ${draft.number}?`, draftLine("deletes", draft, versions.newSecrets)]) : undefined;
@@ -363,6 +363,8 @@ export function appsGatewayPublishResultLines(result: AppsGatewayPublishResult):
         "The gateway may be down. If it is, LLM Router keeps starting the active version. Process shows whether it runs.",
         ...result.lines
       ];
+    case "waiting":
+      return [`Version ${result.version} waits for a supervisor to try it.`];
   }
 }
 

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import * as yaml from "js-yaml";
 import {
+  appsGatewayDocumentHash,
   appsGatewayDocumentNeedsLoopback,
   appsGatewayVersionSha256,
   pickAppsGatewayDocument,
@@ -315,6 +317,130 @@ test("pick refuses a raw block that is not a JSON object with its own message", 
   for (const extra of [[], null, "x", undefined]) {
     assert.throws(() => pickAppsGatewayDocument(documentWith(anthropic.upstream, { extra })), /^Error: The gateway's extra must be a JSON object\.$/, String(extra));
   }
+});
+
+const rich = documentWith(anthropic.upstream, {
+  autoIncludeBuiltinModels: false,
+  drainSeconds: 7,
+  extra: { login_notice: "x", managed: { policies: [] } },
+  listen: { host: "::1", port: 9000 },
+  oidc: { ...anthropic.oidc, allowedEmailDomains: ["example.com"], allowedGroups: ["eng"], groupsClaim: "/realm/groups" },
+  session: { jwtSecretRefs: ["apps-gateway-secret:g1:jwt-secret-0a1b2c3d4e5f6a7b", refs.jwt], ttlHours: 24 }
+});
+
+// Taken before a remote gateway's document existed: the stored version hashes and the publish's same-bytes rule read them.
+test("the render and the document hash of a document an owned gateway holds are what they were", () => {
+  const sha = (text) => createHash("sha256").update(text).digest("hex");
+  const pinned = [
+    [anthropic, {}, "a51f8f9dd15ab91298c8fe1f3a869463c1e9a29b0292c63540f34a97140d2acf", "ec47cc8d7787d7bb80efdd0ef32cd3c89baaeebfacafb24452e74233ce46debf"],
+    [llmr, { llmrBaseUrl }, "2389c691838303ad702a24200a2674be685fa995e2289df0dce7ba4052fd1ef0", "70644d1230d4904a1620e13a5b38c45989ab580b78cc0f195d46a8f813b24713"],
+    [rich, { port: 41234 }, "ad9a5a1cdb5c77aa51eceb763f14bdc51bdd640f9c79b0fc73fbb512d4764337", "79d1c68b9d231e33dd79dfb5e083d4d5d668be86eed97c509396e70a916284fa"]
+  ];
+  for (const [document, options, yamlSha, documentSha] of pinned) {
+    assert.equal(sha(renderAppsGatewayConfig(document, options).yaml), yamlSha);
+    assert.equal(appsGatewayDocumentHash(document), documentSha);
+    assert.equal(appsGatewayDocumentHash(document), sha(JSON.stringify(pickAppsGatewayDocument(document))));
+  }
+});
+
+const remoteListen = { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" };
+
+test("a document with a public address listens on any host and writes that address as public_url, and a port override changes the port only", () => {
+  const remote = documentWith(anthropic.upstream, { listen: remoteListen });
+  assert.deepEqual(yaml.load(renderAppsGatewayConfig(remote, {}).yaml).listen, { host: "0.0.0.0", port: 8080, public_url: "https://gw.example.test" });
+  assert.deepEqual(yaml.load(renderAppsGatewayConfig(remote, { port: 41234 }).yaml).listen, { host: "0.0.0.0", port: 41234, public_url: "https://gw.example.test" });
+  const local = documentWith(anthropic.upstream, { listen: { host: "gateway.internal", port: 8080, publicUrl: "http://127.0.0.1:8080" } });
+  assert.equal(yaml.load(renderAppsGatewayConfig(local, {}).yaml).listen.public_url, "http://127.0.0.1:8080");
+});
+
+test("a public address that is not https, or http on loopback, is refused", () => {
+  for (const publicUrl of ["http://gw.example.test", "ftp://gw.example.test", "not a url", ""]) {
+    const remote = documentWith(anthropic.upstream, { listen: { ...remoteListen, publicUrl } });
+    assert.throws(() => renderAppsGatewayConfig(remote, {}), /listen\.publicUrl/, publicUrl);
+  }
+});
+
+test("a listen host that is not loopback with no public address is still refused", () => {
+  assert.throws(() => renderAppsGatewayConfig(documentWith(anthropic.upstream, { listen: { host: "0.0.0.0", port: 8080 } }), {}), /loopback/);
+});
+
+const envRefs = {
+  apiKey: "env:GATEWAY_SECRET_UPSTREAM",
+  clientSecret: "env:GATEWAY_SECRET_OIDC",
+  jwtA: "env:GATEWAY_SECRET_JWT_A",
+  jwtB: "env:GATEWAY_SECRET_JWT_B",
+  postgres: "env:GATEWAY_SECRET_PG"
+};
+
+function remoteWith(upstream, overrides = {}) {
+  return documentWith(upstream, {
+    listen: remoteListen,
+    oidc: { ...anthropic.oidc, clientSecretRef: envRefs.clientSecret },
+    session: { jwtSecretRefs: [envRefs.jwtA, envRefs.jwtB], ttlHours: 8 },
+    store: { postgresUrlRef: envRefs.postgres },
+    ...overrides
+  });
+}
+
+test("an env: reference renders as its own variable, a list of two as two items in order, and envNames maps each name to its reference", () => {
+  const { envNames, yaml: text } = renderAppsGatewayConfig(remoteWith({ apiKeyRef: envRefs.apiKey, kind: "anthropic" }), {});
+  assert.ok(text.includes("  jwt_secret:\n    - ${GATEWAY_SECRET_JWT_A}\n    - ${GATEWAY_SECRET_JWT_B}\n"), text);
+  assert.ok(text.includes("  client_secret: ${GATEWAY_SECRET_OIDC}\n"), text);
+  assert.ok(text.includes("  postgres_url: ${GATEWAY_SECRET_PG}\n"), text);
+  assert.ok(text.includes("      api_key: ${GATEWAY_SECRET_UPSTREAM}\n"), text);
+  assert.deepEqual(envNames, Object.fromEntries(Object.values(envRefs).map((ref) => [ref.slice("env:".length), ref])));
+});
+
+test("an env: reference whose name is not GATEWAY_SECRET_ and 1 to 48 of A-Z, 0-9 and _ is refused, naming it", () => {
+  const names = ["PATH", "AWS_SECRET_ACCESS_KEY", "CLAUDE_X", "gateway_secret_x", "GATEWAY_SECRET_x", "GATEWAY_SECRET_", `GATEWAY_SECRET_${"A".repeat(49)}`, "GATEWAY_SECRET_A-B"];
+  for (const name of names) {
+    const ref = `env:${name}`;
+    const cases = [
+      remoteWith({ apiKeyRef: envRefs.apiKey, kind: "anthropic" }, { session: { jwtSecretRefs: [envRefs.jwtA, ref], ttlHours: 8 } }),
+      remoteWith({ apiKeyRef: envRefs.apiKey, kind: "anthropic" }, { oidc: { ...anthropic.oidc, clientSecretRef: ref } }),
+      remoteWith({ apiKeyRef: envRefs.apiKey, kind: "anthropic" }, { store: { postgresUrlRef: ref } }),
+      remoteWith({ apiKeyRef: ref, kind: "anthropic" }),
+      remoteWith({ apiKeyRef: ref, baseUrl: "https://llmr.example.test", kind: "llmr-at" })
+    ];
+    for (const document of cases) {
+      assert.throws(() => renderAppsGatewayConfig(document, {}), (error) => error.message.includes(JSON.stringify(name)), name);
+    }
+  }
+  const longest = `env:GATEWAY_SECRET_${"A".repeat(48)}`;
+  assert.equal(renderAppsGatewayConfig(remoteWith({ apiKeyRef: longest, kind: "anthropic" }), {}).envNames[longest.slice("env:".length)], longest);
+});
+
+test("an llmr-at upstream forwards identity to its own address with its key, and one whose address is not a URL is refused", () => {
+  const llmrAt = { apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test:3456", kind: "llmr-at" };
+  const { envNames, yaml: text } = renderAppsGatewayConfig(remoteWith(llmrAt), {});
+  assert.deepEqual(yaml.load(text).upstreams, [{
+    auth: { api_key: "${GATEWAY_SECRET_LLMR_KEY}" },
+    base_url: "https://llmr.example.test:3456",
+    forward_user_identity: true,
+    provider: "anthropic"
+  }]);
+  assert.equal(envNames.GATEWAY_SECRET_LLMR_KEY, llmrAt.apiKeyRef);
+  for (const baseUrl of ["llmr.example.test", "", 42]) {
+    assert.throws(() => renderAppsGatewayConfig(remoteWith({ ...llmrAt, baseUrl }), {}), /baseUrl/, String(baseUrl));
+  }
+  assert.throws(
+    () => renderAppsGatewayConfig(remoteWith({ ...llmrAt, baseUrl: "https://llmr.example.test/${GATEWAY_SECRET_PG}" }), {}),
+    (error) => error.message.includes("baseUrl") && !error.message.includes("GATEWAY_SECRET_PG")
+  );
+});
+
+test("pick keeps a public address and an llmr-at upstream's fields, and drops what the model does not hold", () => {
+  const llmrAt = { apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test", kind: "llmr-at" };
+  const picked = pickAppsGatewayDocument(remoteWith({ ...llmrAt, stray: "y" }, { listen: { ...remoteListen, stray: "y" } }));
+  assert.deepEqual(picked.listen, remoteListen);
+  assert.deepEqual(picked.upstream, llmrAt);
+  assert.equal("publicUrl" in pickAppsGatewayDocument(anthropic).listen, false);
+});
+
+test("an llmr-at upstream at a loopback address needs the gateway's loopback guard turned off", () => {
+  const at = (baseUrl) => remoteWith({ apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl, kind: "llmr-at" });
+  assert.equal(appsGatewayDocumentNeedsLoopback(at("http://127.0.0.1:3456"), {}), true);
+  assert.equal(appsGatewayDocumentNeedsLoopback(at("https://llmr.example.test"), {}), false);
 });
 
 function keyOf(record, value) {
