@@ -768,7 +768,7 @@ test("a restart after a kill never passes through owned-elsewhere", { skip }, as
   assert.deepEqual([...owners], [process.pid]);
 });
 
-test("Q-2: a refused supervisor holds nothing; once its owner died it reads running and unwatched, and its start() adopts", { skip }, async (t) => {
+test("a refused supervisor holds nothing; once its owner died it reads running and unwatched, and its start() adopts", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const orphan = await startOrphan(t, owned);
   const { identity, sleep } = await liveSleep(t);
@@ -1009,8 +1009,7 @@ test("a stop called during a publish whose swap is not restored leaves the gatew
 
   assert.equal(answer.outcome, "not-restored");
   assert.equal((await stopped).state, "stopped");
-  // Several backoff periods of 50 ms.
-  await pause(400);
+  await pause(8 * timings.backoffBaseMs);
   const snapshot = await supervisor.snapshot();
   assert.deepEqual([snapshot.state, snapshot.nextStartAt], ["stopped", undefined]);
   assert.deepEqual(gatewayPids(configFile), []);
@@ -1095,7 +1094,7 @@ test("a swap on a crashed gateway with a restart pending cancels it, starts on t
   assert.deepEqual(gatewayPids(configFile), [now.pid]);
 });
 
-// The margin is 0 here so the waits are seconds, not tens of them: the old process's own 3 s, or the new version's 1 s.
+// The margin is 0, so the limit is the drain alone: the old process's own 3 s, not the new version's 1 s.
 for (const exitAfterMs of [2000, 9000]) {
   test(`a swap waits the old process its own drain: one that takes ${exitAfterMs / 1000} s to exit is ${exitAfterMs < 3000 ? "not " : ""}SIGKILLed`, { skip }, async (t) => {
     const { document, gateway } = await ownedGateway(t, { fields: { drainSeconds: 3, extra: { fake: { exitAfterMs } } } });

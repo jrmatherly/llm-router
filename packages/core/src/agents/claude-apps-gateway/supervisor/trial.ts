@@ -4,11 +4,10 @@ import path from "node:path";
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   appsGatewayEnv,
+  appsGatewayFailureLines,
   appsGatewayFiles,
   findAppsGatewayBinary,
-  hideAppsGatewaySecrets,
   type OwnedAppsGateway,
-  readAppsGatewayLogTail,
   spawnAppsGateway
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { findGatewayProcesses, isGatewayProcess } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
@@ -27,10 +26,7 @@ import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe
 
 export type AppsGatewayTrialResult = { ok: true } | { lines: string[]; ok: false };
 
-const trialLines = 40;
-
-// shortcut: a port taken between this close and the trial's bind is not retried; the trial fails with the gateway's own
-// line, and a failed version can be published again.
+// shortcut: a port taken after this close is not retried; the trial fails, and a failed version can be published again.
 export function freeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
@@ -67,11 +63,7 @@ export async function trialAppsGateway(
   mkdirSync(trialDir, { mode: 0o700, recursive: true });
   chmodSync(trialDir, 0o700);
 
-  const hide = hideAppsGatewaySecrets(Object.values(secrets));
-  const failedWith = (reason: string): AppsGatewayTrialResult => ({
-    lines: [...readAppsGatewayLogTail(trialDir, trialLines - 1, Object.values(secrets)), hide(reason)],
-    ok: false
-  });
+  const failedWith = (reason: string): AppsGatewayTrialResult => ({ lines: appsGatewayFailureLines(trialDir, Object.values(secrets), reason), ok: false });
   const binary = findAppsGatewayBinary(gateway);
   if (!binary) return failedWith("No claude command was found, on PATH or in ~/.local/bin.");
   const { document } = version;

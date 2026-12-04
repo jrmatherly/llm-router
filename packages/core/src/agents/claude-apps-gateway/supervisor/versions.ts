@@ -244,7 +244,7 @@ export async function promoteAppsGatewayVersion(gatewayId: string, number: numbe
   return readChanged(gatewayId, number);
 }
 
-// A publish of the active version's bytes needs no trial, so its draft skips the candidate.
+// A publish of the active version's document needs no trial, so its draft goes straight to active.
 export async function activateAppsGatewayDraft(gatewayId: string, number: number, updatedAt: string): Promise<AppsGatewayVersion> {
   await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "draft", to: "active", updatedAt }, appsGatewaySecretPrefix(gatewayId));
   return readChanged(gatewayId, number);

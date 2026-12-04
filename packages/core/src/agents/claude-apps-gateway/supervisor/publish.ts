@@ -21,6 +21,7 @@ import {
   markAppsGatewayCandidate,
   promoteAppsGatewayVersion,
   readActiveAppsGatewayVersion,
+  readAppsGatewayCandidateNumber,
   readAppsGatewayVersion,
   recordAppsGatewayBinaryVersion,
   recordAppsGatewayEvent,
@@ -44,12 +45,12 @@ function refused(...problems: string[]): AppsGatewayPublishResult {
   return { outcome: "refused", problems };
 }
 
-// Over the stored text, so unlike the version's sha256 it covers the drain time and the secret references (Q-4).
+// Over the stored text, so unlike the version's sha256 it covers the drain time and the secret references.
 function documentHash(document: AppsGatewayDocument): string {
   return createHash("sha256").update(JSON.stringify(pickAppsGatewayDocument(document))).digest("hex");
 }
 
-// Step 3. Stops nothing, and writes only in a scratch folder, as the create's check does. A publish never depends on
+// Stops nothing, and writes only in a scratch folder, as the create's check does. A publish never depends on
 // --check, so it runs only when the binary's help lists it.
 export async function preflightAppsGatewayVersion(
   gateway: OwnedAppsGateway,
@@ -83,7 +84,7 @@ export async function preflightAppsGatewayVersion(
   }
 }
 
-// The steps of "The publish" in the phase 5 plan, as one queued act of the gateway's supervisor, which holds the process.
+// One queued act of the gateway's supervisor, so no start or stop runs between the trial and the swap.
 export function publishAppsGatewayVersion(
   gatewayId: string,
   request: AppsGatewayPublishRequest,
@@ -130,7 +131,7 @@ async function runPublish(
     version: number
   }).catch(warn(gateway, "could not record its event"));
 
-  // The same bytes: the running gateway already runs this file with these secrets.
+  // The same stored document as the active version, which the running gateway was started on.
   if (current.state === "running" && hash === documentHash(active.document)) {
     try {
       await activated(gateway, number, activateAppsGatewayDraft(gateway.id, number, updatedAt));
@@ -147,20 +148,19 @@ async function runPublish(
   } catch (error) {
     return refused(formatError(error));
   }
-  let candidate = true;
   let swapping = false;
   try {
     const trial = await handle.trial(version);
     if (!trial.ok) {
+      // The active version's trial tells a bad version from a broken environment (the store, the binary), which fails
+      // both: an outage.
       const activeTrial = await handle.trial(active);
       if (!activeTrial.ok) {
         await returnAppsGatewayDraft(gateway.id, number);
-        candidate = false;
         await record("outage", `Version ${number} and the active version ${active.number} both failed their trial. Nothing was stopped.`);
         return { lines: [...trial.lines, ...activeTrial.lines], outcome: "outage", version: number };
       }
       await failAppsGatewayVersion(gateway.id, number, trial.lines);
-      candidate = false;
       await record("failed", `Version ${number} failed its trial. Nothing was stopped.`);
       return { lines: trial.lines, outcome: "failed", version: number };
     }
@@ -169,7 +169,6 @@ async function runPublish(
     const swapped = await handle.swap({ document: version.document, number }, active);
     if (swapped.outcome === "ready") {
       await activated(gateway, number, promoteAppsGatewayVersion(gateway.id, number));
-      candidate = false;
       swapping = false;
       await recordAppsGatewayBinaryVersion(gateway.id, number, preflight.binaryVersion).catch(warn(gateway, "could not record the binary's version"));
       await record("published", `Published version ${number}. ${swapped.started}`);
@@ -177,18 +176,19 @@ async function runPublish(
     }
     if (swapped.outcome === "restored") {
       await failAppsGatewayVersion(gateway.id, number, swapped.lines);
-      candidate = false;
       if (swapped.started) await recordAppsGatewayBinaryVersion(gateway.id, active.number, preflight.binaryVersion).catch(warn(gateway, "could not record the binary's version"));
       await record("failed", `Version ${number} failed after its trial, and version ${active.number} runs. ${swapped.started ?? "The running gateway was not touched."}`);
       return { lines: swapped.lines, outcome: "failed", version: number };
     }
     await returnAppsGatewayDraft(gateway.id, number);
-    candidate = false;
     await record("outage", `Version ${number} failed after its trial, and version ${active.number} did not start again. A restart is due.`);
     return { lines: [...swapped.lines, ...swapped.restoreLines], outcome: "outage", version: number };
   } catch (error) {
-    // The draft goes back first, so the start inside the recovery finds no candidate.
-    if (candidate) await returnAppsGatewayDraft(gateway.id, number).catch(warn(gateway, "could not return its draft"));
+    // The draft goes back first, so the start inside the recovery finds no candidate. The state is read from the store,
+    // because a change can commit before its read-back fails.
+    await readAppsGatewayCandidateNumber(gateway.id)
+      .then((left) => (left === number ? returnAppsGatewayDraft(gateway.id, number) : undefined))
+      .catch(warn(gateway, "could not return its draft"));
     if (swapping) await handle.recover().catch(warn(gateway, "could not start its active version again"));
     throw error;
   }

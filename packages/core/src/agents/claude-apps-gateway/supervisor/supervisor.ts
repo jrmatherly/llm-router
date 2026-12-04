@@ -7,10 +7,9 @@ import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr
 import {
   appsGatewayBinaryMissing,
   appsGatewayEnv,
+  appsGatewayFailureLines,
   appsGatewayFiles,
   findAppsGatewayBinary,
-  hideAppsGatewaySecrets,
-  readAppsGatewayLogTail,
   spawnAppsGateway,
   trimAppsGatewayLog,
   type OwnedAppsGateway
@@ -41,7 +40,7 @@ export type AppsGatewaySupervisorTimings = {
   backoffBaseMs: number;
   backoffMaxMs: number;
   backoffResetMs: number;
-  // Called right before each spawn, once the config file and the marker are written. For tests.
+  // Called right before each spawn of the live gateway (not a trial's), once its config file and the marker are written. For tests.
   beforeSpawn?: () => Promise<void> | void;
   drainMarginMs: number;
   logTrimMs: number;
@@ -51,9 +50,10 @@ export type AppsGatewaySupervisorTimings = {
   stopLimitMs?: number;
 };
 
-// A publish's handle, inside its queued act. `process` is the state once the act claimed the row. The swap keeps the
-// claim, and restores the active version when the candidate is not ready. `recover` ends a process the marker does not
-// vouch for with the active version and starts that version, with the restart backoff when it cannot.
+// A publish's handle, inside its queued act. `process()` reads the supervisor's state; called first, it is what the act's
+// claim left. The swap keeps the claim, and restores the active version when the candidate is not ready. `recover` ends a
+// held process unless the marker vouches for it as the active version, then starts the active version, with the restart
+// backoff when it cannot.
 export type AppsGatewayPublishHandle = {
   process(): AppsGatewayProcess;
   recover(): Promise<void>;
@@ -79,7 +79,8 @@ export type AppsGatewaySupervisor = {
 };
 
 type Held = { pid: number; start: string };
-// What a start needs once nothing can refuse it. `values` are keyed by the ${VAR} name each fills.
+// What prepareSpawn found: the refusals before any file, marker or signal are behind it. `values` are keyed by the ${VAR}
+// name each fills.
 type Prepared = { binary: string; env: NodeJS.ProcessEnv; missing?: string; values: Record<string, string>; yaml: string };
 
 export const defaultAppsGatewayTimings: AppsGatewaySupervisorTimings = {
@@ -97,7 +98,6 @@ const maxDrainMs = 120_000;
 const readinessPaths = ["/healthz", "/readyz", "/.well-known/oauth-authorization-server"];
 const forwarderKeyGone = "The API key this gateway forwards with was deleted.";
 const ownActor: AppsGatewayActor = { kind: "supervisor" };
-const failureLines = 40;
 
 // A start that cannot go on, with the reason its event records, and not tried again. Any other error is a fault.
 class StartRefused extends Error {}
@@ -427,8 +427,7 @@ export function createAppsGatewaySupervisor(
       held = undefined;
       if (spawned) await endAppsGateway(spawned, configFile, stopWait(drainSeconds), timings.pollMs);
       if (!(error instanceof StartRefused)) throw error;
-      const lines = [...readAppsGatewayLogTail(gateway.stateDir, failureLines - 1, Object.values(values), logFrom), hideAppsGatewaySecrets(Object.values(values))(error.message)];
-      throw new GatewayFailed(error.message, lines);
+      throw new GatewayFailed(error.message, appsGatewayFailureLines(gateway.stateDir, Object.values(values), error.message, logFrom));
     }
     // Written only once the gateway is ready on this file.
     writeFileSync(path.join(gateway.stateDir, "gateway.last-good.yaml"), yaml, { mode: 0o600 });
@@ -583,8 +582,8 @@ export function createAppsGatewaySupervisor(
     }
   }
 
-  // Claimed for the whole act. A gateway this supervisor does not hold or is not trying to run is stopped, unless a
-  // process the marker vouches for runs on the config path, which is adopted. Any other process is left for a start.
+  // Claimed for the whole act. With nothing held and the gateway not crashed, a process the marker vouches for on the
+  // config path is adopted; with none, the gateway reads as stopped and any process found is left for a start.
   async function takeForPublish(): Promise<void> {
     if (process.platform === "win32") {
       state = { state: "unsupported" };
@@ -596,7 +595,8 @@ export function createAppsGatewaySupervisor(
       return;
     }
     await endAppsGatewayTrials(gateway.stateDir, timings);
-    // A publish cut short by a kill, as at a start, which a publish that adopts the gateway never runs.
+    // A candidate left by a publish cut short by a kill. A start clears it too, but a publish that adopts the gateway runs
+    // no start.
     const leftover = await readAppsGatewayCandidateNumber(gateway.id);
     if (leftover !== undefined) await returnAppsGatewayDraft(gateway.id, leftover);
     if (held || state.state === "crashed") return;

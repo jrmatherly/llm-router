@@ -1,7 +1,7 @@
 import { isSameProcess, readProcessIdentity } from "@llmr/core/agents/claude-apps-gateway/supervisor/process-identity";
 import { loadPersistedRuntimeState, updatePersistedRuntimeState } from "@llmr/core/config/config-repository";
 
-// `version` and `drainSeconds` are of the version the gateway process was started on.
+// `version` and `drainSeconds` are of the version whose file the gateway process runs.
 export type Marker = { drainSeconds?: number; gatewayPid?: number; gatewayStart?: string; ownerPid: number; ownerStart: string; version?: number };
 export type ClaimResult = { owned: true; previous?: Marker } | { by: Marker; owned: false };
 type Self = { pid: number; start: string };

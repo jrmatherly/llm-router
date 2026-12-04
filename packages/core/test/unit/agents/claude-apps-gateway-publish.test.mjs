@@ -804,7 +804,7 @@ test("a trial process left behind is ended at the next start, at a stop, at a qu
   await ended(left, "a remove");
 });
 
-test("Q-4: every publish event carries the hash of the stored document, which moves with the drain and a secret's value and not with a second publish of the same draft", { skip }, async (t) => {
+test("every publish event carries the hash of the stored document, which moves with the drain and a secret's value and not with a second publish of the same draft", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const { id } = owned;
   await core.superviseAppsGateway(id);

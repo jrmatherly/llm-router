@@ -230,3 +230,10 @@ export function readAppsGatewayLogTail(stateDir: string, lines: number, secretVa
   const own = readAppsGatewayLogLines(stateDir, appsGatewayLogCapBytes, since).filter((line) => !parseAppsGatewayAuditLine(line));
   return own.slice(Math.max(0, own.length - lines)).map(hideAppsGatewaySecrets(secretValues));
 }
+
+const failureLines = 40;
+
+// What a process that failed leaves to show: the last of its own log lines and the reason, 40 lines, secrets hidden.
+export function appsGatewayFailureLines(dir: string, secretValues: string[], reason: string, since?: number): string[] {
+  return [...readAppsGatewayLogTail(dir, failureLines - 1, secretValues, since), hideAppsGatewaySecrets(secretValues)(reason)];
+}

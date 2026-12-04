@@ -4,20 +4,21 @@ import path from "node:path";
 // Stands in for `claude`: --version, `gateway --help`, `gateway --config <file> --check config`, and a gateway that
 // listens on 127.0.0.1 at the port its config file names. It writes a "started" line with the time, then one line per
 // request. A file beside the config file sets a mode: fake-ignores-sigterm ignores SIGTERM, fake-exits-at-once exits
-// with code 1 before it listens, fake-never-ready answers /readyz with 503, and fake-exits-after-ready exits with code 3
-// on the last readiness path, whose answer a helper holding the socket writes 300 ms later. A request to /become-sleep
-// makes it exec /bin/sleep: the same pid and start time with another command line. A file beside the fake itself sets
-// how it answers before any config exists: fake-version-hangs, fake-help-fails, fake-help-without-check.
+// with code 1 before it listens, fake-never-ready answers /readyz with 503, and fake-exits-after-ready exits with code
+// 3 on the last readiness path, whose answer a helper holding the socket writes 300 ms later. A request to
+// /become-sleep makes it exec /bin/sleep: the same pid and start time with another command line. A file beside the fake
+// itself sets how it answers before any config exists: fake-version-hangs, fake-help-fails, fake-help-without-check.
 // A trial's folder is emptied before it starts, so a mode also comes from the config file itself, as a top-level
 // `"fake": {"mode": "exit" | "exit-after-ready" | "never-ready" | "ready" | "sleep-after-ready", "exitAfterMs": N,
-// "check": "fail" | "fail-blank", "lines": N}` that a test renders through `extra`. "exit" first writes the value of each
-// ${VAR} it was given, so a test sees that its lines are hidden, then N more lines. "sleep-after-ready" writes its pid to fake-pid and execs /bin/sleep on the last
-// readiness path, whose answer the helper writes, so the process that answered no longer runs the gateway and never
-// exits. "check": "fail" makes --check fail once it has echoed the values it filled, and "fail-blank" fail with a blank line.
-// exitAfterMs is how long it takes to exit on SIGTERM, with a "drained" line as it does. Each signal it gets is appended
-// to fake-signals beside the config file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its
-// lines to stderr, as the real one does. A fake-exits-when file beside the config file exits at once when the config
-// file holds its text, so a version can pass its trial, whose folder holds no such file, and fail on the live path.
+// "check": "fail" | "fail-blank", "lines": N}` that a test renders through `extra`. "exit" first writes the value of
+// each ${VAR} it was given, so a test sees that its lines are hidden, then N more lines. "sleep-after-ready" writes its
+// pid to fake-pid and execs /bin/sleep on the last readiness path, whose answer the helper writes, so the process that
+// answered no longer runs the gateway and runs /bin/sleep 60 instead. "check": "fail" makes --check fail once it has
+// echoed the values it filled, and "fail-blank" fail with a blank line. exitAfterMs is how long it takes to exit on
+// SIGTERM, with a "drained" line as it does. Each SIGTERM and SIGHUP it gets is appended to fake-signals beside the
+// config file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its lines to stderr, as the real
+// one does. With a fake-exits-when file beside the config file, the fake exits at once when the config file holds its
+// text, so a version can pass its trial, whose folder holds no such file, and fail on the live path.
 const fakeSource = String.raw`
 const { spawn } = require("node:child_process");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");

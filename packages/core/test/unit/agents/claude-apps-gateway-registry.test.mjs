@@ -271,7 +271,7 @@ test("with no supervisor here, a row whose owner is dead reads as stopped", { sk
   assert.equal((await core.appsGatewayProcessSnapshot(gateway)).state, "stopped");
 });
 
-test("Q-2: with no supervisor here, a gateway the marker names with the active version reads running and unwatched, any other reads stopped, and the read writes nothing", { skip }, async (t) => {
+test("with no supervisor here, a gateway the marker names with the active version reads running and unwatched, any other reads stopped, and the read writes nothing", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const orphan = await startOrphan(t, owned);
   const sleep = await liveSleep(t);

@@ -288,8 +288,7 @@ export class ConfigRepository {
     secureDatabaseFilePermissions(this.dbFile);
   }
 
-  // Draft to candidate or straight to active, or candidate to active, failed or back to draft, in one transaction. A
-  // change to active sets the old active to superseded.
+  // In one transaction: a change to active also sets the old active to superseded.
   async changeAppsGatewayVersionState(
     gatewayId: string,
     number: number,
