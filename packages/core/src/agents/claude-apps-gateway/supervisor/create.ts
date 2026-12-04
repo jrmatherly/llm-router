@@ -8,7 +8,7 @@ import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr
 import { appsGatewayEnv, findAppsGatewayBinary, hideAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { superviseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { portAccepts } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
-import { appsGatewaySecretRef, deleteAppsGatewayData, deleteAppsGatewaySecrets, readAppsGatewayEvents, recordAppsGatewayEvent, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { deleteAppsGatewayData, deleteAppsGatewaySecrets, newAppsGatewaySecretRef, readAppsGatewayEvents, recordAppsGatewayEvent, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { addOwnedAppsGateway, appsGatewayStateDir, loadAppConfig, removeAppsGateway } from "@llmr/core/config/config";
 import { replacePersistedSecret, updatePersistedApiKeys } from "@llmr/core/config/config-repository";
 import type { ApiKeyConfig, AppConfig, AppsGatewayDocument, AppsGatewayRemoval, OwnedAppsGatewayDraft, OwnedAppsGatewayDraftCheck } from "@llmr/core/contracts/app";
@@ -81,8 +81,7 @@ function postgresUrlReadable(address: string): boolean {
 }
 
 function draftDocument(draft: OwnedAppsGatewayDraft, id: string): AppsGatewayDocument {
-  // Each ref names one value for good, so a later version's new value takes a new ref and never overwrites this one.
-  const ref = (name: string) => appsGatewaySecretRef(id, `${name}-${randomBytes(8).toString("hex")}`);
+  const ref = (name: string) => newAppsGatewaySecretRef(id, name);
   return {
     adminGroups: draft.adminGroups,
     autoIncludeBuiltinModels: true,

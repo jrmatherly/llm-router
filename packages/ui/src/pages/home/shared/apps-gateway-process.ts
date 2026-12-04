@@ -1,5 +1,5 @@
 import type {
-  AppsGatewayActor, AppsGatewayAdminRequest, AppsGatewayEvent, AppsGatewayProcess, AppsGatewayProcessView, GatewayProviderConfig, ManagedAppsGateway
+  AppsGatewayActor, AppsGatewayAdminRequest, AppsGatewayEvent, AppsGatewayProcess, AppsGatewayProcessView, AppsGatewayPublishBasis, GatewayProviderConfig, ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import { type AppsGatewayLoad, loadAppsGatewaySection } from "./apps-gateway-admin";
 import { providerBaseUrl } from "./common";
@@ -42,6 +42,21 @@ export function appsGatewayRestartsLine(process: AppsGatewayProcess): string | u
 export function appsGatewayActorLabel(actor: AppsGatewayActor): string {
   if (actor.kind === "person") return actor.email ?? actor.sub ?? "A signed-in person";
   return actor.kind === "operator" ? "Operator" : "LLM Router";
+}
+
+const publishBasisWords: Record<AppsGatewayPublishBasis, string> = {
+  admin: "as a gateway admin",
+  "gateway-down": "without an admin, because the gateway was down",
+  "no-admin-group": "without an admin, because the gateway names no admin group",
+  "sign-in-failing": "without an admin, because sign-in was failing"
+};
+
+export function appsGatewayEventWords(event: AppsGatewayEvent): string {
+  if (event.action !== "publish" && event.action !== "rollback") return event.action;
+  const words = [event.action === "publish" ? "published" : "rolled back with"];
+  if (event.version !== undefined) words.push(`version ${event.version}`);
+  if (event.basis) words.push(publishBasisWords[event.basis]);
+  return words.join(" ");
 }
 
 export function appsGatewayOnQuitChoice(gateway: ManagedAppsGateway): AppsGatewayOnQuitChoice {

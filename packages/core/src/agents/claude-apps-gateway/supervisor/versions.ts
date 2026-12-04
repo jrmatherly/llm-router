@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { appsGatewayVersionSha256, pickAppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   type AppsGatewayVersionRow,
@@ -18,6 +19,7 @@ import type {
   AppsGatewayDocument,
   AppsGatewayDraftRequest,
   AppsGatewayEvent,
+  AppsGatewayPublishBasis,
   AppsGatewayVersion,
   AppsGatewayVersionState
 } from "@llmr/core/contracts/app";
@@ -31,6 +33,11 @@ function appsGatewaySecretPrefix(gatewayId: string): string {
 
 export function appsGatewaySecretRef(gatewayId: string, name: string): string {
   return `${appsGatewaySecretPrefix(gatewayId)}${name}`;
+}
+
+// A new value always takes a new ref, so a ref names one value for good and an earlier version keeps its own.
+export function newAppsGatewaySecretRef(gatewayId: string, name: string): string {
+  return appsGatewaySecretRef(gatewayId, `${name}-${randomBytes(8).toString("hex")}`);
 }
 
 // A ref is handed to the gateway's environment by name and deleted with the gateway, so it must be this gateway's own.
@@ -139,13 +146,33 @@ function refuseFixedFields(fields: object): void {
   if ("upstream" in fields) throw new Error("A version cannot change the kind of its upstream.");
 }
 
-// Built from the draft when there is one, else from the active version.
+// Positions are of the list the editor loaded. Rotating puts a generated secret first, so the old first goes on verifying.
+function signingRefs(refs: string[], signing: AppsGatewayDraftRequest["signing"], fresh: (name: string, value: string) => string): string[] {
+  const drop = signing?.drop ?? [];
+  for (const position of drop) {
+    if (position === 0) throw new Error("The first signing secret signs the gateway's tokens, so it cannot be dropped. Rotate, then drop it.");
+    if (!Number.isInteger(position) || position < 0 || position >= refs.length) throw new Error(`The draft has no signing secret at position ${position}.`);
+  }
+  const kept = refs.filter((_, index) => !drop.includes(index));
+  return signing?.rotate ? [fresh("jwt-secret", randomBytes(32).toString("base64url")), ...kept] : kept;
+}
+
+// Built from the draft when there is one, else from the active version. A secret value given takes a new ref.
 export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, author?: AppsGatewayActor): Promise<AppsGatewayVersion> {
   const { fields, gatewayId } = request;
   refuseFixedFields(fields);
   const base = (await readAppsGatewayVersionInState(gatewayId, "draft")) ?? (await readAppsGatewayVersionInState(gatewayId, "active"));
   if (!base) throw new Error(`The gateway ${gatewayId} has no active version.`);
+  const given = request.secrets ?? {};
+  if (given.upstreamApiKey && base.document.upstream.kind !== "anthropic") throw new Error("A version cannot change the kind of its upstream.");
+  const secrets: Record<string, string> = {};
+  const fresh = (name: string, value: string) => {
+    const ref = newAppsGatewaySecretRef(gatewayId, name);
+    secrets[ref] = value;
+    return ref;
+  };
   const { oidc } = fields;
+  const { upstream } = base.document;
   const document: AppsGatewayDocument = {
     ...base.document,
     adminGroups: fields.adminGroups,
@@ -156,20 +183,22 @@ export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, aut
       allowedEmailDomains: oidc.allowedEmailDomains,
       allowedGroups: oidc.allowedGroups,
       clientId: oidc.clientId,
-      clientSecretRef: base.document.oidc.clientSecretRef,
+      clientSecretRef: given.clientSecret ? fresh("oidc-client-secret", given.clientSecret) : base.document.oidc.clientSecretRef,
       ...(oidc.groupsClaim === undefined ? {} : { groupsClaim: oidc.groupsClaim }),
       issuer: oidc.issuer
     },
-    session: { ...base.document.session, ttlHours: fields.ttlHours }
+    session: { jwtSecretRefs: signingRefs(base.document.session.jwtSecretRefs, request.signing, fresh), ttlHours: fields.ttlHours },
+    store: { postgresUrlRef: given.postgresUrl ? fresh("postgres-url", given.postgresUrl) : base.document.store.postgresUrlRef },
+    upstream: upstream.kind === "anthropic" && given.upstreamApiKey ? { apiKeyRef: fresh("upstream-api-key", given.upstreamApiKey), kind: "anthropic" } : upstream
   };
-  const number = await saveDraft(gatewayId, document, { author, loaded: { updatedAt: request.updatedAt }, note: request.note });
+  const number = await saveDraft(gatewayId, document, { author, loaded: { updatedAt: request.updatedAt }, note: request.note, secrets });
   return readChanged(gatewayId, number);
 }
 
 async function saveDraft(
   gatewayId: string,
   document: AppsGatewayDocument,
-  { author, loaded, note }: { author?: AppsGatewayActor; loaded: { updatedAt?: string } | "replace"; note?: string }
+  { author, loaded, note, secrets = {} }: { author?: AppsGatewayActor; loaded: { updatedAt?: string } | "replace"; note?: string; secrets?: Record<string, string> }
 ): Promise<number> {
   assertOwnSecretRefs(gatewayId, document);
   const picked = pickAppsGatewayDocument(document);
@@ -179,12 +208,13 @@ async function saveDraft(
     gatewayId,
     loaded,
     ...(note === undefined ? {} : { note }),
+    secrets,
     sha256: appsGatewayVersionSha256(picked)
-  });
+  }, appsGatewaySecretPrefix(gatewayId));
 }
 
 export async function discardAppsGatewayDraft(gatewayId: string): Promise<void> {
-  await discardPersistedAppsGatewayDraft(gatewayId);
+  await discardPersistedAppsGatewayDraft(gatewayId, appsGatewaySecretPrefix(gatewayId));
 }
 
 // A failed or superseded version is published again through the draft, so a candidate always came from the draft.
@@ -194,22 +224,22 @@ export async function copyAppsGatewayVersionToDraft(gatewayId: string, number: n
 }
 
 export async function markAppsGatewayCandidate(gatewayId: string, number: number): Promise<AppsGatewayVersion> {
-  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "draft", to: "candidate" });
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "draft", to: "candidate" }, appsGatewaySecretPrefix(gatewayId));
   return readChanged(gatewayId, number);
 }
 
 export async function promoteAppsGatewayVersion(gatewayId: string, number: number): Promise<AppsGatewayVersion> {
-  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "candidate", to: "active" });
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "candidate", to: "active" }, appsGatewaySecretPrefix(gatewayId));
   return readChanged(gatewayId, number);
 }
 
 export async function failAppsGatewayVersion(gatewayId: string, number: number, lines: string[]): Promise<AppsGatewayVersion> {
-  await changePersistedAppsGatewayVersionState(gatewayId, number, { failureJson: JSON.stringify(lines), from: "candidate", to: "failed" });
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { failureJson: JSON.stringify(lines), from: "candidate", to: "failed" }, appsGatewaySecretPrefix(gatewayId));
   return readChanged(gatewayId, number);
 }
 
 export async function returnAppsGatewayDraft(gatewayId: string, number: number): Promise<AppsGatewayVersion> {
-  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "candidate", to: "draft" });
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "candidate", to: "draft" }, appsGatewaySecretPrefix(gatewayId));
   return readChanged(gatewayId, number);
 }
 
@@ -226,15 +256,22 @@ export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatew
     action: event.action,
     actorJson: JSON.stringify(event.actor),
     at: event.at,
+    ...(event.basis === undefined ? {} : { basis: event.basis }),
+    ...(event.detail === undefined ? {} : { detail: event.detail }),
     outcome: event.outcome,
     ...(event.version === undefined ? {} : { version: event.version })
   });
 }
 
-const appsGatewayActions: ReadonlySet<string> = new Set<AppsGatewayEvent["action"]>(["create", "start", "stop", "restart", "adopt", "remove"]);
+const appsGatewayActions: ReadonlySet<string> = new Set<AppsGatewayEvent["action"]>(["create", "start", "stop", "restart", "adopt", "remove", "publish", "rollback"]);
+const appsGatewayPublishBases: ReadonlySet<string> = new Set<AppsGatewayPublishBasis>(["admin", "gateway-down", "no-admin-group", "sign-in-failing"]);
 
 function isAppsGatewayAction(action: string): action is AppsGatewayEvent["action"] {
   return appsGatewayActions.has(action);
+}
+
+function isAppsGatewayPublishBasis(basis: string): basis is AppsGatewayPublishBasis {
+  return appsGatewayPublishBases.has(basis);
 }
 
 function parseActor(actorJson: string): AppsGatewayEvent["actor"] | undefined {
@@ -249,13 +286,22 @@ function parseActor(actorJson: string): AppsGatewayEvent["actor"] | undefined {
 export async function readAppsGatewayEvents(gatewayId: string, limit: number): Promise<AppsGatewayEvent[]> {
   const events: AppsGatewayEvent[] = [];
   for (const row of await loadPersistedAppsGatewayEvents(gatewayId, limit)) {
-    const { action } = row;
+    const { action, basis, detail } = row;
     const actor = parseActor(row.actorJson);
-    if (!isAppsGatewayAction(action) || actor === undefined) {
-      console.warn(`[apps-gateway] Skipped the event ${row.id} of the gateway ${gatewayId}: ${actor === undefined ? "its actor does not parse" : "its action is unknown"}.`);
+    if (!isAppsGatewayAction(action) || actor === undefined || (basis !== undefined && !isAppsGatewayPublishBasis(basis))) {
+      const problem = actor === undefined ? "its actor does not parse" : isAppsGatewayAction(action) ? "its basis is unknown" : "its action is unknown";
+      console.warn(`[apps-gateway] Skipped the event ${row.id} of the gateway ${gatewayId}: ${problem}.`);
       continue;
     }
-    events.push({ action, actor, at: row.at, outcome: row.outcome, ...(row.version === undefined ? {} : { version: row.version }) });
+    events.push({
+      action,
+      actor,
+      at: row.at,
+      ...(basis === undefined ? {} : { basis }),
+      ...(detail === undefined ? {} : { detail }),
+      outcome: row.outcome,
+      ...(row.version === undefined ? {} : { version: row.version })
+    });
   }
   return events;
 }

@@ -1,7 +1,7 @@
 import type { AppsGatewayRemoval, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import type { AppsGatewayLoad } from "../shared/apps-gateway-admin";
 import {
-  appsGatewayActorLabel, appsGatewayOnQuitChoice, type AppsGatewayOnQuitChoice, appsGatewayProcessLines, type AppsGatewayProcessLoaded, appsGatewayRemoveLines,
+  appsGatewayActorLabel, appsGatewayEventWords, appsGatewayOnQuitChoice, type AppsGatewayOnQuitChoice, appsGatewayProcessLines, type AppsGatewayProcessLoaded, appsGatewayRemoveLines,
   appsGatewayProcessUpdate, appsGatewayRestartsLine, loadAppsGatewayProcess, removeOwnedAppsGateway, runAppsGatewayProcessAct, setAppsGatewayOnQuit
 } from "../shared/apps-gateway-process";
 import { Button, Field, LoaderCircle, Play, Power, Select, Trash2, useEffect, useRef, useState } from "../shared/index";
@@ -61,7 +61,7 @@ export function ProcessSection({ busy, confirmingRemove, error, gateway, load, o
                   {view.events.map((event, index) => (
                     <div className={rowClass} key={`${event.at}-${index}`}>
                       <div className="min-w-0 flex-1">
-                        <div className="break-words"><span className="font-semibold">{appsGatewayActorLabel(event.actor)}</span> {event.action}</div>
+                        <div className="break-words"><span className="font-semibold">{appsGatewayActorLabel(event.actor)}</span> {appsGatewayEventWords(event)}</div>
                         <div className="break-words text-muted-foreground">{`${new Date(event.at).toLocaleString()} · ${event.outcome}`}</div>
                       </div>
                     </div>

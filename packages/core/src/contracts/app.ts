@@ -1943,6 +1943,7 @@ export type AppsGatewayVersion = {
 };
 
 // A draft cannot change listen or the kind of its upstream, so neither is a field. `updatedAt` is absent when the caller saw no draft.
+// A secret given takes a new reference. `signing.drop` holds positions in the list, never 0, the secret that signs.
 export type AppsGatewayDraftRequest = {
   fields: {
     adminGroups: string[];
@@ -1954,15 +1955,22 @@ export type AppsGatewayDraftRequest = {
   };
   gatewayId: string;
   note?: string;
+  secrets?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string };
+  signing?: { drop?: number[]; rotate?: true };
   updatedAt?: string;
 };
 
+export type AppsGatewayPublishBasis = "admin" | "gateway-down" | "no-admin-group" | "sign-in-failing";
+
 export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor" };
 
+// `basis` is why a publish or a rollback was allowed.
 export type AppsGatewayEvent = {
-  action: "create" | "start" | "stop" | "restart" | "adopt" | "remove";
+  action: "create" | "start" | "stop" | "restart" | "adopt" | "remove" | "publish" | "rollback";
   actor: AppsGatewayActor;
   at: string;
+  basis?: AppsGatewayPublishBasis;
+  detail?: string;
   outcome: string;
   version?: number;
 };

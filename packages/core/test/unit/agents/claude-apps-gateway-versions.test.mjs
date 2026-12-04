@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
+import { APP_CONFIG_DB_FILE } from "@llmr/core/config/constants.ts";
+import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
 import {
   deletePersistedSecretsWithPrefix,
   insertPersistedAppsGatewayEvent,
@@ -391,4 +393,106 @@ test("a copy of an earlier version replaces the draft and keeps the copied refer
   assert.deepEqual(copy.document, document);
   assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number, state }) => ({ number, state })), [{ number: 2, state: "draft" }, { number: 1, state: "active" }]);
   await assert.rejects(copyAppsGatewayVersionToDraft(gatewayId, 7, "none"), /no version 7/);
+});
+
+function storedRefs(database, gatewayId) {
+  const prefix = appsGatewaySecretRef(gatewayId, "");
+  return database.prepare("SELECT ref FROM secrets WHERE substr(ref, 1, length(?)) = ? ORDER BY ref").all(prefix, prefix).map(({ ref }) => ref);
+}
+
+test("a new secret value takes a new reference, the old one stays while version 1 names it, and a replaced or discarded one goes", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const oldRef = document.oidc.clientSecretRef;
+  await replacePersistedSecret(oldRef, "old-secret");
+  const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, secrets: { clientSecret: "new-secret" } });
+  const newRef = draft.document.oidc.clientSecretRef;
+  assert.match(newRef, new RegExp(`^apps-gateway-secret:${gatewayId}:oidc-client-secret-[0-9a-f]{16}$`));
+  assert.equal(await loadPersistedSecret(newRef), "new-secret");
+  assert.equal(await loadPersistedSecret(oldRef), "old-secret");
+
+  const second = await saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, secrets: { clientSecret: "newer-secret" }, updatedAt: draft.updatedAt });
+  assert.notEqual(second.document.oidc.clientSecretRef, newRef);
+  assert.equal(await loadPersistedSecret(newRef), undefined);
+  assert.equal(await loadPersistedSecret(second.document.oidc.clientSecretRef), "newer-secret");
+
+  await discardAppsGatewayDraft(gatewayId);
+  assert.equal(await loadPersistedSecret(second.document.oidc.clientSecretRef), undefined);
+  assert.equal(await loadPersistedSecret(oldRef), "old-secret");
+});
+
+test("a new Postgres address and upstream key take new references, and an upstream key for a gateway that forwards to LLM Router is refused", async () => {
+  const gatewayId = randomUUID();
+  const document = anthropicDocumentFor(gatewayId);
+  await writeAppsGatewayVersion(gatewayId, document);
+  const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, secrets: { postgresUrl: "postgres://u:p@db/x", upstreamApiKey: "sk-new" } });
+  assert.match(draft.document.store.postgresUrlRef, /:postgres-url-[0-9a-f]{16}$/);
+  assert.match(draft.document.upstream.apiKeyRef, /:upstream-api-key-[0-9a-f]{16}$/);
+  assert.equal(await loadPersistedSecret(draft.document.store.postgresUrlRef), "postgres://u:p@db/x");
+  assert.equal(await loadPersistedSecret(draft.document.upstream.apiKeyRef), "sk-new");
+
+  const llmr = await gatewayWithVersion1();
+  await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(llmr.document), gatewayId: llmr.gatewayId, secrets: { upstreamApiKey: "sk-x" } }), /upstream/);
+});
+
+test("a rotation puts a new 32-byte signing secret first, and only a secret that is not the first can be dropped", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const [first] = document.session.jwtSecretRefs;
+  const rotated = await saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, signing: { rotate: true } });
+  const [signing, verifying] = rotated.document.session.jwtSecretRefs;
+  assert.equal(verifying, first);
+  assert.match(signing, /:jwt-secret-[0-9a-f]{16}$/);
+  assert.equal(Buffer.from(await loadPersistedSecret(signing), "base64url").length, 32);
+
+  for (const [drop, message] of [[[0], /first signing secret/], [[2], /position 2/], [[1.5], /position 1\.5/]]) {
+    await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, signing: { drop }, updatedAt: rotated.updatedAt }), message);
+  }
+  const dropped = await saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, signing: { drop: [1] }, updatedAt: rotated.updatedAt });
+  assert.deepEqual(dropped.document.session.jwtSecretRefs, [signing]);
+  assert.equal(dropped.document.session.ttlHours, 8);
+});
+
+test("a save whose draft write fails leaves no new reference behind", async (t) => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  await replacePersistedSecret(document.oidc.clientSecretRef, "old-secret");
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  const trigger = `planted_draft_failure_${gatewayId.replaceAll("-", "_")}`;
+  database.exec(`CREATE TRIGGER ${trigger} BEFORE INSERT ON apps_gateway_versions WHEN NEW.gateway_id = '${gatewayId}' BEGIN SELECT RAISE(ABORT, 'planted draft failure'); END`);
+  t.after(() => {
+    database.exec(`DROP TRIGGER IF EXISTS ${trigger}`);
+    database.close();
+  });
+  const before = storedRefs(database, gatewayId);
+
+  await assert.rejects(
+    saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, secrets: { clientSecret: "new", postgresUrl: "postgres://u:p@db/x" }, signing: { rotate: true } }),
+    /planted draft failure/
+  );
+
+  assert.deepEqual(storedRefs(database, gatewayId), before);
+  assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number }) => number), [1]);
+});
+
+test("a copy keeps the copied references' values and drops those only the replaced draft named", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  await replacePersistedSecret(document.oidc.clientSecretRef, "old-secret");
+  const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, secrets: { clientSecret: "draft-secret" } });
+  const copy = await copyAppsGatewayVersionToDraft(gatewayId, 1, "back to one");
+  assert.equal(copy.document.oidc.clientSecretRef, document.oidc.clientSecretRef);
+  assert.equal(await loadPersistedSecret(document.oidc.clientSecretRef), "old-secret");
+  assert.equal(await loadPersistedSecret(draft.document.oidc.clientSecretRef), undefined);
+});
+
+test("an event of a publish or a rollback reads back with its basis and detail, and one with an unknown action or basis is skipped", async (t) => {
+  const gatewayId = randomUUID();
+  const person = { email: "a@example.com", kind: "person", sub: "s-1" };
+  await recordAppsGatewayEvent(gatewayId, event("publish", "2026-12-03T00:00:00.000Z", { actor: person, basis: "sign-in-failing", detail: "trial ready in 140 ms", outcome: "published", version: 3 }));
+  await recordAppsGatewayEvent(gatewayId, event("rollback", "2026-12-03T00:00:01.000Z", { basis: "admin", version: 4 }));
+  await insertPersistedAppsGatewayEvent(gatewayId, { action: "publish", actorJson: "{\"kind\":\"operator\"}", at: "2026-12-03T00:00:02.000Z", basis: "a-guess", outcome: "ok" });
+  await insertPersistedAppsGatewayEvent(gatewayId, { action: "verdict", actorJson: "{\"kind\":\"operator\"}", at: "2026-12-03T00:00:03.000Z", outcome: "ok" });
+  const warn = t.mock.method(console, "warn", () => {});
+  assert.deepEqual(await readAppsGatewayEvents(gatewayId, 10), [
+    event("rollback", "2026-12-03T00:00:01.000Z", { basis: "admin", version: 4 }),
+    event("publish", "2026-12-03T00:00:00.000Z", { actor: person, basis: "sign-in-failing", detail: "trial ready in 140 ms", outcome: "published", version: 3 })
+  ]);
+  assert.equal(warn.mock.callCount(), 2);
 });

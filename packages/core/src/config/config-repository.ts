@@ -46,12 +46,16 @@ export type AppsGatewayVersionRow = {
 export type AppsGatewayDraftRow = Pick<AppsGatewayVersionRow, "author" | "documentJson" | "gatewayId" | "note" | "sha256"> & {
   // The draft's `updatedAt` as the caller loaded it, or "replace" to replace any draft.
   loaded: { updatedAt?: string } | "replace";
+  // New values by their new refs. A ref is never written over.
+  secrets: Record<string, string>;
 };
 
 type AppsGatewayEventRow = {
   action: string;
   actorJson: string;
   at: string;
+  basis?: string;
+  detail?: string;
   outcome: string;
   version?: number;
 };
@@ -241,8 +245,9 @@ export class ConfigRepository {
       .map((row) => toAppsGatewayVersionRow(gatewayId, row));
   }
 
-  // The draft takes the number after the highest one. Only a draft's row is ever changed or deleted.
-  async saveAppsGatewayDraft(draft: AppsGatewayDraftRow): Promise<number> {
+  // The draft takes the number after the highest one. Only a draft's row is ever changed or deleted. Its new secrets, the
+  // row and the sweep share one transaction, so a failed write leaves no new secret behind.
+  async saveAppsGatewayDraft(draft: AppsGatewayDraftRow, secretPrefix: string): Promise<number> {
     const database = await this.getDatabase();
     let number = 0;
     runTransaction(database, () => {
@@ -250,27 +255,33 @@ export class ConfigRepository {
       const current = draftRow(database, draft.gatewayId);
       if (draft.loaded !== "replace" && !sameTime(current?.updatedAt, draft.loaded.updatedAt)) throw new Error("The draft changed since you opened it.");
       const updatedAt = nextUpdatedAt(current?.updatedAt);
+      for (const [ref, value] of Object.entries(draft.secrets)) {
+        if (!ref.startsWith(secretPrefix) || !value) throw new Error("A draft's new secret needs this gateway's reference and a value.");
+        database.prepare("INSERT INTO secrets (ref, value, updated_at) VALUES (?, ?, ?)").run(ref, value, updatedAt);
+      }
       if (current && draft.loaded !== "replace") {
         number = current.number;
         database.prepare(`
           UPDATE apps_gateway_versions SET document_json = ?, sha256 = ?, author = ?, note = ?, updated_at = ?
           WHERE gateway_id = ? AND number = ? AND state = 'draft'
         `).run(draft.documentJson, draft.sha256, draft.author ?? null, draft.note ?? null, updatedAt, draft.gatewayId, number);
-        return;
+      } else {
+        if (current) database.prepare("DELETE FROM apps_gateway_versions WHERE gateway_id = ? AND number = ? AND state = 'draft'").run(draft.gatewayId, current.number);
+        number = Number(queryRows(database, "SELECT COALESCE(MAX(number), 0) + 1 AS next FROM apps_gateway_versions WHERE gateway_id = ?", [draft.gatewayId])[0]?.next);
+        insertAppsGatewayVersionRow(database, { ...draft, createdAt: updatedAt, number, state: "draft", updatedAt });
       }
-      if (current) database.prepare("DELETE FROM apps_gateway_versions WHERE gateway_id = ? AND number = ? AND state = 'draft'").run(draft.gatewayId, current.number);
-      number = Number(queryRows(database, "SELECT COALESCE(MAX(number), 0) + 1 AS next FROM apps_gateway_versions WHERE gateway_id = ?", [draft.gatewayId])[0]?.next);
-      insertAppsGatewayVersionRow(database, { ...draft, createdAt: updatedAt, number, state: "draft", updatedAt });
+      sweepAppsGatewaySecrets(database, draft.gatewayId, secretPrefix);
     });
     secureDatabaseFilePermissions(this.dbFile);
     return number;
   }
 
-  async discardAppsGatewayDraft(gatewayId: string): Promise<void> {
+  async discardAppsGatewayDraft(gatewayId: string, secretPrefix: string): Promise<void> {
     const database = await this.getDatabase();
     runTransaction(database, () => {
       refuseWhilePublishing(database, gatewayId);
       database.prepare("DELETE FROM apps_gateway_versions WHERE gateway_id = ? AND state = 'draft'").run(gatewayId);
+      sweepAppsGatewaySecrets(database, gatewayId, secretPrefix);
     });
     secureDatabaseFilePermissions(this.dbFile);
   }
@@ -279,7 +290,8 @@ export class ConfigRepository {
   async changeAppsGatewayVersionState(
     gatewayId: string,
     number: number,
-    change: { from: "draft"; to: "candidate" } | { from: "candidate"; to: "active" | "draft" } | { failureJson: string; from: "candidate"; to: "failed" }
+    change: { from: "draft"; to: "candidate" } | { from: "candidate"; to: "active" | "draft" } | { failureJson: string; from: "candidate"; to: "failed" },
+    secretPrefix: string
   ): Promise<void> {
     const database = await this.getDatabase();
     runTransaction(database, () => {
@@ -292,6 +304,7 @@ export class ConfigRepository {
         for (const old of active) setAppsGatewayVersionState(database, old, "superseded");
       }
       setAppsGatewayVersionState(database, version, change.to, "failureJson" in change ? change.failureJson : undefined);
+      sweepAppsGatewaySecrets(database, gatewayId, secretPrefix);
     });
     secureDatabaseFilePermissions(this.dbFile);
   }
@@ -299,9 +312,9 @@ export class ConfigRepository {
   async insertAppsGatewayEvent(gatewayId: string, event: AppsGatewayEventRow): Promise<void> {
     const database = await this.getDatabase();
     database.prepare(`
-      INSERT INTO apps_gateway_events (gateway_id, at, actor_json, action, version, outcome)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(gatewayId, event.at, event.actorJson, event.action, event.version ?? null, event.outcome);
+      INSERT INTO apps_gateway_events (gateway_id, at, actor_json, action, version, outcome, basis, detail)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(gatewayId, event.at, event.actorJson, event.action, event.version ?? null, event.outcome, event.basis ?? null, event.detail ?? null);
     secureDatabaseFilePermissions(this.dbFile);
   }
 
@@ -309,7 +322,7 @@ export class ConfigRepository {
     if (!Number.isInteger(limit) || limit < 1) throw new Error("An event history's limit must be a whole number from 1.");
     const database = await this.getDatabase();
     return queryRows(database, `
-      SELECT id, at, actor_json, action, version, outcome
+      SELECT id, at, actor_json, action, version, outcome, basis, detail
       FROM apps_gateway_events
       WHERE gateway_id = ?
       ORDER BY id DESC
@@ -318,6 +331,8 @@ export class ConfigRepository {
       action: String(row.action),
       actorJson: String(row.actor_json),
       at: String(row.at),
+      ...(row.basis === null ? {} : { basis: String(row.basis) }),
+      ...(row.detail === null ? {} : { detail: String(row.detail) }),
       id: Number(row.id),
       outcome: String(row.outcome),
       ...(row.version === null ? {} : { version: Number(row.version) })
@@ -496,12 +511,12 @@ export async function loadPersistedAppsGatewayVersions(gatewayId: string): Promi
   return configRepository.listAppsGatewayVersions(gatewayId);
 }
 
-export async function savePersistedAppsGatewayDraft(draft: AppsGatewayDraftRow): Promise<number> {
-  return configRepository.saveAppsGatewayDraft(draft);
+export async function savePersistedAppsGatewayDraft(draft: AppsGatewayDraftRow, secretPrefix: string): Promise<number> {
+  return configRepository.saveAppsGatewayDraft(draft, secretPrefix);
 }
 
-export async function discardPersistedAppsGatewayDraft(gatewayId: string): Promise<void> {
-  await configRepository.discardAppsGatewayDraft(gatewayId);
+export async function discardPersistedAppsGatewayDraft(gatewayId: string, secretPrefix: string): Promise<void> {
+  await configRepository.discardAppsGatewayDraft(gatewayId, secretPrefix);
 }
 
 export async function changePersistedAppsGatewayVersionState(
@@ -665,6 +680,7 @@ function createSchema(database: SqlDatabase): void {
       database.exec("ALTER TABLE api_keys ADD COLUMN trusted_forwarder INTEGER NOT NULL DEFAULT 0");
     }
     addTextColumns(database, "apps_gateway_versions", ["updated_at", "binary_version", "failure_json"]);
+    addTextColumns(database, "apps_gateway_events", ["basis", "detail"]);
   });
 }
 
@@ -713,6 +729,29 @@ function refuseWhilePublishing(database: SqlDatabase, gatewayId: string): void {
 function draftRow(database: SqlDatabase, gatewayId: string): AppsGatewayVersionRow | undefined {
   const row = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND state = 'draft'`, [gatewayId])[0];
   return row ? toAppsGatewayVersionRow(gatewayId, row) : undefined;
+}
+
+// Every version is kept, so a ref of this gateway's that no version names anywhere in its document is one a draft
+// replaced or dropped. With no version, or one that does not parse and might name any ref, nothing is deleted.
+function sweepAppsGatewaySecrets(database: SqlDatabase, gatewayId: string, prefix: string): void {
+  if (!prefix) throw new Error("A prefix is needed to sweep a gateway's secrets.");
+  const documents = queryRows(database, "SELECT document_json FROM apps_gateway_versions WHERE gateway_id = ?", [gatewayId])
+    .map((row) => parseJsonOrUndefined(String(row.document_json)));
+  if (documents.length === 0 || documents.includes(undefined)) return;
+  const named = new Set<string>();
+  const collect = (value: unknown): void => {
+    if (typeof value === "string") {
+      if (value.startsWith(prefix)) named.add(value);
+    } else if (Array.isArray(value)) {
+      value.forEach(collect);
+    } else if (isObject(value)) {
+      Object.values(value).forEach(collect);
+    }
+  };
+  documents.forEach(collect);
+  for (const row of queryRows(database, "SELECT ref FROM secrets WHERE substr(ref, 1, length(?)) = ?", [prefix, prefix])) {
+    if (!named.has(String(row.ref))) database.prepare("DELETE FROM secrets WHERE ref = ?").run(row.ref);
+  }
 }
 
 function setAppsGatewayVersionState(database: SqlDatabase, version: AppsGatewayVersionRow, state: string, failureJson?: string): void {
