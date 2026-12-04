@@ -1912,15 +1912,66 @@ export type ManagedAppsGateway = {
   url: string;
 } & (
   | { mode: "remote" }
-  | { activeVersion: number; binaryPath?: string; forwarderKeyId?: string; mode: "owned"; onQuit?: "stop" | "leave"; stateDir: string }
+  | { binaryPath?: string; forwarderKeyId?: string; mode: "owned"; onQuit?: "stop" | "leave"; stateDir: string }
 );
+
+export type AppsGatewayDocument = {
+  adminGroups: string[];
+  autoIncludeBuiltinModels: boolean;
+  drainSeconds: number;
+  extra: Record<string, unknown>;
+  listen: { host: string; port: number };
+  oidc: { allowedEmailDomains: string[]; allowedGroups: string[]; clientId: string; clientSecretRef: string; groupsClaim?: string; issuer: string };
+  session: { jwtSecretRefs: string[]; ttlHours: number };
+  store: { postgresUrlRef: string };
+  upstream: { apiKeyRef: string; kind: "anthropic" } | { kind: "llmr" };
+};
+
+export type AppsGatewayVersionState = "draft" | "candidate" | "active" | "superseded" | "failed";
+
+export type AppsGatewayVersion = {
+  author?: AppsGatewayActor;
+  binaryVersion?: string;
+  createdAt: string;
+  document: AppsGatewayDocument;
+  failure?: string[];
+  note?: string;
+  number: number;
+  sha256: string;
+  state: AppsGatewayVersionState;
+  updatedAt: string;
+};
+
+// A draft cannot change listen or the kind of its upstream, so neither is a field. `updatedAt` is that of what the editor
+// loaded: the draft's when there is one, else the active version's. A secret given takes a new reference.
+// `signing.drop` holds positions in the list, never 0, the secret that signs.
+export type AppsGatewayDraftRequest = {
+  fields: {
+    adminGroups: string[];
+    autoIncludeBuiltinModels: boolean;
+    drainSeconds: number;
+    extra: Record<string, unknown>;
+    oidc: { allowedEmailDomains: string[]; allowedGroups: string[]; clientId: string; groupsClaim?: string; issuer: string };
+    ttlHours: number;
+  };
+  gatewayId: string;
+  note?: string;
+  secrets?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string };
+  signing?: { drop?: number[]; rotate?: true };
+  updatedAt: string;
+};
+
+export type AppsGatewayPublishBasis = "admin" | "gateway-down" | "no-admin-group" | "sign-in-failing";
 
 export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor" };
 
+// `basis` is why a publish or a rollback was allowed.
 export type AppsGatewayEvent = {
-  action: "create" | "start" | "stop" | "restart" | "adopt" | "remove";
+  action: "create" | "start" | "stop" | "restart" | "adopt" | "remove" | "publish" | "rollback";
   actor: AppsGatewayActor;
   at: string;
+  basis?: AppsGatewayPublishBasis;
+  detail?: string;
   outcome: string;
   version?: number;
 };

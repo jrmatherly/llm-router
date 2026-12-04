@@ -73,7 +73,6 @@ async function ownedGateway(t, { forwarderKeyId, upstream } = {}) {
   const id = randomUUID();
   const port = await reserveLoopbackPort();
   const gateway = {
-    activeVersion: 1,
     binaryPath: fakeBinary,
     id,
     mode: "owned",
@@ -86,9 +85,12 @@ async function ownedGateway(t, { forwarderKeyId, upstream } = {}) {
   for (const ref of refs) await replacePersistedSecret(ref, `value-of-${ref}`);
   const document = {
     adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
     listen: { host: "127.0.0.1", port },
-    oidc: { clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
-    session: { jwtSecretRef: refs[1] },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
     upstream: upstream ?? { apiKeyRef: refs[3], kind: "anthropic" }
   };
@@ -285,7 +287,7 @@ test("a stop() called while start() is in flight leaves no process", { skip }, a
   assert.equal(await readAppsGatewayOwner(gateway.id), undefined);
 });
 
-test("a port another server holds ends in crashed, and nothing is spawned", { skip }, async (t) => {
+test("a port another server holds ends in crashed, nothing is spawned, and the event names the version the start read", { skip }, async (t) => {
   const { configFile, gateway, port } = await ownedGateway(t);
   const server = createServer();
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
@@ -299,7 +301,9 @@ test("a port another server holds ends in crashed, and nothing is spawned", { sk
   assert.equal(snapshot.nextStartAt, undefined);
   assert.deepEqual(gatewayPids(configFile), []);
   assert.equal(existsSync(path.join(gateway.stateDir, "gateway.log")), false);
-  assert.match((await readAppsGatewayEvents(gateway.id, 1))[0].outcome, /port .*in use/i);
+  const [refused] = await readAppsGatewayEvents(gateway.id, 1);
+  assert.match(refused.outcome, /port .*in use/i);
+  assert.equal(refused.version, 1);
   // A refusal before the spawn is not tried again: several backoff periods later there is still one try.
   await pause(10 * timings.backoffBaseMs);
   assert.equal((await readAppsGatewayEvents(gateway.id, 10)).length, 1);
@@ -385,6 +389,7 @@ test("a caller's start that fails with a fault rejects and records the fault as 
   const [failed] = await readAppsGatewayEvents(gateway.id, 1);
   assert.deepEqual({ action: failed.action, actor: failed.actor }, { action: "start", actor: { kind: "operator" } });
   assert.match(failed.outcome, /does not match its hash/);
+  assert.equal(failed.version, undefined, "the start read no version");
 });
 
 test("a refused supervisor's stop({ leaveRunning: true }) records nothing and stays owned-elsewhere", { skip }, async (t) => {
@@ -803,11 +808,11 @@ test("a start that reaches running resolves running with its pid", { skip }, asy
 
 test("the secret values skip a missing secret for the tail, and the start still refuses", { skip }, async (t) => {
   const { configFile, document, gateway } = await ownedGateway(t);
-  await deletePersistedSecret(document.session.jwtSecretRef);
+  await deletePersistedSecret(document.session.jwtSecretRefs[0]);
   const { envNames } = renderAppsGatewayConfig(document, {});
 
   const secrets = await readAppsGatewaySecrets(gateway, envNames);
-  assert.equal(secrets.missing, "The secret behind APPS_GATEWAY_JWT_SECRET is missing.");
+  assert.equal(secrets.missing, "The secret behind APPS_GATEWAY_JWT_SECRET_1 is missing.");
   assert.deepEqual(Object.keys(secrets.values).sort(), ["APPS_GATEWAY_OIDC_CLIENT_SECRET", "APPS_GATEWAY_POSTGRES_URL", "APPS_GATEWAY_UPSTREAM_API_KEY"]);
   assert.equal(secrets.values.APPS_GATEWAY_POSTGRES_URL, `value-of-${document.store.postgresUrlRef}`);
 

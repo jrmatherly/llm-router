@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig, type AppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
   appsGatewayEnv,
   findAppsGatewayBinary,
@@ -16,7 +16,7 @@ import { findGatewayProcesses, isGatewayProcess, isSameProcess, readProcessIdent
 import { readActiveAppsGatewayVersion, recordAppsGatewayEvent } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { loadAppConfig } from "@llmr/core/config/config";
 import { loadPersistedApiKeys, loadPersistedSecret } from "@llmr/core/config/config-repository";
-import type { AppsGatewayActor, AppsGatewayEvent, AppsGatewayProcess } from "@llmr/core/contracts/app";
+import type { AppsGatewayActor, AppsGatewayDocument, AppsGatewayEvent, AppsGatewayProcess } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
 export type AppsGatewaySupervisorTimings = {
@@ -245,11 +245,13 @@ export function createAppsGatewaySupervisor(
     if (late) throw new StartRefused(late);
   }
 
-  async function spawnGateway(actor: AppsGatewayActor, action: "start" | "restart", gen: number): Promise<AppsGatewayProcess> {
+  // `read.version` is set once the active version is read, so a start that fails after it records which version it was.
+  async function spawnGateway(actor: AppsGatewayActor, action: "start" | "restart", gen: number, read: { version?: number }): Promise<AppsGatewayProcess> {
     const binary = findAppsGatewayBinary(gateway);
     if (!binary) throw new StartRefused("No claude command was found, on PATH or in ~/.local/bin.");
     const version = await readActiveAppsGatewayVersion(gateway.id);
     if (!version) throw new StartRefused("This gateway has no active version.");
+    read.version = version.number;
     const { listen, upstream } = version.document;
     if (await portAccepts(listen.host, listen.port)) throw new StartRefused(`The port ${listen.port} is in use by another process.`);
     const llmrBaseUrl = upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
@@ -307,6 +309,7 @@ export function createAppsGatewaySupervisor(
     held = undefined;
     lastExit = undefined;
     const gen = generation;
+    const read: { version?: number } = {};
     try {
       // A restart claims too: a claim by the owner itself owns again, so it never reads its own row as another owner's.
       const claim = await claimAppsGateway(gateway.id);
@@ -316,14 +319,14 @@ export function createAppsGatewaySupervisor(
         throw new StartRefused(`${found.length} gateway processes run this config file (pids ${found.map(({ pid }) => pid).join(", ")}). None was signalled.`);
       }
       if (found.length === 1) return await adopt(found[0], actor, gen);
-      return await spawnGateway(actor, action, gen);
+      return await spawnGateway(actor, action, gen, read);
     } catch (error) {
       setState("crashed");
       const refused = error instanceof StartRefused;
       // A caller's start rejects with a fault. A restart has no caller, so it is tried again. Both record the fault.
       if ((!refused && action === "restart") || error instanceof GatewayFailed) scheduleRestart(gen);
       const result = { ...state };
-      await record(action, actor, error instanceof Error ? error.message : String(error), gateway.activeVersion);
+      await record(action, actor, error instanceof Error ? error.message : String(error), read.version);
       if (!refused && action !== "restart") throw error;
       return result;
     }

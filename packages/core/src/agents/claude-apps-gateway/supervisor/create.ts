@@ -4,14 +4,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig, type AppsGatewayDocument } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import { appsGatewayEnv, findAppsGatewayBinary, hideAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { superviseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { portAccepts } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
-import { appsGatewaySecretRef, deleteAppsGatewayData, deleteAppsGatewaySecrets, readAppsGatewayEvents, recordAppsGatewayEvent, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { deleteAppsGatewayData, deleteAppsGatewaySecrets, newAppsGatewaySecretRef, readAppsGatewayEvents, recordAppsGatewayEvent, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { addOwnedAppsGateway, appsGatewayStateDir, loadAppConfig, removeAppsGateway } from "@llmr/core/config/config";
 import { replacePersistedSecret, updatePersistedApiKeys } from "@llmr/core/config/config-repository";
-import type { ApiKeyConfig, AppConfig, AppsGatewayRemoval, OwnedAppsGatewayDraft, OwnedAppsGatewayDraftCheck } from "@llmr/core/contracts/app";
+import type { ApiKeyConfig, AppConfig, AppsGatewayDocument, AppsGatewayRemoval, OwnedAppsGatewayDraft, OwnedAppsGatewayDraftCheck } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 import { isLocalHostname, isLoopbackHostname, urlPort } from "@llmr/core/net/loopback";
 
@@ -81,13 +81,17 @@ function postgresUrlReadable(address: string): boolean {
 }
 
 function draftDocument(draft: OwnedAppsGatewayDraft, id: string): AppsGatewayDocument {
+  const ref = (name: string) => newAppsGatewaySecretRef(id, name);
   return {
     adminGroups: draft.adminGroups,
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
     listen: { host: "127.0.0.1", port: draft.port },
-    oidc: { clientId: draft.clientId, clientSecretRef: appsGatewaySecretRef(id, "oidc-client-secret"), issuer: draft.issuer },
-    session: { jwtSecretRef: appsGatewaySecretRef(id, "jwt-secret") },
-    store: { postgresUrlRef: appsGatewaySecretRef(id, "postgres-url") },
-    upstream: draft.upstream.kind === "anthropic" ? { apiKeyRef: appsGatewaySecretRef(id, "upstream-api-key"), kind: "anthropic" } : { kind: "llmr" }
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: draft.clientId, clientSecretRef: ref("oidc-client-secret"), issuer: draft.issuer },
+    session: { jwtSecretRefs: [ref("jwt-secret")], ttlHours: 8 },
+    store: { postgresUrlRef: ref("postgres-url") },
+    upstream: draft.upstream.kind === "anthropic" ? { apiKeyRef: ref("upstream-api-key"), kind: "anthropic" } : { kind: "llmr" }
   };
 }
 
@@ -95,7 +99,7 @@ function draftDocument(draft: OwnedAppsGatewayDraft, id: string): AppsGatewayDoc
 function draftSecrets(draft: OwnedAppsGatewayDraft, document: AppsGatewayDocument): Record<string, string> {
   return {
     [document.oidc.clientSecretRef]: draft.clientSecret,
-    [document.session.jwtSecretRef]: randomBytes(32).toString("base64url"),
+    [document.session.jwtSecretRefs[0]]: randomBytes(32).toString("base64url"),
     [document.store.postgresUrlRef]: draft.postgresUrl,
     ...(document.upstream.kind === "anthropic" && draft.upstream.kind === "anthropic" ? { [document.upstream.apiKeyRef]: draft.upstream.apiKey } : {})
   };
@@ -223,7 +227,6 @@ export async function createOwnedAppsGateway(
   try {
     undo.push(["record", () => removeAppsGateway(id)]);
     await addOwnedAppsGateway({
-      activeVersion: 1,
       ...(draft.binaryPath ? { binaryPath: draft.binaryPath } : {}),
       ...(forwarderKeyId ? { forwarderKeyId } : {}),
       id,

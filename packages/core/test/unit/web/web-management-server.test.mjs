@@ -59,14 +59,17 @@ test("a server started with startGateway: false starts no supervisor for an owne
   for (const ref of refs) await replacePersistedSecret(ref, `value-of-${ref}`);
   await writeAppsGatewayVersion(id, {
     adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
     listen: { host: "127.0.0.1", port },
-    oidc: { clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
-    session: { jwtSecretRef: refs[1] },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
     upstream: { apiKeyRef: refs[3], kind: "anthropic" }
   });
   const binaryPath = writeFakeAppsGateway(path.join(runtimeRoot, `fake-claude-${id}`));
-  const record = { activeVersion: 1, binaryPath, id, mode: "owned", name: "Owned", stateDir, url: `http://127.0.0.1:${port}` };
+  const record = { binaryPath, id, mode: "owned", name: "Owned", stateDir, url: `http://127.0.0.1:${port}` };
   await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), record] }));
   t.after(async () => {
     for (const { pid } of findGatewayProcesses(configFile)) {
@@ -560,7 +563,7 @@ test("web RPC reads an owned gateway that is stopped as stopped", { skip: proces
   const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
   const id = randomUUID();
   const url = `http://127.0.0.1:${await reserveLoopbackPort()}`;
-  const record = { activeVersion: 1, id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url };
+  const record = { id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url };
   await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), record] }));
   t.after(() => removeAppsGateway(id));
   const authToken = "test-web-auth-token";
@@ -966,7 +969,7 @@ test("removeAppsGateway over the web removes a stored owned entry the loader ski
   const { appsGatewayStateDir } = await import("@llmr/core/config/config.ts");
   const { loadPersistedAppConfig, updatePersistedAppConfig } = await import("@llmr/core/config/config-repository.ts");
   const id = randomUUID();
-  const skipped = { activeVersion: 0, id, mode: "owned", name: "Skipped", stateDir: appsGatewayStateDir(id), url: `http://127.0.0.1:${await reserveLoopbackPort()}` };
+  const skipped = { id, mode: "owned", name: "Skipped", onQuit: "never", stateDir: appsGatewayStateDir(id), url: `http://127.0.0.1:${await reserveLoopbackPort()}` };
   await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), skipped] }));
   const { authToken, runtime } = await startAppsGatewayWebServer(t);
 
@@ -1016,14 +1019,17 @@ async function ownedAppsGatewayFixture(t, { llmr = false } = {}) {
   }
   await writeAppsGatewayVersion(id, {
     adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
     listen: { host: "127.0.0.1", port },
-    oidc: { clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
-    session: { jwtSecretRef: refs[1] },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
     upstream: llmr ? { kind: "llmr" } : { apiKeyRef: refs[3], kind: "anthropic" }
   });
   const binaryPath = writeFakeAppsGateway(path.join(runtimeRoot, `fake-claude-${id}`));
-  const gateway = { activeVersion: 1, binaryPath, ...(llmr ? { forwarderKeyId } : {}), id, mode: "owned", name: "Owned", stateDir, url: `http://127.0.0.1:${port}` };
+  const gateway = { binaryPath, ...(llmr ? { forwarderKeyId } : {}), id, mode: "owned", name: "Owned", stateDir, url: `http://127.0.0.1:${port}` };
   await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), gateway] }));
   t.after(async () => {
     await stopOwnedAppsGateways({ desktop: true });

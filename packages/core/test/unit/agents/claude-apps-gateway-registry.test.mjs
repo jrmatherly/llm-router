@@ -64,7 +64,6 @@ async function ownedGateway(t, fields = {}) {
   const id = randomUUID();
   const port = await reserveLoopbackPort();
   const gateway = {
-    activeVersion: 1,
     binaryPath: fakeBinary,
     id,
     mode: "owned",
@@ -77,9 +76,12 @@ async function ownedGateway(t, fields = {}) {
   for (const ref of refs) await core.replacePersistedSecret(ref, `value-of-${ref}`);
   const document = {
     adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
     listen: { host: "127.0.0.1", port },
-    oidc: { clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
-    session: { jwtSecretRef: refs[1] },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
     upstream: { apiKeyRef: refs[3], kind: "anthropic" }
   };

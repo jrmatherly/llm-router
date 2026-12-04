@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { addAppsGateway, addOwnedAppsGateway, appsGatewayStateDir, assertAppsGatewayStateDir, loadAppConfig, parseAppsGateways, removeAppsGateway, saveAppConfig } from "@llmr/core/config/config.ts";
+import { addAppsGateway, addOwnedAppsGateway, appsGatewayStateDir, assertAppsGatewayStateDir, loadAppConfig, parseAppsGateways, removeAppsGateway, saveAppConfig, setAppsGatewayOnQuit } from "@llmr/core/config/config.ts";
 import { loadPersistedAppConfig, updatePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
 import { DATADIR } from "@llmr/core/config/constants.ts";
 
@@ -93,7 +93,6 @@ test("removing a gateway by its id removes a stored entry whose id has spaces ro
 
 const ownedId = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
 const ownedEntry = (overrides = {}) => ({
-  activeVersion: 1,
   id: ownedId,
   mode: "owned",
   name: "Owned",
@@ -119,10 +118,17 @@ test("an owned entry is skipped when its id is an upper-case UUID, even with the
   assert.deepEqual(parseAppsGateways([ownedEntry({ id: upper, stateDir: path.join(DATADIR, "apps-gateways", upper) })]), []);
 });
 
-test("an owned entry is skipped when its version is not an integer from 1", () => {
-  for (const activeVersion of [0, 1.5, "1"]) {
-    assert.deepEqual(parseAppsGateways([ownedEntry({ activeVersion })]), [], String(activeVersion));
-  }
+test("an owned entry that still holds activeVersion loads, and the field is gone from what is saved", async () => {
+  const id = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f6a";
+  const entry = ownedEntry({ id, stateDir: appsGatewayStateDir(id), url: "http://127.0.0.1:18091" });
+  for (const activeVersion of [1, 0, "1"]) assert.deepEqual(parseAppsGateways([{ ...entry, activeVersion }]), [entry], String(activeVersion));
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), { ...entry, activeVersion: 1 }] }));
+  assert.deepEqual((await loadAppConfig()).appsGateways.find((gateway) => gateway.id === id), entry);
+
+  await setAppsGatewayOnQuit(id, "leave");
+
+  assert.deepEqual((await loadPersistedAppConfig()).appsGateways.find((gateway) => gateway.id === id), { ...entry, onQuit: "leave" });
+  await removeAppsGateway(id);
 });
 
 test("an owned entry is skipped when its binary path, forwarder key or quit rule is present and malformed", () => {
@@ -136,11 +142,9 @@ test("an owned entry is skipped when its state folder is not the one its id name
   assert.deepEqual(parseAppsGateways([ownedEntry({ stateDir: path.join(os.tmpdir(), ownedId) })]), []);
 });
 
-test("an owned entry without a state folder or a version is skipped, not read as remote", () => {
+test("an owned entry without a state folder is skipped, not read as remote", () => {
   const { stateDir: _stateDir, ...noStateDir } = ownedEntry();
-  const { activeVersion: _version, ...noVersion } = ownedEntry();
   assert.deepEqual(parseAppsGateways([noStateDir]), []);
-  assert.deepEqual(parseAppsGateways([noVersion]), []);
 });
 
 test("an entry with a mode this version does not know is skipped, and one with no mode is remote", () => {

@@ -3,13 +3,13 @@ import test from "node:test";
 import type { AppInfo, AppsGatewayEvent, AppsGatewayProcessView, GatewayProviderConfig, ManagedAppsGateway } from "@llmr/core/contracts/app.ts";
 import { appsGatewayBadge } from "@llmr/ui/pages/home/shared/apps-gateway.ts";
 import {
-  appsGatewayActorLabel, appsGatewayOnQuitChoice, appsGatewayProcessLines, appsGatewayProcessUpdate, appsGatewayProviderNames, appsGatewayRemoveLines, appsGatewayRestartsLine,
+  appsGatewayActorLabel, appsGatewayEventWords, appsGatewayOnQuitChoice, appsGatewayProcessLines, appsGatewayProcessUpdate, appsGatewayProviderNames, appsGatewayRemoveLines, appsGatewayRestartsLine,
   type AppsGatewayProcessApi, loadAppsGatewayProcess, removeOwnedAppsGateway, runAppsGatewayProcessAct, setAppsGatewayOnQuit
 } from "@llmr/ui/pages/home/shared/apps-gateway-process.ts";
 
 const since = Date.UTC(2026, 11, 3, 9, 0, 0);
 const at = "2026-12-03T09:05:00.000Z";
-const owned: ManagedAppsGateway = { activeVersion: 1, id: "g-1", mode: "owned", name: "Team", stateDir: "/data/apps-gateways/g-1", url: "http://127.0.0.1:18080" };
+const owned: ManagedAppsGateway = { id: "g-1", mode: "owned", name: "Team", stateDir: "/data/apps-gateways/g-1", url: "http://127.0.0.1:18080" };
 const view: AppsGatewayProcessView = { events: [], loopbackAllowed: false, process: { restarts: 0, since, state: "stopped" }, tail: [] };
 
 function event(action: AppsGatewayEvent["action"], outcome: string): AppsGatewayEvent {
@@ -42,6 +42,19 @@ function fakeApi(calls: string[], overrides: Partial<AppsGatewayProcessApi> = {}
     ...overrides
   };
 }
+
+test("a publish and a rollback name their version and why no admin was needed, and other events their action", () => {
+  const publish = (action: AppsGatewayEvent["action"], basis?: AppsGatewayEvent["basis"]): AppsGatewayEvent => ({ ...event(action, "ok"), ...(basis ? { basis } : {}), version: 4 });
+  assert.equal(appsGatewayEventWords(publish("publish", "admin")), "published version 4 as a gateway admin");
+  assert.equal(appsGatewayEventWords(publish("publish", "gateway-down")), "published version 4 without an admin, because the gateway was down");
+  assert.equal(appsGatewayEventWords(publish("publish", "no-admin-group")), "published version 4 without an admin, because the gateway names no admin group");
+  assert.equal(appsGatewayEventWords(publish("rollback", "sign-in-failing")), "rolled back with version 4 without an admin, because sign-in was failing");
+  assert.equal(appsGatewayEventWords(publish("publish")), "published version 4");
+  assert.equal(appsGatewayEventWords({ ...event("publish", "ok"), basis: "admin" }), "published as a gateway admin");
+  assert.equal(appsGatewayEventWords({ ...event("rollback", "ok"), basis: "admin" }), "rolled back as a gateway admin");
+  assert.equal(appsGatewayEventWords(event("rollback", "ok")), "rolled back");
+  assert.equal(appsGatewayEventWords(event("stop", "Stopped.")), "stop");
+});
 
 test("each process state has its line", () => {
   const when = new Date(since).toLocaleString();

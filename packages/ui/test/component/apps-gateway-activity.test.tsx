@@ -86,7 +86,7 @@ test("a section still reading shows a spinner, and a failed read shows its error
 });
 
 test("the Activity section shows for an owned gateway only, after the Process section", () => {
-  const owned: ManagedAppsGateway = { activeVersion: 1, id: "g-1", mode: "owned", name: "Team", stateDir: "/data/apps-gateways/g-1", url: "http://127.0.0.1:18080" };
+  const owned: ManagedAppsGateway = { id: "g-1", mode: "owned", name: "Team", stateDir: "/data/apps-gateways/g-1", url: "http://127.0.0.1:18080" };
   const remote: ManagedAppsGateway = { id: "g-2", mode: "remote", name: "Remote", url: "https://gw.example.test" };
   const page = (appsGateways: ManagedAppsGateway[]) => renderToStaticMarkup(
     <AppsGatewayView config={{ ...appConfigFixture(), appsGateways }} onAddGateway={async () => undefined} onChangeKey={async () => undefined} onCreateOwnedGateway={async () => undefined} onRemoveGateway={async () => undefined} />

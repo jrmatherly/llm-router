@@ -60,8 +60,7 @@ function addEntry(gateway: OwnedAppsGateway, ready: Promise<unknown> = Promise.r
 
 // The fields a supervisor starts from. A change of name or onQuit needs no new supervisor.
 function sameStart(left: OwnedAppsGateway, right: OwnedAppsGateway): boolean {
-  return left.activeVersion === right.activeVersion &&
-    left.binaryPath === right.binaryPath &&
+  return left.binaryPath === right.binaryPath &&
     left.forwarderKeyId === right.forwarderKeyId &&
     left.stateDir === right.stateDir;
 }

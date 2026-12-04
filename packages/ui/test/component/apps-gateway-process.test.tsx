@@ -10,7 +10,7 @@ import { appConfigFixture } from "../fixtures/index.ts";
 
 const noop = () => undefined;
 const since = Date.UTC(2026, 11, 3, 9, 0, 0);
-const owned: ManagedAppsGateway = { activeVersion: 1, id: "g-1", mode: "owned", name: "Team", stateDir: "/data/apps-gateways/g-1", url: "http://127.0.0.1:18080" };
+const owned: ManagedAppsGateway = { id: "g-1", mode: "owned", name: "Team", stateDir: "/data/apps-gateways/g-1", url: "http://127.0.0.1:18080" };
 const remote: ManagedAppsGateway = { id: "g-2", mode: "remote", name: "Remote", url: "https://gw.example.test" };
 const running: AppsGatewayProcess = { pid: 4242, restarts: 2, since, state: "running" };
 
@@ -149,6 +149,13 @@ test("each event shows its time, who acted, what and the outcome", () => {
   assert.match(html, /LLM Router<\/span> restart/);
   assert.match(html, /port in use/);
   assert.match(render(loaded(running)), /No events yet\./);
+});
+
+test("a publish event shows its words, with its version and why it was allowed", () => {
+  const events: AppsGatewayEvent[] = [
+    { action: "publish", actor: { kind: "operator" }, at: "2026-12-03T09:05:00.000Z", basis: "gateway-down", outcome: "published", version: 3 }
+  ];
+  assert.match(render(loaded(running, { events })), /Operator<\/span> published version 3 without an admin, because the gateway was down/);
 });
 
 test("Remove first says what it deletes, names a provider left in place, and asks to confirm", () => {
