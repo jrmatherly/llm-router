@@ -173,7 +173,7 @@ export function appsGatewayDocumentNeedsLoopback(document: AppsGatewayDocument, 
 
 // Every free string is written through here. The gateway fills ${NAME} anywhere in a quoted scalar, so one holding it could read a secret.
 function scalar(field: string, value: string): string {
-  // A draft arrives over RPC, and a list's element is not looked into for ${.
+  // A draft arrives over RPC untyped, and an array's includes("${") matches only an element equal to "${".
   if (typeof value !== "string") throw new Error(`the gateway's ${field} must be a string`);
   if (value.includes("${")) {
     throw new Error(`the gateway's ${field} must not hold "\${"`);

@@ -19,9 +19,12 @@ import path from "node:path";
 // config file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its lines to stderr, as the real
 // one does. With a fake-exits-when file beside the config file, the fake exits at once when the config file holds its
 // text, so a version can pass its trial, whose folder holds no such file, and fail on the live path. A fake-answers file
-// beside the config file, JSON of a path with no query to a status, sets the answer of that path, read at each request:
-// the admin route and /managed/settings are answered only through it. A key of the path, a space and the authorization
-// header ("/v1/models Bearer x") answers a request that carries that header, before the path's own key. /v1/models answers 401 with no bearer and 200 with one.
+// beside the config file, JSON of a path with no query to a status, sets the answer of any path but the ones the fake
+// answers first (readiness, health, discovery, /become-sleep), read at each request: the admin route and
+// /managed/settings are answered only through it. A key of the path, a space and the authorization header
+// ("/v1/models Bearer x") answers a request that carries that header, before the path's own key. The answer "destroy"
+// closes the socket with no answer. Without an answer, /v1/models answers 401 with no authorization header and 200
+// with one.
 const fakeSource = String.raw`
 const { spawn } = require("node:child_process");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
@@ -123,6 +126,8 @@ const server = createServer((request, response) => {
     response.end(discovery);
   } else if (request.url === "/become-sleep") {
     response.end("ok", () => process.execve("/bin/sleep", ["sleep", "60"]));
+  } else if (answerOf(request) === "destroy") {
+    request.socket.destroy();
   } else if (answerOf(request) !== undefined) {
     response.statusCode = answerOf(request);
     response.end();

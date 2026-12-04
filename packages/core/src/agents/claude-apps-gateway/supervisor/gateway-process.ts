@@ -28,7 +28,8 @@ export type OwnedAppsGateway = Extract<ManagedAppsGateway, { mode: "owned" }>;
 
 const proxyNames = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
 const logName = "gateway.log";
-// Left by the first trim, so a reader can tell a log that lost its start from one that is short.
+// Written by the first trim that finds none, before its cut, and never removed, so a reader can tell a log that lost
+// its start from one that is short.
 const logCutName = "gateway.log.cut";
 export const appsGatewayLogCapBytes = 8 * 1_048_576;
 
@@ -117,7 +118,12 @@ export function trimAppsGatewayLog(stateDir: string, capBytes = appsGatewayLogCa
     // With no line start inside the tail, the tail is kept whole rather than emptying the file.
     const lineStart = tail.indexOf(10) + 1;
     const kept = tail.subarray(lineStart < tail.length ? lineStart : 0);
-    writeFileSync(path.join(stateDir, logCutName), "", { mode: 0o600 });
+    try {
+      writeFileSync(path.join(stateDir, logCutName), "", { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      // Uncut, the log is read as cut once past the cap anyway, and a throw here would fail the start that trims.
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return;
+    }
     writeSync(fd, kept, 0, kept.length, 0);
     ftruncateSync(fd, kept.length);
   } finally {
@@ -230,7 +236,7 @@ export function readAppsGatewayLogEvents(
   return { events, ...(more ? { more: true as const } : {}), ...(oldestAt ? { oldestAt } : {}) };
 }
 
-// Every line the log read returns, not the Activity read, which stops at the newest 200 of a kind. `reachesBack` says
+// Reads every line the log read returns, not the Activity read, which stops at the newest 200 of a kind. `reachesBack` says
 // the lines read hold all since `afterMs`: the log was never cut, or its oldest audit line read is not later.
 export function readAppsGatewaySignIns(stateDir: string, afterMs: number): { failedMint: boolean; reachesBack: boolean; succeeded: boolean } {
   const { cut, lines } = readAppsGatewayLogLines(stateDir);

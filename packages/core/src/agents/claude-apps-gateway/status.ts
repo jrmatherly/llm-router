@@ -124,7 +124,7 @@ function get(url: string, label: string, bearer?: string): ReturnType<typeof gat
   }, label, statusRequestOptions);
 }
 
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   // undici says only "fetch failed"; the reason, such as ECONNREFUSED, is in the cause.
   const cause = error.cause;

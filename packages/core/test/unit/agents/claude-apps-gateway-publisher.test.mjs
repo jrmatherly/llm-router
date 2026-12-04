@@ -118,6 +118,22 @@ test("a session that is not an admin's, on a ready gateway with an admin group, 
   await assert.rejects(resolve(forbidden.gateway, running, sessionFor(forbidden.gateway)), { message: refusal });
 });
 
+test("an admin check that fails, with no other basis, is refused as a failed check, with its error when there is one", { skip }, async (t) => {
+  const erred = await gatewayWith(t, { answers: { [adminRoute]: 500 }, serve: "ready" });
+  await assert.rejects(resolve(erred.gateway, running, sessionFor(erred.gateway)), { message: "LLM Router could not check whether you are an admin of this gateway." });
+  const dropped = await gatewayWith(t, { answers: { [adminRoute]: "destroy" }, serve: "ready" });
+  await assert.rejects(resolve(dropped.gateway, running, sessionFor(dropped.gateway)), { message: /^LLM Router could not check whether you are an admin of this gateway: fetch failed: .+\.$/ });
+});
+
+test("a stored sign-in that could not be loaded is the refusal when no basis holds, and does not stop a down gateway's publish", { skip }, async (t) => {
+  const sessionError = new Error("The gateway refused the stored sign-in's refresh.");
+  const { gateway } = await gatewayWith(t, { serve: "ready" });
+  await assert.rejects(core.resolveAppsGatewayPublisher(async () => ({ gateway, session: undefined, sessionError }), gateway, running), { message: sessionError.message });
+  const down = (await gatewayWith(t)).gateway;
+  const crashed = { restarts: 1, since: 1, state: "crashed" };
+  assert.deepEqual(await core.resolveAppsGatewayPublisher(async () => ({ gateway: down, session: undefined, sessionError }), down, crashed), { actor: operator, basis: "gateway-down" });
+});
+
 test("a crashed gateway, with or without a restart pending, is down: the person with a session, else the operator", { skip }, async (t) => {
   const { gateway } = await gatewayWith(t);
   const crashed = { lastExit: { code: 1, signal: null }, restarts: 1, since: 1, state: "crashed" };
@@ -213,7 +229,8 @@ test("a log cut past that time with no failure left in it is refused", { skip },
 // More than the 8 MB the scan reads, in one write.
 function bulkDenied(gateway, liveSince, from) {
   const lines = [];
-  for (let i = 0; i < 160_000; i += 1) lines.push(JSON.stringify({ evt: "auth.denied", ts: new Date(liveSince + from + i).toISOString() }));
+  // Each line is over 50 bytes.
+  for (let i = 0; i < Math.ceil(core.appsGatewayLogCapBytes / 50); i += 1) lines.push(JSON.stringify({ evt: "auth.denied", ts: new Date(liveSince + from + i).toISOString() }));
   appendFileSync(path.join(gateway.stateDir, "gateway.log"), `${lines.join("\n")}\n`);
 }
 
@@ -237,6 +254,14 @@ test("a success since go-live that the trim cut, then a failed sign-in, is refus
 test("a short log that starts after go-live, as a fresh quiet gateway's does, with a failed sign-in, is sign-in failing", { skip }, async (t) => {
   const { gateway, liveSince } = await gatewayWith(t, { serve: "ready" });
   appendFileSync(path.join(gateway.stateDir, "gateway.log"), "the gateway's own first message\n");
+  logLine(gateway, liveSince, 1000, "session.mint", "invalid_client");
+  assert.deepEqual(await resolve(gateway, running), { actor: operator, basis: "sign-in-failing" });
+});
+
+test("a log cut once whose oldest audit line is from before go-live, with a failed sign-in since, is sign-in failing", { skip }, async (t) => {
+  const { gateway, liveSince } = await gatewayWith(t, { serve: "ready" });
+  writeFileSync(path.join(gateway.stateDir, "gateway.log.cut"), "");
+  logLine(gateway, liveSince, -60_000, "auth.denied");
   logLine(gateway, liveSince, 1000, "session.mint", "invalid_client");
   assert.deepEqual(await resolve(gateway, running), { actor: operator, basis: "sign-in-failing" });
 });

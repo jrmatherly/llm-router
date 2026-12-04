@@ -1963,6 +1963,7 @@ export type AppsGatewayDraftRequest = {
 };
 
 export type AppsGatewayPublishBasis = "admin" | "gateway-down" | "no-admin-group" | "sign-in-failing";
+export type AppsGatewayPublishDetail = { document: string; result: "published" | "failed" | "outage" | "fault" };
 export type AppsGatewayPublishCheck = { detail: string; name: "reachable" | "models" | "admin"; ok: boolean | "skipped" };
 export type AppsGatewayPublishResult =
   | { outcome: "refused"; problems: string[] }
@@ -1980,8 +1981,8 @@ export type AppsGatewayPreflight = { binaryPath: string; binaryVersion: string; 
 export type AppsGatewayVersionRequest = AppsGatewayAdminRequest & { number: number };
 export type AppsGatewayCopyRequest = AppsGatewayVersionRequest & { note?: string };
 export type AppsGatewayPublishVersionRequest = AppsGatewayVersionRequest & { updatedAt: string };
-// `updatedAt` is the draft's as the caller saw it, absent when it saw none.
-export type AppsGatewayRollbackRequest = AppsGatewayVersionRequest & { updatedAt?: string };
+// Absent when the caller saw no draft.
+export type AppsGatewayRollbackRequest = AppsGatewayVersionRequest & { draftUpdatedAt?: string };
 export type AppsGatewayExport = { envNames: string[]; filename: string; yaml: string };
 
 export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor" };

@@ -1149,14 +1149,14 @@ test("a rollback is one act: a caller who may not publish, or saw another draft,
   const versions = async () => (await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value.versions;
   const before = await versions();
 
-  const notAdmin = (await rpc(runtime.url, authToken, "rollbackAppsGateway", [{ gatewayId: gateway.id, number: 1, updatedAt: draft.updatedAt }])).value;
+  const notAdmin = (await rpc(runtime.url, authToken, "rollbackAppsGateway", [{ draftUpdatedAt: draft.updatedAt, gatewayId: gateway.id, number: 1 }])).value;
   assert.deepEqual(notAdmin, { outcome: "refused", problems: ["Sign in to this gateway as an admin to publish."] });
   assert.deepEqual(await versions(), before);
   const stale = (await rpc(runtime.url, authToken, "rollbackAppsGateway", [{ adminHandle, gatewayId: gateway.id, number: 1 }])).value;
   assert.deepEqual(stale, { outcome: "refused", problems: ["The draft changed since you opened it."] });
   assert.deepEqual(await versions(), before);
 
-  const rolled = (await rpc(runtime.url, authToken, "rollbackAppsGateway", [{ adminHandle, gatewayId: gateway.id, number: 1, updatedAt: draft.updatedAt }])).value;
+  const rolled = (await rpc(runtime.url, authToken, "rollbackAppsGateway", [{ adminHandle, draftUpdatedAt: draft.updatedAt, gatewayId: gateway.id, number: 1 }])).value;
   assert.equal(rolled.outcome, "published");
   const after = await versions();
   assert.deepEqual(after.map(({ number, state }) => ({ number, state })), [{ number: 3, state: "active" }, { number: 2, state: "superseded" }, { number: 1, state: "superseded" }]);
@@ -1189,7 +1189,7 @@ test("a number that is not whole, a note or updatedAt that is not text, and a pu
   assert.equal(await refusal("copyAppsGatewayVersionToDraft", { number: 1.5 }), "A version's number must be a whole number.");
   assert.equal(await refusal("exportAppsGatewayVersion", { number: "1" }), "A version's number must be a whole number.");
   assert.equal(await refusal("copyAppsGatewayVersionToDraft", { note: 5, number: 1 }), "The note must be text.");
-  assert.equal(await refusal("rollbackAppsGateway", { number: 1, updatedAt: 5 }), "The updatedAt must be text.");
+  assert.equal(await refusal("rollbackAppsGateway", { draftUpdatedAt: 5, number: 1 }), "The draftUpdatedAt must be text.");
   assert.equal(await refusal("publishAppsGatewayVersion", { number: 2 }), "A publish needs the updatedAt of the draft it was given.");
   assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value.versions.map(({ number }) => number), [1]);
 });

@@ -337,13 +337,13 @@ function requestedNumber(request: unknown): number {
   return number as number;
 }
 
-function requestedString(request: unknown, field: "note" | "updatedAt"): string | undefined {
+function requestedString(request: unknown, field: "draftUpdatedAt" | "note" | "updatedAt"): string | undefined {
   const value = (request as Record<string, unknown> | undefined)?.[field];
   if (value !== undefined && typeof value !== "string") throw new Error(`The ${field} must be text.`);
   return value;
 }
 
-// Compared by reference: a new value always takes a new one.
+// Compared by ref name: a secret given in a draft always takes a new ref.
 function newDraftSecrets(draft: AppsGatewayDocument, active: AppsGatewayDocument): AppsGatewayDraftSecret[] {
   const names: AppsGatewayDraftSecret[] = [];
   if (draft.oidc.clientSecretRef !== active.oidc.clientSecretRef) names.push("clientSecret");
@@ -361,7 +361,7 @@ export async function readAppsGatewayVersionList(request: unknown): Promise<Apps
   return { editorsVersion: appsGatewayEditorsVersion, newSecrets: draft && active ? newDraftSecrets(draft.document, active.document) : [], versions };
 }
 
-// A refusal of the store, a stale `updatedAt` among them, is the draft's problem, for the editor to show beside it.
+// Any error of the save, a stale updatedAt among them, is the draft's problem, for the editor to show beside it.
 export async function saveAppsGatewayDraftRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayDraftSaved> {
   const gateway = await ownedRecord(requestedGatewayId(request));
   try {
@@ -397,8 +397,7 @@ export async function copyAppsGatewayVersionRecord(request: unknown, target: Adm
 
 export async function rollbackAppsGatewayRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayPublishResult> {
   const gateway = await ownedRecord(requestedGatewayId(request));
-  const draftUpdatedAt = requestedString(request, "updatedAt");
-  return rollbackAppsGatewayVersion(gateway.id, { ...(draftUpdatedAt === undefined ? {} : { draftUpdatedAt }), number: requestedNumber(request) }, (process) => resolveAppsGatewayPublisher(target, gateway, process));
+  return rollbackAppsGatewayVersion(gateway.id, { draftUpdatedAt: requestedString(request, "draftUpdatedAt"), number: requestedNumber(request) }, (process) => resolveAppsGatewayPublisher(target, gateway, process));
 }
 
 // The file as the gateway reads it, at LLM Router's own address, with ${VAR} names where the secrets go.

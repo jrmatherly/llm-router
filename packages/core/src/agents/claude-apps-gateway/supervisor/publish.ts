@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type ClaudeAppsGatewayAdminSession, gatewayRequest, type GatewayRequestOptions, normalizeClaudeAppsGatewayUrl } from "@llmr/core/agents/claude-apps-gateway/session-store";
-import { readAppsGatewayVersion as readLiveAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/status";
+import { errorMessage, readAppsGatewayVersion as readLiveAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/status";
 import { runAppsGatewayCommand } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import { appsGatewayDocumentNeedsLoopback, pickAppsGatewayDocument, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import {
@@ -39,6 +39,7 @@ import type {
   AppsGatewayProcess,
   AppsGatewayPublishBasis,
   AppsGatewayPublishCheck,
+  AppsGatewayPublishDetail,
   AppsGatewayPublishResult
 } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
@@ -156,9 +157,8 @@ async function runPublish(
   if (Date.parse(version.updatedAt) !== Date.parse(updatedAt)) return refused("The draft changed since you opened it.");
 
   const current = handle.process();
-  const resolved = await publisherIn(current, resolvePublisher);
-  if ("outcome" in resolved) return resolved;
-  const publisher = resolved;
+  const publisher = await publisherIn(current, resolvePublisher);
+  if ("outcome" in publisher) return publisher;
 
   const preflight = await preflightAppsGatewayVersion(gateway, version.document);
   if (preflight.problems) return refused(...preflight.problems);
@@ -166,12 +166,12 @@ async function runPublish(
   if (!active) return refused("This gateway has no active version.");
   const hash = documentHash(version.document);
   // Never throws: the answer stands when its event cannot be written.
-  const record = (result: "published" | "failed" | "outage" | "fault", outcome: string) => recordAppsGatewayEvent(gateway.id, {
+  const record = (result: AppsGatewayPublishDetail["result"], outcome: string) => recordAppsGatewayEvent(gateway.id, {
     action: rollbackOf === undefined ? "publish" : "rollback",
     actor: publisher.actor,
     at: new Date().toISOString(),
     basis: publisher.basis,
-    detail: JSON.stringify({ document: hash, result }),
+    detail: JSON.stringify({ document: hash, result } satisfies AppsGatewayPublishDetail),
     outcome,
     version: number
   }).catch(warn(gateway, "could not record its event"));
@@ -236,22 +236,22 @@ async function runPublish(
     await readAppsGatewayCandidateNumber(gateway.id)
       .then((left) => (left === number ? returnAppsGatewayDraft(gateway.id, number) : undefined))
       .catch(warn(gateway, "could not return its draft"));
-    // A throw inside the swap may come before or after it ended the running gateway, so this sentence holds either way.
+    // From the swap on, a throw may come before or after the old process ended, so the swap sentence holds either way.
     await record("fault", swapping
       ? `Publishing version ${number} failed with an error during the swap. LLM Router starts version ${active.number} again if the gateway is not running.`
-      : `Publishing version ${number} failed with an error. The running gateway was not stopped.`);
+      : `Publishing version ${number} failed with an error. The gateway's process was not touched.`);
     if (swapping) await handle.recover().catch(warn(gateway, "could not start its active version again"));
     throw error;
   }
 }
 
-// A failed check changes no state: the page offers a rollback beside it.
+// A failed check changes no state; the caller decides whether to roll back.
 async function checkFromOutside(gateway: OwnedAppsGateway, session: ClaudeAppsGatewayAdminSession | undefined): Promise<AppsGatewayPublishCheck[]> {
   const url = normalizeClaudeAppsGatewayUrl(gateway.url);
   const status = (route: string, bearer?: string) => gatewayRequest(`${url}${route}`, {
     headers: { accept: "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
     method: "GET"
-  }, "publish check", checkRequestOptions).then(({ response }) => response.status, (error: unknown) => formatError(error));
+  }, "publish check", checkRequestOptions).then(({ response }) => response.status, errorMessage);
   const answered = (what: string, answer: number | string) => typeof answer === "number" ? `${what} answered ${answer}.` : `${what} failed: ${answer}`;
   const [open, models, admin] = await Promise.all([
     status("/v1/models"),
