@@ -15,14 +15,15 @@ import {
   savePersistedAppsGatewayDraft,
   setPersistedAppsGatewayVersionBinary
 } from "@llmr/core/config/config-repository";
-import type {
-  AppsGatewayActor,
-  AppsGatewayDocument,
-  AppsGatewayDraftRequest,
-  AppsGatewayEvent,
-  AppsGatewayPublishBasis,
-  AppsGatewayVersion,
-  AppsGatewayVersionState
+import {
+  type AppsGatewayActor,
+  type AppsGatewayDocument,
+  type AppsGatewayDraftRequest,
+  type AppsGatewayEvent,
+  type AppsGatewayPublishBasis,
+  type AppsGatewayVersion,
+  type AppsGatewayVersionState,
+  isAppsGatewayEventAction
 } from "@llmr/core/contracts/app";
 
 // The trailing colon stops id "a" from matching id "ab"; a colon inside an id would let "a" match "a:b", so it is refused.
@@ -42,7 +43,7 @@ export function newAppsGatewaySecretRef(gatewayId: string, name: string): string
 }
 
 // A ref is handed to the gateway's environment by name and deleted with the gateway, so it must be this gateway's own,
-// or a variable of the supervisor's environment. Which kind a record may use is decided by its RPC, not here.
+// or a variable of the supervisor's environment. This check takes either kind and does not know the record's mode.
 function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): void {
   const prefix = appsGatewaySecretPrefix(gatewayId);
   const refs: Array<[string, unknown]> = [
@@ -232,7 +233,7 @@ export async function discardAppsGatewayDraft(gatewayId: string): Promise<void> 
   await discardPersistedAppsGatewayDraft(gatewayId, appsGatewaySecretPrefix(gatewayId));
 }
 
-// The supervisor's own store takes each version it is sent as its draft, whatever draft it had.
+// Overwrites any draft without checking the time an editor loaded.
 export async function replaceAppsGatewayDraft(gatewayId: string, document: AppsGatewayDocument, author?: AppsGatewayActor): Promise<AppsGatewayVersion> {
   return readChanged(gatewayId, await saveDraft(gatewayId, document, { author, loaded: "replace" }));
 }
@@ -300,14 +301,7 @@ export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatew
   });
 }
 
-const appsGatewayActions: ReadonlySet<string> = new Set<AppsGatewayEvent["action"]>([
-  "create", "start", "stop", "restart", "adopt", "remove", "publish", "rollback", "claim", "verdict", "cancel", "supervisor-add", "supervisor-revoke"
-]);
 const appsGatewayPublishBases: ReadonlySet<string> = new Set<AppsGatewayPublishBasis>(["admin", "first-supervisor", "gateway-down", "llmr", "no-admin-group", "sign-in-failing"]);
-
-function isAppsGatewayAction(action: string): action is AppsGatewayEvent["action"] {
-  return appsGatewayActions.has(action);
-}
 
 function isAppsGatewayPublishBasis(basis: string): basis is AppsGatewayPublishBasis {
   return appsGatewayPublishBases.has(basis);
@@ -327,8 +321,8 @@ export async function readAppsGatewayEvents(gatewayId: string, limit: number): P
   for (const row of await loadPersistedAppsGatewayEvents(gatewayId, limit)) {
     const { action, basis, detail } = row;
     const actor = parseActor(row.actorJson);
-    if (!isAppsGatewayAction(action) || actor === undefined || (basis !== undefined && !isAppsGatewayPublishBasis(basis))) {
-      const problem = actor === undefined ? "its actor does not parse" : isAppsGatewayAction(action) ? "its basis is unknown" : "its action is unknown";
+    if (!isAppsGatewayEventAction(action) || actor === undefined || (basis !== undefined && !isAppsGatewayPublishBasis(basis))) {
+      const problem = actor === undefined ? "its actor does not parse" : isAppsGatewayEventAction(action) ? "its basis is unknown" : "its action is unknown";
       console.warn(`[apps-gateway] Skipped the event ${row.id} of the gateway ${gatewayId}: ${problem}.`);
       continue;
     }

@@ -328,7 +328,7 @@ const rich = documentWith(anthropic.upstream, {
   session: { jwtSecretRefs: ["apps-gateway-secret:g1:jwt-secret-0a1b2c3d4e5f6a7b", refs.jwt], ttlHours: 24 }
 });
 
-// Taken before a remote gateway's document existed: the stored version hashes and the publish's same-bytes rule read them.
+// Pinned: stored versions' sha256 and the publish's same-bytes rule depend on these bytes.
 test("the render and the document hash of a document an owned gateway holds are what they were", () => {
   const sha = (text) => createHash("sha256").update(text).digest("hex");
   const pinned = [

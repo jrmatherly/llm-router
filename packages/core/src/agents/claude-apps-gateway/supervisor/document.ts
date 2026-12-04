@@ -35,13 +35,15 @@ export function pickAppsGatewayDocument(document: AppsGatewayDocument): AppsGate
   };
 }
 
-// Over the stored text, so unlike the version's sha256 it covers the drain time and the secret references.
+// Over the stored text, so unlike the version's sha256 it covers the drain time and the store's secret refs, which the file
+// names only by a fixed variable. A supervisor compares versions by it.
 export function appsGatewayDocumentHash(document: AppsGatewayDocument): string {
   return createHash("sha256").update(JSON.stringify(pickAppsGatewayDocument(document))).digest("hex");
 }
 
-// A secret on the supervisor's machine, named by its variable. The prefix is the operator's consent: without it a
-// document could hand any variable of that machine, a cloud credential say, to an upstream of the publisher's choosing.
+// A secret on the supervisor's machine, named by its variable. The GATEWAY_SECRET_ name prefix is the operator's consent:
+// without it a document could hand any variable of that machine, a cloud credential say, to an upstream of the
+// publisher's choosing.
 const envRefPrefix = "env:";
 const envRefName = /^GATEWAY_SECRET_[A-Z0-9_]{1,48}$/;
 
@@ -150,14 +152,14 @@ function upstreamLines(
   if (upstream.kind === "anthropic") {
     return ["  - provider: anthropic", "    auth:", `      api_key: ${variable("upstream.apiKeyRef", upstream.apiKeyRef, "APPS_GATEWAY_UPSTREAM_API_KEY")}`];
   }
-  // An llmr upstream's key is a marker, not a stored secret's ref: its value is read from the API keys table at each start.
+  // The `llmr` upstream's key is the marker `forwarder-key`, not a stored secret's ref: its value is read from the API keys
+  // table at each start.
   const [baseUrl, apiKey] = upstream.kind === "llmr-at"
     ? [llmrAtBaseUrl(upstream.baseUrl), variable("upstream.apiKeyRef", upstream.apiKeyRef, "APPS_GATEWAY_UPSTREAM_API_KEY")]
     : [scalar("llmrBaseUrl", requireLlmrBaseUrl(options)), variable("upstream", "forwarder-key", "APPS_GATEWAY_FORWARDER_KEY")];
   return ["  - provider: anthropic", `    base_url: ${baseUrl}`, "    auth:", `      api_key: ${apiKey}`, "    forward_user_identity: true"];
 }
 
-// The ${ check runs first, so the refusal never quotes the address.
 function llmrAtBaseUrl(value: string): string {
   const rendered = scalar("upstream.baseUrl", value);
   if (!isHttpsOrLoopbackHttp(value)) throw new Error("the gateway's upstream.baseUrl must be an https address, or http on a loopback address");

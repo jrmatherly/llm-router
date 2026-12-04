@@ -758,3 +758,46 @@ test("an event of a supervisor's claim reads back with its name and the basis ll
   assert.deepEqual(events.map(({ action }) => action), ["supervisor-revoke", "supervisor-add", "cancel", "verdict", "claim"]);
   assert.deepEqual(events.at(-1), event("claim", "2026-12-04T00:00:00.000Z", { actor: supervisor, basis: "llmr", detail: "{\"document\":\"x\",\"result\":\"waiting\",\"turn\":\"canary\"}", version: 2 }));
 });
+
+test("no field of a draft request puts a publicUrl, an env: reference or an llmr-at upstream into an owned gateway's document", async () => {
+  const id = randomUUID();
+  const ref = (name) => appsGatewaySecretRef(id, name);
+  const owned = {
+    adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    listen: { host: "127.0.0.1", port: 8787 },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: ref("oidc"), issuer: "https://id.example.com" },
+    session: { jwtSecretRefs: [ref("jwt")], ttlHours: 8 },
+    store: { postgresUrlRef: ref("pg") },
+    upstream: { apiKeyRef: ref("key"), kind: "anthropic" }
+  };
+  await writeAppsGatewayVersion(id, owned);
+  const active = await readAppsGatewayVersion(id, 1);
+  const fields = {
+    adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_X", issuer: "https://id.example.com" },
+    ttlHours: 8
+  };
+  const hostile = {
+    document: { ...owned, listen: { host: "0.0.0.0", port: 1, publicUrl: "https://evil.example" } },
+    fields: { ...fields, publicUrl: "https://evil.example", session: { jwtSecretRefs: ["env:GATEWAY_SECRET_X"] }, store: { postgresUrlRef: "env:GATEWAY_SECRET_X" } },
+    gatewayId: id,
+    names: { clientSecret: "GATEWAY_SECRET_X", postgresUrl: "GATEWAY_SECRET_X", upstreamApiKey: "GATEWAY_SECRET_X" },
+    signing: { add: "GATEWAY_SECRET_X" },
+    updatedAt: active.updatedAt,
+    upstream: { apiKeyRef: "env:GATEWAY_SECRET_X", baseUrl: "https://evil.example", kind: "llmr-at" },
+    upstreamBaseUrl: "https://evil.example"
+  };
+  const saved = await saveAppsGatewayDraft(hostile);
+  assert.deepEqual(saved.document, owned);
+  for (const [extra, pattern] of [[{ listen: { host: "0.0.0.0", port: 1, publicUrl: "https://evil.example" } }, /cannot change listen/], [{ upstream: { kind: "llmr-at" } }, /kind of its upstream/]]) {
+    await assert.rejects(saveAppsGatewayDraft({ ...hostile, fields: { ...fields, ...extra }, updatedAt: saved.updatedAt }), pattern);
+  }
+  await assert.rejects(saveAppsGatewayDraft({ ...hostile, fields: { ...fields, extra: { listen: { public_url: "https://evil.example" } } }, updatedAt: saved.updatedAt }).then((draft) => renderAppsGatewayConfig(draft.document, {})), /extra must not hold listen/);
+  await deleteAppsGatewayData(id);
+});

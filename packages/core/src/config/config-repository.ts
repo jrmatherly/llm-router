@@ -10,7 +10,7 @@ import {
   ONBOARDING_FINISHED_AT_SETTING_KEY,
   ONBOARDING_FINISHED_FILE
 } from "@llmr/core/config/constants";
-import type { ApiKeyConfig, ApiKeyLimitConfig } from "@llmr/core/contracts/app";
+import type { ApiKeyConfig, ApiKeyLimitConfig, AppsGatewayTurn } from "@llmr/core/contracts/app";
 import { profileIdFromApiKeyId } from "@llmr/core/profiles/api-key";
 import { createBetterSqliteDatabase, type BetterSqliteDatabase } from "@llmr/core/storage/sqlite-native";
 
@@ -83,7 +83,7 @@ export type AppsGatewaySupervision = {
   versionInState(gatewayId: string, state: "active" | "candidate"): AppsGatewayVersionRow | undefined;
   writeSupervisor(supervisor: AppsGatewaySupervisorRow): void;
   // undefined deletes the turn.
-  writeTurn(gatewayId: string, turn: unknown): void;
+  writeTurn(gatewayId: string, turn: AppsGatewayTurn | undefined): void;
 };
 
 type AppsGatewayEventRow = {
@@ -428,7 +428,7 @@ export class ConfigRepository {
       const existing = supervisorRows(database, "gateway_id = ? AND name = ?", [supervisor.gatewayId, supervisor.name])[0];
       if (existing) {
         throw new Error(existing.revokedAt
-          ? `This gateway had a supervisor named ${supervisor.name}, revoked, and a name is not given again.`
+          ? `This gateway's supervisor ${supervisor.name} was revoked, and a revoked name is not used again.`
           : `This gateway already has a supervisor named ${supervisor.name}.`);
       }
       database.prepare("INSERT INTO apps_gateway_supervisors (gateway_id, name, token_sha256, created_at) VALUES (?, ?, ?, ?)")
@@ -913,8 +913,8 @@ function insertAppsGatewayEventRow(database: SqlDatabase, gatewayId: string, eve
   `).run(gatewayId, event.at, event.actorJson, event.action, event.version ?? null, event.outcome, event.basis ?? null, event.detail ?? null);
 }
 
-// A change to active also sets the old active to superseded. `now` is the caller's clock, so a poll that is given its
-// time writes that time.
+// A change to active also sets the old active to superseded. `now` is the caller's clock, so a caller that is given its
+// time writes that time, or 1 ms past the last one.
 function changeVersionState(database: SqlDatabase, gatewayId: string, number: number, change: AppsGatewayVersionChange, secretPrefix: string, now: number): void {
   const row = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND number = ?`, [gatewayId, number])[0];
   const version = row ? toAppsGatewayVersionRow(gatewayId, row) : undefined;

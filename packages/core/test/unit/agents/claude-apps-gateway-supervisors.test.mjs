@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { APP_CONFIG_DB_FILE } from "@llmr/core/config/constants.ts";
 import { addAppsGateway, addOwnedAppsGateway, appsGatewayStateDir, removeAppsGateway } from "@llmr/core/config/config.ts";
-import { appsGatewayTurnKey, loadPersistedRuntimeState } from "@llmr/core/config/config-repository.ts";
+import { appsGatewayTurnKey, insertPersistedAppsGatewaySupervisor, loadPersistedAppsGatewaySupervisors, loadPersistedRuntimeState, replacePersistedRuntimeState } from "@llmr/core/config/config-repository.ts";
 import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
 import { appsGatewayDocumentHash } from "@llmr/core/agents/claude-apps-gateway/supervisor/document.ts";
 import {
@@ -57,7 +57,7 @@ test("a supervisor's name is 1 to 40 of a to z, 0 to 9 and -, unique for its gat
   await addAppsGatewaySupervisor(id, "edge-1");
   await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: This gateway already has a supervisor named edge-1\.$/);
   await revokeAppsGatewaySupervisor(id, "edge-1");
-  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: This gateway had a supervisor named edge-1, revoked, and a name is not given again\.$/);
+  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: This gateway's supervisor edge-1 was revoked, and a revoked name is not used again\.$/);
 
   const other = await remoteGateway();
   await addAppsGatewaySupervisor(other.id, "edge-1");
@@ -84,8 +84,6 @@ test("the list gives each supervisor by when it was added, a revoke stays on its
   assert.deepEqual(await listAppsGatewaySupervisors(randomUUID(), base), []);
 });
 
-// The poll and the cancel. Times are passed, never read: `base` is a real time so a version moved outside the poll,
-// on the store's own clock, comes before every time a test passes.
 function remoteDocument(adminGroups = ["admins"]) {
   return {
     adminGroups,
@@ -100,9 +98,11 @@ function remoteDocument(adminGroups = ["admins"]) {
   };
 }
 
+// The poll and the cancel. Times are passed, never read: `base` is a minute past the real clock, so a version moved
+// outside the poll, on the store's own clock, comes before every time a test passes.
 async function fleet(names, { active = true } = {}) {
   const gateway = await remoteGateway();
-  const base = new Date(Date.now() + 1000);
+  const base = new Date(Date.now() + minute);
   if (active) await versions.writeAppsGatewayVersion(gateway.id, remoteDocument());
   const digests = {};
   for (const name of names) digests[name] = appsGatewaySupervisorTokenDigest((await addAppsGatewaySupervisor(gateway.id, name, base)).token);
@@ -270,7 +270,7 @@ test("after a promotion three followers take one turn at a time in the order the
     { action: "claim", actor: "c", outcome: "c took a turn to follow version 2.", turn: "follow", version: 2 },
     { action: "verdict", actor: "c", outcome: "c runs version 2.", turn: "follow", version: 2 },
     { action: "claim", actor: "b", outcome: "b took a turn to follow version 2.", turn: "follow", version: 2 },
-    { action: "verdict", actor: "b", outcome: "Version 2 failed on b, which runs what it ran.", turn: "follow", version: 2 },
+    { action: "verdict", actor: "b", outcome: "Version 2 failed on b, which kept running its previous version.", turn: "follow", version: 2 },
     { action: "claim", actor: "d", outcome: "d took a turn to follow version 2.", turn: "follow", version: 2 }
   ]);
 });
@@ -476,4 +476,109 @@ test("a follower whose gateway is not running is given a turn, and its outage fr
   assert.deepEqual({ action: verdict.action, result: JSON.parse(verdict.detail).result }, { action: "verdict", result: "outage" });
   assert.equal((await poll("down", { state: "crashed" }, 0.6)).answer.turn, undefined);
   assert.equal((await poll("b", { running: old }, 0.7)).answer.turn.kind, "follow");
+});
+
+test("a token whose gateway is not listed is unauthorized and the poll writes nothing", async () => {
+  const gatewayId = randomUUID();
+  const createdAt = new Date().toISOString();
+  const tokenDigest = appsGatewaySupervisorTokenDigest(`llmr-sup-${randomUUID()}`);
+  await insertPersistedAppsGatewaySupervisor({ createdAt, gatewayId, name: "orphan", tokenSha256: tokenDigest });
+  const report = { instance: "x", protocol: 1, state: "running" };
+  assert.deepEqual(await pollAppsGatewaySupervisor(tokenDigest, report, { now: new Date(), processStartedAt: new Date() }), { outcome: "unauthorized" });
+  assert.deepEqual(JSON.parse(JSON.stringify(await loadPersistedAppsGatewaySupervisors(gatewayId))), [{ createdAt, gatewayId, name: "orphan" }]);
+  assert.equal(await turnOf(gatewayId), undefined);
+  assert.deepEqual(await versions.readAppsGatewayEvents(gatewayId, 10), []);
+});
+
+test("a canary turn whose candidate went back to the draft and was then edited is not sent as the turn", async () => {
+  const { id, poll } = await fleet(["a"]);
+  await publish(id, ["two"]);
+  await poll("a", { running: activeHash }, 0);
+  await versions.returnAppsGatewayDraft(id, 2);
+  assert.equal((await poll("a", { applying: hashOf(["two"]), running: activeHash }, 1)).answer.turn.number, 2);
+  await versions.replaceAppsGatewayDraft(id, remoteDocument(["edited"]));
+  assert.equal((await poll("a", { applying: hashOf(["two"]), running: activeHash }, 2)).answer.turn, undefined);
+  assert.equal((await turnOf(id)).supervisor, "a");
+});
+
+test("a follower whose report runs its turn's document while it names an outage for that turn is not barred from the next turn", async () => {
+  const { id, poll } = await fleet(["a"]);
+  const turn = (await poll("a", { running: hashOf(["old"]) }, 0)).answer.turn;
+  const failed = { documentHash: turn.documentHash, lines: ["blip"], outcome: "outage", turn: turn.takenAt };
+  await poll("a", { failed, running: activeHash }, 1);
+  assert.equal(JSON.parse((await versions.readAppsGatewayEvents(id, 1))[0].detail).result, "published");
+  await publish(id, ["two"]);
+  assert.equal((await poll("a", { failed, running: activeHash }, 1.5)).answer.turn?.kind, "canary");
+});
+
+test("a stored turn whose times are not dates is free, and the next poll takes it", async () => {
+  const { id, poll } = await fleet(["a", "b"]);
+  await publish(id, ["two"]);
+  await replacePersistedRuntimeState(appsGatewayTurnKey(id), { documentHash: hashOf(["two"]), kind: "canary", number: 2, seenAt: "soon", supervisor: "b", takenAt: "soon" });
+  assert.equal((await poll("a", { running: activeHash }, 0)).answer.turn?.kind, "canary");
+  assert.equal((await turnOf(id)).supervisor, "a");
+});
+
+test("a stored report that does not parse leaves the list readable, without that report, and says so", async (t) => {
+  const { base, id, poll } = await fleet(["a", "b"]);
+  await poll("a", { running: activeHash }, 0);
+  await poll("b", { running: activeHash }, 0);
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  try {
+    database.prepare("UPDATE apps_gateway_supervisors SET report_json = '{' WHERE gateway_id = ? AND name = 'a'").run(id);
+  } finally {
+    database.close();
+  }
+  const warn = t.mock.method(console, "warn", () => {});
+  const listed = await listAppsGatewaySupervisors(id, at(base, 0));
+  assert.equal(listed[0].report, undefined);
+  assert.equal(listed[1].report.instance, "instance-b");
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments[0], new RegExp(`supervisor a of the gateway ${id}`));
+});
+
+test("a turn's 8 minutes count from its holder's last poll, not from when it took the turn", async () => {
+  const { id, poll } = await fleet(["a", "b"]);
+  await publish(id, ["two"]);
+  await poll("a", { running: activeHash }, 0);
+  await poll("a", { applying: hashOf(["two"]), running: activeHash }, 6);
+  assert.equal((await poll("b", { running: activeHash }, 9)).answer.turn, undefined);
+  assert.equal((await poll("b", { running: activeHash }, 14.1)).answer.turn?.kind, "canary");
+});
+
+test("an outage on a canary turn bars that supervisor from the next canary turn for 2 minutes, and another takes it", async () => {
+  const { id, poll } = await fleet(["a", "b"]);
+  await publish(id, ["two"]);
+  const turn = (await poll("a", { running: activeHash }, 0)).answer.turn;
+  const failed = { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", turn: turn.takenAt };
+  await poll("a", { failed, running: activeHash }, 1);
+  assert.equal(await stateOf(id, 2), "draft");
+  await publish(id, ["three"]);
+  assert.equal((await poll("a", { failed, running: activeHash }, 1.5)).answer.turn, undefined);
+  assert.equal((await poll("b", { running: activeHash }, 1.5)).answer.turn?.kind, "canary");
+});
+
+test("the answer's turn carries the candidate's own sha256, and its claim and verdict name the turn's document", async () => {
+  const { id, poll } = await fleet(["a"]);
+  const candidate = await publish(id, ["two"]);
+  const { turn } = (await poll("a", { running: activeHash }, 0)).answer;
+  assert.equal(turn.sha256, (await versions.readAppsGatewayVersion(id, 2)).sha256);
+  await poll("a", { running: candidate.hash }, 1);
+  const events = (await versions.readAppsGatewayEvents(id, 2)).map(({ action, detail }) => [action, JSON.parse(detail).document]);
+  assert.deepEqual(events, [["verdict", candidate.hash], ["claim", candidate.hash]]);
+});
+
+test("a poll refused as in use settles and claims nothing", async () => {
+  const { id, poll } = await fleet(["a"]);
+  const candidate = await publish(id, ["two"]);
+  await poll("a", { running: activeHash }, 0);
+  assert.deepEqual(await poll("a", { instance: "other", running: candidate.hash }, 0.5), { outcome: "in-use" });
+  assert.equal(await stateOf(id, 2), "candidate");
+  assert.equal((await turnEvents(id)).length, 1);
+});
+
+test("a revoked token is unauthorized whatever protocol its report names", async () => {
+  const { id, poll } = await fleet(["a"]);
+  await revokeAppsGatewaySupervisor(id, "a");
+  assert.deepEqual(await poll("a", { protocol: 2, running: activeHash }, 0), { outcome: "unauthorized" });
 });

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { appsGatewayDocumentHash } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import { appsGatewaySecretPrefix, toAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
-import { listedAppsGateway } from "@llmr/core/config/config";
+import { appConfigLoadError, listedAppsGateway, loadAppConfig } from "@llmr/core/config/config";
 import {
   type AppsGatewaySupervision,
   type AppsGatewaySupervisorRow,
@@ -16,6 +16,7 @@ import type {
   AppsGatewaySupervisor,
   AppsGatewaySupervisorAnswer,
   AppsGatewaySupervisorReport,
+  AppsGatewayTurn,
   AppsGatewayVersion,
   AppsGatewayWireVersion
 } from "@llmr/core/contracts/app";
@@ -30,12 +31,24 @@ export function appsGatewaySupervisorTokenDigest(bearer: string): string {
   return createHash("sha256").update(bearer).digest("hex");
 }
 
+// A report that does not parse is dropped with a warning, so the rest of the list still reads.
+function storedReport(row: AppsGatewaySupervisorRow): AppsGatewaySupervisorReport | undefined {
+  if (row.reportJson === undefined) return undefined;
+  try {
+    return JSON.parse(row.reportJson) as AppsGatewaySupervisorReport;
+  } catch {
+    console.warn(`[apps-gateway] Dropped the report of the supervisor ${row.name} of the gateway ${row.gatewayId}: it does not parse.`);
+    return undefined;
+  }
+}
+
 function toSupervisor(row: AppsGatewaySupervisorRow, now: Date): AppsGatewaySupervisor {
+  const report = storedReport(row);
   return {
     createdAt: row.createdAt,
     name: row.name,
     ...(row.refusedInstanceAt === undefined ? {} : { refusedInstanceAt: row.refusedInstanceAt }),
-    ...(row.reportJson === undefined ? {} : { report: JSON.parse(row.reportJson) as AppsGatewaySupervisorReport }),
+    ...(report === undefined ? {} : { report }),
     ...(row.revokedAt === undefined ? {} : { revokedAt: row.revokedAt }),
     ...(row.seenAt === undefined ? {} : { seenAt: row.seenAt }),
     stale: now.getTime() - Date.parse(row.seenAt ?? row.createdAt) >= staleMs
@@ -62,20 +75,19 @@ export async function listAppsGatewaySupervisors(gatewayId: string, now = new Da
 }
 
 const liveMs = 2 * 60_000;
-// Longer than the longest publish a supervisor runs, a little over 5 minutes.
+// Longer than a holder goes between polls while it swaps versions.
 const turnHoldMs = 8 * 60_000;
-
-type Turn = { documentHash: string; kind: "canary" | "follow"; number: number; seenAt: string; supervisor: string; takenAt: string };
 
 export type AppsGatewaySupervisorPoll =
   | { outcome: "in-use" | "protocol" | "unauthorized" }
   | { answer: AppsGatewaySupervisorAnswer; outcome: "answered" };
 
-function parseTurn(value: unknown): Turn | undefined {
+function parseTurn(value: unknown): AppsGatewayTurn | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const turn = value as Record<string, unknown>;
   const strings = ["documentHash", "seenAt", "supervisor", "takenAt"].every((field) => typeof turn[field] === "string");
-  return strings && (turn.kind === "canary" || turn.kind === "follow") && Number.isInteger(turn.number) ? turn as Turn : undefined;
+  const times = strings && ["seenAt", "takenAt"].every((field) => Number.isFinite(Date.parse(turn[field] as string)));
+  return times && (turn.kind === "canary" || turn.kind === "follow") && Number.isInteger(turn.number) ? turn as AppsGatewayTurn : undefined;
 }
 
 function wireVersion(version: AppsGatewayVersion): AppsGatewayWireVersion {
@@ -87,17 +99,24 @@ function readVersion(store: AppsGatewaySupervision, gatewayId: string, state: "a
   return row && toAppsGatewayVersion(gatewayId, row);
 }
 
-// The whole of the supervisor API's one call but the HTTP: one transaction over the supervisor's row, the versions, the
-// events and the turn, and no clock read, so every time rule is decided by `now` and `processStartedAt`.
+// The supervisor API's call without the HTTP: a read of the supervisor's row and its listed gateway, then one transaction
+// over the supervisor's row, the versions, the events and the turn, with no clock read, so every time rule is decided by
+// `now` and `processStartedAt`.
 export async function pollAppsGatewaySupervisor(
   tokenDigest: string,
   report: AppsGatewaySupervisorReport,
   { now, processStartedAt }: { now: Date; processStartedAt: Date }
 ): Promise<AppsGatewaySupervisorPoll> {
+  const found = await runPersistedAppsGatewaySupervision((store) => store.supervisorByTokenDigest(tokenDigest));
+  if (!found || found.revokedAt !== undefined) return { outcome: "unauthorized" };
+  const config = await loadAppConfig();
+  const loadError = appConfigLoadError(config);
+  if (loadError) throw new Error(`The configuration could not be read: ${loadError}`);
+  const gateway = config.appsGateways.find(({ id }) => id === found.gatewayId);
+  if (!gateway) return { outcome: "unauthorized" };
   const polled = await runPersistedAppsGatewaySupervision((store) => pollIn(store, tokenDigest, report, now, processStartedAt));
   if (polled.outcome !== "answered") return polled;
-  const { name } = await listedAppsGateway(polled.answer.gatewayId);
-  return { answer: { ...polled.answer, gatewayName: name }, outcome: "answered" };
+  return { answer: { ...polled.answer, gatewayName: gateway.name }, outcome: "answered" };
 }
 
 function pollIn(
@@ -119,7 +138,7 @@ function pollIn(
   const supervisor = { ...row, instance: report.instance, reportJson: JSON.stringify(report), seenAt: at };
   const secretPrefix = appsGatewaySecretPrefix(gatewayId);
   const runs = (hash: string) => report.state === "running" && report.running === hash;
-  const record = (action: "claim" | "verdict", turn: Turn, result: AppsGatewayPublishDetail["result"], outcome: string) => store.insertEvent(gatewayId, {
+  const record = (action: "claim" | "verdict", turn: AppsGatewayTurn, result: AppsGatewayPublishDetail["result"], outcome: string) => store.insertEvent(gatewayId, {
     action,
     actorJson: JSON.stringify({ kind: "supervisor", name } satisfies AppsGatewayActor),
     at,
@@ -128,25 +147,32 @@ function pollIn(
     version: turn.number
   });
 
-  // True when the report settles the turn, which is then free.
-  const settle = (turn: Turn, alreadyRan: boolean): boolean => {
+  // True when the turn is free: the report settled it, or a follow turn gives way to a candidate.
+  const settle = (turn: AppsGatewayTurn, alreadyRan: boolean): boolean => {
     const { number } = turn;
     const failed = report.failed?.turn === turn.takenAt && report.failed.documentHash === turn.documentHash ? report.failed : undefined;
-    if (failed?.outcome === "outage") supervisor.outageAt = at;
     if (turn.kind === "follow") {
-      if (runs(turn.documentHash)) record("verdict", turn, "published", `${name} runs version ${number}.`);
-      else if (failed) record("verdict", turn, failed.outcome === "outage" ? "outage" : "failed", failed.outcome === "outage" ? `${name} could not try version ${number}: an outage on its machine.` : `Version ${number} failed on ${name}, which runs what it ran.`);
-      else return Boolean(store.versionInState(gatewayId, "candidate")) && report.applying === undefined;
+      if (runs(turn.documentHash)) {
+        record("verdict", turn, "published", `${name} runs version ${number}.`);
+      } else if (failed?.outcome === "outage") {
+        supervisor.outageAt = at;
+        record("verdict", turn, "outage", `${name} could not try version ${number}: an outage on its machine.`);
+      } else if (failed) {
+        record("verdict", turn, "failed", `Version ${number} failed on ${name}, which kept running its previous version.`);
+      } else {
+        return Boolean(store.versionInState(gatewayId, "candidate")) && report.applying === undefined;
+      }
       return true;
     }
-    // A canary turn outlives its candidate only by a path the poll and the cancel do not take; it is let go once its
-    // holder is not mid-swap.
+    // A canary turn outlives its candidate only when a version's state changes outside the poll and the cancel; it is let
+    // go once its holder is not mid-swap.
     if (store.versionInState(gatewayId, "candidate")?.number !== number) return report.applying === undefined;
     if (runs(turn.documentHash)) {
       store.changeVersionState(gatewayId, number, { from: "candidate", to: "active" }, secretPrefix, now);
       if (report.binary !== undefined) store.setVersionBinary(gatewayId, number, report.binary);
       record("verdict", turn, "published", alreadyRan ? `${name} already ran version ${number}, which is now active with no restart.` : `${name} runs version ${number}, which is now active.`);
     } else if (failed?.outcome === "outage") {
+      supervisor.outageAt = at;
       store.changeVersionState(gatewayId, number, { from: "candidate", to: "draft" }, secretPrefix, now);
       record("verdict", turn, "outage", `${name} could not try version ${number}: an outage on its machine. It is the draft again.`);
     } else if (failed) {
@@ -167,7 +193,7 @@ function pollIn(
   if (free && recovered) {
     const candidate = readVersion(store, gatewayId, "candidate");
     const active = readVersion(store, gatewayId, "active");
-    const take = (version: AppsGatewayVersion, kind: Turn["kind"]): Turn => ({
+    const take = (version: AppsGatewayVersion, kind: AppsGatewayTurn["kind"]): AppsGatewayTurn => ({
       documentHash: appsGatewayDocumentHash(version.document), kind, number: version.number, seenAt: at, supervisor: name, takenAt: at
     });
     if (candidate) {
@@ -190,12 +216,13 @@ function pollIn(
   const active = readVersion(store, gatewayId, "active");
   const mine = turn?.supervisor === name ? turn : undefined;
   const turnRow = mine && store.version(gatewayId, mine.number);
+  const sent = turnRow && wireVersion(toAppsGatewayVersion(gatewayId, turnRow));
   return {
     answer: {
       active: active ? wireVersion(active) : null,
       gatewayId,
       supervisor: name,
-      ...(mine && turnRow ? { turn: { ...wireVersion(toAppsGatewayVersion(gatewayId, turnRow)), kind: mine.kind, takenAt: mine.takenAt } } : {})
+      ...(mine && sent?.documentHash === mine.documentHash ? { turn: { ...sent, kind: mine.kind, takenAt: mine.takenAt } } : {})
     },
     outcome: "answered"
   };

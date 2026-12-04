@@ -1920,12 +1920,12 @@ export type AppsGatewayDocument = {
   autoIncludeBuiltinModels: boolean;
   drainSeconds: number;
   extra: Record<string, unknown>;
-  // `publicUrl` is a remote gateway's only: its address as other machines reach it, so it may listen on any host.
+  // `publicUrl` is the gateway's address as other machines reach it; with it the gateway may listen on any host.
   listen: { host: string; port: number; publicUrl?: string };
   oidc: { allowedEmailDomains: string[]; allowedGroups: string[]; clientId: string; clientSecretRef: string; groupsClaim?: string; issuer: string };
   session: { jwtSecretRefs: string[]; ttlHours: number };
   store: { postgresUrlRef: string };
-  // `llmr` is LLM Router at its own address with its own key; `llmr-at`, a remote gateway's, at an address the operator typed.
+  // `llmr` is LLM Router at its own address with its own key; `llmr-at` is LLM Router at an address the operator typed.
   upstream: { apiKeyRef: string; kind: "anthropic" } | { kind: "llmr" } | { apiKeyRef: string; baseUrl: string; kind: "llmr-at" };
 };
 
@@ -1965,7 +1965,7 @@ export type AppsGatewayDraftRequest = {
 };
 
 export type AppsGatewayPublishBasis = "admin" | "first-supervisor" | "gateway-down" | "llmr" | "no-admin-group" | "sign-in-failing";
-// `supervisor` names the one whose report a basis rested on; `turn` is set on a claim and a verdict.
+// `turn` is set on a claim and a verdict.
 export type AppsGatewayPublishDetail = {
   document: string;
   result: "published" | "failed" | "outage" | "fault" | "waiting";
@@ -1986,7 +1986,7 @@ export const appsGatewayEditorsVersion = "2.1.336";
 export type AppsGatewayDraftSecret = "clientSecret" | "postgresUrl" | "signingSecret" | "upstreamApiKey";
 export type AppsGatewayVersions = { editorsVersion: string; newSecrets: AppsGatewayDraftSecret[]; versions: AppsGatewayVersion[] };
 export type AppsGatewayDraftSaved = { draft: AppsGatewayVersion; problems?: undefined } | { problems: string[] };
-// `rejected` only when `--check config` rejected the file. `rendered` is for a remote gateway, with no binary here to ask.
+// `rejected` only when `--check config` rejected the file.
 export type AppsGatewayPreflight =
   | { binaryPath: string; binaryVersion: string; liveVersion?: string; problems?: undefined }
   | { problems: string[]; rejected?: true }
@@ -2000,11 +2000,17 @@ export type AppsGatewayExport = { envNames: string[]; filename: string; yaml: st
 
 export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor"; name?: string };
 
+export const appsGatewayEventActions = [
+  "create", "start", "stop", "restart", "adopt", "remove", "publish", "rollback", "claim", "verdict", "cancel", "supervisor-add", "supervisor-revoke"
+] as const;
+export type AppsGatewayEventAction = (typeof appsGatewayEventActions)[number];
+export function isAppsGatewayEventAction(value: unknown): value is AppsGatewayEventAction {
+  return (appsGatewayEventActions as readonly unknown[]).includes(value);
+}
+
 // `basis` is why a publish or a rollback was allowed.
 export type AppsGatewayEvent = {
-  action:
-    | "create" | "start" | "stop" | "restart" | "adopt" | "remove" | "publish" | "rollback"
-    | "claim" | "verdict" | "cancel" | "supervisor-add" | "supervisor-revoke";
+  action: AppsGatewayEventAction;
   actor: AppsGatewayActor;
   at: string;
   basis?: AppsGatewayPublishBasis;
@@ -2027,10 +2033,11 @@ export type AppsGatewaySupervisors = {
   api: null | { host: string; port: number };
   events: AppsGatewayEvent[];
   supervisors: AppsGatewaySupervisor[];
-  turn?: { kind: "canary" | "follow"; number: number; seenAt: string; supervisor: string };
+  turn?: Pick<AppsGatewayTurn, "kind" | "number" | "seenAt" | "supervisor">;
 };
-// A wire hash is a version's `documentHash` as LLM Router sent it. `running` is absent unless `state` is "running";
-// `failed.turn` is the `takenAt` of the turn that failed.
+export type AppsGatewayTurn = { documentHash: string; kind: "canary" | "follow"; number: number; seenAt: string; supervisor: string; takenAt: string };
+// `applying`, `running` and `failed.documentHash` are a version's `documentHash` as LLM Router sent it; `running` is
+// absent unless `state` is "running"; `failed.turn` is the `takenAt` of the turn that failed.
 export type AppsGatewaySupervisorReport = {
   applying?: string;
   binary?: string;

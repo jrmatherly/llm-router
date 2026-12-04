@@ -34,7 +34,7 @@ async function contend({ activeHash, digest, home, id, name, startAt }) {
   const report = { instance: name, protocol: 1, running: activeHash, state: "running" };
   const poll = (extra = {}) => pollAppsGatewaySupervisor(digest, { ...report, ...extra }, { now: new Date(), processStartedAt });
   while (Date.now() < startAt) {
-    // Spin, so both contenders start in the same millisecond.
+    // Spin rather than wait on a timer, so both contenders start as close together as they can.
   }
   let held = 0;
   for (let round = 0; round < rounds; round += 1) {

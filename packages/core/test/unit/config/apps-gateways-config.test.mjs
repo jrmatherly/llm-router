@@ -4,7 +4,8 @@ import path from "node:path";
 import test from "node:test";
 import { addAppsGateway, addOwnedAppsGateway, appsGatewayStateDir, assertAppsGatewayStateDir, loadAppConfig, parseAppsGateways, removeAppsGateway, saveAppConfig, setAppsGatewayOnQuit } from "@llmr/core/config/config.ts";
 import { loadPersistedAppConfig, updatePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
-import { DATADIR } from "@llmr/core/config/constants.ts";
+import { APP_CONFIG_DB_FILE, DATADIR } from "@llmr/core/config/constants.ts";
+import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
 
 test("adding a gateway leaves the config's revision as it was, and it is there after a reload with its address as an origin", async () => {
   const before = await loadAppConfig();
@@ -217,6 +218,58 @@ test("removing a remote gateway deletes its versions, events, supervisors and tu
   assert.equal((await listAppsGatewaySupervisors(other)).length, 1);
   assert.deepEqual(await loadPersistedRuntimeState(appsGatewayTurnKey(other)), { supervisor: "edge" });
   await removeAppsGateway(other);
+});
+
+const remoteDocument = {
+  adminGroups: [],
+  autoIncludeBuiltinModels: true,
+  drainSeconds: 25,
+  extra: {},
+  listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" },
+  oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://id.example.com" },
+  session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
+  store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
+  upstream: { apiKeyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+};
+
+test("removing a stored remote entry the loader skips deletes its versions, events, supervisors and turn with it", async () => {
+  const { randomUUID } = await import("node:crypto");
+  const { appsGatewayTurnKey, insertPersistedAppsGatewaySupervisor, loadPersistedAppsGatewaySupervisors, loadPersistedRuntimeState, replacePersistedRuntimeState } = await import("@llmr/core/config/config-repository.ts");
+  const { readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
+  const id = randomUUID();
+  await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), { id, url: "https://nameless-remote.example.test" }] }));
+  assert.equal((await loadAppConfig()).appsGateways.some((gateway) => gateway.id === id), false);
+  await writeAppsGatewayVersion(id, remoteDocument);
+  await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
+  await insertPersistedAppsGatewaySupervisor({ createdAt: new Date().toISOString(), gatewayId: id, name: "edge", tokenSha256: "f".repeat(64) });
+  await replacePersistedRuntimeState(appsGatewayTurnKey(id), { supervisor: "edge" });
+
+  await removeAppsGateway(id, { refuseOwned: true });
+
+  assert.equal((await loadPersistedAppConfig()).appsGateways.some((gateway) => gateway.id === id), false);
+  assert.equal(await readActiveAppsGatewayVersion(id), undefined);
+  assert.deepEqual(await readAppsGatewayEvents(id, 10), []);
+  assert.deepEqual(await loadPersistedAppsGatewaySupervisors(id), []);
+  assert.equal(await loadPersistedRuntimeState(appsGatewayTurnKey(id)), undefined);
+});
+
+test("a remote remove whose record write fails after its data went says so, and a second remove finishes it", async (t) => {
+  const { readActiveAppsGatewayVersion, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
+  const id = (await addAppsGateway({ name: "Half", url: `https://half-${Date.now()}.example.test` })).at(-1).id;
+  await writeAppsGatewayVersion(id, remoteDocument);
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  t.after(() => database.close());
+  database.exec("CREATE TRIGGER zz_config BEFORE UPDATE ON app_config BEGIN SELECT RAISE(ABORT, 'planted config write failure'); END;");
+
+  const error = await removeAppsGateway(id).then(() => undefined, (rejected) => rejected);
+  database.exec("DROP TRIGGER zz_config");
+
+  assert.equal(error?.message, "This gateway's data is removed, but its record could not be. Remove it again to finish.");
+  assert.match(String(error.cause), /planted config write failure/);
+  assert.equal(await readActiveAppsGatewayVersion(id), undefined);
+  assert.ok((await loadAppConfig()).appsGateways.some((gateway) => gateway.id === id));
+  await removeAppsGateway(id);
+  assert.equal((await loadAppConfig()).appsGateways.some((gateway) => gateway.id === id), false);
 });
 
 test("the plain remove of an owned gateway refuses before it deletes any of its versions or events", async () => {
