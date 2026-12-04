@@ -1,0 +1,342 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  type AppsGatewayDocument, type AppsGatewayPublishBasis, type AppsGatewayPublishResult, type AppsGatewayVersion, type AppsGatewayVersionState, appsGatewayEditorsVersion
+} from "@llmr/core/contracts/app.ts";
+import {
+  appsGatewayBasisLabel, appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState, appsGatewayCopyConfirmLines,
+  appsGatewayDiscardConfirmLines, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayPublishConfirmLines, appsGatewayPublishHint, appsGatewayPublishResultLines,
+  appsGatewayRollbackConfirmLines, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
+} from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
+
+const document: AppsGatewayDocument = {
+  adminGroups: ["ops"],
+  autoIncludeBuiltinModels: true,
+  drainSeconds: 25,
+  extra: {},
+  listen: { host: "127.0.0.1", port: 18080 },
+  oidc: { allowedEmailDomains: ["example.test"], allowedGroups: [], clientId: "llmr", clientSecretRef: "ref-client", issuer: "https://idp.example.test" },
+  session: { jwtSecretRefs: ["ref-jwt-1", "ref-jwt-2"], ttlHours: 8 },
+  store: { postgresUrlRef: "ref-postgres" },
+  upstream: { kind: "llmr" }
+};
+
+function version(number: number, state: AppsGatewayVersionState, overrides: Partial<AppsGatewayVersion> = {}): AppsGatewayVersion {
+  return { createdAt: "2026-12-04T09:00:00.000Z", document, number, sha256: "a".repeat(64), state, updatedAt: "2026-12-04T09:00:00.000Z", ...overrides };
+}
+
+function run(state: AppsGatewayConfigState, ...actions: AppsGatewayConfigAction[]): AppsGatewayConfigState {
+  return actions.reduce(appsGatewayConfigReducer, state);
+}
+
+const loaded = loadAppsGatewayConfig(version(3, "draft", { note: "longer sessions", updatedAt: "2026-12-04T10:00:00.000Z" }));
+
+test("a loaded draft is its own baseline and reads as unchanged", () => {
+  assert.deepEqual(loaded.current, loaded.loaded);
+  assert.equal(appsGatewayConfigChanged(loaded), false);
+  assert.equal(loaded.current.clientId, "llmr");
+  assert.equal(loaded.current.drainSeconds, "25");
+  assert.equal(loaded.current.ttlHours, "8");
+  assert.equal(loaded.current.extra, "");
+  assert.equal(loaded.current.note, "longer sessions");
+  assert.deepEqual(loaded.current.signing, { rotate: false, secrets: ["kept", "kept"] });
+  assert.deepEqual(loaded.current.secrets, { clientSecret: { state: "kept" }, postgresUrl: { state: "kept" } });
+});
+
+test("a load replaces the state, so what was edited before is dropped", () => {
+  const edited = run(loaded, { field: "clientId", type: "field", value: "other" });
+  const reloaded = appsGatewayConfigReducer(edited, { type: "load", version: version(4, "draft") });
+  assert.equal(reloaded.current.clientId, "llmr");
+  assert.equal(reloaded.current.number, 4);
+  assert.equal(appsGatewayConfigChanged(reloaded), false);
+});
+
+test("each field changes the form, and setting it back reads as unchanged", () => {
+  for (const [field, value] of [["clientId", "other"], ["issuer", "https://idp2.example.test"], ["groupsClaim", "roles"], ["drainSeconds", "40"], ["ttlHours", "9"], ["extra", "{\"limits\":{}}"], ["note", "x"]] as const) {
+    const changed = run(loaded, { field, type: "field", value });
+    assert.equal(changed.current[field], value);
+    assert.equal(appsGatewayConfigChanged(changed), true, field);
+    assert.equal(appsGatewayConfigChanged(run(changed, { field, type: "field", value: loaded.loaded[field] })), false, field);
+  }
+  const off = run(loaded, { type: "auto-include", value: false });
+  assert.equal(appsGatewayConfigChanged(off), true);
+  assert.equal(appsGatewayConfigChanged(run(off, { type: "auto-include", value: true })), false);
+});
+
+test("the raw block is unchanged when only its spacing changes", () => {
+  const withExtra = loadAppsGatewayConfig(version(3, "draft", { document: { ...document, extra: { limits: { rpm: 5 } } } }));
+  assert.equal(appsGatewayConfigChanged(run(withExtra, { field: "extra", type: "field", value: "{ \"limits\": { \"rpm\": 5 } }" })), false);
+  assert.equal(appsGatewayConfigChanged(run(withExtra, { field: "extra", type: "field", value: "{ \"limits\": { \"rpm\": 6 } }" })), true);
+});
+
+test("a list takes an entry and gives one up, and an empty or repeated entry is not added", () => {
+  const added = run(loaded, { list: "adminGroups", type: "list-add", value: " admins " });
+  assert.deepEqual(added.current.adminGroups, ["ops", "admins"]);
+  assert.equal(appsGatewayConfigChanged(added), true);
+  assert.deepEqual(run(added, { list: "adminGroups", type: "list-add", value: "ops" }).current.adminGroups, ["ops", "admins"]);
+  assert.deepEqual(run(added, { list: "adminGroups", type: "list-add", value: "  " }).current.adminGroups, ["ops", "admins"]);
+  assert.equal(appsGatewayConfigChanged(run(added, { index: 1, list: "adminGroups", type: "list-remove" })), false);
+  const removed = run(loaded, { index: 0, list: "allowedEmailDomains", type: "list-remove" });
+  assert.deepEqual(removed.current.allowedEmailDomains, []);
+  assert.equal(appsGatewayConfigChanged(removed), true);
+  assert.deepEqual(run(loaded, { list: "allowedGroups", type: "list-add", value: "eng" }).current.allowedGroups, ["eng"]);
+});
+
+test("a secret's new value is set and cleared, and an empty value keeps the saved one", () => {
+  const set = run(loaded, { name: "clientSecret", type: "secret-set", value: "s3cret" });
+  assert.deepEqual(set.current.secrets.clientSecret, { state: "new", value: "s3cret" });
+  assert.equal(appsGatewayConfigChanged(set), true);
+  assert.equal(appsGatewayConfigChanged(run(set, { name: "clientSecret", type: "secret-clear" })), false);
+  assert.deepEqual(run(set, { name: "clientSecret", type: "secret-set", value: "" }).current.secrets.clientSecret, { state: "kept" });
+  assert.equal(loaded.loaded.secrets.clientSecret.state, "kept");
+});
+
+test("the upstream's API key is a secret only for an Anthropic upstream", () => {
+  const anthropic = loadAppsGatewayConfig(version(3, "draft", { document: { ...document, upstream: { apiKeyRef: "ref-key", kind: "anthropic" } } }));
+  assert.deepEqual(anthropic.current.secrets.upstreamApiKey, { state: "kept" });
+  assert.equal(appsGatewayConfigChanged(run(anthropic, { name: "upstreamApiKey", type: "secret-set", value: "sk-ant" })), true);
+  assert.deepEqual(run(loaded, { name: "upstreamApiKey", type: "secret-set", value: "sk-ant" }), loaded);
+});
+
+test("a signing secret is rotated and dropped, and the first one cannot be dropped", () => {
+  const rotated = run(loaded, { rotate: true, type: "rotate" });
+  assert.equal(rotated.current.signing.rotate, true);
+  assert.equal(appsGatewayConfigChanged(rotated), true);
+  assert.equal(appsGatewayConfigChanged(run(rotated, { rotate: false, type: "rotate" })), false);
+  const dropped = run(loaded, { dropped: true, position: 1, type: "signing-drop" });
+  assert.deepEqual(dropped.current.signing.secrets, ["kept", "dropped"]);
+  assert.equal(appsGatewayConfigChanged(dropped), true);
+  assert.equal(appsGatewayConfigChanged(run(dropped, { dropped: false, position: 1, type: "signing-drop" })), false);
+  assert.deepEqual(run(loaded, { dropped: true, position: 0, type: "signing-drop" }), loaded);
+  assert.deepEqual(run(loaded, { dropped: true, position: 5, type: "signing-drop" }), loaded);
+});
+
+test("the save's request carries the fields, only the new secret values, the signing changes, the note and the loaded time", () => {
+  const edited = run(
+    loaded,
+    { field: "clientId", type: "field", value: " client " },
+    { field: "ttlHours", type: "field", value: "9" },
+    { field: "drainSeconds", type: "field", value: "40" },
+    { field: "extra", type: "field", value: "{\"limits\": {\"rpm\": 5}}" },
+    { name: "postgresUrl", type: "secret-set", value: "postgres://u:p@db/gw" },
+    { rotate: true, type: "rotate" },
+    { dropped: true, position: 1, type: "signing-drop" }
+  );
+  assert.deepEqual(appsGatewayDraftRequest(edited, "g-1"), {
+    request: {
+      fields: {
+        adminGroups: ["ops"],
+        autoIncludeBuiltinModels: true,
+        drainSeconds: 40,
+        extra: { limits: { rpm: 5 } },
+        oidc: { allowedEmailDomains: ["example.test"], allowedGroups: [], clientId: "client", issuer: "https://idp.example.test" },
+        ttlHours: 9
+      },
+      gatewayId: "g-1",
+      note: "longer sessions",
+      secrets: { postgresUrl: "postgres://u:p@db/gw" },
+      signing: { drop: [1], rotate: true },
+      updatedAt: "2026-12-04T10:00:00.000Z"
+    }
+  });
+});
+
+test("an unchanged save sends no secrets and no signing, a groups claim when one is typed, and an unreadable number as NaN", () => {
+  assert.deepEqual(appsGatewayDraftRequest(loaded, "g-1"), {
+    request: {
+      fields: {
+        adminGroups: ["ops"], autoIncludeBuiltinModels: true, drainSeconds: 25, extra: {},
+        oidc: { allowedEmailDomains: ["example.test"], allowedGroups: [], clientId: "llmr", issuer: "https://idp.example.test" }, ttlHours: 8
+      },
+      gatewayId: "g-1",
+      note: "longer sessions",
+      updatedAt: "2026-12-04T10:00:00.000Z"
+    }
+  });
+  const claim = appsGatewayDraftRequest(run(loaded, { field: "groupsClaim", type: "field", value: " roles " }), "g-1");
+  assert.equal("request" in claim ? claim.request.fields.oidc.groupsClaim : undefined, "roles");
+  const bad = appsGatewayDraftRequest(run(loaded, { field: "drainSeconds", type: "field", value: "1e3" }), "g-1");
+  assert.ok("request" in bad && Number.isNaN(bad.request.fields.drainSeconds));
+  const noNote = appsGatewayDraftRequest(run(loaded, { field: "note", type: "field", value: " " }), "g-1");
+  assert.equal("request" in noNote ? noNote.request.note : "missing", undefined);
+});
+
+test("a save with a raw block that is not a JSON object answers the problem and no request", () => {
+  assert.deepEqual(appsGatewayDraftRequest(run(loaded, { field: "extra", type: "field", value: "[1]" }), "g-1"), { problems: ["The raw block must be a JSON object."] });
+});
+
+test("the raw block takes a JSON object, empty text as none, and refuses the rest in the server's words", () => {
+  assert.deepEqual(parseAppsGatewayExtra("{\"limits\": {\"rpm\": 5}}"), { extra: { limits: { rpm: 5 } } });
+  assert.deepEqual(parseAppsGatewayExtra("  "), { extra: {} });
+  for (const text of ["[]", "null", "5", "\"x\"", "{", "limits: {}"]) assert.deepEqual(parseAppsGatewayExtra(text), { problem: "The raw block must be a JSON object." }, text);
+  assert.deepEqual(parseAppsGatewayExtra("{\"oidc\": {}}"), { problem: "the gateway's extra must not hold oidc: LLM Router writes that block itself" });
+  assert.deepEqual(parseAppsGatewayExtra("{\"auto_include_builtin_models\": false}"), { problem: "the gateway's extra must not hold auto_include_builtin_models: LLM Router writes that block itself" });
+  assert.deepEqual(parseAppsGatewayExtra("{\"managed\": {\"env\": {\"TOKEN\": \"${TOKEN}\"}}}"), { problem: "the gateway's extra must not hold \"${\"" });
+  assert.deepEqual(parseAppsGatewayExtra("{\"managed\": {\"${X}\": 1}}"), { problem: "the gateway's extra must not hold \"${\"" });
+  assert.deepEqual(parseAppsGatewayExtra("{\"listen\": \"${X}\"}"), { problem: "the gateway's extra must not hold \"${\"" });
+});
+
+test("each version state has its label, and a candidate reads as Publishing", () => {
+  const labels: Record<AppsGatewayVersionState, string> = { active: "Active", candidate: "Publishing", draft: "Draft", failed: "Failed", superseded: "Superseded" };
+  for (const [state, label] of Object.entries(labels)) assert.equal(appsGatewayVersionStateLabel(state as AppsGatewayVersionState), label);
+});
+
+test("each basis has its label", () => {
+  const labels: Record<AppsGatewayPublishBasis, string> = {
+    admin: "As a gateway admin",
+    "gateway-down": "Without an admin, because the gateway was down",
+    "no-admin-group": "Without an admin, because the gateway names no admin group",
+    "sign-in-failing": "Without an admin, because sign-in was failing"
+  };
+  for (const [basis, label] of Object.entries(labels)) assert.equal(appsGatewayBasisLabel(basis as AppsGatewayPublishBasis), label);
+});
+
+const restartLine = "While it restarts, connections are refused for up to 25 seconds, and a reply still streaming then is cut.";
+
+test("the publish confirmation names the version and says what the restart costs", () => {
+  assert.deepEqual(appsGatewayPublishConfirmLines({ active: version(2, "active"), candidate: version(3, "draft") }), [
+    "Publish version 3? It is tried beside the live gateway first, and the gateway restarts on it only if the trial passes.",
+    restartLine
+  ]);
+});
+
+test("the confirmation warns when the secret that signs today's tokens leaves the list, and not for a rotation", () => {
+  const signingLine = "This version no longer holds the secret that signs today's tokens, so every access token is refused at once. A person is back when their client refreshes or signs in again.";
+  const without = version(3, "draft", { document: { ...document, session: { jwtSecretRefs: ["ref-jwt-2"], ttlHours: 8 } } });
+  assert.deepEqual(appsGatewayPublishConfirmLines({ active: version(2, "active"), candidate: without }).slice(2), [signingLine]);
+  const rotated = version(3, "draft", { document: { ...document, session: { jwtSecretRefs: ["ref-jwt-new", "ref-jwt-1", "ref-jwt-2"], ttlHours: 8 } } });
+  assert.deepEqual(appsGatewayPublishConfirmLines({ active: version(2, "active"), candidate: rotated }).slice(2), []);
+});
+
+test("the confirmation says when the candidate names no admin group", () => {
+  const none = version(3, "draft", { document: { ...document, adminGroups: [] } });
+  assert.deepEqual(appsGatewayPublishConfirmLines({ active: version(2, "active"), candidate: none }).slice(2), ["After this, the gateway names no admin group, and a publish will need no admin."]);
+});
+
+test("the confirmation shows the binary's version beside the live gateway's when the two differ", () => {
+  const confirm = (binaryVersion: string, liveVersion?: string) =>
+    appsGatewayPublishConfirmLines({ active: version(2, "active"), candidate: version(3, "draft"), preflight: { binaryVersion, ...(liveVersion ? { liveVersion } : {}) } }).slice(2);
+  assert.deepEqual(confirm("2.1.340 (Claude Code)", "2.1.336"), ["The trial and the restart run claude 2.1.340 (Claude Code). The live gateway runs 2.1.336."]);
+  assert.deepEqual(confirm("2.1.336 (Claude Code)", "2.1.336"), []);
+  assert.deepEqual(confirm("2.1.336"), []);
+});
+
+test("the rollback's confirmation names the draft it replaces and its new secret values, and that a refused rollback keeps the copy", () => {
+  const keeps = "If the publish is refused or fails, the copy stays as the draft.";
+  assert.deepEqual(appsGatewayRollbackConfirmLines(2, undefined, []), ["Roll back to version 2? It is copied into a new draft, which is then published.", keeps]);
+  assert.deepEqual(appsGatewayRollbackConfirmLines(2, version(5, "draft", { note: "longer sessions" }), ["clientSecret", "signingSecret"]), [
+    "Roll back to version 2? It is copied into a new draft, which is then published.",
+    "This replaces the draft, version 5 (\"longer sessions\"), and the new values typed into it for the client secret and a signing secret.",
+    keeps
+  ]);
+  assert.deepEqual(appsGatewayRollbackConfirmLines(2, version(5, "draft"), [])[1], "This replaces the draft, version 5.");
+});
+
+test("a copy and a discard say what they do to the draft", () => {
+  assert.deepEqual(appsGatewayCopyConfirmLines(4, undefined, []), ["Copy version 4 into a new draft?"]);
+  assert.deepEqual(appsGatewayCopyConfirmLines(4, version(5, "draft"), ["postgresUrl", "upstreamApiKey"]), [
+    "Copy version 4 into the draft?",
+    "This replaces the draft, version 5, and the new values typed into it for the Postgres URL and the Anthropic API key."
+  ]);
+  assert.deepEqual(appsGatewayDiscardConfirmLines(version(5, "draft"), []), ["Discard the draft, version 5?", "This deletes the draft, version 5."]);
+  assert.deepEqual(appsGatewayDiscardConfirmLines(version(5, "draft"), ["clientSecret"]), ["Discard the draft, version 5?", "This deletes the draft, version 5, and the new values typed into it for the client secret."]);
+});
+
+test("a refusal shows each message the server can give, and a stale draft says how to see the change", () => {
+  const messages = [
+    "Start the gateway to publish.",
+    "Sign in to this gateway as an admin to publish.",
+    "LLM Router could not check whether you are an admin of this gateway: fetch failed.",
+    "LLM Router could not check whether you are an admin of this gateway.",
+    "Another LLM Router, pid 77, runs this gateway.",
+    "LLM Router does not run a gateway on Windows.",
+    "LLM Router is stopping.",
+    "This gateway is being removed.",
+    "The gateway has no version 9.",
+    "Version 3 is failed, and only the draft is published. Copy it into the draft to publish it again.",
+    "Version 3 is active, and only a superseded version is rolled back to.",
+    "This gateway has no active version.",
+    "No claude command was found, on PATH or in ~/.local/bin.",
+    "/usr/local/bin/claude --version failed: killed",
+    "/usr/local/bin/claude gateway --check config failed and wrote nothing.",
+    "The secret behind APPS_GATEWAY_OIDC_CLIENT_SECRET is missing.",
+    "The API key this gateway forwards with was deleted."
+  ];
+  for (const message of messages) assert.deepEqual(appsGatewayPublishResultLines({ outcome: "refused", problems: [message] }), ["Nothing was published.", message], message);
+  assert.deepEqual(appsGatewayPublishResultLines({ outcome: "refused", problems: ["config: unknown key \"lmits\"", "line 3"] }), ["Nothing was published.", "config: unknown key \"lmits\"", "line 3"]);
+  assert.deepEqual(appsGatewayPublishResultLines({ outcome: "refused", problems: ["The draft changed since you opened it."] }), [
+    "Nothing was published.",
+    "The draft changed since you opened it.",
+    "Load the draft again to see what changed."
+  ]);
+  assert.equal(appsGatewayDraftStale(["The draft changed since you opened it."]), true);
+  assert.equal(appsGatewayDraftStale(["Start the gateway to publish."]), false);
+});
+
+const notChecked = "No check can find, before a person signs in, a wrong client secret, an upstream that does not answer, an address rule that admits no one, or admin or allowed groups that no one is in.";
+
+test("a publish that restarted shows each check passed, failed or skipped, and what no check can find", () => {
+  const result: AppsGatewayPublishResult = {
+    checks: [
+      { detail: "/v1/models with no token answered 401.", name: "reachable", ok: true },
+      { detail: "/v1/models answered 500.", name: "models", ok: false },
+      { detail: "No one is signed in.", name: "admin", ok: "skipped" }
+    ],
+    outcome: "published",
+    restarted: true,
+    version: 3
+  };
+  assert.deepEqual(appsGatewayPublishResultLines(result), [
+    "Version 3 is live. The gateway restarted on it.",
+    "Reachable with no token: passed. /v1/models with no token answered 401.",
+    "Models with your sign-in: failed. /v1/models answered 500.",
+    "Admin read with your sign-in: skipped. No one is signed in.",
+    notChecked
+  ]);
+  const passed = appsGatewayPublishResultLines({ ...result, checks: [{ detail: "/v1/models answered 200.", name: "models", ok: true }, { detail: "The admin read answered 200.", name: "admin", ok: true }, { detail: "/v1/models with no token answered 403: an address rule blocks LLM Router.", name: "reachable", ok: false }] });
+  assert.deepEqual(passed.slice(1, 4), [
+    "Models with your sign-in: passed. /v1/models answered 200.",
+    "Admin read with your sign-in: passed. The admin read answered 200.",
+    "Reachable with no token: failed. /v1/models with no token answered 403: an address rule blocks LLM Router."
+  ]);
+});
+
+test("a publish of the same config says it did not restart and shows no checks", () => {
+  assert.deepEqual(appsGatewayPublishResultLines({ checks: [], outcome: "published", restarted: false, version: 3 }), ["Version 3 is live. The gateway already ran the same config, so it did not restart."]);
+});
+
+test("a failed version and an outage give the gateway's lines", () => {
+  assert.deepEqual(appsGatewayPublishResultLines({ lines: ["error: postgres auth"], outcome: "failed", version: 3 }), [
+    "Version 3 failed, and the gateway runs the version it ran before. Copy it into the draft to correct it.",
+    "error: postgres auth"
+  ]);
+  assert.deepEqual(appsGatewayPublishResultLines({ lines: ["error: db down", "error: db down"], outcome: "outage", version: 3 }), [
+    "Version 3 is the draft again. The active version failed as well, so the fault is likely outside the config, such as the database or the identity provider.",
+    "error: db down",
+    "error: db down"
+  ]);
+});
+
+test("the version warning is silent for the editors' version and an unknown one, and says older or newer otherwise", () => {
+  assert.equal(appsGatewayVersionWarning(appsGatewayEditorsVersion, appsGatewayEditorsVersion), undefined);
+  assert.equal(appsGatewayVersionWarning(`${appsGatewayEditorsVersion} (Claude Code)`, appsGatewayEditorsVersion), undefined);
+  assert.equal(appsGatewayVersionWarning(undefined, appsGatewayEditorsVersion), undefined);
+  assert.equal(appsGatewayVersionWarning("unknown", appsGatewayEditorsVersion), undefined);
+  assert.equal(
+    appsGatewayVersionWarning("2.1.300", "2.1.336"),
+    "The gateway runs claude 2.1.300, older than 2.1.336, the release these fields were written for. A field it does not know fails the check."
+  );
+  assert.equal(
+    appsGatewayVersionWarning("2.2.0", "2.1.336"),
+    "The gateway runs claude 2.2.0, newer than 2.1.336, the release these fields were written for. A key added since then goes in the raw block."
+  );
+  assert.match(appsGatewayVersionWarning("2.1.4", "2.1.336") ?? "", /older/);
+});
+
+test("Start the gateway to publish shows only for a stopped gateway, not for one running with no LLM Router watching it", () => {
+  const since = Date.UTC(2026, 11, 4);
+  assert.equal(appsGatewayPublishHint({ restarts: 0, since, state: "stopped" }), "Start the gateway to publish.");
+  assert.equal(appsGatewayPublishHint({ pid: 4242, restarts: 0, since, state: "running", unwatched: true }), undefined);
+  assert.equal(appsGatewayPublishHint({ restarts: 0, since, state: "crashed" }), undefined);
+  assert.equal(appsGatewayPublishHint({ ownerPid: 77, state: "owned-elsewhere" }), undefined);
+});

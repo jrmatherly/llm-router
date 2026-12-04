@@ -56,6 +56,32 @@ test("a publish and a rollback name their version and why no admin was needed, a
   assert.equal(appsGatewayEventWords(event("stop", "Stopped.")), "stop");
 });
 
+test("Q-4: a publish or a rollback shows the first 8 characters of its document and how it ended", () => {
+  const hash = `1a2b3c4d${"e".repeat(56)}`;
+  const publish = (action: AppsGatewayEvent["action"], result: string): AppsGatewayEvent => ({
+    ...event(action, "ok"), basis: "admin", detail: JSON.stringify({ document: hash, result }), version: 4
+  });
+  assert.equal(appsGatewayEventWords(publish("publish", "published")), "published version 4 as a gateway admin, document 1a2b3c4d");
+  assert.equal(appsGatewayEventWords(publish("publish", "failed")), "tried to publish version 4 as a gateway admin, document 1a2b3c4d, and it failed");
+  assert.equal(appsGatewayEventWords(publish("publish", "outage")), "tried to publish version 4 as a gateway admin, document 1a2b3c4d, and it ended in an outage");
+  assert.equal(appsGatewayEventWords(publish("publish", "fault")), "tried to publish version 4 as a gateway admin, document 1a2b3c4d, and it failed with an error");
+  assert.equal(appsGatewayEventWords(publish("rollback", "published")), "rolled back with version 4 as a gateway admin, document 1a2b3c4d");
+  assert.equal(appsGatewayEventWords(publish("rollback", "fault")), "tried to roll back with version 4 as a gateway admin, document 1a2b3c4d, and it failed with an error");
+});
+
+test("Q-4: a detail that does not parse shows no document", () => {
+  const words = (detail: string) => appsGatewayEventWords({ ...event("publish", "ok"), basis: "admin", detail, version: 4 });
+  for (const detail of ["not json", "null", "{}", JSON.stringify({ document: 5, result: "published" }), JSON.stringify({ document: "short", result: "published" })]) {
+    assert.equal(words(detail), "published version 4 as a gateway admin", detail);
+  }
+});
+
+test("Q-2: a running process no LLM Router watches says so, with no since", () => {
+  assert.deepEqual(appsGatewayProcessLines({ pid: 4242, restarts: 0, since, state: "running", unwatched: true }, []), [
+    "Running as process 4242. No LLM Router is watching it, so it is not restarted if it exits. Start takes it over."
+  ]);
+});
+
 test("each process state has its line", () => {
   const when = new Date(since).toLocaleString();
   assert.deepEqual(appsGatewayProcessLines({ pid: 4242, restarts: 0, since, state: "running" }, []), [`Running as process 4242 since ${when}.`]);

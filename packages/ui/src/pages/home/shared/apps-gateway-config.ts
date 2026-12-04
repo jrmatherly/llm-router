@@ -1,0 +1,309 @@
+import type {
+  AppsGatewayDraftRequest, AppsGatewayDraftSecret, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayPublishBasis, AppsGatewayPublishCheck, AppsGatewayPublishResult, AppsGatewayVersion,
+  AppsGatewayVersionState
+} from "@llmr/core/contracts/app";
+import { appsGatewayPublishBasisWords } from "./apps-gateway-process";
+
+export type AppsGatewaySecretEdit = { state: "kept" } | { state: "new"; value: string };
+export type AppsGatewayValueSecret = Exclude<AppsGatewayDraftSecret, "signingSecret">;
+export type AppsGatewayConfigList = "adminGroups" | "allowedEmailDomains" | "allowedGroups";
+export type AppsGatewayConfigText = "clientId" | "drainSeconds" | "extra" | "groupsClaim" | "issuer" | "note" | "ttlHours";
+
+// Numbers and the raw block are kept as typed. A secret is never a saved value: "kept" leaves the saved one in place.
+// `upstreamApiKey` exists only for an Anthropic upstream. `signing.secrets` lines up with the loaded list of signing secrets.
+export type AppsGatewayConfigForm = Record<AppsGatewayConfigList, string[]> & Record<AppsGatewayConfigText, string> & {
+  autoIncludeBuiltinModels: boolean;
+  number: number;
+  secrets: { clientSecret: AppsGatewaySecretEdit; postgresUrl: AppsGatewaySecretEdit; upstreamApiKey?: AppsGatewaySecretEdit };
+  signing: { rotate: boolean; secrets: Array<"dropped" | "kept"> };
+  updatedAt: string;
+};
+export type AppsGatewayConfigState = { current: AppsGatewayConfigForm; loaded: AppsGatewayConfigForm };
+export type AppsGatewayConfigAction =
+  | { type: "load"; version: AppsGatewayVersion }
+  | { field: AppsGatewayConfigText; type: "field"; value: string }
+  | { type: "auto-include"; value: boolean }
+  | { list: AppsGatewayConfigList; type: "list-add"; value: string }
+  | { index: number; list: AppsGatewayConfigList; type: "list-remove" }
+  | { name: AppsGatewayValueSecret; type: "secret-set"; value: string }
+  | { name: AppsGatewayValueSecret; type: "secret-clear" }
+  | { rotate: boolean; type: "rotate" }
+  | { dropped: boolean; position: number; type: "signing-drop" };
+
+// From the editor of a version with no draft, this is the active version: a save then sends its `updatedAt`.
+export function loadAppsGatewayConfig(version: AppsGatewayVersion): AppsGatewayConfigState {
+  const { document } = version;
+  const form: AppsGatewayConfigForm = {
+    adminGroups: [...document.adminGroups],
+    allowedEmailDomains: [...document.oidc.allowedEmailDomains],
+    allowedGroups: [...document.oidc.allowedGroups],
+    autoIncludeBuiltinModels: document.autoIncludeBuiltinModels,
+    clientId: document.oidc.clientId,
+    drainSeconds: String(document.drainSeconds),
+    extra: Object.keys(document.extra).length === 0 ? "" : JSON.stringify(document.extra, null, 2),
+    groupsClaim: document.oidc.groupsClaim ?? "",
+    issuer: document.oidc.issuer,
+    note: version.note ?? "",
+    number: version.number,
+    secrets: { clientSecret: { state: "kept" }, postgresUrl: { state: "kept" }, ...(document.upstream.kind === "anthropic" ? { upstreamApiKey: { state: "kept" } } : {}) },
+    signing: { rotate: false, secrets: document.session.jwtSecretRefs.map(() => "kept") },
+    ttlHours: String(document.session.ttlHours),
+    updatedAt: version.updatedAt
+  };
+  return { current: form, loaded: form };
+}
+
+function edit(state: AppsGatewayConfigState, change: Partial<AppsGatewayConfigForm>): AppsGatewayConfigState {
+  return { ...state, current: { ...state.current, ...change } };
+}
+
+export function appsGatewayConfigReducer(state: AppsGatewayConfigState, action: AppsGatewayConfigAction): AppsGatewayConfigState {
+  const { current } = state;
+  switch (action.type) {
+    case "load":
+      return loadAppsGatewayConfig(action.version);
+    case "field":
+      return edit(state, { [action.field]: action.value });
+    case "auto-include":
+      return edit(state, { autoIncludeBuiltinModels: action.value });
+    case "list-add": {
+      const value = action.value.trim();
+      return !value || current[action.list].includes(value) ? state : edit(state, { [action.list]: [...current[action.list], value] });
+    }
+    case "list-remove":
+      return edit(state, { [action.list]: current[action.list].filter((_, index) => index !== action.index) });
+    case "secret-set":
+    case "secret-clear": {
+      if (!current.secrets[action.name]) return state;
+      const value = action.type === "secret-set" ? action.value : "";
+      return edit(state, { secrets: { ...current.secrets, [action.name]: value ? { state: "new", value } : { state: "kept" } } });
+    }
+    case "rotate":
+      return edit(state, { signing: { ...current.signing, rotate: action.rotate } });
+    case "signing-drop":
+      // The first signs the gateway's tokens, and the server refuses to drop it.
+      if (action.position < 1 || action.position >= current.signing.secrets.length) return state;
+      return edit(state, { signing: { ...current.signing, secrets: current.signing.secrets.map((kept, index) => (index === action.position ? (action.dropped ? "dropped" : "kept") : kept)) } });
+  }
+}
+
+function comparable(form: AppsGatewayConfigForm): string {
+  const extra = parseAppsGatewayExtra(form.extra);
+  return JSON.stringify({ ...form, extra: "extra" in extra ? extra.extra : form.extra });
+}
+
+export function appsGatewayConfigChanged(state: AppsGatewayConfigState): boolean {
+  return comparable(state.current) !== comparable(state.loaded);
+}
+
+const extraNotObject = "The raw block must be a JSON object.";
+// LLM Router's render writes these blocks itself (document.ts, which the renderer cannot import).
+const typedTopLevelKeys: ReadonlySet<string> = new Set(["listen", "oidc", "session", "store", "upstreams", "admin", "auto_include_builtin_models"]);
+
+function holdsExpansion(value: unknown): boolean {
+  if (typeof value === "string") return value.includes("${");
+  if (Array.isArray(value)) return value.some(holdsExpansion);
+  if (typeof value === "object" && value !== null) return Object.entries(value).some(([key, item]) => holdsExpansion(key) || holdsExpansion(item));
+  return false;
+}
+
+// The server's checks, in its order, so the form shows its words before a save.
+export function parseAppsGatewayExtra(text: string): { extra: Record<string, unknown> } | { problem: string } {
+  if (!text.trim()) return { extra: {} };
+  let extra: unknown;
+  try {
+    extra = JSON.parse(text);
+  } catch {
+    return { problem: extraNotObject };
+  }
+  if (typeof extra !== "object" || extra === null || Array.isArray(extra)) return { problem: extraNotObject };
+  if (holdsExpansion(extra)) return { problem: "the gateway's extra must not hold \"${\"" };
+  const reserved = Object.keys(extra).find((key) => typedTopLevelKeys.has(key));
+  if (reserved) return { problem: `the gateway's extra must not hold ${reserved}: LLM Router writes that block itself` };
+  return { extra: extra as Record<string, unknown> };
+}
+
+// As the first-run form reads a port: Number() would take "1e3". NaN reaches the server, which answers its problem.
+function wholeNumber(text: string): number {
+  return /^\d+$/.test(text.trim()) ? Number(text.trim()) : Number.NaN;
+}
+
+function decimal(text: string): number {
+  return /^\d+(\.\d+)?$/.test(text.trim()) ? Number(text.trim()) : Number.NaN;
+}
+
+// The panel adds the admin handle. A save that sends no note clears it, so the loaded note goes back unless edited.
+export function appsGatewayDraftRequest(state: AppsGatewayConfigState, gatewayId: string): { problems: string[] } | { request: AppsGatewayDraftRequest } {
+  const { current } = state;
+  const extra = parseAppsGatewayExtra(current.extra);
+  if ("problem" in extra) return { problems: [extra.problem] };
+  const secrets = Object.fromEntries(
+    Object.entries(current.secrets).flatMap(([name, secret]) => (secret?.state === "new" ? [[name, secret.value]] : []))
+  ) as NonNullable<AppsGatewayDraftRequest["secrets"]>;
+  const drop = current.signing.secrets.flatMap((kept, index) => (kept === "dropped" ? [index] : []));
+  const groupsClaim = current.groupsClaim.trim();
+  const note = current.note.trim();
+  return {
+    request: {
+      fields: {
+        adminGroups: current.adminGroups,
+        autoIncludeBuiltinModels: current.autoIncludeBuiltinModels,
+        drainSeconds: wholeNumber(current.drainSeconds),
+        extra: extra.extra,
+        oidc: {
+          allowedEmailDomains: current.allowedEmailDomains,
+          allowedGroups: current.allowedGroups,
+          clientId: current.clientId.trim(),
+          ...(groupsClaim ? { groupsClaim } : {}),
+          issuer: current.issuer.trim()
+        },
+        ttlHours: decimal(current.ttlHours)
+      },
+      gatewayId,
+      ...(note ? { note } : {}),
+      ...(Object.keys(secrets).length > 0 ? { secrets } : {}),
+      ...(drop.length > 0 || current.signing.rotate ? { signing: { ...(drop.length > 0 ? { drop } : {}), ...(current.signing.rotate ? { rotate: true as const } : {}) } } : {}),
+      updatedAt: current.updatedAt
+    }
+  };
+}
+
+const versionStateLabels: Record<AppsGatewayVersionState, string> = {
+  active: "Active",
+  candidate: "Publishing",
+  draft: "Draft",
+  failed: "Failed",
+  superseded: "Superseded"
+};
+
+export function appsGatewayVersionStateLabel(state: AppsGatewayVersionState): string {
+  return versionStateLabels[state];
+}
+
+export function appsGatewayBasisLabel(basis: AppsGatewayPublishBasis): string {
+  const words = appsGatewayPublishBasisWords[basis];
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+// P-7. A running gateway that no LLM Router watches is published to, so it gets no hint.
+export function appsGatewayPublishHint(process: AppsGatewayProcess): string | undefined {
+  return process.state === "stopped" ? "Start the gateway to publish." : undefined;
+}
+
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+const secretWords: Record<AppsGatewayDraftSecret, string> = {
+  clientSecret: "the client secret",
+  postgresUrl: "the Postgres URL",
+  signingSecret: "a signing secret",
+  upstreamApiKey: "the Anthropic API key"
+};
+
+function draftLine(verb: "deletes" | "replaces", draft: AppsGatewayVersion, newSecrets: AppsGatewayDraftSecret[]): string {
+  const named = `This ${verb} the draft, version ${draft.number}${draft.note ? ` ("${draft.note}")` : ""}`;
+  return newSecrets.length === 0 ? `${named}.` : `${named}, and the new values typed into it for ${list.format(newSecrets.map((name) => secretWords[name]))}.`;
+}
+
+// The drain is the live process's, which is the one that is ended.
+export function appsGatewayPublishConfirmLines({ active, candidate, preflight }: {
+  active: AppsGatewayVersion;
+  candidate: AppsGatewayVersion;
+  preflight?: Pick<Exclude<AppsGatewayPreflight, { problems: string[] }>, "binaryVersion" | "liveVersion">;
+}): string[] {
+  const lines = [
+    `Publish version ${candidate.number}? It is tried beside the live gateway first, and the gateway restarts on it only if the trial passes.`,
+    `While it restarts, connections are refused for up to ${active.document.drainSeconds} seconds, and a reply still streaming then is cut.`
+  ];
+  const signing = active.document.session.jwtSecretRefs[0];
+  if (signing && !candidate.document.session.jwtSecretRefs.includes(signing)) {
+    lines.push("This version no longer holds the secret that signs today's tokens, so every access token is refused at once. A person is back when their client refreshes or signs in again.");
+  }
+  if (candidate.document.adminGroups.length === 0) lines.push("After this, the gateway names no admin group, and a publish will need no admin.");
+  const binary = preflight && releaseOf(preflight.binaryVersion);
+  const live = preflight?.liveVersion && releaseOf(preflight.liveVersion);
+  if (preflight?.liveVersion && binary && live && compareReleases(binary, live) !== 0) {
+    lines.push(`The trial and the restart run claude ${preflight.binaryVersion}. The live gateway runs ${preflight.liveVersion}.`);
+  }
+  return lines;
+}
+
+// A rollback copies before it publishes, and a refusal after the copy leaves the copy as the draft.
+export function appsGatewayRollbackConfirmLines(number: number, draft: AppsGatewayVersion | undefined, newSecrets: AppsGatewayDraftSecret[]): string[] {
+  return [
+    `Roll back to version ${number}? It is copied into a new draft, which is then published.`,
+    ...(draft ? [draftLine("replaces", draft, newSecrets)] : []),
+    "If the publish is refused or fails, the copy stays as the draft."
+  ];
+}
+
+export function appsGatewayCopyConfirmLines(number: number, draft: AppsGatewayVersion | undefined, newSecrets: AppsGatewayDraftSecret[]): string[] {
+  return draft ? [`Copy version ${number} into the draft?`, draftLine("replaces", draft, newSecrets)] : [`Copy version ${number} into a new draft?`];
+}
+
+export function appsGatewayDiscardConfirmLines(draft: AppsGatewayVersion, newSecrets: AppsGatewayDraftSecret[]): string[] {
+  return [`Discard the draft, version ${draft.number}?`, draftLine("deletes", draft, newSecrets)];
+}
+
+const staleDraft = "The draft changed since you opened it.";
+
+// The server tells a stale draft from its other refusals only by this sentence.
+export function appsGatewayDraftStale(problems: string[]): boolean {
+  return problems.includes(staleDraft);
+}
+
+const checkLabels: Record<AppsGatewayPublishCheck["name"], string> = {
+  admin: "Admin read with your sign-in",
+  models: "Models with your sign-in",
+  reachable: "Reachable with no token"
+};
+
+function checkLine({ detail, name, ok }: AppsGatewayPublishCheck): string {
+  return `${checkLabels[name]}: ${ok === "skipped" ? "skipped" : ok ? "passed" : "failed"}. ${detail}`;
+}
+
+export function appsGatewayPublishResultLines(result: AppsGatewayPublishResult): string[] {
+  switch (result.outcome) {
+    case "refused":
+      return ["Nothing was published.", ...result.problems, ...(appsGatewayDraftStale(result.problems) ? ["Load the draft again to see what changed."] : [])];
+    case "published":
+      // Checks run only after a restart, so `restarted` is what the page keys on.
+      return result.restarted
+        ? [
+            `Version ${result.version} is live. The gateway restarted on it.`,
+            ...result.checks.map(checkLine),
+            "No check can find, before a person signs in, a wrong client secret, an upstream that does not answer, an address rule that admits no one, or admin or allowed groups that no one is in."
+          ]
+        : [`Version ${result.version} is live. The gateway already ran the same config, so it did not restart.`];
+    case "failed":
+      return [`Version ${result.version} failed, and the gateway runs the version it ran before. Copy it into the draft to correct it.`, ...result.lines];
+    case "outage":
+      return [
+        `Version ${result.version} is the draft again. The active version failed as well, so the fault is likely outside the config, such as the database or the identity provider.`,
+        ...result.lines
+      ];
+  }
+}
+
+// `claude --version` prints "2.1.336 (Claude Code)", and the landing page may give the bare release.
+function releaseOf(version: string): number[] | undefined {
+  return version.match(/\d+(?:\.\d+)+/)?.[0].split(".").map(Number);
+}
+
+function compareReleases(left: number[], right: number[]): number {
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+export function appsGatewayVersionWarning(gatewayVersion: string | undefined, editorsVersion: string): string | undefined {
+  const running = gatewayVersion === undefined ? undefined : releaseOf(gatewayVersion);
+  const editors = releaseOf(editorsVersion);
+  if (!running || !editors) return undefined;
+  const order = compareReleases(running, editors);
+  if (order === 0) return undefined;
+  const shown = running.join(".");
+  return order < 0
+    ? `The gateway runs claude ${shown}, older than ${editorsVersion}, the release these fields were written for. A field it does not know fails the check.`
+    : `The gateway runs claude ${shown}, newer than ${editorsVersion}, the release these fields were written for. A key added since then goes in the raw block.`;
+}
