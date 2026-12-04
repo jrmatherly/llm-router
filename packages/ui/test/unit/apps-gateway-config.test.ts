@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  type AppsGatewayDocument, type AppsGatewayPublishBasis, type AppsGatewayPublishResult, type AppsGatewayVersion, type AppsGatewayVersionState, appsGatewayEditorsVersion
+  type AppsGatewayDocument, type AppsGatewayPublishBasis, type AppsGatewayPublishResult, type AppsGatewayVersion, type AppsGatewayVersions, type AppsGatewayVersionState, appsGatewayEditorsVersion
 } from "@llmr/core/contracts/app.ts";
 import {
-  appsGatewayBasisLabel, appsGatewayConfigChanged, appsGatewayConfigFormAfterRead, appsGatewayExportLine, appsGatewayRollbackCandidate, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState, appsGatewayCopyConfirmLines,
+  appsGatewayBasisLabel, appsGatewayConfigChanged, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayConfigFormAfterRead, appsGatewayExportLine, appsGatewayRollbackCandidate, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState, appsGatewayCopyConfirmLines,
   appsGatewayDiscardConfirmLines, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayPublishConfirmLines, appsGatewayPublishHint, appsGatewayPublishResultLines,
   appsGatewayRollbackConfirmLines, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
 } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
@@ -362,6 +362,74 @@ test("a rollback publishes a copy that takes the number after every version but 
   const target = version(1, "superseded", { note: "first" });
   assert.deepEqual(appsGatewayRollbackCandidate(target, [version(4, "draft"), version(3, "active"), version(2, "failed"), target]), { ...target, number: 4, state: "draft" });
   assert.equal(appsGatewayRollbackCandidate(target, [version(2, "active"), target]).number, 3);
+});
+
+function listed(versions: AppsGatewayVersion[], newSecrets: AppsGatewayVersions["newSecrets"] = []): AppsGatewayVersions {
+  return { editorsVersion: appsGatewayEditorsVersion, newSecrets, versions };
+}
+
+const binary = { binaryPath: "/usr/bin/claude", binaryVersion: "2.1.336 (Claude Code)" };
+
+test("a rollback's Yes sends the draft its confirmation saw, so a draft saved after it is not replaced unseen", () => {
+  const noDraft = appsGatewayConfirmation({ act: "rollback", number: 1, versions: listed([version(2, "active"), version(1, "superseded")]) });
+  assert.ok(noDraft);
+  assert.equal(noDraft.seen, undefined);
+  assert.ok(!noDraft.lines.some((line) => line.includes("replaces the draft")));
+  assert.deepEqual(appsGatewayConfirmRequest(noDraft, { adminHandle: "h", gatewayId: "g-1" }), { act: "rollback", request: { adminHandle: "h", gatewayId: "g-1", number: 1 } });
+  const draft = version(3, "draft", { updatedAt: "2026-12-04T10:30:00.000Z" });
+  const withDraft = appsGatewayConfirmation({ act: "rollback", number: 1, versions: listed([draft, version(2, "active"), version(1, "superseded")]) });
+  assert.ok(withDraft);
+  assert.equal(withDraft.seen, draft.updatedAt);
+  assert.deepEqual(appsGatewayConfirmRequest(withDraft, { gatewayId: "g-1" }), { act: "rollback", request: { draftUpdatedAt: draft.updatedAt, gatewayId: "g-1", number: 1 } });
+  assert.equal(appsGatewayConfirmation({ act: "rollback", number: 9, versions: listed([version(2, "active")]) }), undefined);
+});
+
+test("a publish's Yes sends the draft its confirmation described, not the one the form holds at the click", () => {
+  const draft = version(3, "draft", { updatedAt: "2026-12-04T10:00:00.000Z" });
+  const asked = appsGatewayConfirmation({ act: "publish", number: 3, preflight: binary, versions: listed([draft, version(2, "active")]) });
+  assert.ok(asked);
+  assert.equal(asked.seen, draft.updatedAt);
+  assert.deepEqual(asked.lines, appsGatewayPublishConfirmLines({ active: version(2, "active"), candidate: draft, preflight: binary }));
+  assert.deepEqual(appsGatewayConfirmRequest(asked, { adminHandle: "h", gatewayId: "g-1" }), {
+    act: "publish",
+    request: { adminHandle: "h", gatewayId: "g-1", number: 3, updatedAt: draft.updatedAt }
+  });
+});
+
+test("a publish asks nothing when the check has problems, when there is no active version, or for a version that is not the draft", () => {
+  const versions = listed([version(3, "draft"), version(2, "active")]);
+  assert.equal(appsGatewayConfirmation({ act: "publish", number: 3, preflight: { problems: ["config: unknown key"] }, versions }), undefined);
+  assert.equal(appsGatewayConfirmation({ act: "publish", number: 3, versions }), undefined);
+  assert.equal(appsGatewayConfirmation({ act: "publish", number: 2, preflight: binary, versions }), undefined);
+  assert.equal(appsGatewayConfirmation({ act: "publish", number: 3, preflight: binary, versions: listed([version(3, "draft")]) }), undefined);
+});
+
+test("a copy and a discard send only what their acts take", () => {
+  const versions = listed([version(4, "draft", { updatedAt: "2026-12-04T10:00:00.000Z" }), version(3, "active"), version(2, "failed")]);
+  const copy = appsGatewayConfirmation({ act: "copy", number: 2, versions });
+  assert.ok(copy);
+  assert.deepEqual(appsGatewayConfirmRequest(copy, { adminHandle: "h", gatewayId: "g-1" }), { act: "copy", request: { adminHandle: "h", gatewayId: "g-1", number: 2 } });
+  const discard = appsGatewayConfirmation({ act: "discard", number: 4, versions });
+  assert.ok(discard);
+  assert.deepEqual(discard.lines, appsGatewayDiscardConfirmLines(version(4, "draft"), []));
+  assert.deepEqual(appsGatewayConfirmRequest(discard, { adminHandle: "h", gatewayId: "g-1" }), { act: "discard", request: { gatewayId: "g-1" } });
+  assert.equal(appsGatewayConfirmation({ act: "discard", number: 4, versions: listed([version(3, "active")]) }), undefined);
+});
+
+test("a copy or a rollback asked over unsaved changes says they are discarded and names the secrets with new values", () => {
+  const versions = listed([version(3, "active"), version(2, "failed"), version(1, "superseded")]);
+  const opened = loadAppsGatewayConfig(version(3, "active"));
+  const typed = run(opened, { field: "issuer", type: "field", value: "https://typed.example.test" }, { name: "clientSecret", type: "secret-set", value: "typed-secret" });
+  const discarded = "The unsaved changes in the form are discarded, among them the new values for the client secret.";
+  for (const [act, number] of [["copy", 2], ["rollback", 1]] as const) {
+    const lines = appsGatewayConfirmation({ act, form: typed, number, versions })?.lines ?? [];
+    assert.ok(lines.includes(discarded), act);
+    assert.ok(!lines.join(" ").includes("typed-secret"), act);
+    assert.ok(!(appsGatewayConfirmation({ act, form: opened, number, versions })?.lines ?? []).some((line) => line.includes("unsaved")), act);
+    assert.ok(!(appsGatewayConfirmation({ act, number, versions })?.lines ?? []).some((line) => line.includes("unsaved")), act);
+  }
+  const noSecret = run(opened, { field: "issuer", type: "field", value: "https://typed.example.test" });
+  assert.ok(appsGatewayConfirmation({ act: "copy", form: noSecret, number: 2, versions })?.lines.includes("The unsaved changes in the form are discarded."));
 });
 
 test("the export line names the file and the variables it needs, never a value", () => {

@@ -1,10 +1,9 @@
 import type { AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayPublishResult, AppsGatewayVersion, AppsGatewayVersions, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import { type AppsGatewayLoad, loadAppsGatewaySection } from "../shared/apps-gateway-admin";
 import {
-  appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigFormAfterRead, type AppsGatewayConfigList, appsGatewayConfigReducer, type AppsGatewayConfigState,
-  appsGatewayCopyConfirmLines, appsGatewayDiscardConfirmLines, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayExportLine, appsGatewayPublishConfirmLines, appsGatewayPublishHint,
-  appsGatewayPublishResultLines, appsGatewayRollbackAfterChecks, appsGatewayRollbackCandidate, appsGatewayRollbackConfirmLines, type AppsGatewayValueSecret, appsGatewayVersionStateLabel, appsGatewayVersionWarning,
-  loadAppsGatewayConfig, parseAppsGatewayExtra
+  type AppsGatewayConfigAct, appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigFormAfterRead, type AppsGatewayConfigList, appsGatewayConfigReducer, type AppsGatewayConfigState,
+  type AppsGatewayConfirm, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayExportLine, appsGatewayPublishHint, appsGatewayPublishResultLines,
+  appsGatewayRollbackAfterChecks, type AppsGatewayValueSecret, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
 } from "../shared/apps-gateway-config";
 import { appsGatewayActorLabel } from "../shared/apps-gateway-process";
 import { Badge, Button, Checkbox, Copy, copyTextToClipboard, Field, formatAppError, Input, LoaderCircle, Textarea, useEffect, useRef, useState, X } from "../shared/index";
@@ -13,8 +12,6 @@ import { AppsGatewayLoadBody, AppsGatewayMuted, ErrorBox, SectionTitle } from ".
 import { rowListClass } from "./apps-gateway-process";
 
 export type AppsGatewayConfigLoaded = { process: AppsGatewayProcess; versions: AppsGatewayVersions };
-export type AppsGatewayConfigAct = "copy" | "discard" | "publish" | "rollback";
-export type AppsGatewayConfirm = { act: AppsGatewayConfigAct; lines: string[]; number: number };
 type ConfigHandlers = {
   ask: (act: AppsGatewayConfigAct, number: number) => void;
   cancel: () => void;
@@ -332,45 +329,38 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
   }
 
   function ask(which: AppsGatewayConfigAct, number: number) {
-    const draft = find("draft");
-    const active = find("active");
-    const newSecrets = versions?.newSecrets ?? [];
-    const target = versions?.versions.find((version) => version.number === number);
+    if (!versions) return;
     clearAnswers();
-    if (which === "discard" && draft) setConfirm({ act: which, lines: appsGatewayDiscardConfirmLines(draft, newSecrets), number });
-    if (which === "copy") setConfirm({ act: which, lines: appsGatewayCopyConfirmLines(number, draft, newSecrets), number });
-    if (which === "rollback" && target && versions) {
-      const publish = active ? appsGatewayPublishConfirmLines({ active, candidate: appsGatewayRollbackCandidate(target, versions.versions), preflight }) : [];
-      setConfirm({ act: which, lines: [...appsGatewayRollbackConfirmLines(number, draft, newSecrets), ...publish], number });
+    if (which !== "publish") {
+      setConfirm(appsGatewayConfirmation({ act: which, form, number, preflight, versions }));
+      return;
     }
-    if (which === "publish" && draft && active) {
-      // The confirmation names the binary the trial runs, so the check runs first and its problems stop the publish.
-      void act(async (api) => {
-        const answer = await runCheck(api);
-        if (answer.problems) setCheck(answer);
-        else setConfirm({ act: which, lines: appsGatewayPublishConfirmLines({ active, candidate: draft, preflight: answer }), number });
-      });
-    }
+    // The check runs first, and its problems stop the publish.
+    void act(async (api) => {
+      const answer = await runCheck(api);
+      if (answer.problems) setCheck(answer);
+      setConfirm(appsGatewayConfirmation({ act: which, form, number, preflight: answer, versions }));
+    });
   }
 
   function confirmAct() {
-    const chosen = confirm;
+    const chosen = confirm && appsGatewayConfirmRequest(confirm, request);
     setConfirm(undefined);
     if (!chosen) return;
     void act(async (api) => {
       if (chosen.act === "discard") {
-        await api.discardAppsGatewayDraft({ gatewayId: gateway.id });
+        await api.discardAppsGatewayDraft(chosen.request);
         await read(true);
       } else if (chosen.act === "copy") {
-        setForm(loadAppsGatewayConfig(await api.copyAppsGatewayVersionToDraft({ ...request, number: chosen.number })));
+        setForm(loadAppsGatewayConfig(await api.copyAppsGatewayVersionToDraft(chosen.request)));
         await read();
       } else {
         // A publish that throws may have restarted the gateway and has written its fault event, so the page re-reads either way.
         try {
-          setResult(chosen.act === "publish"
-            ? await api.publishAppsGatewayVersion({ ...request, number: chosen.number, updatedAt: form?.loaded.updatedAt ?? "" })
-            : await api.rollbackAppsGateway({ ...request, draftUpdatedAt: find("draft")?.updatedAt, number: chosen.number }));
+          setResult(chosen.act === "publish" ? await api.publishAppsGatewayVersion(chosen.request) : await api.rollbackAppsGateway(chosen.request));
         } finally {
+          // A rollback discards the form's unsaved changes, so the re-read loads what the server now holds.
+          if (chosen.act === "rollback") setForm(undefined);
           onPublished();
         }
       }

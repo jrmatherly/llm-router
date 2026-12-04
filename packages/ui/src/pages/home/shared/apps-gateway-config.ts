@@ -1,6 +1,6 @@
 import type {
-  AppsGatewayDraftRequest, AppsGatewayDraftSecret, AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayPublishBasis, AppsGatewayPublishCheck, AppsGatewayPublishResult, AppsGatewayVersion,
-  AppsGatewayVersionState
+  AppsGatewayAdminRequest, AppsGatewayCopyRequest, AppsGatewayDraftRequest, AppsGatewayDraftSecret, AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayProcessRequest, AppsGatewayPublishBasis,
+  AppsGatewayPublishCheck, AppsGatewayPublishResult, AppsGatewayPublishVersionRequest, AppsGatewayRollbackRequest, AppsGatewayVersion, AppsGatewayVersions, AppsGatewayVersionState
 } from "@llmr/core/contracts/app";
 import { appsGatewayPublishBasisWords } from "./apps-gateway-process";
 
@@ -19,6 +19,8 @@ export type AppsGatewayConfigForm = Record<AppsGatewayConfigList, string[]> & Re
   updatedAt: string;
 };
 export type AppsGatewayConfigState = { current: AppsGatewayConfigForm; loaded: AppsGatewayConfigForm };
+export type AppsGatewayConfigAct = "copy" | "discard" | "publish" | "rollback";
+export type AppsGatewayConfirm = { act: AppsGatewayConfigAct; lines: string[]; number: number; seen?: string };
 export type AppsGatewayConfigAction =
   | { type: "load"; version: AppsGatewayVersion }
   | { field: AppsGatewayConfigText; type: "field"; value: string }
@@ -242,20 +244,79 @@ export function appsGatewayPublishConfirmLines({ active, candidate, preflight }:
 }
 
 // A rollback copies before it publishes, and a refusal after the copy leaves the copy as the draft.
-export function appsGatewayRollbackConfirmLines(number: number, draft: AppsGatewayVersion | undefined, newSecrets: AppsGatewayDraftSecret[]): string[] {
+export function appsGatewayRollbackConfirmLines(number: number, draft: AppsGatewayVersion | undefined, newSecrets: AppsGatewayDraftSecret[], unsaved: string[] = []): string[] {
   return [
     `Roll back to version ${number}? It is copied into a new draft, which is then published.`,
     ...(draft ? [draftLine("replaces", draft, newSecrets)] : []),
+    ...unsaved,
     "If the publish is refused or fails, the copy stays as the draft."
   ];
 }
 
-export function appsGatewayCopyConfirmLines(number: number, draft: AppsGatewayVersion | undefined, newSecrets: AppsGatewayDraftSecret[]): string[] {
-  return draft ? [`Copy version ${number} into the draft?`, draftLine("replaces", draft, newSecrets)] : [`Copy version ${number} into a new draft?`];
+export function appsGatewayCopyConfirmLines(number: number, draft: AppsGatewayVersion | undefined, newSecrets: AppsGatewayDraftSecret[], unsaved: string[] = []): string[] {
+  return [...(draft ? [`Copy version ${number} into the draft?`, draftLine("replaces", draft, newSecrets)] : [`Copy version ${number} into a new draft?`]), ...unsaved];
 }
 
 export function appsGatewayDiscardConfirmLines(draft: AppsGatewayVersion, newSecrets: AppsGatewayDraftSecret[]): string[] {
   return [`Discard the draft, version ${draft.number}?`, draftLine("deletes", draft, newSecrets)];
+}
+
+function unsavedLine(form: AppsGatewayConfigState | undefined): string[] {
+  if (!form || !appsGatewayConfigChanged(form)) return [];
+  const typed = (Object.keys(form.current.secrets) as AppsGatewayValueSecret[]).filter((name) => form.current.secrets[name]?.state === "new");
+  const named = typed.length === 0 ? "" : `, among them the new values for ${list.format(typed.map((name) => secretWords[name]))}`;
+  return [`The unsaved changes in the form are discarded${named}.`];
+}
+
+// Built when the person asks. `seen` is the draft's `updatedAt` as the list showed it then, absent with no draft.
+export function appsGatewayConfirmation({ act, form, number, preflight, versions }: {
+  act: AppsGatewayConfigAct;
+  form?: AppsGatewayConfigState;
+  number: number;
+  preflight?: AppsGatewayPreflight;
+  versions: AppsGatewayVersions;
+}): AppsGatewayConfirm | undefined {
+  const draft = versions.versions.find((version) => version.state === "draft");
+  const active = versions.versions.find((version) => version.state === "active");
+  const asked = (lines: string[]): AppsGatewayConfirm => ({ act, lines, number, ...(draft ? { seen: draft.updatedAt } : {}) });
+  // A rollback's confirmation names the binary of the last check that passed, since the binary is the gateway's.
+  const passed = preflight?.problems ? undefined : preflight;
+  switch (act) {
+    case "discard":
+      return draft ? asked(appsGatewayDiscardConfirmLines(draft, versions.newSecrets)) : undefined;
+    case "copy":
+      return asked(appsGatewayCopyConfirmLines(number, draft, versions.newSecrets, unsavedLine(form)));
+    case "publish":
+      // The confirmation names the binary the trial runs, so it waits for a check that passed.
+      return draft?.number === number && active && passed ? asked(appsGatewayPublishConfirmLines({ active, candidate: draft, preflight: passed })) : undefined;
+    case "rollback": {
+      const target = versions.versions.find((version) => version.number === number);
+      if (!target) return undefined;
+      const publish = active ? appsGatewayPublishConfirmLines({ active, candidate: appsGatewayRollbackCandidate(target, versions.versions), preflight: passed }) : [];
+      return asked([...appsGatewayRollbackConfirmLines(number, draft, versions.newSecrets, unsavedLine(form)), ...publish]);
+    }
+  }
+}
+
+export type AppsGatewayConfirmRequest =
+  | { act: "copy"; request: AppsGatewayCopyRequest }
+  | { act: "discard"; request: AppsGatewayProcessRequest }
+  | { act: "publish"; request: AppsGatewayPublishVersionRequest }
+  | { act: "rollback"; request: AppsGatewayRollbackRequest };
+
+// From the confirmation alone, never the list or the form as they are at the click.
+export function appsGatewayConfirmRequest({ act, number, seen }: AppsGatewayConfirm, { adminHandle, gatewayId }: AppsGatewayAdminRequest): AppsGatewayConfirmRequest {
+  const request = { ...(adminHandle ? { adminHandle } : {}), gatewayId, number };
+  switch (act) {
+    case "discard":
+      return { act, request: { gatewayId } };
+    case "copy":
+      return { act, request };
+    case "publish":
+      return { act, request: { ...request, updatedAt: seen ?? "" } };
+    case "rollback":
+      return { act, request: { ...request, ...(seen ? { draftUpdatedAt: seen } : {}) } };
+  }
 }
 
 const staleDraft = "The draft changed since you opened it.";
