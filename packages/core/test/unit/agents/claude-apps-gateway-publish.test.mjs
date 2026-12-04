@@ -427,6 +427,33 @@ test("a fault in the promote when the active version cannot start either leaves 
   assert.deepEqual(gatewayPids(configFile), []);
 });
 
+test("a fault after a swap answered restored keeps the restored gateway, which the marker vouches for, and the publish rejects", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { configFile, gateway, id } = owned;
+  await core.superviseAppsGateway(id);
+  writeFileSync(path.join(gateway.stateDir, "fake-exits-when"), '"tag":"candidate"');
+  const draft = await saveDraft(id, owned.document, { fields: { extra: { fake: { tag: "candidate" } } } });
+  plantFault(t, id, "failed");
+
+  await assert.rejects(publish(id, draft), /planted fault/);
+
+  assert.equal(await stateOf(id, 2), "draft");
+  const now = await snapshot(owned);
+  assert.equal(now.state, "running");
+  assert.deepEqual(gatewayPids(configFile), [now.pid]);
+  assert.equal(readFileSync(path.join(gateway.stateDir, "fake-signals"), "utf8"), "SIGTERM 25000\n", "only the first process was ended");
+});
+
+test("a preflight whose --check fails answers the check's lines with the secrets hidden", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+
+  const { problems } = await core.preflightAppsGatewayVersion(owned.gateway, { ...owned.document, extra: { fake: { check: "fail" } } });
+
+  assert.ok(problems.includes("config is not valid"), problems.join("\n"));
+  assert.ok(problems.some((line) => line.includes("with [hidden]")), problems.join("\n"));
+  assert.ok(problems.every((line) => !line.includes("value-of-")), problems.join("\n"));
+});
+
 test("a fault inside the act before anything was stopped leaves the version a draft and the gateway running, and the publish rejects", { skip }, async (t) => {
   const owned = await ownedGateway(t);
   const { id } = owned;
@@ -489,6 +516,27 @@ test("a remove called during the publish runs after it, and no process and no fo
   await removed;
   assert.deepEqual([...gatewayPids(configFile), ...gatewayPids(trialConfig)], []);
   assert.equal(existsSync(gateway.stateDir), false);
+});
+
+test("a remove called during a publish that ends in an outage leaves no owner on the row and no event after the remove", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { gateway, id } = owned;
+  await core.superviseAppsGateway(id);
+  writeFileSync(path.join(gateway.stateDir, "fake-exits-at-once"), "");
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
+  let removed;
+
+  const answer = await publish(id, draft, async () => {
+    removed = core.deleteOwnedAppsGateway(id);
+    return operator;
+  });
+
+  assert.equal(answer.outcome, "outage");
+  await removed;
+  // Past the first restart, due 1 s after the outage.
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.equal(await core.readAppsGatewayOwner(id), undefined);
+  assert.deepEqual((await core.readAppsGatewayEvents(id, 10)).map(({ action }) => action), ["remove"]);
 });
 
 test("a publish during a quit, and during a remove, is refused", { skip }, async (t) => {
@@ -589,6 +637,36 @@ test("with no supervisor in this process, a live process the marker names with t
   const now = await snapshot(owned);
   assert.deepEqual(gatewayPids(configFile), [now.pid]);
   assert.ok((await core.readAppsGatewayEvents(id, 10)).some(({ action }) => action === "adopt"));
+});
+
+test("with no supervisor in this process, a candidate a killed LLM Router left goes back to draft at a publish that adopts the gateway, and the draft publishes", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { id } = owned;
+  await startOrphan(t, owned, 1);
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
+  await core.markAppsGatewayCandidate(id, 2, draft.updatedAt);
+
+  const first = await publish(id, draft);
+
+  // The return to draft writes its time, so the time the editor loaded is stale unless both fell in one millisecond.
+  if (first.outcome === "refused") {
+    assert.deepEqual(first.problems, ["The draft changed since you opened it."]);
+    assert.equal(await stateOf(id, 2), "draft");
+  }
+  const answer = first.outcome === "refused" ? await publish(id, await core.readAppsGatewayVersion(id, 2)) : first;
+  assert.deepEqual(answer, { checks: [], outcome: "published", restarted: true, version: 2 });
+  assert.equal(await stateOf(id, 2), "active");
+});
+
+test("a publish refused as stopped with no supervisor in this process leaves none, so the boot's start starts the gateway", { skip }, async (t) => {
+  const owned = await ownedGateway(t);
+  const { gateway, id } = owned;
+  const draft = await saveDraft(id, owned.document, { fields: { extra: ready } });
+  assert.deepEqual(await publish(id, draft), { outcome: "refused", problems: ["Start the gateway to publish."] });
+
+  await core.startOwnedAppsGateways([gateway]);
+
+  assert.equal((await snapshot(owned)).state, "running");
 });
 
 for (const version of [2, undefined]) {

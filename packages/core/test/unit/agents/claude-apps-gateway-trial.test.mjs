@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, Server } from "node:net";
 import path from "node:path";
 import test from "node:test";
 import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
@@ -146,6 +147,53 @@ test("a trial whose process is gone when the last answer arrives fails", { skip 
   assert.equal(result.ok, false);
   assert.equal(result.lines.at(-1), "The gateway exited with code 3.");
   assert.deepEqual(core.findGatewayProcesses(trialConfig), []);
+});
+
+test("a trial whose process stops being the gateway once it answered fails, and that process is killed though the cleanup cannot find it", { skip }, async (t) => {
+  const { document, gateway, trialConfig } = await ownedGateway(t);
+
+  const result = await trial(gateway, withFake(document, { mode: "sleep-after-ready" }), await secretsOf(gateway, document));
+
+  assert.deepEqual([result.ok, result.lines.at(-1)], [false, "The process that answered is not the one the trial started."]);
+  const pid = Number(readFileSync(path.join(path.dirname(trialConfig), "fake-pid"), "utf8"));
+  t.after(() => {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {}
+  });
+  await waitFor(() => core.readProcessIdentity(pid) === undefined, "the sleep it became to be gone");
+});
+
+test("a trial's failure reason has the secrets hidden", { skip }, async (t) => {
+  const { document, gateway } = await ownedGateway(t);
+  // A value the reason holds shows that the reason, and not only the log, passes through the hiding.
+  const secrets = { ...(await secretsOf(gateway, document)), APPS_GATEWAY_UNUSED: "exited with code" };
+
+  const result = await trial(gateway, withFake(document, { mode: "exit" }), secrets);
+
+  assert.equal(result.lines.at(-1), "The gateway [hidden] 1.");
+});
+
+test("a trial whose port is taken when it is checked fails with that and starts nothing", { skip }, async (t) => {
+  const { document, gateway, trialConfig } = await ownedGateway(t);
+  const holder = createServer();
+  await new Promise((resolve) => holder.listen(0, "127.0.0.1", resolve));
+  t.after(() => holder.close());
+  const taken = holder.address().port;
+  // The port picked is handed to the held one, as when another process binds it between the pick and the check.
+  const { address } = Server.prototype;
+  Server.prototype.address = function () {
+    Server.prototype.address = address;
+    return { ...address.call(this), port: taken };
+  };
+  t.after(() => {
+    Server.prototype.address = address;
+  });
+
+  const result = await trial(gateway, withFake(document, { mode: "ready" }), await secretsOf(gateway, document));
+
+  assert.deepEqual(result, { lines: [`The port ${taken} is in use by another process.`], ok: false });
+  assert.equal(existsSync(path.join(path.dirname(trialConfig), "gateway.log")), false);
 });
 
 test("a trial empties its folder and ends a process left on its config file before it starts", { skip }, async (t) => {

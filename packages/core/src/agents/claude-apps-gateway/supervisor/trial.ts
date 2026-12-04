@@ -106,5 +106,7 @@ export async function trialAppsGateway(
     return failedWith(error instanceof Error ? error.message : String(error));
   } finally {
     for (const left of findGatewayProcesses(configFile)) await endAppsGateway(left, configFile, appsGatewayStopWaitMs(timings, document.drainSeconds), timings.pollMs);
+    // The search matches the command line, which a child that has not exec'd yet, or no longer runs the gateway, lacks.
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   }
 }

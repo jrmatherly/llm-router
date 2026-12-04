@@ -994,6 +994,46 @@ test("a swap where neither the candidate nor the active version is ready answers
   assert.deepEqual(gatewayPids(configFile), []);
 });
 
+test("a stop called during a publish whose swap is not restored leaves the gateway stopped, with nothing due and no restart after the stop", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway);
+  await supervisor.start();
+  const exits = { document: { ...document, extra: { fake: { mode: "exit" } } }, number: 2 };
+  let stopped;
+
+  const answer = await supervisor.publish(({ swap }) => {
+    stopped = supervisor.stop();
+    return swap(exits, { ...exits, number: 1 });
+  });
+
+  assert.equal(answer.outcome, "not-restored");
+  assert.equal((await stopped).state, "stopped");
+  // Several backoff periods of 50 ms.
+  await pause(400);
+  const snapshot = await supervisor.snapshot();
+  assert.deepEqual([snapshot.state, snapshot.nextStartAt], ["stopped", undefined]);
+  assert.deepEqual(gatewayPids(configFile), []);
+  assert.equal((await readAppsGatewayEvents(gateway.id, 1))[0].action, "stop");
+});
+
+test("a start after a kill between the marker's write and the old process's end waits the old process's unknown drain, not the new version's", { skip }, async (t) => {
+  const { configFile, gateway } = await ownedGateway(t, { fields: { drainSeconds: 3, extra: { fake: { exitAfterMs: 1200 } } } });
+  const quick = { ...timings, drainMarginMs: 0, stopLimitMs: undefined };
+  const killed = createAppsGatewaySupervisor(gateway, { timings: quick });
+  const old = await killed.start();
+  await killed.stop({ leaveRunning: true });
+  // The publish of a version that drains in 1 s wrote the marker, and LLM Router was killed before the old process ended.
+  await recordAppsGatewaySpawn(gateway.id, { drainSeconds: 1, version: 2 });
+
+  const next = createAppsGatewaySupervisor(gateway, { timings: quick });
+  const started = await next.start();
+  await next.stop({ leaveRunning: true });
+
+  assert.notEqual(started.pid, old.pid);
+  assert.deepEqual(gatewayPids(configFile), [started.pid]);
+  assert.ok(readFileSync(path.join(gateway.stateDir, "gateway.log"), "utf8").includes('"msg":"drained"'), "the old process drained, and was not SIGKILLed at 1 s");
+});
+
 test("a swap whose candidate is refused before the old process is touched leaves it running and watched, with its file and marker as they were", { skip }, async (t) => {
   const { configFile, document, gateway } = await ownedGateway(t);
   const supervisor = supervise(t, gateway, { backoffBaseMs: 60_000 });

@@ -21,7 +21,6 @@ import {
   markAppsGatewayCandidate,
   promoteAppsGatewayVersion,
   readActiveAppsGatewayVersion,
-  readAppsGatewayCandidateNumber,
   readAppsGatewayVersion,
   recordAppsGatewayBinaryVersion,
   recordAppsGatewayEvent,
@@ -98,7 +97,6 @@ async function runPublish(
   if (!version) return refused(`The gateway has no version ${number}.`);
   if (version.state !== "draft") return refused(`Version ${number} is ${version.state}, and only the draft is published. Copy it into the draft to publish it again.`);
   if (Date.parse(version.updatedAt) !== Date.parse(updatedAt)) return refused("The draft changed since you opened it.");
-  if (await readAppsGatewayCandidateNumber(gateway.id) !== undefined) return refused("A publish is running.");
 
   const current = handle.process();
   if (current.state === "owned-elsewhere") return refused(`Another LLM Router, pid ${current.ownerPid}, runs this gateway.`);

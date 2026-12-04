@@ -9,8 +9,11 @@ import path from "node:path";
 // makes it exec /bin/sleep: the same pid and start time with another command line. A file beside the fake itself sets
 // how it answers before any config exists: fake-version-hangs, fake-help-fails, fake-help-without-check.
 // A trial's folder is emptied before it starts, so a mode also comes from the config file itself, as a top-level
-// `"fake": {"mode": "exit" | "exit-after-ready" | "never-ready" | "ready", "exitAfterMs": N}` that a test renders
-// through `extra`. "exit" first writes the value of each ${VAR} it was given, so a test sees that its lines are hidden.
+// `"fake": {"mode": "exit" | "exit-after-ready" | "never-ready" | "ready" | "sleep-after-ready", "exitAfterMs": N,
+// "check": "fail"}` that a test renders through `extra`. "exit" first writes the value of each ${VAR} it was given, so a
+// test sees that its lines are hidden. "sleep-after-ready" writes its pid to fake-pid and execs /bin/sleep on the last
+// readiness path, whose answer the helper writes, so the process that answered no longer runs the gateway and never
+// exits. "check": "fail" makes --check fail once it has echoed the values it filled.
 // exitAfterMs is how long it takes to exit on SIGTERM, with a "drained" line as it does. Each signal it gets is appended
 // to fake-signals beside the config file, with the CLAUDE_GATEWAY_DRAIN_TIMEOUT_MS it was started with. It writes its
 // lines to stderr, as the real one does. A fake-exits-when file beside the config file exits at once when the config
@@ -56,6 +59,10 @@ if (args[3] === "--check" && args[4] === "config") {
   }
   // Echoes each value it filled, so a test sees that the answer of a check hides them.
   for (const name of names) console.error("filled " + name + " with " + process.env[name]);
+  if (/^"fake": .*"check":"fail"/m.test(yaml)) {
+    console.log("config is not valid");
+    process.exit(1);
+  }
   console.log("no errors found");
   process.exit(0);
 }
@@ -88,11 +95,13 @@ const server = createServer((request, response) => {
     response.end();
   } else if (request.url === "/healthz" || request.url === "/readyz") {
     response.end("ok");
-  } else if (request.url === "/.well-known/oauth-authorization-server" && exitsAfterReady) {
-    // The supervisor sees this process exit before the answer it is waiting for arrives.
+  } else if (request.url === "/.well-known/oauth-authorization-server" && (exitsAfterReady || configured.mode === "sleep-after-ready")) {
+    // The supervisor sees this process exit, or stop being the gateway, before the answer it is waiting for arrives.
     const reply = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: " + Buffer.byteLength(discovery) + "\r\nconnection: close\r\n\r\n" + discovery;
     spawn(process.execPath, ["-e", helper, reply], { detached: true, stdio: ["ignore", "ignore", "ignore", request.socket] }).unref();
-    process.exit(3);
+    if (exitsAfterReady) process.exit(3);
+    appendFileSync(join(dirname(configFile), "fake-pid"), String(process.pid));
+    process.execve("/bin/sleep", ["sleep", "60"]);
   } else if (request.url === "/.well-known/oauth-authorization-server") {
     response.setHeader("content-type", "application/json");
     response.end(discovery);

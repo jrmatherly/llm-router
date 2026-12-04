@@ -113,9 +113,10 @@ export function appsGatewayStopWaitMs(timings: Pick<AppsGatewaySupervisorTimings
   return timings.stopLimitMs ?? (drainSeconds === undefined ? maxDrainMs : drainSeconds * 1000) + timings.drainMarginMs;
 }
 
-// The drain the marker gives a process: its own, or the one being spawned when the marker names no pid yet.
+// The drain the marker gives a process it names. A marker that names no pid was written for a spawn, so the process found
+// may be the one it replaces, whose drain is unknown.
 function markedDrain(marker: Marker | undefined, target: Held): number | undefined {
-  return marker?.gatewayPid === undefined || marker.gatewayPid === target.pid ? marker?.drainSeconds : undefined;
+  return marker?.gatewayPid === target.pid ? marker.drainSeconds : undefined;
 }
 
 // The marker vouches for a process only when it names its pid and the active version.
@@ -481,6 +482,8 @@ export function createAppsGatewaySupervisor(
 
   async function runStop(actor: AppsGatewayActor, leaveRunning: boolean): Promise<AppsGatewayProcess> {
     if (process.platform === "win32") return { ...state };
+    // A publish queued before this stop may have scheduled a restart after the stop() call cancelled one.
+    cancelRestart();
     // A start that was in flight when the stop began may have taken a gateway since.
     unwatch();
     failures = 0;
@@ -587,6 +590,9 @@ export function createAppsGatewaySupervisor(
       return;
     }
     await endAppsGatewayTrials(gateway.stateDir, timings);
+    // A publish cut short by a kill, as at a start, which a publish that adopts the gateway never runs.
+    const leftover = await readAppsGatewayCandidateNumber(gateway.id);
+    if (leftover !== undefined) await returnAppsGatewayDraft(gateway.id, leftover);
     if (held || state.state === "crashed") return;
     const found = liveGateways(claim.previous);
     const active = await readActiveAppsGatewayVersion(gateway.id);

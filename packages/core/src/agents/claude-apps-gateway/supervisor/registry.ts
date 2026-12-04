@@ -30,8 +30,9 @@ import {
 } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
-// `ready` settles once the supervisor this one replaced has let go of the gateway.
-type Entry = { gateway: OwnedAppsGateway; ready: Promise<unknown>; supervisor: AppsGatewaySupervisor };
+// `ready` settles once the supervisor this one replaced has let go of the gateway. `publishOnly` marks one a publish made,
+// until a start uses it.
+type Entry = { gateway: OwnedAppsGateway; publishOnly?: true; ready: Promise<unknown>; supervisor: AppsGatewaySupervisor };
 
 // One supervisor per gateway in this process: two for one gateway would each spawn one.
 const supervisors = new Map<string, Entry>();
@@ -127,6 +128,7 @@ export async function stopOwnedAppsGateways(options: { desktop: boolean }): Prom
 
 export async function superviseAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {
   const entry = entryFor(await ownedRecord(gatewayId));
+  delete entry.publishOnly;
   await entry.ready;
   refuseRemoving(entry.gateway.id);
   refuseStopping();
@@ -151,9 +153,15 @@ export async function publishThroughAppsGatewaySupervisor(
   const gateway = await ownedRecord(gatewayId);
   const early = refusedPublish(gateway.id);
   if (early) return early;
+  const created = !supervisors.has(gateway.id);
   const entry = entryFor(gateway);
+  if (created) entry.publishOnly = true;
   await entry.ready;
-  return refusedPublish(gateway.id) ?? entry.supervisor.publish((handle) => run(entry.gateway, handle));
+  const result = refusedPublish(gateway.id) ?? await entry.supervisor.publish((handle) => run(entry.gateway, handle));
+  // A stopped supervisor holds nothing, and the boot's start skips a gateway that has one.
+  const left = await entry.supervisor.snapshot();
+  if (entry.publishOnly && left.state === "stopped" && supervisors.get(gateway.id) === entry) supervisors.delete(gateway.id);
+  return result;
 }
 
 export async function haltAppsGateway(gatewayId: string, actor?: AppsGatewayActor): Promise<AppsGatewayProcess> {
