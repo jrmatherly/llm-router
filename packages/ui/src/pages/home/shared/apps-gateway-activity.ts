@@ -70,9 +70,10 @@ function who(fields: Fields, key: string | undefined): string | undefined {
 }
 
 export function appsGatewayActivityLine({ evt, fields }: AppsGatewayActivityEvent): AppsGatewayActivityLine {
-  const what = words[evt]?.(fields);
+  // The name comes from the gateway, so a name such as "constructor" must not reach the object's prototype.
+  const what = Object.hasOwn(words, evt) ? words[evt](fields) : undefined;
   if (what !== undefined) {
-    const person = who(fields, whoFields[evt]);
+    const person = evt === "session.refresh" && fields.result !== "success" ? undefined : who(fields, whoFields[evt]);
     return person ? { what, who: person } : { what };
   }
   const whoKey = ["email", "sub", "actor"].find((key) => text(fields, key) !== undefined);
@@ -87,4 +88,9 @@ export async function loadAppsGatewayActivity(
   kind: AppsGatewayActivityKind | undefined
 ): Promise<AppsGatewayLoad<AppsGatewayActivity>> {
   return loadAppsGatewaySection(() => api.getAppsGatewayActivity(kind ? { gatewayId, kind } : { gatewayId }));
+}
+
+export function appsGatewayActivityTime(at: string): string {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? at : date.toLocaleString();
 }

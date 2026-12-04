@@ -13,7 +13,7 @@ const onQuitOptions: Array<{ label: string; value: AppsGatewayOnQuitChoice }> = 
   { label: "Always keep running", value: "leave" }
 ];
 export const rowListClass = "divide-y divide-border/60 rounded-lg border border-border";
-export const rowClass ="flex min-w-0 items-center gap-3 px-3 py-2";
+export const rowClass = "flex min-w-0 items-center gap-3 px-3 py-2";
 
 export function ProcessSection({ busy, confirmingRemove, error, gateway, load, onAct, onConfirmRemove, onQuitChange, onRemove, providerNames }: {
   busy: boolean;

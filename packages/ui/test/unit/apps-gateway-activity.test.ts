@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AppsGatewayActivity, AppsGatewayActivityEvent } from "@llmr/core/contracts/app.ts";
-import { appsGatewayActivityLine, type AppsGatewayActivityApi, loadAppsGatewayActivity } from "@llmr/ui/pages/home/shared/apps-gateway-activity.ts";
+import { appsGatewayActivityLine, type AppsGatewayActivityApi, appsGatewayActivityTime, loadAppsGatewayActivity } from "@llmr/ui/pages/home/shared/apps-gateway-activity.ts";
 
 const at = "2026-12-03T20:07:49.793Z";
 const email = "kilgore@kilgore.trout";
@@ -21,7 +21,7 @@ test("a successful sign-in and a renewal name the person", () => {
 });
 
 test("a failed renewal gives the provider's error and no person", () => {
-  const failed = event("session.refresh", { answer: "invalid_grant", client_ip: "127.0.0.1", err: "invalid_grant (Refresh token is invalid.)", request_id: "req-1", result: "fail", step: "token_endpoint" });
+  const failed = event("session.refresh", { answer: "invalid_grant", client_ip: "127.0.0.1", email, err: "invalid_grant (Refresh token is invalid.)", request_id: "req-1", result: "fail", step: "token_endpoint" });
   assert.deepEqual(appsGatewayActivityLine(failed), { what: "A sign-in could not be renewed: invalid_grant (Refresh token is invalid.)" });
 });
 
@@ -141,4 +141,27 @@ test("the section's read sends the kind only when one is chosen, and a failed re
   const failed = await loadAppsGatewayActivity({ getAppsGatewayActivity: async () => Promise.reject(new Error("This gateway is not run by LLM Router.")) }, "g-1", undefined);
   assert.equal(failed.state, "failed");
   assert.match(failed.state === "failed" ? failed.error : "", /This gateway is not run by LLM Router\./);
+});
+
+test("an event named like an object's own property takes the fallback row", () => {
+  for (const name of ["constructor", "__proto__", "toString", "valueOf", "hasOwnProperty"]) {
+    assert.deepEqual(appsGatewayActivityLine(event(name, { client_ip: "127.0.0.1" })), { what: `${name}, client_ip 127.0.0.1` }, name);
+  }
+});
+
+test("cents that are not whole digits take the fallback row, never $NaN", () => {
+  const upsert = appsGatewayActivityLine(event("admin.limit.upsert", { actor: "admin-key:ops", amount: "5a", period: "monthly", scope_id: "", scope_type: "organization" }));
+  assert.match(upsert.what, /^admin\.limit\.upsert, /);
+  const blocked = appsGatewayActivityLine(event("spend.blocked", { cap_cents: "5a", cause: "over_limit", period: "monthly", source: "organization", sub }));
+  assert.match(blocked.what, /^spend\.blocked, /);
+  assert.doesNotMatch(`${upsert.what} ${blocked.what}`, /NaN/);
+});
+
+test("the fallback row leaves out the cloud request id", () => {
+  assert.deepEqual(appsGatewayActivityLine(event("gateway.new_thing", { upstream_cloud_request_id: "cloud-1", what: "x" })), { what: "gateway.new_thing, what x" });
+});
+
+test("a time is shown in local form, and a value that is not a time as it is", () => {
+  assert.equal(appsGatewayActivityTime(at), new Date(at).toLocaleString());
+  assert.equal(appsGatewayActivityTime("not a time"), "not a time");
 });

@@ -352,7 +352,7 @@ export function AppsGatewayView({
                     providerNames={appsGatewayProviderNames(config.Providers, selected.url)}
                     reads={processReads}
                   />
-                  <AppsGatewayActivityPanel gateway={selected} reads={activityReads} />
+                  <AppsGatewayActivityPanel gateway={selected} key={selected.id} reads={activityReads} />
                 </>
               ) : null}
               {viewReady || identityError ? (

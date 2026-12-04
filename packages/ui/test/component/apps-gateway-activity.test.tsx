@@ -44,12 +44,19 @@ test("the list is a named region that scrolls and takes focus", () => {
 
 test("the Show select offers all, sign-ins, requests, refused and cap changes", () => {
   const html = render({ result: activity, state: "loaded" }, "sign-in");
-  assert.match(html, /<select[^>]*aria-label="Show"/);
+  assert.match(html, /<label[^>]*>(?:(?!<\/label>).)*>Show<\/span>(?:(?!<\/label>).)*<select[^>]*aria-label="Show"/);
   assert.match(html, /<option[^>]*value="all">All<\/option>/);
   assert.match(html, /<option[^>]*value="sign-in" selected="">Sign-ins<\/option>/);
   assert.match(html, /<option[^>]*value="request">Requests<\/option>/);
   assert.match(html, /<option[^>]*value="refused">Refused<\/option>/);
   assert.match(html, /<option[^>]*value="caps">Cap changes<\/option>/);
+});
+
+test("a time that is not a date is shown as it was written", () => {
+  const html = render({ result: { events: [{ at: "soon", evt: "device.deny", fields: {} }], oldestAt: "soon" }, state: "loaded" });
+  assert.match(html, />soon</);
+  assert.ok(html.includes("The log reaches back to soon."));
+  assert.doesNotMatch(html, /Invalid Date/);
 });
 
 test("an empty log, and a kind with no events, each say so", () => {

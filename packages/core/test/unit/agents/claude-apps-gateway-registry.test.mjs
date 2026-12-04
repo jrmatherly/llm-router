@@ -609,6 +609,18 @@ test("the activity read hides each secret, and withholds every event when a secr
   assert.deepEqual(await core.readAppsGatewayActivity({ gatewayId: gateway.id }), { events: [], withheld: true });
 });
 
+test("the activity read returns at most 200 events, the newest", { skip }, async (t) => {
+  const { gateway } = await ownedGateway(t);
+  mkdirSync(gateway.stateDir, { recursive: true });
+  const lines = Array.from({ length: 201 }, (_, index) => JSON.stringify({ evt: "inference", status: 200, ts: new Date(Date.UTC(2026, 11, 3, 21, 0, index)).toISOString() }));
+  writeFileSync(path.join(gateway.stateDir, "gateway.log"), `${lines.join("\n")}\n`);
+
+  const { events } = await core.readAppsGatewayActivity({ gatewayId: gateway.id });
+  assert.equal(events.length, 200);
+  assert.equal(events[0].at, JSON.parse(lines[200]).ts);
+  assert.equal(events[199].at, JSON.parse(lines[1]).ts);
+});
+
 test("an owned gateway asked for with a trailing slash on its address still reads as its process", { skip }, async (t) => {
   const { gateway } = await ownedGateway(t);
   assert.deepEqual(await core.readListedAppsGatewayStatus(`${gateway.url}/`), { state: "stopped" });

@@ -1947,7 +1947,7 @@ export type AppsGatewayActivity = { events: AppsGatewayActivityEvent[]; oldestAt
 
 const refusedAppsGatewayEvents = new Set(["access.denied", "admin.denied", "auth.denied", "desktop_bootstrap.denied", "policy.blocked", "spend.blocked"]);
 
-// Shared by the read and the page. An event with no kind is shown only when no kind is asked for.
+// An event with no kind is shown only when no kind is asked for.
 export function appsGatewayActivityKind({ evt, fields }: Pick<AppsGatewayActivityEvent, "evt" | "fields">): AppsGatewayActivityKind | undefined {
   const { result } = fields;
   if (refusedAppsGatewayEvents.has(evt) || (typeof result === "string" && result !== "success" && result !== "redirect")) return "refused";
@@ -1956,6 +1956,7 @@ export function appsGatewayActivityKind({ evt, fields }: Pick<AppsGatewayActivit
   if (evt.startsWith("admin.limit.")) return "caps";
   return undefined;
 }
+
 export type AppsGatewayOnQuitRequest = { gatewayId: string; onQuit?: "stop" | "leave" };
 export type AppsGatewayRemoval = { apiKeys: ApiKeyConfig[]; gateways: ManagedAppsGateway[] };
 export type OwnedAppsGatewayDraft = {

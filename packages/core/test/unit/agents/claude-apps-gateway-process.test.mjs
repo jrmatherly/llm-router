@@ -7,6 +7,7 @@ import { appsGatewayStateDir } from "@llmr/core/config/config.ts";
 import { renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document.ts";
 import {
   appsGatewayEnv,
+  appsGatewayLogCapBytes,
   findAppsGatewayBinary,
   readAppsGatewayLogEvents,
   readAppsGatewayLogTail,
@@ -331,6 +332,26 @@ test("the events come from the last capBytes of the log only, and the cut line t
   const read = readAppsGatewayLogEvents(stateDir, { capBytes: 4096, limit: 200 }, []);
   assert.equal(read.events.length, whole.length);
   assert.equal(read.oldestAt, JSON.parse(whole[0]).ts);
+});
+
+test("a window that starts exactly at a line start keeps that line", () => {
+  const lines = [0, 1, 2].map((index) => inference(new Date(Date.UTC(2026, 11, 3, 21, 0, index)).toISOString()));
+  const stateDir = writeLog(lines);
+  const capBytes = Buffer.byteLength(`${lines[1]}\n${lines[2]}\n`);
+
+  const read = readAppsGatewayLogEvents(stateDir, { capBytes, limit: 200 }, []);
+  assert.deepEqual(read.events.map(({ at }) => at), [JSON.parse(lines[2]).ts, JSON.parse(lines[1]).ts]);
+});
+
+test("a secret that appears as a number is hidden, and other numbers, booleans and null stay as they are", () => {
+  const stateDir = writeLog([auditLine({ evt: "proof.plant", ms: 21, ok: true, port: 54321, ts: "2026-12-03T20:07:53.000Z", upstream: null })]);
+
+  const [event] = readAppsGatewayLogEvents(stateDir, { limit: 200 }, ["54321"]).events;
+  assert.deepEqual(event.fields, { ms: 21, ok: true, port: "[hidden]", upstream: null });
+});
+
+test("the log's cap is 8 MiB", () => {
+  assert.equal(appsGatewayLogCapBytes, 8 * 1_048_576);
 });
 
 test("the tail shows the gateway's ordinary lines only, once the audit lines move to Activity", () => {

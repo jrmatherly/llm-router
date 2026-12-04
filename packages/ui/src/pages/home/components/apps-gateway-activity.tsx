@@ -1,7 +1,7 @@
 import type { AppsGatewayActivity, AppsGatewayActivityKind, ManagedAppsGateway } from "@llmr/core/contracts/app";
-import { appsGatewayActivityLine, loadAppsGatewayActivity } from "../shared/apps-gateway-activity";
+import { appsGatewayActivityLine, appsGatewayActivityTime, loadAppsGatewayActivity } from "../shared/apps-gateway-activity";
 import type { AppsGatewayLoad } from "../shared/apps-gateway-admin";
-import { cn, Select, useEffect, useRef, useState } from "../shared/index";
+import { cn, Field, Select, useEffect, useRef, useState } from "../shared/index";
 import { AppsGatewayLoadBody, AppsGatewayMuted, SectionTitle } from "./apps-gateway-parts";
 import { rowClass, rowListClass } from "./apps-gateway-process";
 
@@ -20,16 +20,16 @@ export function ActivitySection({ kind, load, onKindChange }: {
 }) {
   return (
     <div className="space-y-2 text-[12px]">
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1"><SectionTitle>Activity</SectionTitle></div>
+      <SectionTitle>Activity</SectionTitle>
+      <Field className="w-[130px]" label="Show">
         <Select
           aria-label="Show"
-          className="h-7 w-[130px] text-[12px]"
+          className="h-7 text-[12px]"
           onValueChange={(value) => onKindChange(value === "all" ? undefined : value as AppsGatewayActivityKind)}
           options={showOptions}
           value={kind ?? "all"}
         />
-      </div>
+      </Field>
       <AppsGatewayLoadBody load={load}>
         {({ events, oldestAt, withheld }) => withheld ? <AppsGatewayMuted>Activity is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : (
           <>
@@ -41,14 +41,14 @@ export function ActivitySection({ kind, load, onKindChange }: {
                     <div className={rowClass} key={`${event.at}-${index}`}>
                       <div className="min-w-0 flex-1">
                         <div className="break-words">{who ? <><span className="font-semibold">{who}</span> </> : null}{what}</div>
-                        <div className="break-words text-muted-foreground">{new Date(event.at).toLocaleString()}</div>
+                        <div className="break-words text-muted-foreground">{appsGatewayActivityTime(event.at)}</div>
                       </div>
                     </div>
                   );
                 })}
               </div>
             )}
-            {oldestAt ? <AppsGatewayMuted>{`The log reaches back to ${new Date(oldestAt).toLocaleString()}.`}</AppsGatewayMuted> : null}
+            {oldestAt ? <AppsGatewayMuted>{`The log reaches back to ${appsGatewayActivityTime(oldestAt)}.`}</AppsGatewayMuted> : null}
           </>
         )}
       </AppsGatewayLoadBody>
@@ -57,11 +57,9 @@ export function ActivitySection({ kind, load, onKindChange }: {
 }
 
 export function AppsGatewayActivityPanel({ gateway, reads }: { gateway: ManagedAppsGateway; reads: number }) {
-  const [choice, setChoice] = useState<{ gatewayId: string; kind?: AppsGatewayActivityKind }>({ gatewayId: gateway.id });
+  const [kind, setKind] = useState<AppsGatewayActivityKind | undefined>();
   const [load, setLoad] = useState<AppsGatewayLoad<AppsGatewayActivity>>({ state: "loading" });
   const readRequest = useRef(0);
-  // Another gateway goes back to All without a second read.
-  const kind = choice.gatewayId === gateway.id ? choice.kind : undefined;
 
   useEffect(() => {
     const api = window.llmr;
@@ -73,5 +71,5 @@ export function AppsGatewayActivityPanel({ gateway, reads }: { gateway: ManagedA
     });
   }, [gateway.id, reads, kind]);
 
-  return <ActivitySection kind={kind} load={load} onKindChange={(next) => setChoice({ gatewayId: gateway.id, kind: next })} />;
+  return <ActivitySection kind={kind} load={load} onKindChange={setKind} />;
 }

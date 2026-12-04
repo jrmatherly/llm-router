@@ -150,7 +150,8 @@ function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapB
   }
   try {
     const size = fstatSync(fd).size;
-    const from = Math.max(0, size - capBytes);
+    // One byte before the window, so a window that starts at a line start keeps that line.
+    const from = size > capBytes ? size - capBytes - 1 : 0;
     const buffer = Buffer.alloc(size - from);
     const read = readSync(fd, buffer, 0, buffer.length, from);
     const lines = buffer.subarray(0, read).toString("utf8").split("\n");
@@ -161,7 +162,9 @@ function readAppsGatewayLogLines(stateDir: string, capBytes = appsGatewayLogCapB
   }
 }
 
-function parseAppsGatewayLogEvent(line: string): AppsGatewayActivityEvent | undefined {
+type AppsGatewayAuditLine = Record<string, unknown> & { evt: string; ts: string };
+
+function parseAppsGatewayAuditLine(line: string): AppsGatewayAuditLine | undefined {
   let value: unknown;
   try {
     value = JSON.parse(line);
@@ -169,10 +172,16 @@ function parseAppsGatewayLogEvent(line: string): AppsGatewayActivityEvent | unde
     return undefined;
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const { evt, ts, ...rest } = value as Record<string, unknown>;
-  if (typeof ts !== "string" || typeof evt !== "string") return undefined;
-  const fields = Object.fromEntries(Object.entries(rest).map(([key, field]) => [key, field !== null && typeof field === "object" ? JSON.stringify(field) : field as AppsGatewayActivityValue]));
-  return { at: ts, evt, fields };
+  const { evt, ts } = value as Record<string, unknown>;
+  return typeof ts === "string" && typeof evt === "string" ? value as AppsGatewayAuditLine : undefined;
+}
+
+function hideAppsGatewayField(field: unknown, hide: (text: string) => string): AppsGatewayActivityValue {
+  if (field !== null && typeof field === "object") return hide(JSON.stringify(field));
+  if (typeof field === "string") return hide(field);
+  if (typeof field !== "number") return field as AppsGatewayActivityValue;
+  const shown = hide(String(field));
+  return shown === String(field) ? field : shown;
 }
 
 // Hidden after the parse and in values only: hiding in the raw line could rewrite a key, a name or a time.
@@ -185,14 +194,15 @@ export function readAppsGatewayLogEvents(
   const hide = hideAppsGatewaySecrets(secretValues);
   const events: AppsGatewayActivityEvent[] = [];
   for (let index = lines.length - 1; index >= 0 && events.length < options.limit; index -= 1) {
-    const event = parseAppsGatewayLogEvent(lines[index]);
-    if (!event || (options.kind && appsGatewayActivityKind(event) !== options.kind)) continue;
-    const fields = Object.fromEntries(Object.entries(event.fields).map(([key, field]) => [key, typeof field === "string" ? hide(field) : field]));
-    events.push({ ...event, fields });
+    const audit = parseAppsGatewayAuditLine(lines[index]);
+    // The kind is decided on the parsed line, so a line the kind drops costs no fields.
+    if (!audit || (options.kind && appsGatewayActivityKind({ evt: audit.evt, fields: audit as AppsGatewayActivityEvent["fields"] }) !== options.kind)) continue;
+    const { evt, ts, ...rest } = audit;
+    events.push({ at: ts, evt, fields: Object.fromEntries(Object.entries(rest).map(([key, field]) => [key, hideAppsGatewayField(field, hide)])) });
   }
   let oldestAt: string | undefined;
   for (const line of lines) {
-    oldestAt = parseAppsGatewayLogEvent(line)?.at;
+    oldestAt = parseAppsGatewayAuditLine(line)?.ts;
     if (oldestAt) break;
   }
   return { events, ...(oldestAt ? { oldestAt } : {}) };
@@ -200,6 +210,6 @@ export function readAppsGatewayLogEvents(
 
 // The audit lines are shown by Activity, so the tail keeps the gateway's own messages.
 export function readAppsGatewayLogTail(stateDir: string, lines: number, secretValues: string[]): string[] {
-  const own = readAppsGatewayLogLines(stateDir).filter((line) => !parseAppsGatewayLogEvent(line));
+  const own = readAppsGatewayLogLines(stateDir).filter((line) => !parseAppsGatewayAuditLine(line));
   return own.slice(Math.max(0, own.length - lines)).map(hideAppsGatewaySecrets(secretValues));
 }
