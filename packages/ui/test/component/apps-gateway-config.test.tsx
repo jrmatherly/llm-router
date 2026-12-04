@@ -199,8 +199,8 @@ test("a stale draft says so and offers to load the draft again, from a save or a
   assert.equal(button(render({ result: { outcome: "refused", problems: ["Sign in to this gateway as an admin to publish."] } }), "Load the draft again"), undefined);
 });
 
-test("a check shows the binary it ran on, or its problems", () => {
-  assert.match(text(render({ check: { binaryPath: "/usr/bin/claude", binaryVersion: "2.1.336 (Claude Code)" } })), /The check passed on claude 2\.1\.336 \(Claude Code\)\./);
+test("a check shows the binary it ran on, or its problems, and says no more than that it found no problem", () => {
+  assert.match(text(render({ check: { binaryPath: "/usr/bin/claude", binaryVersion: "2.1.336 (Claude Code)" } })), /The check found no problem with claude 2\.1\.336 \(Claude Code\)\./);
   assert.match(render({ check: { problems: ["the gateway's extra must not hold listen"] } }), /role="alert"[^>]*>(?:(?!<\/div>).)*the gateway&#x27;s extra must not hold listen/);
 });
 

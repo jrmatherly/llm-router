@@ -221,12 +221,12 @@ test("the confirmation shows the binary's version beside the live gateway's when
   assert.deepEqual(confirm("2.1.336"), []);
 });
 
-test("the rollback's confirmation names the draft it replaces and its new secret values, and that a refused rollback keeps the copy", () => {
-  const keeps = "If the publish is refused or fails, the copy stays as the draft.";
+test("the rollback's confirmation names the draft it replaces and its new secret values, and what each way a rollback stops leaves as the draft", () => {
+  const keeps = "A refusal before the copy is made changes nothing. After the copy, a refusal, an outage or an error leaves the copy as the draft, and a failed trial or restart marks it Failed and leaves no draft.";
   assert.deepEqual(appsGatewayRollbackConfirmLines(2, undefined, []), ["Roll back to version 2? It is copied into a new draft, which is then published.", keeps]);
   assert.deepEqual(appsGatewayRollbackConfirmLines(2, version(5, "draft", { note: "longer sessions" }), ["clientSecret", "signingSecret"]), [
     "Roll back to version 2? It is copied into a new draft, which is then published.",
-    "This replaces the draft, version 5 (\"longer sessions\"), and the new values typed into it for the client secret and a signing secret.",
+    "This replaces the draft, version 5 (\"longer sessions\"), and the new values it holds for the client secret and a signing secret.",
     keeps
   ]);
   assert.deepEqual(appsGatewayRollbackConfirmLines(2, version(5, "draft"), [])[1], "This replaces the draft, version 5.");
@@ -236,10 +236,10 @@ test("a copy and a discard say what they do to the draft", () => {
   assert.deepEqual(appsGatewayCopyConfirmLines(4, undefined, []), ["Copy version 4 into a new draft?"]);
   assert.deepEqual(appsGatewayCopyConfirmLines(4, version(5, "draft"), ["postgresUrl", "upstreamApiKey"]), [
     "Copy version 4 into the draft?",
-    "This replaces the draft, version 5, and the new values typed into it for the Postgres URL and the Anthropic API key."
+    "This replaces the draft, version 5, and the new values it holds for the Postgres URL and the Anthropic API key."
   ]);
   assert.deepEqual(appsGatewayDiscardConfirmLines(version(5, "draft"), []), ["Discard the draft, version 5?", "This deletes the draft, version 5."]);
-  assert.deepEqual(appsGatewayDiscardConfirmLines(version(5, "draft"), ["clientSecret"]), ["Discard the draft, version 5?", "This deletes the draft, version 5, and the new values typed into it for the client secret."]);
+  assert.deepEqual(appsGatewayDiscardConfirmLines(version(5, "draft"), ["clientSecret"]), ["Discard the draft, version 5?", "This deletes the draft, version 5, and the new values it holds for the client secret."]);
 });
 
 test("a refusal shows each message the server can give, and a stale draft says how to see the change", () => {
@@ -273,6 +273,7 @@ test("a refusal shows each message the server can give, and a stale draft says h
   assert.equal(appsGatewayDraftStale(["Start the gateway to publish."]), false);
 });
 
+const noToken = "LLM Router made the check with no token, so Activity shows it as a refused request for /v1/models with a missing token.";
 const notChecked = "No check can find, before a person signs in, a wrong client secret, an upstream that does not answer, an address rule that admits no one, or admin or allowed groups that no one is in.";
 
 test("a publish that restarted shows each check passed, failed or skipped, and what no check can find", () => {
@@ -291,6 +292,7 @@ test("a publish that restarted shows each check passed, failed or skipped, and w
     "Reachable with no token: passed. /v1/models with no token answered 401.",
     "Models with your sign-in: failed. /v1/models answered 500.",
     "Admin read with your sign-in: skipped. No one is signed in.",
+    noToken,
     notChecked
   ]);
   const passed = appsGatewayPublishResultLines({ ...result, checks: [{ detail: "/v1/models answered 200.", name: "models", ok: true }, { detail: "The admin read answered 200.", name: "admin", ok: true }, { detail: "/v1/models with no token answered 403: an address rule blocks LLM Router.", name: "reachable", ok: false }] });
@@ -307,11 +309,12 @@ test("a publish of the same config says it did not restart and shows no checks",
 
 test("a failed version and an outage give the gateway's lines", () => {
   assert.deepEqual(appsGatewayPublishResultLines({ lines: ["error: postgres auth"], outcome: "failed", version: 3 }), [
-    "Version 3 failed, and the gateway runs the version it ran before. Copy it into the draft to correct it.",
+    "Version 3 failed. Nothing else changed, so the gateway is as it was before. Copy it into the draft to correct it.",
     "error: postgres auth"
   ]);
   assert.deepEqual(appsGatewayPublishResultLines({ lines: ["error: db down", "error: db down"], outcome: "outage", version: 3 }), [
     "Version 3 is the draft again. The active version failed as well, so the fault is likely outside the config, such as the database or the identity provider.",
+    "The gateway may be down. If it is, LLM Router keeps starting the active version. Process shows whether it runs.",
     "error: db down",
     "error: db down"
   ]);

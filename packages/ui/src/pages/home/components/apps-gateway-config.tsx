@@ -231,7 +231,7 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
           </div>
         </div>
       ) : null}
-      {check ? (check.problems ? check.problems.map((problem) => <ErrorBox key={problem} message={problem} />) : <div className="break-words">{`The check passed on claude ${check.binaryVersion}.`}</div>) : null}
+      {check ? (check.problems ? check.problems.map((problem) => <ErrorBox key={problem} message={problem} />) : <div className="break-words">{`The check found no problem with claude ${check.binaryVersion}.`}</div>) : null}
       {problems.map((problem) => <ErrorBox key={problem} message={problem} />)}
       {result ? (
         <div className="space-y-1 rounded-lg border border-border p-3" role="status">

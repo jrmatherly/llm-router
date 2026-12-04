@@ -217,7 +217,7 @@ const secretWords: Record<AppsGatewayDraftSecret, string> = {
 
 function draftLine(verb: "deletes" | "replaces", draft: AppsGatewayVersion, newSecrets: AppsGatewayDraftSecret[]): string {
   const named = `This ${verb} the draft, version ${draft.number}${draft.note ? ` ("${draft.note}")` : ""}`;
-  return newSecrets.length === 0 ? `${named}.` : `${named}, and the new values typed into it for ${list.format(newSecrets.map((name) => secretWords[name]))}.`;
+  return newSecrets.length === 0 ? `${named}.` : `${named}, and the new values it holds for ${list.format(newSecrets.map((name) => secretWords[name]))}.`;
 }
 
 // The drain is the live process's, which is the one that is ended.
@@ -249,7 +249,7 @@ export function appsGatewayRollbackConfirmLines(number: number, draft: AppsGatew
     `Roll back to version ${number}? It is copied into a new draft, which is then published.`,
     ...(draft ? [draftLine("replaces", draft, newSecrets)] : []),
     ...unsaved,
-    "If the publish is refused or fails, the copy stays as the draft."
+    "A refusal before the copy is made changes nothing. After the copy, a refusal, an outage or an error leaves the copy as the draft, and a failed trial or restart marks it Failed and leaves no draft."
   ];
 }
 
@@ -351,14 +351,18 @@ export function appsGatewayPublishResultLines(result: AppsGatewayPublishResult):
         ? [
             `Version ${result.version} is live. The gateway restarted on it.`,
             ...result.checks.map(checkLine),
+            "LLM Router made the check with no token, so Activity shows it as a refused request for /v1/models with a missing token.",
             "No check can find, before a person signs in, a wrong client secret, an upstream that does not answer, an address rule that admits no one, or admin or allowed groups that no one is in."
           ]
         : [`Version ${result.version} is live. The gateway already ran the same config, so it did not restart.`];
     case "failed":
-      return [`Version ${result.version} failed, and the gateway runs the version it ran before. Copy it into the draft to correct it.`, ...result.lines];
+      // A failed trial or a swap refused before it touched anything leaves a crashed gateway down, so this says only that nothing changed.
+      return [`Version ${result.version} failed. Nothing else changed, so the gateway is as it was before. Copy it into the draft to correct it.`, ...result.lines];
     case "outage":
       return [
         `Version ${result.version} is the draft again. The active version failed as well, so the fault is likely outside the config, such as the database or the identity provider.`,
+        // The result does not say whether both trials failed or the restore after the swap did, so this holds for both.
+        "The gateway may be down. If it is, LLM Router keeps starting the active version. Process shows whether it runs.",
         ...result.lines
       ];
   }
