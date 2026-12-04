@@ -290,7 +290,7 @@ export class ConfigRepository {
   async changeAppsGatewayVersionState(
     gatewayId: string,
     number: number,
-    change: { from: "draft"; to: "candidate" } | { from: "candidate"; to: "active" | "draft" } | { failureJson: string; from: "candidate"; to: "failed" },
+    change: { from: "draft"; to: "candidate"; updatedAt: string | undefined } | { from: "candidate"; to: "active" | "draft" } | { failureJson: string; from: "candidate"; to: "failed" },
     secretPrefix: string
   ): Promise<void> {
     const database = await this.getDatabase();
@@ -298,6 +298,7 @@ export class ConfigRepository {
       const row = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND number = ?`, [gatewayId, number])[0];
       const version = row ? toAppsGatewayVersionRow(gatewayId, row) : undefined;
       if (version?.state !== change.from) throw new Error(change.from === "draft" ? `Version ${number} is not the draft.` : `Version ${number} is not being published.`);
+      if (change.from === "draft" && !sameTime(version.updatedAt, change.updatedAt)) throw new Error("The draft changed since you opened it.");
       if (change.to === "active") {
         const active = queryRows(database, `SELECT ${versionColumns} FROM apps_gateway_versions WHERE gateway_id = ? AND state = 'active'`, [gatewayId])
           .map((activeRow) => toAppsGatewayVersionRow(gatewayId, activeRow));

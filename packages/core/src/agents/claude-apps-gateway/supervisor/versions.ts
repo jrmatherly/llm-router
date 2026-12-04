@@ -223,8 +223,9 @@ export async function copyAppsGatewayVersionToDraft(gatewayId: string, number: n
   return readChanged(gatewayId, await saveDraft(gatewayId, source.document, { author, loaded: "replace", note }));
 }
 
-export async function markAppsGatewayCandidate(gatewayId: string, number: number): Promise<AppsGatewayVersion> {
-  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "draft", to: "candidate" }, appsGatewaySecretPrefix(gatewayId));
+// `updatedAt` is the draft's as the editor loaded it, compared in the mark's own transaction: a draft save does not wait for a publish.
+export async function markAppsGatewayCandidate(gatewayId: string, number: number, updatedAt: string | undefined): Promise<AppsGatewayVersion> {
+  await changePersistedAppsGatewayVersionState(gatewayId, number, { from: "draft", to: "candidate", updatedAt }, appsGatewaySecretPrefix(gatewayId));
   return readChanged(gatewayId, number);
 }
 

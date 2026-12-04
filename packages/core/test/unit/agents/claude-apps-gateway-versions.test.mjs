@@ -8,7 +8,8 @@ import {
   insertPersistedAppsGatewayEvent,
   insertPersistedAppsGatewayVersion,
   loadPersistedSecret,
-  replacePersistedSecret
+  replacePersistedSecret,
+  savePersistedAppsGatewayDraft
 } from "@llmr/core/config/config-repository.ts";
 import { appsGatewayVersionSha256, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document.ts";
 import {
@@ -335,19 +336,19 @@ test("each state change takes only the version it may change, and writes the tim
   const stateOf = async (number) => (await readAppsGatewayVersion(gatewayId, number)).state;
   const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document, { adminGroups: ["two"] }), gatewayId });
 
-  await assert.rejects(markAppsGatewayCandidate(gatewayId, 1), /Version 1 is not the draft/);
-  await assert.rejects(markAppsGatewayCandidate(gatewayId, 9), /Version 9 is not the draft/);
+  await assert.rejects(markAppsGatewayCandidate(gatewayId, 1, draft.updatedAt), /Version 1 is not the draft/);
+  await assert.rejects(markAppsGatewayCandidate(gatewayId, 9, draft.updatedAt), /Version 9 is not the draft/);
   for (const change of [promoteAppsGatewayVersion, (id, number) => failAppsGatewayVersion(id, number, ["x"]), returnAppsGatewayDraft]) {
     for (const number of [1, 2]) await assert.rejects(change(gatewayId, number), new RegExp(`Version ${number} is not being published`));
   }
 
-  const marked = await markAppsGatewayCandidate(gatewayId, 2);
+  const marked = await markAppsGatewayCandidate(gatewayId, 2, draft.updatedAt);
   assert.equal(marked.state, "candidate");
   assert.ok(Date.parse(marked.updatedAt) > Date.parse(draft.updatedAt));
   const returned = await returnAppsGatewayDraft(gatewayId, 2);
   assert.equal(returned.state, "draft");
   assert.ok(Date.parse(returned.updatedAt) > Date.parse(marked.updatedAt));
-  await markAppsGatewayCandidate(gatewayId, 2);
+  await markAppsGatewayCandidate(gatewayId, 2, returned.updatedAt);
   const failed = await failAppsGatewayVersion(gatewayId, 2, ["the gateway exited with code 1", "bad issuer"]);
   assert.equal(failed.state, "failed");
   assert.deepEqual(failed.failure, ["the gateway exited with code 1", "bad issuer"]);
@@ -355,7 +356,7 @@ test("each state change takes only the version it may change, and writes the tim
   const before = await readAppsGatewayVersion(gatewayId, 1);
   const third = await saveAppsGatewayDraft({ fields: fieldsOf(document, { adminGroups: ["three"] }), gatewayId });
   assert.equal(third.number, 3);
-  await markAppsGatewayCandidate(gatewayId, 3);
+  await markAppsGatewayCandidate(gatewayId, 3, third.updatedAt);
   const promoted = await promoteAppsGatewayVersion(gatewayId, 3);
   assert.equal(promoted.state, "active");
   assert.equal(await stateOf(1), "superseded");
@@ -375,7 +376,7 @@ test("a draft save that changes listen, or the kind of the upstream, is refused 
 test("a draft save, a discard and a copy are refused while a version is a candidate", async () => {
   const { document, gatewayId } = await gatewayWithVersion1();
   const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document, { ttlHours: 4 }), gatewayId });
-  const candidate = await markAppsGatewayCandidate(gatewayId, draft.number);
+  const candidate = await markAppsGatewayCandidate(gatewayId, draft.number, draft.updatedAt);
   await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, updatedAt: candidate.updatedAt }), /^Error: A publish is running\.$/);
   await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId }), /^Error: A publish is running\.$/);
   await assert.rejects(discardAppsGatewayDraft(gatewayId), /^Error: A publish is running\.$/);
@@ -495,4 +496,49 @@ test("an event of a publish or a rollback reads back with its basis and detail, 
     event("publish", "2026-12-03T00:00:00.000Z", { actor: person, basis: "sign-in-failing", detail: "trial ready in 140 ms", outcome: "published", version: 3 })
   ]);
   assert.equal(warn.mock.callCount(), 2);
+});
+
+test("a draft marked as the candidate is the one its editor was shown, and a mark that carries a stale time changes nothing", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const seen = await saveAppsGatewayDraft({ fields: fieldsOf(document, { adminGroups: ["seen"] }), gatewayId });
+  const other = await saveAppsGatewayDraft({ fields: fieldsOf(document, { adminGroups: ["other"] }), gatewayId, updatedAt: seen.updatedAt });
+  for (const updatedAt of [seen.updatedAt, undefined]) {
+    await assert.rejects(markAppsGatewayCandidate(gatewayId, other.number, updatedAt), /^Error: The draft changed since you opened it\.$/);
+  }
+  assert.deepEqual(await readAppsGatewayVersion(gatewayId, other.number), other);
+  const marked = await markAppsGatewayCandidate(gatewayId, other.number, new Date(Date.parse(other.updatedAt)).toISOString().replace("Z", "+00:00"));
+  assert.equal(marked.state, "candidate");
+  assert.deepEqual(marked.document.adminGroups, ["other"]);
+});
+
+test("the sweep deletes nothing for a gateway with no version, as while a create writes its secrets before version 1", async () => {
+  const gatewayId = randomUUID();
+  const ref = appsGatewaySecretRef(gatewayId, "jwt-secret");
+  await replacePersistedSecret(ref, "being-created");
+  await discardAppsGatewayDraft(gatewayId);
+  assert.equal(await loadPersistedSecret(ref), "being-created");
+});
+
+test("the sweep deletes nothing while a stored version does not parse", async () => {
+  const gatewayId = randomUUID();
+  const ref = appsGatewaySecretRef(gatewayId, "jwt-secret");
+  await plantVersion(gatewayId, "{", "0".repeat(64));
+  await replacePersistedSecret(ref, "maybe-named");
+  await discardAppsGatewayDraft(gatewayId);
+  assert.equal(await loadPersistedSecret(ref), "maybe-named");
+});
+
+test("a draft's new value never writes over an existing reference", async () => {
+  const { document, gatewayId } = await gatewayWithVersion1();
+  const ref = document.oidc.clientSecretRef;
+  await replacePersistedSecret(ref, "old-secret");
+  await assert.rejects(savePersistedAppsGatewayDraft({
+    documentJson: JSON.stringify(document),
+    gatewayId,
+    loaded: {},
+    secrets: { [ref]: "new-secret" },
+    sha256: appsGatewayVersionSha256(document)
+  }, appsGatewaySecretRef(gatewayId, "")), /UNIQUE/);
+  assert.equal(await loadPersistedSecret(ref), "old-secret");
+  assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ number }) => number), [1]);
 });

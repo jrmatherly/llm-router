@@ -289,6 +289,28 @@ test("pick copies the new fields, drops what the model does not hold, and refuse
   assert.throws(() => pickAppsGatewayDocument(old), /shape|signing/);
 });
 
+test("pick refuses a list of the people who may sign in or administer that is not a list of strings, naming the field", () => {
+  const cases = [
+    ["adminGroups", (bad) => documentWith(anthropic.upstream, { adminGroups: bad })],
+    ["oidc.allowedEmailDomains", (bad) => documentWith(anthropic.upstream, { oidc: { ...anthropic.oidc, allowedEmailDomains: bad } })],
+    ["oidc.allowedGroups", (bad) => documentWith(anthropic.upstream, { oidc: { ...anthropic.oidc, allowedGroups: bad } })]
+  ];
+  for (const [field, withBad] of cases) {
+    for (const bad of field === "adminGroups" ? ["admins", undefined, ["a", 1]] : [["a", 1], [null]]) {
+      assert.throws(() => pickAppsGatewayDocument(withBad(bad)), (error) => {
+        assert.equal(error.message, `The gateway's ${field} must be a list of strings.`, JSON.stringify(bad));
+        return true;
+      });
+    }
+  }
+});
+
+test("pick refuses a raw block that is not a JSON object with its own message", () => {
+  for (const extra of [[], null, "x", undefined]) {
+    assert.throws(() => pickAppsGatewayDocument(documentWith(anthropic.upstream, { extra })), /^Error: The gateway's extra must be a JSON object\.$/, String(extra));
+  }
+});
+
 function keyOf(record, value) {
   return Object.entries(record).find(([, entry]) => entry === value)?.[0];
 }
