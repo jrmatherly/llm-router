@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 34 | 26 | 8 | 0 |
+| B7: Apps gateway admin | 34 | 25 | 9 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -30,10 +30,10 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 38 | 13 | 4 | 0 |
-| CLOSE: Close | 40 | 29 | 1 | 0 |
-| Total | 302 | | | |
+| CLOSE: Close | 41 | 30 | 1 | 0 |
+| Total | 303 | | | |
 
-Rows that are work to build: 190. Rows that are not: 112.
+Rows that are work to build: 190. Rows that are not: 113.
 
 ## S0: Before the VM pass
 
@@ -183,7 +183,6 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-89 | A change that names no credential, made after a sign-in refresh failed and with a read-only key stored, is answered "read-only key", whose line tells the admin to sign in. | open | Show the refresh error first, or accept as a limit | admin-api-reads | S |
 | F-GATEWAY-90 | The refresh error an admin call throws keeps its `cause`. | open | Remove the cause from the refresh error too, or state why not | admin-api-reads | S |
 | F-GATEWAY-91 | Two answer shapes are read more loosely than their neighbours. | open | Tighten both reads | admin-api-reads | S |
-| F-GATEWAY-92 | Only the read of an admin key checks what kind of secret a reference names. | open | Before phase 5, limit the delete to marked references and sweep the old ones once; decide whether a reference names its gateway | admin-key-storage | S |
 | F-GATEWAY-93 | A load that writes the config back returns the gateway list it read, not the list it kept. | open | Return the kept list, or accept as a limit | config-load-write | S |
 | F-GATEWAY-94 | The Admin key section still says a key is stored when the stored key can no longer be read. | open | Show an unreadable key in the section, or accept as a limit | apps-gateway-page | S |
 | F-GATEWAY-95 | A secret that could not be deleted is reported only on the console. | open | Report the failed delete to the page, or sweep unnamed secrets on a later write | admin-key-storage | S |
@@ -203,6 +202,7 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-109 | What the build and two review rounds of PR 267 (owned gateways start and stop with LLM Router, and the Process section) left open. | open | Decide what the page shows with no supervisor in the process (the proof of PR 268 saw Stopped over a gateway that answers); registry timings a test can set; the rest when a phase reaches them | config-load-write | M |
 | F-GATEWAY-110 | What the build, the proof and two review rounds of PR 268 (the first-run form and the create of an owned gateway) left open. | open | Run the desktop quit and the update install path in the VM pass; decide whether the API Keys page warns before a gateway's key is deleted; the page rows with the Apps gateway UI batch; the rest when a phase reaches them | config-load-write | M |
 | F-GATEWAY-111 | What the build, the proof and two review rounds of PR 269 (the Activity section and the read of the gateway's log) left open. | open | The rows of the page with the Apps gateway UI batch; the growing log and the two-process read when phase 6 runs a supervisor beside a gateway; the rest when a phase reaches them | config-load-write | M |
+| F-GATEWAY-112 | What the build and two review rounds of PR 270 (the store that holds a gateway's config as numbered versions) left open. | open | The three functions of the publish in PR 2 of phase 5; the copy's check, the scalar checks and the note with the RPC methods of PR 3; the draft's number and whether a reference names its gateway when the owner asks; the rest when a phase reaches them | config-load-write | M |
 | F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
 | F-TEST-120 | Two things in the admin key tests are not pinned. | open | Add the spaced-id case; order the cleanup | apps-gateway-tests | S |
 | F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Add the compiler case; move the older tests to `webSignInKept` | apps-gateway-tests | S |
@@ -494,6 +494,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-GATEWAY-76 | A free-tier OpenCode provider with an unusual name can be read as another kind of OpenCode login, and its check is then refused. | fixed | Close at release | login-binding | - |
 | F-GATEWAY-86 | The web target of an admin call relies on another file to tell a refused sign-in from a refresh that failed. | fixed | Closed by PR 258. The class check is reached by no path today, and that is in F-TEST-121. Not released | web-admin-sessions | S |
 | F-GATEWAY-88 | The desktop identity read does not apply the gateway address rule. | fixed | Closed by PR 265, which applies the address rule in the desktop identity read and in the desktop sign-out too. Not released | web-admin-sessions | S |
+| F-GATEWAY-92 | Only the read of an admin key checks what kind of secret a reference names. | fixed | Closed by PR 270: a delete takes only a reference written as an admin key, and a key stored by 9.3.0 to 9.4.0 is cleared once. Whether a reference names its gateway is in F-GATEWAY-112. Not released | admin-key-storage | S |
 | F-TEST-6 | `npm run test:e2e` brings the real Electron window to the front on the developer's Mac. | fixed | Nothing. Remainder is F-TEST-110 | e2e-focus | - |
 | F-TEST-86 | `claude-apps-gateway-admin-sessions.test.mjs` shares the module's map across its tests and relies on each test moving the clock a day, and its refresh test gives the fresh token a year because the refresh counts from... | fixed | Closed by PR 258. Not released | apps-gateway-tests | S |
 | F-TEST-107 | The `workflow_call` redesign of the Docker release, an option not taken: the Release workflow would call the Docker workflow in place of the Docker workflow following a finished Release run. | moot | Keep as a decision record, not a row | - | - |

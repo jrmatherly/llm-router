@@ -192,16 +192,16 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 34 rows: 26 small, 8 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 34 rows: 25 small, 9 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | apps-gateway-admin-state | UI-21, UI-23 |
 | apps-gateway-a11y-layout | UI-22, UI-24 |
 | apps-gateway-session | GATEWAY-15 |
-| admin-key-storage | GATEWAY-87, GATEWAY-92, GATEWAY-95, GATEWAY-96 |
+| admin-key-storage | GATEWAY-87, GATEWAY-95, GATEWAY-96 |
 | admin-api-reads | GATEWAY-89, GATEWAY-90, GATEWAY-91, GATEWAY-103, GATEWAY-104 |
-| config-load-write | GATEWAY-93, GATEWAY-97, GATEWAY-98, GATEWAY-101, GATEWAY-105, GATEWAY-106, GATEWAY-107, GATEWAY-108, GATEWAY-109, GATEWAY-110, GATEWAY-111 |
+| config-load-write | GATEWAY-93, GATEWAY-97, GATEWAY-98, GATEWAY-101, GATEWAY-105, GATEWAY-106, GATEWAY-107, GATEWAY-108, GATEWAY-109, GATEWAY-110, GATEWAY-111, GATEWAY-112 |
 | apps-gateway-page | GATEWAY-94, GATEWAY-102 |
 | web-admin-sessions | GATEWAY-99, GATEWAY-100 |
 | apps-gateway-tests | TEST-119, TEST-120, TEST-121, TEST-122, TEST-123 |
@@ -210,7 +210,6 @@ Picks to research before this batch's plan is written (research first, then one 
 
 - F-GATEWAY-89: Show the refresh error first, or accept as a limit
 - F-GATEWAY-90: Remove the cause from the refresh error too, or state why not
-- F-GATEWAY-92: Before phase 5, limit the delete to marked references and sweep the old ones once; decide whether a reference names its gateway
 - F-GATEWAY-93: Return the kept list, or accept as a limit
 - F-GATEWAY-94: Show an unreadable key in the section, or accept as a limit
 - F-GATEWAY-95: Report the failed delete to the page, or sweep unnamed secrets on a later write
@@ -223,6 +222,7 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-GATEWAY-108: PR 267 took the first three; decide the `binaryPath` fallback; the rest when a phase reaches them
 - F-GATEWAY-109: Decide what the page shows with no supervisor in the process (the proof of PR 268 saw Stopped over a gateway that answers); registry timings a test can set; the rest when a phase reaches them
 - F-GATEWAY-110: Run the desktop quit and the update install path in the VM pass; decide whether the API Keys page warns before a gateway's key is deleted; the page rows with the Apps gateway UI batch; the rest when a phase reaches them
+- F-GATEWAY-112: The three functions of the publish in PR 2 of phase 5; the copy's check, the scalar checks and the note with the RPC methods of PR 3; the draft's number and whether a reference names its gateway when the owner asks; the rest when a phase reaches them
 - F-TEST-122: A Playwright case on the web interface against a fake gateway, or a hook test once the harness can run effects
 
 ### B8: Gateway process: start, stop, launch

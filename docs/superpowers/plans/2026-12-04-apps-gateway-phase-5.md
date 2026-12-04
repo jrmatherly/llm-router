@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 5 Implementation Plan
 
-> **Status, 2026-12-04 UTC: accepted, nothing built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted all seven picks as recommended ("Accept all seven"). The build starts on his word, and each PR opens on his word.
+> **Status, 2026-12-04 UTC: PR 1 of four is merged, PRs 2 to 4 are not built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted all seven picks as recommended ("Accept all seven"). PR 1 was built on his word ("Start PR 1") and merged as PR 270 (`c5cbc951`), not released. What it built differently from this text, and what PR 2 must build first, is under "PR 1 as built". Each later PR is built on his word and opens on his word.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -211,7 +211,7 @@ Branch `feat/apps-gateway-versions`, from `main`. Nothing calls the new function
 - Modify: `packages/ui/src/pages/home/components/apps-gateway-process.tsx` and `shared/apps-gateway-process.ts` (the Process list's words for `publish` and `rollback`, with the basis)
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-versions.test.mjs`; the fixtures typed with `activeVersion` (`packages/ui/test/component/apps-gateway-activity.test.tsx:89`, `component/apps-gateway-process.test.tsx:13`, `unit/apps-gateway-process.test.ts:12`); `apps-gateways-unreadable-config.test.mjs:132` and `apps-gateways-config.test.mjs:96,122-125,139-144`, which expect an entry with a bad or missing `activeVersion` to be skipped; `claude-apps-gateway-create.test.mjs:157`, which asserts the field; `web-management-server.test.mjs:969`, which expects an entry with `activeVersion: 0` to be skipped
 
-- [ ] **Step 1: the save's request,** in `contracts/app.ts`, so PR 1 and PR 3 build one shape: `AppsGatewayDraftRequest = { gatewayId: string; updatedAt?: string; note?: string; fields: { adminGroups; autoIncludeBuiltinModels; drainSeconds; extra; oidc: { allowedEmailDomains; allowedGroups; clientId; groupsClaim?; issuer }; ttlHours }; secrets?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string }; signing?: { rotate?: true; drop?: number[] } }`. `drop` holds positions in the list, never 0. `updatedAt` is absent when the caller saw no draft.
+- [ ] **Step 1: the save's request,** in `contracts/app.ts`, so PR 1 and PR 3 build one shape: `AppsGatewayDraftRequest = { gatewayId: string; updatedAt?: string; note?: string; fields: { adminGroups; autoIncludeBuiltinModels; drainSeconds; extra; oidc: { allowedEmailDomains; allowedGroups; clientId; groupsClaim?; issuer }; ttlHours }; secrets?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string }; signing?: { rotate?: true; drop?: number[] } }`. `drop` holds positions in the list, never 0. `updatedAt` is absent when the caller saw no draft. **Corrected by PR 270's review, 2026-12-04 UTC:** `updatedAt` is required and is the time of what the editor loaded, the draft's when there is one and the active version's when there is none. With it absent, an editor that loaded version 1 could save after version 2 went live and undo it.
 - [ ] **Step 2: failing tests.**
   - `listAppsGatewayVersions` returns every version newest first with `author`, `note` and `updatedAt`;
   - `readAppsGatewayVersion(gatewayId, number)` reads one, and throws for a hash that does not match;
@@ -231,8 +231,30 @@ Branch `feat/apps-gateway-versions`, from `main`. Nothing calls the new function
 
 ### Review and landing of PR 1
 
-- [ ] A reviewer on another model reads the whole branch in a `git archive` copy and runs it. Confirmed findings are fixed on the branch, each with a test that failed first.
-- [ ] The PR opens on the owner's word.
+- [x] A reviewer on another model reads the whole branch in a `git archive` copy and runs it. Confirmed findings are fixed on the branch, each with a test that failed first.
+- [x] The PR opens on the owner's word.
+
+### PR 1 as built
+
+Merged as PR 270 (`c5cbc951`) on 2026-12-04 UTC, not released. Two review rounds ran: a whole-branch review with 24 mutations before the PR opened, then five review agents with 41 more before the merge. What they left open is F-GATEWAY-112 in the register. F-GATEWAY-92 is closed for the delete.
+
+What differs from the text above:
+
+- **A draft save's `updatedAt` is required** (Task 1.3, Step 1, corrected in place). The repository compares it inside the save's transaction with the draft's row, or with the active row when there is no draft. A new draft's time is forced later than the version it was checked against.
+- **`markAppsGatewayCandidate(gatewayId, number, updatedAt)` takes the time the publisher loaded** and compares it in its own transaction, because a draft save does not wait in the supervisor's queue. Step 1 of the publish calls it with that time and needs no check of its own.
+- **A third partial unique index** allows one `active` row per gateway.
+- **The one-time clear of Task 1.1 was needed.** Builds 9.3.0 to 9.4.0 stored an admin key under a bare UUID. Each is cleared once at the first open, with one warning that names the gateway, and the key is entered again.
+- **Signing-secret variables count from 1**, `${APPS_GATEWAY_JWT_SECRET_1}`. The hash pins it.
+- **A version that cannot be read says why** in its message, and a failed start's event names the version the start read.
+- **`saveAppsGatewayDraft(request, author?)` and `copyAppsGatewayVersionToDraft(gatewayId, number, note?, author?)`** take the author as a parameter, because the request holds none.
+
+What PR 2 builds first, because the publish calls it and PR 1 did not build it:
+
+- One transaction from `draft` to `active` for step 4 of the publish, "the same bytes". The repository's state change has `draft` to `candidate` and `candidate` to `active` only.
+- A writer for `binary_version`. The column and the read exist, and nothing writes it.
+- An exported reader for the candidate, for the recovery after a kill. The list of versions fails on one version that cannot be read, so the recovery must not go through it.
+
+For PR 3: the copy into the draft replaces an existing draft with no check of what its caller loaded, a draft's scalar fields are not checked to be strings, and a save that sends no `note` clears it, so the editor sends the loaded note back.
 
 ## PR 2: the trial, the swap and the publish
 
