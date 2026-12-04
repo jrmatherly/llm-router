@@ -4,9 +4,9 @@ import {
   type AppsGatewayDocument, type AppsGatewayPublishResult, type AppsGatewayVersion, type AppsGatewayVersions, type AppsGatewayVersionState, appsGatewayEditorsVersion
 } from "@llmr/core/contracts/app.ts";
 import {
-  appsGatewayConfigChanged, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayConfigFormAfterRead, appsGatewayExportLine, appsGatewayRollbackCandidate, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState, appsGatewayCopyConfirmLines,
-  appsGatewayDiscardConfirmLines, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayPublishConfirmLines, appsGatewayPublishHint, appsGatewayPublishResultLines, appsGatewayPublishUnasked,
-  appsGatewayRollbackAfterChecks, appsGatewayRollbackConfirmLines, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
+  appsGatewayConfigChanged, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayConfigFormAfterRead, appsGatewayExportLine, appsGatewayRollbackCandidate, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState,
+  appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayPublishConfirmLines, appsGatewayPublishHint, appsGatewayPublishResultLines, appsGatewayPublishUnasked,
+  appsGatewayRollbackAfterChecks, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
 } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
 
 const document: AppsGatewayDocument = {
@@ -235,23 +235,27 @@ test("the confirmation shows the binary's version beside the live gateway's when
 
 test("the rollback's confirmation names the draft it replaces and its new secret values, and what each way a rollback stops leaves as the draft", () => {
   const keeps = "A refusal before the copy is made changes nothing. After the copy, a refusal, an outage or an error leaves the copy as the draft, and a failed trial or restart marks it Failed and leaves no draft.";
-  assert.deepEqual(appsGatewayRollbackConfirmLines(2, undefined, []), ["Roll back to version 2? It is copied into a new draft, which is then published.", keeps]);
-  assert.deepEqual(appsGatewayRollbackConfirmLines(2, version(5, "draft", { note: "longer sessions" }), ["clientSecret", "signingSecret"]), [
+  // With no active version the confirmation holds no publish lines, so these are the rollback's own.
+  const lines = (versions: AppsGatewayVersion[], newSecrets: AppsGatewayVersions["newSecrets"] = []) => appsGatewayConfirmation({ act: "rollback", number: 2, versions: listed(versions, newSecrets) })?.lines;
+  assert.deepEqual(lines([version(2, "superseded")]), ["Roll back to version 2? It is copied into a new draft, which is then published.", keeps]);
+  assert.deepEqual(lines([version(5, "draft", { note: "longer sessions" }), version(2, "superseded")], ["clientSecret", "signingSecret"]), [
     "Roll back to version 2? It is copied into a new draft, which is then published.",
     "This replaces the draft, version 5 (\"longer sessions\"), and the new values it holds for the client secret and a signing secret.",
     keeps
   ]);
-  assert.deepEqual(appsGatewayRollbackConfirmLines(2, version(5, "draft"), [])[1], "This replaces the draft, version 5.");
+  assert.deepEqual(lines([version(5, "draft"), version(2, "superseded")])?.[1], "This replaces the draft, version 5.");
 });
 
 test("a copy and a discard say what they do to the draft", () => {
-  assert.deepEqual(appsGatewayCopyConfirmLines(4, undefined, []), ["Copy version 4 into a new draft?"]);
-  assert.deepEqual(appsGatewayCopyConfirmLines(4, version(5, "draft"), ["postgresUrl", "upstreamApiKey"]), [
+  const lines = (act: "copy" | "discard", number: number, versions: AppsGatewayVersion[], newSecrets: AppsGatewayVersions["newSecrets"] = []) =>
+    appsGatewayConfirmation({ act, number, versions: listed(versions, newSecrets) })?.lines;
+  assert.deepEqual(lines("copy", 4, [version(4, "failed")]), ["Copy version 4 into a new draft?"]);
+  assert.deepEqual(lines("copy", 4, [version(5, "draft"), version(4, "failed")], ["postgresUrl", "upstreamApiKey"]), [
     "Copy version 4 into the draft?",
     "This replaces the draft, version 5, and the new values it holds for the Postgres URL and the Anthropic API key."
   ]);
-  assert.deepEqual(appsGatewayDiscardConfirmLines(version(5, "draft"), []), ["Discard the draft, version 5?", "This deletes the draft, version 5."]);
-  assert.deepEqual(appsGatewayDiscardConfirmLines(version(5, "draft"), ["clientSecret"]), ["Discard the draft, version 5?", "This deletes the draft, version 5, and the new values it holds for the client secret."]);
+  assert.deepEqual(lines("discard", 5, [version(5, "draft")]), ["Discard the draft, version 5?", "This deletes the draft, version 5."]);
+  assert.deepEqual(lines("discard", 5, [version(5, "draft")], ["clientSecret"]), ["Discard the draft, version 5?", "This deletes the draft, version 5, and the new values it holds for the client secret."]);
 });
 
 test("a refusal shows each message the server can give, and a stale draft says how to see the change", () => {
@@ -432,7 +436,7 @@ test("a copy and a discard send only what their acts take", () => {
   assert.deepEqual(appsGatewayConfirmRequest(copy, { adminHandle: "h", gatewayId: "g-1" }), { act: "copy", request: { adminHandle: "h", gatewayId: "g-1", number: 2 } });
   const discard = appsGatewayConfirmation({ act: "discard", number: 4, versions });
   assert.ok(discard);
-  assert.deepEqual(discard.lines, appsGatewayDiscardConfirmLines(version(4, "draft"), []));
+  assert.deepEqual(discard.lines, ["Discard the draft, version 4?", "This deletes the draft, version 4."]);
   assert.deepEqual(appsGatewayConfirmRequest(discard, { adminHandle: "h", gatewayId: "g-1" }), { act: "discard", request: { gatewayId: "g-1" } });
   assert.equal(appsGatewayConfirmation({ act: "discard", number: 4, versions: listed([version(3, "active")]) }), undefined);
 });

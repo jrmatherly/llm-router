@@ -208,6 +208,10 @@ export function AppsGatewayView({
 
   function checkAgain() {
     setKeyError(undefined);
+    readAll();
+  }
+
+  function readAll() {
     setProcessReads((count) => count + 1);
     setActivityReads((count) => count + 1);
     setConfigReads((count) => count + 1);
@@ -361,13 +365,7 @@ export function AppsGatewayView({
                     gateway={selected}
                     gatewayVersion={status?.state === "ready" ? status.version : undefined}
                     key={`config-${selected.id}`}
-                    onPublished={() => {
-                      setProcessReads((count) => count + 1);
-                      setActivityReads((count) => count + 1);
-                      setConfigReads((count) => count + 1);
-                      void readStatuses();
-                      void readView(selected);
-                    }}
+                    onPublished={readAll}
                     reads={configReads}
                   />
                   <AppsGatewayActivityPanel gateway={selected} key={selected.id} reads={activityReads} />

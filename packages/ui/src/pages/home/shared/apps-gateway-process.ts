@@ -48,7 +48,7 @@ export function appsGatewayActorLabel(actor: AppsGatewayActor): string {
   return actor.kind === "operator" ? "Operator" : "LLM Router";
 }
 
-export const appsGatewayPublishBasisWords: Record<AppsGatewayPublishBasis, string> = {
+const appsGatewayPublishBasisWords: Record<AppsGatewayPublishBasis, string> = {
   admin: "as a gateway admin",
   "gateway-down": "without an admin, because the gateway was down",
   "no-admin-group": "without an admin, because the gateway names no admin group",

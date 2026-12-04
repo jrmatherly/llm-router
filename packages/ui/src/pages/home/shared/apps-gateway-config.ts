@@ -3,14 +3,14 @@ import type {
   AppsGatewayPublishCheck, AppsGatewayPublishResult, AppsGatewayPublishVersionRequest, AppsGatewayRollbackRequest, AppsGatewayVersion, AppsGatewayVersions, AppsGatewayVersionState
 } from "@llmr/core/contracts/app";
 
-export type AppsGatewaySecretEdit = { state: "kept" } | { state: "new"; value: string };
+type AppsGatewaySecretEdit = { state: "kept" } | { state: "new"; value: string };
 export type AppsGatewayValueSecret = Exclude<AppsGatewayDraftSecret, "signingSecret">;
 export type AppsGatewayConfigList = "adminGroups" | "allowedEmailDomains" | "allowedGroups";
 export type AppsGatewayConfigText = "clientId" | "drainSeconds" | "extra" | "groupsClaim" | "issuer" | "note" | "ttlHours";
 
 // Numbers and the raw block are kept as typed. A secret is never a saved value: "kept" leaves the saved one in place.
 // `upstreamApiKey` exists only for an Anthropic upstream. `signing.secrets` lines up with the loaded list of signing secrets.
-export type AppsGatewayConfigForm = Record<AppsGatewayConfigList, string[]> & Record<AppsGatewayConfigText, string> & {
+type AppsGatewayConfigForm = Record<AppsGatewayConfigList, string[]> & Record<AppsGatewayConfigText, string> & {
   autoIncludeBuiltinModels: boolean;
   number: number;
   secrets: { clientSecret: AppsGatewaySecretEdit; postgresUrl: AppsGatewaySecretEdit; upstreamApiKey?: AppsGatewaySecretEdit };
@@ -238,24 +238,6 @@ export function appsGatewayPublishConfirmLines({ active, candidate, preflight }:
   return lines;
 }
 
-// A rollback copies before it publishes, and a refusal after the copy leaves the copy as the draft.
-export function appsGatewayRollbackConfirmLines(number: number, draft: AppsGatewayVersion | undefined, newSecrets: AppsGatewayDraftSecret[], unsaved: string[] = []): string[] {
-  return [
-    `Roll back to version ${number}? It is copied into a new draft, which is then published.`,
-    ...(draft ? [draftLine("replaces", draft, newSecrets)] : []),
-    ...unsaved,
-    "A refusal before the copy is made changes nothing. After the copy, a refusal, an outage or an error leaves the copy as the draft, and a failed trial or restart marks it Failed and leaves no draft."
-  ];
-}
-
-export function appsGatewayCopyConfirmLines(number: number, draft: AppsGatewayVersion | undefined, newSecrets: AppsGatewayDraftSecret[], unsaved: string[] = []): string[] {
-  return [...(draft ? [`Copy version ${number} into the draft?`, draftLine("replaces", draft, newSecrets)] : [`Copy version ${number} into a new draft?`]), ...unsaved];
-}
-
-export function appsGatewayDiscardConfirmLines(draft: AppsGatewayVersion, newSecrets: AppsGatewayDraftSecret[]): string[] {
-  return [`Discard the draft, version ${draft.number}?`, draftLine("deletes", draft, newSecrets)];
-}
-
 function unsavedLine(form: AppsGatewayConfigState | undefined): string[] {
   if (!form || !appsGatewayConfigChanged(form)) return [];
   const typed = (Object.keys(form.current.secrets) as AppsGatewayValueSecret[]).filter((name) => form.current.secrets[name]?.state === "new");
@@ -278,9 +260,9 @@ export function appsGatewayConfirmation({ act, form, number, preflight, versions
   const passed = preflight?.problems ? undefined : preflight;
   switch (act) {
     case "discard":
-      return draft ? asked(appsGatewayDiscardConfirmLines(draft, versions.newSecrets)) : undefined;
+      return draft ? asked([`Discard the draft, version ${draft.number}?`, draftLine("deletes", draft, versions.newSecrets)]) : undefined;
     case "copy":
-      return asked(appsGatewayCopyConfirmLines(number, draft, versions.newSecrets, unsavedLine(form)));
+      return asked([...(draft ? [`Copy version ${number} into the draft?`, draftLine("replaces", draft, versions.newSecrets)] : [`Copy version ${number} into a new draft?`]), ...unsavedLine(form)]);
     case "publish":
       // The confirmation names the binary the trial runs, so it waits for a check that passed.
       return draft?.number === number && active && passed ? asked(appsGatewayPublishConfirmLines({ active, candidate: draft, preflight: passed })) : undefined;
@@ -288,7 +270,14 @@ export function appsGatewayConfirmation({ act, form, number, preflight, versions
       const target = versions.versions.find((version) => version.number === number);
       if (!target) return undefined;
       const publish = active ? appsGatewayPublishConfirmLines({ active, candidate: appsGatewayRollbackCandidate(target, versions.versions), preflight: passed }) : [];
-      return asked([...appsGatewayRollbackConfirmLines(number, draft, versions.newSecrets, unsavedLine(form)), ...publish]);
+      // A rollback copies before it publishes, and a refusal after the copy leaves the copy as the draft.
+      return asked([
+        `Roll back to version ${number}? It is copied into a new draft, which is then published.`,
+        ...(draft ? [draftLine("replaces", draft, versions.newSecrets)] : []),
+        ...unsavedLine(form),
+        "A refusal before the copy is made changes nothing. After the copy, a refusal, an outage or an error leaves the copy as the draft, and a failed trial or restart marks it Failed and leaves no draft.",
+        ...publish
+      ]);
     }
   }
 }
@@ -301,7 +290,7 @@ export function appsGatewayPublishUnasked(number: number, versions: AppsGatewayV
   return "This gateway has no active version.";
 }
 
-export type AppsGatewayConfirmRequest =
+type AppsGatewayConfirmRequest =
   | { act: "copy"; request: AppsGatewayCopyRequest }
   | { act: "discard"; request: AppsGatewayProcessRequest }
   | { act: "publish"; request: AppsGatewayPublishVersionRequest }

@@ -2,7 +2,7 @@ import { useId } from "react";
 import type { AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayPublishResult, AppsGatewayVersion, AppsGatewayVersions, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import { type AppsGatewayLoad, loadAppsGatewaySection } from "../shared/apps-gateway-admin";
 import {
-  type AppsGatewayConfigAct, appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigFormAfterRead, type AppsGatewayConfigList, appsGatewayConfigReducer, type AppsGatewayConfigState,
+  type AppsGatewayConfigAct, appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigFormAfterRead, type AppsGatewayConfigList, appsGatewayConfigReducer, type AppsGatewayConfigState, type AppsGatewayConfigText,
   type AppsGatewayConfirm, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayExportLine, appsGatewayPublishHint, appsGatewayPublishResultLines,
   appsGatewayPublishUnasked, appsGatewayRollbackAfterChecks, type AppsGatewayValueSecret, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
 } from "../shared/apps-gateway-config";
@@ -87,7 +87,7 @@ function DraftForm({ busy, form, hasDraft, hint, locked, on }: { busy: boolean; 
   const { current } = form;
   const changed = appsGatewayConfigChanged(form);
   const extraProblem = parseAppsGatewayExtra(current.extra);
-  const text = (label: string, key: Extract<AppsGatewayConfigAction, { type: "field" }>["field"], optional?: boolean) => (
+  const text = (label: string, key: AppsGatewayConfigText, optional?: boolean) => (
     <AppsGatewayTextField disabled={locked} label={label} onChange={(value) => on.form({ field: key, type: "field", value })} optional={optional} value={current[key]} />
   );
   return (
@@ -223,23 +223,6 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
 }) {
   const stale = appsGatewayDraftStale(problems) || (result?.outcome === "refused" && appsGatewayDraftStale(result.problems));
   const before = load.state === "loaded" ? appsGatewayRollbackAfterChecks(result, load.result.versions.versions) : undefined;
-  // Beside the form whose buttons asked for them, not below a long version list.
-  const answers = (
-    <>
-      {confirm ? <Confirmation busy={busy} confirm={confirm} on={on} /> : null}
-      {/* A binary with no --check answers as one whose check passed, so the line claims no more than that. */}
-      {check ? (check.problems ? check.problems.map((problem) => <ErrorBox key={problem} message={problem} />) : <div className="break-words" role="status">{`The check found no problem with claude ${check.binaryVersion}.`}</div>) : null}
-      {problems.map((problem) => <ErrorBox key={problem} message={problem} />)}
-      {result ? (
-        <div className="space-y-1 rounded-lg border border-border p-3" role="status">
-          {appsGatewayPublishResultLines(result).map((line, index) => <div className={index === 0 ? "break-words font-semibold" : "break-words"} key={`${index}-${line}`}>{line}</div>)}
-          {before === undefined ? null : <Button disabled={busy} onClick={() => on.ask("rollback", before)} size="sm" type="button" variant="outline">{`Roll back to version ${before}`}</Button>}
-        </div>
-      ) : null}
-      {stale ? <Button disabled={busy} onClick={on.reload} size="sm" type="button" variant="outline">Load the draft again</Button> : null}
-      {error ? <ErrorBox message={error} /> : null}
-    </>
-  );
   return (
     <div className="space-y-2 text-[12px]">
       <SectionTitle>Config</SectionTitle>
@@ -253,15 +236,28 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
               {form ? <DraftForm busy={busy} form={form} hasDraft={hasDraft} hint={appsGatewayPublishHint(process)} locked={busy || confirm !== undefined} on={on} /> : hasDraft ? null : (
                 <Button disabled={busy} onClick={on.edit} size="sm" type="button" variant="outline">Edit</Button>
               )}
-              {answers}
-              <ul aria-label="Versions" className={rowListClass}>
-                {versions.versions.map((version) => <VersionRow busy={busy} key={version.number} on={on} version={version} />)}
-              </ul>
             </>
           );
         }}
       </AppsGatewayLoadBody>
-      {load.state === "loaded" ? null : answers}
+      {/* Beside the form whose buttons asked for them, not below a long version list. */}
+      {confirm ? <Confirmation busy={busy} confirm={confirm} on={on} /> : null}
+      {/* A binary with no --check answers as one whose check passed, so the line claims no more than that. */}
+      {check ? (check.problems ? check.problems.map((problem) => <ErrorBox key={problem} message={problem} />) : <div className="break-words" role="status">{`The check found no problem with claude ${check.binaryVersion}.`}</div>) : null}
+      {problems.map((problem) => <ErrorBox key={problem} message={problem} />)}
+      {result ? (
+        <div className="space-y-1 rounded-lg border border-border p-3" role="status">
+          {appsGatewayPublishResultLines(result).map((line, index) => <div className={index === 0 ? "break-words font-semibold" : "break-words"} key={`${index}-${line}`}>{line}</div>)}
+          {before === undefined ? null : <Button disabled={busy} onClick={() => on.ask("rollback", before)} size="sm" type="button" variant="outline">{`Roll back to version ${before}`}</Button>}
+        </div>
+      ) : null}
+      {stale ? <Button disabled={busy} onClick={on.reload} size="sm" type="button" variant="outline">Load the draft again</Button> : null}
+      {error ? <ErrorBox message={error} /> : null}
+      {load.state === "loaded" ? (
+        <ul aria-label="Versions" className={rowListClass}>
+          {load.result.versions.versions.map((version) => <VersionRow busy={busy} key={version.number} on={on} version={version} />)}
+        </ul>
+      ) : null}
       {exported ? (
         <div className="space-y-2 rounded-lg border border-border p-3">
           <div className="break-words">{appsGatewayExportLine(exported.number, exported)}</div>
@@ -302,7 +298,6 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
   const acting = useRef(false);
   const request = { adminHandle, gatewayId: gateway.id };
   const versions = load.state === "loaded" ? load.result.versions : undefined;
-  const find = (state: AppsGatewayVersion["state"]) => versions?.versions.find((version) => version.state === state);
 
   async function read(reloadDraft = false) {
     const api = window.llmr;
@@ -356,7 +351,6 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
       setConfirm(appsGatewayConfirmation({ act: which, form, number, preflight, versions }));
       return;
     }
-    // The check runs first, and its problems stop the publish.
     void act(async (api) => {
       const answer = await runCheck(api);
       if (answer.problems) setCheck(answer);
@@ -403,7 +397,7 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
       if (exported) void copyTextToClipboard(exported.yaml).then(setCopied, () => setCopied(false));
     },
     edit: () => {
-      const active = find("active");
+      const active = versions?.versions.find((version) => version.state === "active");
       if (active) setForm(loadAppsGatewayConfig(active));
     },
     export: (number) => void act(async (api) => {
