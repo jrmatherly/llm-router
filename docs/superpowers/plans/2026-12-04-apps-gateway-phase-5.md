@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 5 Implementation Plan
 
-> **Status, 2026-12-04 UTC: PRs 1 and 2 of four are merged, PRs 3 and 4 are not built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted all seven picks as recommended ("Accept all seven"). PR 1 was built on his word ("Start PR 1") and merged as PR 270 (`c5cbc951`), not released. What it built differently from this text, and what PR 2 must build first, is under "PR 1 as built". PR 2 was built on his word ("Start PR 2") and merged as PR 271 (`cd844048`), not released, and what it built differently is under "PR 2 as built". Each later PR is built on his word and opens on his word.
+> **Status, 2026-12-04 UTC: PRs 1, 2 and 3 of four are merged, PR 4 is not built.** The owner gave the word to start phase 5 ("Start phase 5"). The prototype below ran the same day, and an audit and a second review on another model are applied. He accepted all seven picks as recommended ("Accept all seven"). PR 1 was built on his word ("Start PR 1") and merged as PR 270 (`c5cbc951`), not released. What it built differently from this text, and what PR 2 must build first, is under "PR 1 as built". PR 2 was built on his word ("Start PR 2") and merged as PR 271 (`cd844048`), not released, and what it built differently is under "PR 2 as built". PR 3 was built on his word ("Yes, start PR 3") and merged as PR 272 (`37d7148d`), not released, and what it built differently is under "PR 3 as built". PR 4 is built on his word and opens on his word.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -444,8 +444,37 @@ Branch `feat/apps-gateway-publish-rpc`, from `main` after PR 2.
 
 ### Review and landing of PR 3
 
-- [ ] A reviewer on another model in a `git archive` copy, told to get a publish through without an admin and to get a secret's value out of any answer. Confirmed findings are fixed with a test that failed first. A fault that is a security hole is written up in `private/` only.
-- [ ] The PR opens on the owner's word.
+- [x] A reviewer on another model in a `git archive` copy, told to get a publish through without an admin and to get a secret's value out of any answer. Confirmed findings are fixed with a test that failed first. A fault that is a security hole is written up in `private/` only.
+- [x] The PR opens on the owner's word.
+
+### PR 3 as built
+
+Merged as PR 272 (`37d7148d`) on 2026-12-04 UTC, not released. Three review rounds ran: the parent's read of each task's diff, a whole-branch review in a `git archive` copy with attack tests and 34 mutations before the PR opened, then six review agents before the merge, one of which ran six more mutations. No round got a secret's value or the publisher's access token into an answer, an event, a log line or an error. What they left open is F-GATEWAY-114 in the register.
+
+What differs from the text above:
+
+- **`sign-in-failing` also needs the log read to reach back to when the active version went live.** The scan answers `{ failedMint, reachesBack, succeeded }`. It reaches back when the log was never cut, or when the oldest audit line read is not later than that time. The first trim that finds no `gateway.log.cut` in the state folder writes it before its cut, and nothing removes it. A trim that cannot write it cuts nothing and does not throw.
+- **The final refusal has three sentences.** A stored session that could not be loaded refuses with that error's message, after the four bases were tried, so a down gateway is still published to. An admin read that failed or answered an error refuses with "LLM Router could not check whether you are an admin of this gateway", and the error when there is one. Every other case keeps "Sign in to this gateway as an admin to publish.".
+- **The publisher carries the unexpired session it was resolved with,** as an optional `session`, and the three checks ask with it. It reaches no event, answer or log.
+- **The checks run only after a swap or a start.** A publish of the same bytes answers an empty `checks`. A check request that fails is `ok: false` with the failure and its cause in `detail`, and the publish stays `published`.
+- **The fault event (F-GATEWAY-113) has two sentences.** "Publishing version N failed with an error. The gateway's process was not touched." before the swap, and after a swap that refused before it touched the process. "Publishing version N failed with an error during the swap. LLM Router starts version M again if the gateway is not running." from the swap on. `AppsGatewayPublishDetail` in `contracts/app.ts` is the type of the event's `detail`, and `result` has four values.
+- **The preflight answers `{ binaryPath, binaryVersion, liveVersion? }`,** and its type moved to `contracts/app.ts`.
+- **The rollback's request carries `draftUpdatedAt`,** not `updatedAt`: the draft's as the caller saw it, absent when it saw none. It is refused for a version that is not superseded, and the order inside its act is the source's state, the draft's check, the publisher, the copy, the publish.
+- **The list answers `{ editorsVersion, newSecrets, versions }`.** The draft is one of `versions`. `newSecrets` names the draft's secrets whose reference differs from the active version's.
+- **A save answers `{ draft }` or `{ problems }`,** and every error of the save is a problem, a fault of the store among them. A discard answers nothing. The check takes the gateway and checks its draft. The export's file is `gateway-v<N>.yaml`, and `envNames` is the list of names.
+- **A typed field that is not text is refused at the render, and the raw block is copied through JSON text before its `${` check.** "PR 1 as built" left the first for PR 3.
+- **`registry.ts` and `publish.ts` import each other.** Every use is inside a function.
+- **The fake gateway answers from a `fake-answers` file:** a path, or a path, a space and the authorization header, to a status or `"destroy"`. `/v1/models` answers 401 with no authorization header and 200 with one.
+
+For PR 4:
+
+- A `published` answer's `checks` is empty exactly when `restarted` is false. The page keys on `restarted`.
+- A stale draft is told from other refusals only by its sentence, "The draft changed since you opened it.", in a save's `problems` and in a refused publish or rollback.
+- An editor with no draft sends a save the active version's `updatedAt`, and sends a rollback no `draftUpdatedAt`.
+- A copy replaces the draft with no check of what the caller loaded, and a discard deletes it the same way. A rollback refused after its copy, by the preflight or a failed trial, leaves the copy as the draft. The confirmations say so.
+- A save that sends no `note` clears the note.
+- The event line shows the first 8 characters of `document` (Q-4) and must show the `fault` result.
+- What "PR 2 as built" lists for PR 4 (`unwatched: true`) is unchanged.
 
 ## PR 4: the Config section, the guide and the proof
 
