@@ -994,6 +994,47 @@ test("a swap where neither the candidate nor the active version is ready answers
   assert.deepEqual(gatewayPids(configFile), []);
 });
 
+test("a swap whose candidate is refused before the old process is touched leaves it running and watched, with its file and marker as they were", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 60_000 });
+  const started = await supervisor.start();
+  const before = { owner: await readAppsGatewayOwner(gateway.id), yaml: readFileSync(configFile, "utf8") };
+  const gone = appsGatewaySecretRef(gateway.id, "gone");
+  const candidate = { document: { ...document, oidc: { ...document.oidc, clientSecretRef: gone } }, number: 2 };
+
+  const answer = await swapTo(supervisor, candidate, { document, number: 1 });
+
+  assert.deepEqual(answer, { lines: ["The secret behind APPS_GATEWAY_OIDC_CLIENT_SECRET is missing."], outcome: "restored" });
+  assert.deepEqual(await supervisor.snapshot(), started);
+  assert.deepEqual(gatewayPids(configFile), [started.pid]);
+  assert.equal(signals(gateway.stateDir), "");
+  assert.deepEqual({ owner: await readAppsGatewayOwner(gateway.id), yaml: readFileSync(configFile, "utf8") }, before);
+  assert.deepEqual((await readAppsGatewayEvents(gateway.id, 10)).map(({ action }) => action), ["start"]);
+  // Still watched: its end is noticed and a restart is due.
+  process.kill(started.pid, "SIGKILL");
+  await waitFor(async () => (await supervisor.snapshot()).nextStartAt !== undefined, "a restart pending");
+});
+
+test("a swap whose restore is refused before its spawn, after the candidate was spawned and ended, answers not restored and leaves the restart backoff", { skip }, async (t) => {
+  const { configFile, document, gateway } = await ownedGateway(t);
+  const supervisor = supervise(t, gateway, { backoffBaseMs: 60_000, backoffMaxMs: 60_000, readinessLimitMs: 1000 });
+  await supervisor.start();
+  const own = appsGatewaySecretRef(gateway.id, "candidate-client-secret");
+  await replacePersistedSecret(own, "candidate-value");
+  await deletePersistedSecret(document.oidc.clientSecretRef);
+  const candidate = { document: { ...document, extra: { fake: { mode: "never-ready" } }, oidc: { ...document.oidc, clientSecretRef: own } }, number: 2 };
+
+  const answer = await swapTo(supervisor, candidate, { document, number: 1 });
+
+  assert.equal(answer.outcome, "not-restored");
+  assert.match(answer.lines.at(-1), /did not answer \/readyz within 1000 ms/);
+  assert.deepEqual(answer.restoreLines, ["The secret behind APPS_GATEWAY_OIDC_CLIENT_SECRET is missing."]);
+  const snapshot = await supervisor.snapshot();
+  assert.equal(snapshot.state, "crashed");
+  assert.equal(snapshot.nextStartAt - snapshot.since, 60_000);
+  assert.deepEqual(gatewayPids(configFile), []);
+});
+
 test("a swap on a crashed gateway with a restart pending cancels it, starts on the new file, and shows no exit of the old process", { skip }, async (t) => {
   const { configFile, document, gateway } = await ownedGateway(t);
   const supervisor = supervise(t, gateway, { backoffBaseMs: 60_000 });

@@ -47,10 +47,11 @@ export type AppsGatewaySupervisorTimings = {
 // A queued act's handle. The swap keeps the claim, and restores the active version when the candidate is not ready.
 export type AppsGatewayActHandle = { swap(candidate: AppsGatewayStartable, active: AppsGatewayStartable): Promise<AppsGatewaySwapResult> };
 export type AppsGatewayStartable = { document: AppsGatewayDocument; number: number };
-// `started` is the start's sentence, naming the binary. `lines` are the candidate's, `restoreLines` the active version's.
+// `started` is the start's sentence, naming the binary, and a restore has none when the old process was never touched.
+// `lines` are the candidate's, `restoreLines` the active version's.
 export type AppsGatewaySwapResult =
   | { outcome: "ready"; started: string }
-  | { lines: string[]; outcome: "restored"; started: string }
+  | { lines: string[]; outcome: "restored"; started?: string }
   | { lines: string[]; outcome: "not-restored"; restoreLines: string[] };
 
 export type AppsGatewaySupervisor = {
@@ -63,6 +64,8 @@ export type AppsGatewaySupervisor = {
 };
 
 type Held = { pid: number; start: string };
+// What a start needs once nothing can refuse it. `values` are keyed by the ${VAR} name each fills.
+type Prepared = { binary: string; env: NodeJS.ProcessEnv; missing?: string; values: Record<string, string>; yaml: string };
 
 export const defaultAppsGatewayTimings: AppsGatewaySupervisorTimings = {
   adoptedPollMs: 2_000,
@@ -337,19 +340,15 @@ export function createAppsGatewaySupervisor(
     return appsGatewayStopWaitMs(timings, drainSeconds);
   }
 
-  // `replacing` is ended once the new file and the marker are written, and before the port is checked, which it holds.
-  // Resolves with the sentence its event records, which names the binary.
-  async function spawnGateway(
-    gen: number,
-    version: AppsGatewayStartable,
-    replacing?: { drainSeconds?: number; target: Held }
-  ): Promise<{ outcome: string; result: AppsGatewayProcess }> {
+  // Every refusal a start can meet before it writes a file or the marker, or signals a process. `portFree` checks the
+  // version's port, which a process being replaced still holds.
+  async function prepareSpawn(version: Pick<AppsGatewayStartable, "document">, portFree: boolean): Promise<Prepared> {
     const binary = findAppsGatewayBinary(gateway);
     // The record's path falls back to the claude on PATH, so the event says which one was started.
     const missing = gateway.binaryPath !== undefined && binary !== gateway.binaryPath ? gateway.binaryPath : undefined;
     if (!binary) throw new StartRefused(`No claude command was found, on PATH or in ~/.local/bin.${missing === undefined ? "" : ` ${missing} is not an executable file.`}`);
     const { drainSeconds, listen, upstream } = version.document;
-    if (!replacing && await portAccepts(listen.host, listen.port)) throw new StartRefused(`The port ${listen.port} is in use by another process.`);
+    if (portFree && await portAccepts(listen.host, listen.port)) throw new StartRefused(`The port ${listen.port} is in use by another process.`);
     const llmrBaseUrl = upstream.kind === "llmr" ? publicGatewayEndpoint(await loadAppConfig()) : undefined;
     const { envNames, yaml } = renderAppsGatewayConfig(version.document, { llmrBaseUrl });
     const secrets = await readAppsGatewaySecrets(gateway, envNames);
@@ -358,6 +357,19 @@ export function createAppsGatewaySupervisor(
       drainMs: drainSeconds * 1000,
       loopback: appsGatewayDocumentNeedsLoopback(version.document, { llmrBaseUrl })
     });
+    return { binary, env, ...(missing === undefined ? {} : { missing }), values: secrets.values, yaml };
+  }
+
+  // `replacing` is ended once the new file and the marker are written, and before the port is checked, which it holds.
+  // Resolves with the sentence its event records, which names the binary.
+  async function spawnGateway(
+    gen: number,
+    version: AppsGatewayStartable,
+    replacing?: { drainSeconds?: number; target: Held },
+    prepared?: Prepared
+  ): Promise<{ outcome: string; result: AppsGatewayProcess }> {
+    const { binary, env, missing, values, yaml } = prepared ?? await prepareSpawn(version, !replacing);
+    const { drainSeconds, listen } = version.document;
     mkdirSync(gateway.stateDir, { mode: 0o700, recursive: true });
     await recordAppsGatewaySpawn(gateway.id, { drainSeconds, version: version.number });
     writeFileSync(configFile, yaml, { mode: 0o600 });
@@ -396,7 +408,7 @@ export function createAppsGatewaySupervisor(
       held = undefined;
       if (spawned) await endAppsGateway(spawned, configFile, stopWait(drainSeconds), timings.pollMs);
       if (!(error instanceof StartRefused)) throw error;
-      const lines = [...readAppsGatewayLogTail(gateway.stateDir, failureLines - 1, Object.values(secrets.values), logFrom), hideAppsGatewaySecrets(Object.values(secrets.values))(error.message)];
+      const lines = [...readAppsGatewayLogTail(gateway.stateDir, failureLines - 1, Object.values(values), logFrom), hideAppsGatewaySecrets(Object.values(values))(error.message)];
       throw new GatewayFailed(error.message, lines);
     }
     // Written only once the gateway is ready on this file.
@@ -480,21 +492,32 @@ export function createAppsGatewaySupervisor(
   // Only inside a queued act. The old process's end schedules no restart, and the claim is never released.
   async function swap(candidate: AppsGatewayStartable, active: AppsGatewayStartable): Promise<AppsGatewaySwapResult> {
     const old = held;
+    let lines: string[] = [];
+    let prepared: Prepared | undefined;
+    try {
+      prepared = await prepareSpawn(candidate, old === undefined);
+    } catch (error) {
+      if (!(error instanceof StartRefused)) throw error;
+      // Nothing was touched, so a running gateway goes on as it was, held and watched.
+      if (old) return { lines: [error.message], outcome: "restored" };
+      lines = [error.message];
+    }
     const drainSeconds = old && markedDrain(await readAppsGatewayOwner(gateway.id), old);
     cancelRestart();
     unwatch();
     held = undefined;
     lastExit = undefined;
     const gen = generation;
-    let lines: string[];
-    try {
-      return { outcome: "ready", started: (await spawnGateway(gen, candidate, old && { drainSeconds, target: old })).outcome };
-    } catch (error) {
-      if (!(error instanceof StartRefused)) throw error;
-      lines = error instanceof GatewayFailed ? error.lines : [error.message];
+    if (prepared) {
+      try {
+        return { outcome: "ready", started: (await spawnGateway(gen, candidate, old && { drainSeconds, target: old }, prepared)).outcome };
+      } catch (error) {
+        if (!(error instanceof StartRefused)) throw error;
+        lines = error instanceof GatewayFailed ? error.lines : [error.message];
+      }
     }
     try {
-      // The old process is ended here when the candidate was refused before it was.
+      // The old process was ended before any refusal of a prepared candidate, so its end here returns at once.
       return { lines, outcome: "restored", started: (await spawnGateway(gen, active, old && { drainSeconds, target: old })).outcome };
     } catch (error) {
       if (!(error instanceof StartRefused)) throw error;
