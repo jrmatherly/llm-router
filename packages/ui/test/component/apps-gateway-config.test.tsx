@@ -89,6 +89,20 @@ test("each version offers its acts: roll back a superseded one, copy a failed on
   assert.equal(html.match(/>Export<\/button>/g)?.length, 3);
 });
 
+test("Roll back is on the superseded row and not the failed one, and Copy to draft the other way round", () => {
+  const html = render();
+  const row = (number: number) => html.match(new RegExp(`<li[^>]*>(?:(?!</li>).)*?>Version ${number}<(?:(?!</li>).)*</li>`, "s"))?.[0] ?? "";
+  assert.ok(button(row(1), "Roll back to this version"));
+  assert.equal(button(row(1), "Copy to draft"), undefined);
+  assert.ok(button(row(2), "Copy to draft"));
+  assert.equal(button(row(2), "Roll back to this version"), undefined);
+  for (const label of ["Roll back to this version", "Copy to draft"]) assert.equal(button(row(3), label), undefined, label);
+});
+
+test("with a draft and no form open the section offers no Edit, since the draft opens on its own", () => {
+  assert.equal(button(render({ load: loaded([draft, ...history]) }), "Edit"), undefined);
+});
+
 test("a failed version's lines sit in a named region that a keyboard can reach and scroll", () => {
   const region = render().match(/<pre[^>]*aria-label="Why version 2 failed"[^>]*>[^<]*<\/pre>/)?.[0] ?? "";
   assert.match(region, /role="region"/);

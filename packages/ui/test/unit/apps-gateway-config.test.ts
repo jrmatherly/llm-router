@@ -198,6 +198,20 @@ test("the publish confirmation names the version and says what the restart costs
   ]);
 });
 
+test("the restart's drain is the live version's, which is the process that is ended, not the candidate's", () => {
+  const longer = version(3, "draft", { document: { ...document, drainSeconds: 90 } });
+  assert.equal(appsGatewayPublishConfirmLines({ active: version(2, "active"), candidate: longer })[1], restartLine);
+});
+
+test("the session length takes a decimal and refuses an exponent, as the drain time refuses one", () => {
+  const ttl = (value: string) => {
+    const built = appsGatewayDraftRequest(run(loaded, { field: "ttlHours", type: "field", value }), "g-1");
+    return "request" in built ? built.request.fields.ttlHours : undefined;
+  };
+  assert.equal(ttl(" 1.5 "), 1.5);
+  for (const value of ["1e3", "0x10", "-2", "1.", ""]) assert.ok(Number.isNaN(ttl(value)), value);
+});
+
 test("the confirmation warns when the secret that signs today's tokens leaves the list, and not for a rotation", () => {
   const signingLine = "This version no longer holds the secret that signs today's tokens, so every access token is refused at once. A person is back when their client refreshes or signs in again.";
   const without = version(3, "draft", { document: { ...document, session: { jwtSecretRefs: ["ref-jwt-2"], ttlHours: 8 } } });
