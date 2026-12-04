@@ -349,7 +349,7 @@ function newDraftSecrets(draft: AppsGatewayDocument, active: AppsGatewayDocument
   if (draft.oidc.clientSecretRef !== active.oidc.clientSecretRef) names.push("clientSecret");
   if (draft.store.postgresUrlRef !== active.store.postgresUrlRef) names.push("postgresUrl");
   if (draft.session.jwtSecretRefs.some((ref) => !active.session.jwtSecretRefs.includes(ref))) names.push("signingSecret");
-  if (draft.upstream.kind === "anthropic" && active.upstream.kind === "anthropic" && draft.upstream.apiKeyRef !== active.upstream.apiKeyRef) names.push("upstreamApiKey");
+  if (draft.upstream.kind === "anthropic" && active.upstream.kind === "anthropic" && draft.upstream.keyRef !== active.upstream.keyRef) names.push("upstreamApiKey");
   return names;
 }
 

@@ -20,7 +20,7 @@ function documentWith(adminGroups) {
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://id.example.com" },
     session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
     store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
-    upstream: { apiKeyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+    upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
   };
 }
 

@@ -61,7 +61,7 @@ async function startFake(t) {
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "ref-oidc", issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: ["ref-jwt"], ttlHours: 8 },
     store: { postgresUrlRef: "ref-pg" },
-    upstream: { apiKeyRef: "ref-key", kind: "anthropic" }
+    upstream: { keyRef: "ref-key", kind: "anthropic" }
   }, {});
   const configFile = path.join(gateway.stateDir, "gateway.yaml");
   mkdirSync(gateway.stateDir, { recursive: true });

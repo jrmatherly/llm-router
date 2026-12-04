@@ -76,7 +76,7 @@ if (contender) {
       oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
       session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
       store: { postgresUrlRef: refs[2] },
-      upstream: { apiKeyRef: refs[3], kind: "anthropic" }
+      upstream: { keyRef: refs[3], kind: "anthropic" }
     });
     const configFile = path.join(gateway.stateDir, "gateway.yaml");
     const home = Object.fromEntries(homeNames.map((name) => [name, process.env[name]]));

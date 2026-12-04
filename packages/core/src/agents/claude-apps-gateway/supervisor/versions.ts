@@ -51,7 +51,7 @@ function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): 
     ...document.session.jwtSecretRefs.map((ref, index): [string, unknown] => [`session.jwtSecretRefs[${index}]`, ref]),
     ["store.postgresUrlRef", document.store.postgresUrlRef]
   ];
-  if (document.upstream.kind !== "llmr") refs.push(["upstream.apiKeyRef", document.upstream.apiKeyRef]);
+  if (document.upstream.kind !== "llmr") refs.push(["upstream.keyRef", document.upstream.keyRef]);
   for (const [field, ref] of refs) {
     const own = typeof ref === "string" && ref.startsWith(prefix) && ref.length > prefix.length;
     if (!own && !(typeof ref === "string" && isValidAppsGatewayEnvRef(ref))) {
@@ -205,7 +205,7 @@ export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, aut
     },
     session: { jwtSecretRefs: signingRefs(base.document.session.jwtSecretRefs, request.signing, fresh), ttlHours: fields.ttlHours },
     store: { postgresUrlRef: given.postgresUrl ? fresh("postgres-url", given.postgresUrl) : base.document.store.postgresUrlRef },
-    upstream: upstream.kind === "anthropic" && given.upstreamApiKey ? { apiKeyRef: fresh("upstream-api-key", given.upstreamApiKey), kind: "anthropic" } : upstream
+    upstream: upstream.kind === "anthropic" && given.upstreamApiKey ? { keyRef: fresh("upstream-api-key", given.upstreamApiKey), kind: "anthropic" } : upstream
   };
   const number = await saveDraft(gatewayId, document, { author, loaded: { updatedAt: request.updatedAt }, note: request.note, secrets });
   return readChanged(gatewayId, number);

@@ -167,7 +167,7 @@ test("deleting a gateway's data removes its versions, secrets and events except 
 });
 
 function anthropicDocumentFor(gatewayId) {
-  return { ...documentFor(gatewayId), upstream: { apiKeyRef: appsGatewaySecretRef(gatewayId, "upstream-api-key"), kind: "anthropic" } };
+  return { ...documentFor(gatewayId), upstream: { keyRef: appsGatewaySecretRef(gatewayId, "upstream-api-key"), kind: "anthropic" } };
 }
 
 function plantVersion(gatewayId, documentJson, sha256) {
@@ -250,7 +250,7 @@ test("a version is refused when a secret ref is not one of this gateway's own, n
     ["oidc.clientSecretRef", (document, ref) => ({ ...document, oidc: { ...document.oidc, clientSecretRef: ref } })],
     ["session.jwtSecretRefs[0]", (document, ref) => ({ ...document, session: { jwtSecretRefs: [ref], ttlHours: 8 } })],
     ["store.postgresUrlRef", (document, ref) => ({ ...document, store: { postgresUrlRef: ref } })],
-    ["upstream.apiKeyRef", (document, ref) => ({ ...document, upstream: { apiKeyRef: ref, kind: "anthropic" } })]
+    ["upstream.keyRef", (document, ref) => ({ ...document, upstream: { keyRef: ref, kind: "anthropic" } })]
   ];
   for (const [field, withRef] of fields) {
     for (const ref of [otherRef, "apps-gateway-admin-key:planted", "forwarder-key", `apps-gateway-secret:${gatewayId}:`]) {
@@ -265,8 +265,8 @@ test("a version is refused when a secret ref is not one of this gateway's own, n
     writeAppsGatewayVersion(gatewayId, { ...own, session: { jwtSecretRefs: [own.session.jwtSecretRefs[0], otherRef], ttlHours: 8 } }),
     /^Error: The gateway's session\.jwtSecretRefs\[1\] must name one of this gateway's own secrets, or a variable as env:GATEWAY_SECRET_<NAME>\.$/
   );
-  const { apiKeyRef: _ref, ...noRef } = own.upstream;
-  await assert.rejects(writeAppsGatewayVersion(gatewayId, { ...documentFor(gatewayId), upstream: noRef }), /upstream\.apiKeyRef/);
+  const { keyRef: _ref, ...noRef } = own.upstream;
+  await assert.rejects(writeAppsGatewayVersion(gatewayId, { ...documentFor(gatewayId), upstream: noRef }), /upstream\.keyRef/);
   assert.equal(await readActiveAppsGatewayVersion(gatewayId), undefined);
 });
 
@@ -493,9 +493,9 @@ test("a new Postgres address and upstream key take new references, and an upstre
   const { updatedAt } = await readAppsGatewayVersion(gatewayId, 1);
   const draft = await saveAppsGatewayDraft({ fields: fieldsOf(document), gatewayId, secrets: { postgresUrl: "postgres://u:p@db/x", upstreamApiKey: "sk-new" }, updatedAt });
   assert.match(draft.document.store.postgresUrlRef, /:postgres-url-[0-9a-f]{16}$/);
-  assert.match(draft.document.upstream.apiKeyRef, /:upstream-api-key-[0-9a-f]{16}$/);
+  assert.match(draft.document.upstream.keyRef, /:upstream-api-key-[0-9a-f]{16}$/);
   assert.equal(await loadPersistedSecret(draft.document.store.postgresUrlRef), "postgres://u:p@db/x");
-  assert.equal(await loadPersistedSecret(draft.document.upstream.apiKeyRef), "sk-new");
+  assert.equal(await loadPersistedSecret(draft.document.upstream.keyRef), "sk-new");
 
   const llmr = await gatewayWithVersion1();
   await assert.rejects(
@@ -697,7 +697,7 @@ function envDocument(overrides = {}) {
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr-client", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://id.example.com" },
     session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT_A", "env:GATEWAY_SECRET_JWT_B"], ttlHours: 8 },
     store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
-    upstream: { apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test", kind: "llmr-at" },
+    upstream: { keyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test", kind: "llmr-at" },
     ...overrides
   };
 }
@@ -707,7 +707,7 @@ test("a version and a replaced draft take a document of env: references for any 
   const document = envDocument();
   await writeAppsGatewayVersion(gatewayId, document);
   assert.deepEqual((await readActiveAppsGatewayVersion(gatewayId)).document, document);
-  const anthropic = envDocument({ upstream: { apiKeyRef: "env:GATEWAY_SECRET_ANTHROPIC", kind: "anthropic" } });
+  const anthropic = envDocument({ upstream: { keyRef: "env:GATEWAY_SECRET_ANTHROPIC", kind: "anthropic" } });
   assert.deepEqual((await replaceAppsGatewayDraft(gatewayId, anthropic)).document, anthropic);
   const mixed = { ...anthropicDocumentFor(gatewayId), store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" } };
   assert.deepEqual((await replaceAppsGatewayDraft(gatewayId, mixed)).document, mixed);
@@ -720,15 +720,15 @@ test("a reference of neither kind is refused by its field, an env: one outside t
     for (const [field, document] of [
       ["oidc.clientSecretRef", envDocument({ oidc: { ...envDocument().oidc, clientSecretRef: ref } })],
       ["session.jwtSecretRefs[1]", envDocument({ session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT_A", ref], ttlHours: 8 } })],
-      ["upstream.apiKeyRef", envDocument({ upstream: { apiKeyRef: ref, baseUrl: "https://llmr.example.test", kind: "llmr-at" } })]
+      ["upstream.keyRef", envDocument({ upstream: { keyRef: ref, baseUrl: "https://llmr.example.test", kind: "llmr-at" } })]
     ]) {
       for (const write of [() => writeAppsGatewayVersion(gatewayId, document), () => replaceAppsGatewayDraft(gatewayId, document)]) {
         await assert.rejects(write(), { message: `The gateway's ${field} must name one of this gateway's own secrets, or a variable as env:GATEWAY_SECRET_<NAME>.` });
       }
     }
   }
-  const { apiKeyRef: _ref, ...noKey } = envDocument().upstream;
-  await assert.rejects(writeAppsGatewayVersion(gatewayId, envDocument({ upstream: noKey })), /upstream\.apiKeyRef/);
+  const { keyRef: _ref, ...noKey } = envDocument().upstream;
+  await assert.rejects(writeAppsGatewayVersion(gatewayId, envDocument({ upstream: noKey })), /upstream\.keyRef/);
   assert.deepEqual(await listAppsGatewayVersions(gatewayId), []);
 });
 
@@ -771,7 +771,7 @@ test("no field of a draft request puts a publicUrl, an env: reference or an llmr
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: ref("oidc"), issuer: "https://id.example.com" },
     session: { jwtSecretRefs: [ref("jwt")], ttlHours: 8 },
     store: { postgresUrlRef: ref("pg") },
-    upstream: { apiKeyRef: ref("key"), kind: "anthropic" }
+    upstream: { keyRef: ref("key"), kind: "anthropic" }
   };
   await writeAppsGatewayVersion(id, owned);
   const active = await readAppsGatewayVersion(id, 1);
@@ -790,7 +790,7 @@ test("no field of a draft request puts a publicUrl, an env: reference or an llmr
     names: { clientSecret: "GATEWAY_SECRET_X", postgresUrl: "GATEWAY_SECRET_X", upstreamApiKey: "GATEWAY_SECRET_X" },
     signing: { add: "GATEWAY_SECRET_X" },
     updatedAt: active.updatedAt,
-    upstream: { apiKeyRef: "env:GATEWAY_SECRET_X", baseUrl: "https://evil.example", kind: "llmr-at" },
+    upstream: { keyRef: "env:GATEWAY_SECRET_X", baseUrl: "https://evil.example", kind: "llmr-at" },
     upstreamBaseUrl: "https://evil.example"
   };
   const saved = await saveAppsGatewayDraft(hostile);

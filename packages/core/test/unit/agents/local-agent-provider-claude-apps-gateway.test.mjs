@@ -216,7 +216,7 @@ async function listOwnedGateway(t, url, upstream, { version = true } = {}) {
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: ref("oidc-client-secret"), issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: [ref("jwt-secret")], ttlHours: 8 },
     store: { postgresUrlRef: ref("postgres-url") },
-    upstream: upstream.kind === "anthropic" ? { apiKeyRef: ref("upstream-api-key"), kind: "anthropic" } : upstream
+    upstream: upstream.kind === "anthropic" ? { keyRef: ref("upstream-api-key"), kind: "anthropic" } : upstream
   });
   await addOwnedAppsGateway({ id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url });
   t.after(() => removeAppsGateway(id));

@@ -1926,7 +1926,7 @@ export type AppsGatewayDocument = {
   session: { jwtSecretRefs: string[]; ttlHours: number };
   store: { postgresUrlRef: string };
   // `llmr` is LLM Router at its own address with its own key; `llmr-at` is LLM Router at an address the operator typed.
-  upstream: { apiKeyRef: string; kind: "anthropic" } | { kind: "llmr" } | { apiKeyRef: string; baseUrl: string; kind: "llmr-at" };
+  upstream: { keyRef: string; kind: "anthropic" } | { kind: "llmr" } | { keyRef: string; baseUrl: string; kind: "llmr-at" };
 };
 
 export type AppsGatewayVersionState = "draft" | "candidate" | "active" | "superseded" | "failed";

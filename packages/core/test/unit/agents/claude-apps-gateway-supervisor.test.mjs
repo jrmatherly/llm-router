@@ -98,7 +98,7 @@ async function ownedGateway(t, { fields, forwarderKeyId, listen, upstream } = {}
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: refs[0], issuer: "https://idp.example.com" },
     session: { jwtSecretRefs: [refs[1]], ttlHours: 8 },
     store: { postgresUrlRef: refs[2] },
-    upstream: upstream ?? { apiKeyRef: refs[3], kind: "anthropic" },
+    upstream: upstream ?? { keyRef: refs[3], kind: "anthropic" },
     ...fields
   };
   await writeAppsGatewayVersion(id, document);

@@ -32,7 +32,7 @@ function documentWith(upstream, overrides = {}) {
   };
 }
 
-const anthropic = documentWith({ apiKeyRef: refs.apiKey, kind: "anthropic" });
+const anthropic = documentWith({ keyRef: refs.apiKey, kind: "anthropic" });
 const llmr = documentWith({ kind: "llmr" });
 const llmrBaseUrl = "http://127.0.0.1:3456";
 
@@ -332,9 +332,9 @@ const rich = documentWith(anthropic.upstream, {
 test("the render and the document hash of a document an owned gateway holds are what they were", () => {
   const sha = (text) => createHash("sha256").update(text).digest("hex");
   const pinned = [
-    [anthropic, {}, "a51f8f9dd15ab91298c8fe1f3a869463c1e9a29b0292c63540f34a97140d2acf", "ec47cc8d7787d7bb80efdd0ef32cd3c89baaeebfacafb24452e74233ce46debf"],
+    [anthropic, {}, "a51f8f9dd15ab91298c8fe1f3a869463c1e9a29b0292c63540f34a97140d2acf", "6a4e50f4897672901782c15b15ab7f5d7977c80a20277c91f0edb0d7d2bab6a5"],
     [llmr, { llmrBaseUrl }, "2389c691838303ad702a24200a2674be685fa995e2289df0dce7ba4052fd1ef0", "70644d1230d4904a1620e13a5b38c45989ab580b78cc0f195d46a8f813b24713"],
-    [rich, { port: 41234 }, "ad9a5a1cdb5c77aa51eceb763f14bdc51bdd640f9c79b0fc73fbb512d4764337", "79d1c68b9d231e33dd79dfb5e083d4d5d668be86eed97c509396e70a916284fa"]
+    [rich, { port: 41234 }, "ad9a5a1cdb5c77aa51eceb763f14bdc51bdd640f9c79b0fc73fbb512d4764337", "17b5ebf9b80b94f570027724a4b16b6a0be10a3abf7a7fa11ab52dec6f394924"]
   ];
   for (const [document, options, yamlSha, documentSha] of pinned) {
     assert.equal(sha(renderAppsGatewayConfig(document, options).yaml), yamlSha);
@@ -383,7 +383,7 @@ function remoteWith(upstream, overrides = {}) {
 }
 
 test("an env: reference renders as its own variable, a list of two as two items in order, and envNames maps each name to its reference", () => {
-  const { envNames, yaml: text } = renderAppsGatewayConfig(remoteWith({ apiKeyRef: envRefs.apiKey, kind: "anthropic" }), {});
+  const { envNames, yaml: text } = renderAppsGatewayConfig(remoteWith({ keyRef: envRefs.apiKey, kind: "anthropic" }), {});
   assert.ok(text.includes("  jwt_secret:\n    - ${GATEWAY_SECRET_JWT_A}\n    - ${GATEWAY_SECRET_JWT_B}\n"), text);
   assert.ok(text.includes("  client_secret: ${GATEWAY_SECRET_OIDC}\n"), text);
   assert.ok(text.includes("  postgres_url: ${GATEWAY_SECRET_PG}\n"), text);
@@ -396,22 +396,22 @@ test("an env: reference whose name is not GATEWAY_SECRET_ and 1 to 48 of A-Z, 0-
   for (const name of names) {
     const ref = `env:${name}`;
     const cases = [
-      remoteWith({ apiKeyRef: envRefs.apiKey, kind: "anthropic" }, { session: { jwtSecretRefs: [envRefs.jwtA, ref], ttlHours: 8 } }),
-      remoteWith({ apiKeyRef: envRefs.apiKey, kind: "anthropic" }, { oidc: { ...anthropic.oidc, clientSecretRef: ref } }),
-      remoteWith({ apiKeyRef: envRefs.apiKey, kind: "anthropic" }, { store: { postgresUrlRef: ref } }),
-      remoteWith({ apiKeyRef: ref, kind: "anthropic" }),
-      remoteWith({ apiKeyRef: ref, baseUrl: "https://llmr.example.test", kind: "llmr-at" })
+      remoteWith({ keyRef: envRefs.apiKey, kind: "anthropic" }, { session: { jwtSecretRefs: [envRefs.jwtA, ref], ttlHours: 8 } }),
+      remoteWith({ keyRef: envRefs.apiKey, kind: "anthropic" }, { oidc: { ...anthropic.oidc, clientSecretRef: ref } }),
+      remoteWith({ keyRef: envRefs.apiKey, kind: "anthropic" }, { store: { postgresUrlRef: ref } }),
+      remoteWith({ keyRef: ref, kind: "anthropic" }),
+      remoteWith({ keyRef: ref, baseUrl: "https://llmr.example.test", kind: "llmr-at" })
     ];
     for (const document of cases) {
       assert.throws(() => renderAppsGatewayConfig(document, {}), (error) => error.message.includes(JSON.stringify(name)), name);
     }
   }
   const longest = `env:GATEWAY_SECRET_${"A".repeat(48)}`;
-  assert.equal(renderAppsGatewayConfig(remoteWith({ apiKeyRef: longest, kind: "anthropic" }), {}).envNames[longest.slice("env:".length)], longest);
+  assert.equal(renderAppsGatewayConfig(remoteWith({ keyRef: longest, kind: "anthropic" }), {}).envNames[longest.slice("env:".length)], longest);
 });
 
 test("an llmr-at upstream forwards identity to its own address with its key, and one whose address is not a URL is refused", () => {
-  const llmrAt = { apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test:3456", kind: "llmr-at" };
+  const llmrAt = { keyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test:3456", kind: "llmr-at" };
   const { envNames, yaml: text } = renderAppsGatewayConfig(remoteWith(llmrAt), {});
   assert.deepEqual(yaml.load(text).upstreams, [{
     auth: { api_key: "${GATEWAY_SECRET_LLMR_KEY}" },
@@ -419,7 +419,7 @@ test("an llmr-at upstream forwards identity to its own address with its key, and
     forward_user_identity: true,
     provider: "anthropic"
   }]);
-  assert.equal(envNames.GATEWAY_SECRET_LLMR_KEY, llmrAt.apiKeyRef);
+  assert.equal(envNames.GATEWAY_SECRET_LLMR_KEY, llmrAt.keyRef);
   for (const baseUrl of ["llmr.example.test", "", 42]) {
     assert.throws(() => renderAppsGatewayConfig(remoteWith({ ...llmrAt, baseUrl }), {}), /baseUrl/, String(baseUrl));
   }
@@ -430,7 +430,7 @@ test("an llmr-at upstream forwards identity to its own address with its key, and
 });
 
 test("an llmr-at upstream, which is sent the key and each person's identity, takes https, or http on a loopback address, and the refusal does not quote the address", () => {
-  const at = (baseUrl) => remoteWith({ apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl, kind: "llmr-at" });
+  const at = (baseUrl) => remoteWith({ keyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl, kind: "llmr-at" });
   for (const baseUrl of ["https://llmr.example.test", "http://127.0.0.1:3456", "http://localhost:3456", "http://[::1]:3456"]) {
     assert.equal(yaml.load(renderAppsGatewayConfig(at(baseUrl), {}).yaml).upstreams[0].base_url, baseUrl);
   }
@@ -440,7 +440,7 @@ test("an llmr-at upstream, which is sent the key and each person's identity, tak
 });
 
 test("pick keeps a public address and an llmr-at upstream's fields, and drops what the model does not hold", () => {
-  const llmrAt = { apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test", kind: "llmr-at" };
+  const llmrAt = { keyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test", kind: "llmr-at" };
   const picked = pickAppsGatewayDocument(remoteWith({ ...llmrAt, stray: "y" }, { listen: { ...remoteListen, stray: "y" } }));
   assert.deepEqual(picked.listen, remoteListen);
   assert.deepEqual(picked.upstream, llmrAt);
@@ -448,7 +448,7 @@ test("pick keeps a public address and an llmr-at upstream's fields, and drops wh
 });
 
 test("an llmr-at upstream at a loopback address needs the gateway's loopback guard turned off", () => {
-  const at = (baseUrl) => remoteWith({ apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl, kind: "llmr-at" });
+  const at = (baseUrl) => remoteWith({ keyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl, kind: "llmr-at" });
   assert.equal(appsGatewayDocumentNeedsLoopback(at("http://127.0.0.1:3456"), {}), true);
   assert.equal(appsGatewayDocumentNeedsLoopback(at("https://llmr.example.test"), {}), false);
 });

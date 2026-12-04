@@ -193,7 +193,7 @@ test("removing a remote gateway deletes its versions, events, supervisors and tu
     oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://id.example.com" },
     session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
     store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
-    upstream: { apiKeyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+    upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
   };
   const ids = [];
   for (const name of ["Gone", "Kept"]) {
@@ -229,7 +229,7 @@ const remoteDocument = {
   oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://id.example.com" },
   session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
   store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
-  upstream: { apiKeyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+  upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
 };
 
 test("removing a stored remote entry the loader skips deletes its versions, events, supervisors and turn with it", async () => {
