@@ -139,8 +139,9 @@ function pollIn(
       else return Boolean(store.versionInState(gatewayId, "candidate")) && report.applying === undefined;
       return true;
     }
-    // A canary turn outlives its candidate only by a path the poll and the cancel do not take; it is let go.
-    if (store.versionInState(gatewayId, "candidate")?.number !== number) return true;
+    // A canary turn outlives its candidate only by a path the poll and the cancel do not take; it is let go once its
+    // holder is not mid-swap.
+    if (store.versionInState(gatewayId, "candidate")?.number !== number) return report.applying === undefined;
     if (runs(turn.documentHash)) {
       store.changeVersionState(gatewayId, number, { from: "candidate", to: "active" }, secretPrefix, now);
       if (report.binary !== undefined) store.setVersionBinary(gatewayId, number, report.binary);
@@ -203,6 +204,8 @@ function pollIn(
 // A held canary turn becomes a follow turn of the active version for the same holder, which may be mid-swap: the turn is
 // what keeps a second replica from restarting beside it, so a cancel never frees it.
 export async function cancelAppsGatewayPublish(gatewayId: string, actor: AppsGatewayActor, now = new Date()): Promise<void> {
+  const gateway = await listedAppsGateway(gatewayId);
+  if (gateway.mode !== "remote") throw new Error("LLM Router runs this gateway, so its publish is not cancelled here.");
   const at = now.toISOString();
   await runPersistedAppsGatewaySupervision((store) => {
     const candidate = store.versionInState(gatewayId, "candidate");
@@ -210,8 +213,8 @@ export async function cancelAppsGatewayPublish(gatewayId: string, actor: AppsGat
     store.changeVersionState(gatewayId, candidate.number, { from: "candidate", to: "draft" }, appsGatewaySecretPrefix(gatewayId), now);
     store.insertEvent(gatewayId, { action: "cancel", actorJson: JSON.stringify(actor), at, outcome: `Cancelled the publish of version ${candidate.number}. It is the draft again.`, version: candidate.number });
     const turn = parseTurn(store.readTurn(gatewayId));
-    if (turn?.kind !== "canary") return;
     const active = readVersion(store, gatewayId, "active");
-    store.writeTurn(gatewayId, active && { ...turn, documentHash: appsGatewayDocumentHash(active.document), kind: "follow", number: active.number, takenAt: at });
+    if (turn?.kind !== "canary" || !active) return;
+    store.writeTurn(gatewayId, { ...turn, documentHash: appsGatewayDocumentHash(active.document), kind: "follow", number: active.number, takenAt: at });
   });
 }

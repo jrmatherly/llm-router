@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { APP_CONFIG_DB_FILE } from "@llmr/core/config/constants.ts";
-import { addAppsGateway } from "@llmr/core/config/config.ts";
+import { addAppsGateway, addOwnedAppsGateway, appsGatewayStateDir, removeAppsGateway } from "@llmr/core/config/config.ts";
 import { appsGatewayTurnKey, loadPersistedRuntimeState } from "@llmr/core/config/config-repository.ts";
 import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
 import { appsGatewayDocumentHash } from "@llmr/core/agents/claude-apps-gateway/supervisor/document.ts";
@@ -121,6 +121,7 @@ async function publish(id, adminGroups) {
 const hashOf = (adminGroups) => appsGatewayDocumentHash(remoteDocument(adminGroups));
 const activeHash = hashOf(["admins"]);
 const turnOf = (id) => loadPersistedRuntimeState(appsGatewayTurnKey(id));
+const person = { email: "p@example.com", kind: "person", sub: "s-1" };
 const stateOf = async (id, number) => (await versions.readAppsGatewayVersion(id, number)).state;
 const turnEvents = async (id) => (await versions.readAppsGatewayEvents(id, 50)).filter(({ action }) => action === "claim" || action === "verdict" || action === "cancel").toReversed()
   .map(({ action, actor, detail, outcome, version }) => ({ action, actor: actor.name ?? actor.kind, outcome, turn: detail && JSON.parse(detail).turn, version }));
@@ -347,7 +348,6 @@ test("a cancel returns the candidate to the draft, turns the held canary turn in
   const { base, id, poll } = await fleet(["a", "b"]);
   const candidate = await publish(id, ["two"]);
   const canary = (await poll("a", { running: activeHash }, 0)).answer.turn;
-  const person = { email: "p@example.com", kind: "person", sub: "s-1" };
   await cancelAppsGatewayPublish(id, person, at(base, 1));
   assert.equal(await stateOf(id, 2), "draft");
   const turn = await turnOf(id);
@@ -372,4 +372,108 @@ test("a cancel returns the candidate to the draft, turns the held canary turn in
   assert.deepEqual(await turnOf(following.id), held);
   assert.equal(held.takenAt, followTurn.takenAt);
   await assert.rejects(cancelAppsGatewayPublish(following.id, person), /^Error: No version is being published\.$/);
+});
+
+test("a cancel with a held canary turn and no active version keeps the turn as it is, so no one else is given a republish while the holder may be mid-start", async () => {
+  const { base, id, poll } = await fleet(["a", "b"], { active: false });
+  const draft = await versions.replaceAppsGatewayDraft(id, remoteDocument(["one"]));
+  await versions.markAppsGatewayCandidate(id, draft.number, draft.updatedAt);
+  assert.equal((await poll("a", { state: "stopped" }, 0)).answer.turn.kind, "canary");
+  await poll("a", { applying: hashOf(["one"]), state: "starting" }, 0.5);
+  const held = await turnOf(id);
+  await cancelAppsGatewayPublish(id, person, at(base, 1));
+  assert.deepEqual(await turnOf(id), held);
+  const again = await versions.readAppsGatewayVersion(id, draft.number);
+  await versions.markAppsGatewayCandidate(id, draft.number, again.updatedAt);
+  assert.equal((await poll("b", { state: "stopped" }, 1.5)).answer.turn, undefined);
+});
+
+test("a canary turn whose candidate was moved outside the poll is kept while its holder applies, and freed once it does not", async () => {
+  const { id, poll } = await fleet(["a", "b"]);
+  await publish(id, ["two"]);
+  await poll("a", { running: activeHash }, 0);
+  await versions.returnAppsGatewayDraft(id, 2);
+  await poll("a", { applying: hashOf(["two"]), running: activeHash }, 1);
+  assert.equal((await turnOf(id)).supervisor, "a");
+  assert.equal((await poll("b", { running: activeHash }, 1.5)).answer.turn, undefined);
+  await poll("a", { running: activeHash }, 2);
+  assert.equal(await turnOf(id), undefined);
+});
+
+test("an owned gateway takes no supervisor, and its publish is not cancelled here", async () => {
+  const id = randomUUID();
+  await addOwnedAppsGateway({ id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url: `http://127.0.0.1:${20000 + Math.floor(Math.random() * 20000)}` });
+  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: LLM Router runs this gateway, so it takes no supervisor\.$/);
+  const ref = (name) => versions.appsGatewaySecretRef(id, name);
+  const owned = {
+    ...remoteDocument(),
+    listen: { host: "127.0.0.1", port: 8080 },
+    oidc: { ...remoteDocument().oidc, clientSecretRef: ref("a") },
+    session: { jwtSecretRefs: [ref("b")], ttlHours: 8 },
+    store: { postgresUrlRef: ref("c") },
+    upstream: { kind: "llmr" }
+  };
+  await versions.writeAppsGatewayVersion(id, owned);
+  const draft = await versions.replaceAppsGatewayDraft(id, { ...owned, adminGroups: ["x"] });
+  await versions.markAppsGatewayCandidate(id, draft.number, draft.updatedAt);
+  await assert.rejects(cancelAppsGatewayPublish(id, person), /^Error: LLM Router runs this gateway, so its publish is not cancelled here\.$/);
+  assert.equal(await stateOf(id, 2), "candidate");
+  await assert.rejects(cancelAppsGatewayPublish(randomUUID(), person), /not listed/);
+  await versions.deleteAppsGatewayData(id);
+  await removeAppsGateway(id);
+});
+
+test("a follower is given its turn again once its outage is more than 2 minutes old", async () => {
+  const { poll } = await fleet(["a"]);
+  const old = hashOf(["old"]);
+  const first = (await poll("a", { running: old }, 0)).answer.turn;
+  const failed = { documentHash: activeHash, lines: ["db down"], outcome: "outage", turn: first.takenAt };
+  await poll("a", { failed, running: old }, 1);
+  assert.equal((await poll("a", { failed, running: old }, 3)).answer.turn, undefined);
+  const second = (await poll("a", { failed, running: old }, 3.01)).answer.turn;
+  assert.equal(second.kind, "follow");
+  assert.notEqual(second.takenAt, first.takenAt);
+});
+
+test("a follower is given its turn when the failure in its report is of another document, or is an outage", async () => {
+  const later = at(new Date(), 60).toISOString();
+  for (const failed of [
+    { documentHash: hashOf(["cancelled"]), lines: ["no"], outcome: "failed", turn: later },
+    { documentHash: activeHash, lines: ["db down"], outcome: "outage", turn: later }
+  ]) {
+    const { poll } = await fleet(["a"]);
+    assert.equal((await poll("a", { failed, running: hashOf(["old"]) }, 0)).answer.turn?.kind, "follow", failed.outcome);
+  }
+});
+
+test("a cancel before any supervisor claimed the candidate returns the draft and leaves no turn", async () => {
+  const { base, id, poll } = await fleet(["a"]);
+  await publish(id, ["two"]);
+  await cancelAppsGatewayPublish(id, person, at(base, 1));
+  assert.equal(await stateOf(id, 2), "draft");
+  assert.equal(await turnOf(id), undefined);
+  assert.equal((await poll("a", { running: activeHash }, 2)).answer.turn, undefined);
+});
+
+test("a turn taken over after 8 minutes has a takenAt of its own, so the first holder's failure does not settle it", async () => {
+  const { id, poll } = await fleet(["a", "b"]);
+  const candidate = await publish(id, ["two"]);
+  const first = (await poll("a", { running: activeHash }, 0)).answer.turn;
+  const second = (await poll("b", { running: activeHash }, 9)).answer.turn;
+  assert.notEqual(second.takenAt, first.takenAt);
+  await poll("b", { failed: { documentHash: candidate.hash, lines: ["a's"], outcome: "failed", turn: first.takenAt }, running: activeHash }, 9.5);
+  assert.equal(await stateOf(id, 2), "candidate");
+});
+
+test("a follower whose gateway is not running is given a turn, and its outage frees the turn, reads as an outage and bars it for 2 minutes while another follows", async () => {
+  const { id, poll } = await fleet(["down", "b"]);
+  const old = hashOf(["old"]);
+  const turn = (await poll("down", { state: "crashed" }, 0)).answer.turn;
+  assert.equal(turn.kind, "follow");
+  assert.equal((await poll("b", { running: old }, 0.1)).answer.turn, undefined);
+  await poll("down", { failed: { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", turn: turn.takenAt }, state: "crashed" }, 0.5);
+  const [verdict] = await versions.readAppsGatewayEvents(id, 1);
+  assert.deepEqual({ action: verdict.action, result: JSON.parse(verdict.detail).result }, { action: "verdict", result: "outage" });
+  assert.equal((await poll("down", { state: "crashed" }, 0.6)).answer.turn, undefined);
+  assert.equal((await poll("b", { running: old }, 0.7)).answer.turn.kind, "follow");
 });

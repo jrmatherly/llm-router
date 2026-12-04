@@ -182,7 +182,8 @@ export async function readAppsGatewaySecrets(
   for (const [name, ref] of Object.entries(envNames)) {
     const value = ref === "forwarder-key"
       ? (await loadPersistedApiKeys()).find((key) => key.id === gateway.forwarderKeyId)?.key
-      : isAppsGatewayEnvRef(ref) ? process.env[name] : await loadPersistedSecret(ref);
+      // An empty variable is what a Compose file's `NAME: ${UNSET}` sets, so it is missing too.
+      : isAppsGatewayEnvRef(ref) ? process.env[name] || undefined : await loadPersistedSecret(ref);
     if (value !== undefined) values[name] = value;
     else missing ??= ref === "forwarder-key" ? forwarderKeyGone : isAppsGatewayEnvRef(ref) ? `The environment has no ${name}.` : `The secret behind ${name} is missing.`;
   }

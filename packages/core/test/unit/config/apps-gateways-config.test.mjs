@@ -218,3 +218,30 @@ test("removing a remote gateway deletes its versions, events, supervisors and tu
   assert.deepEqual(await loadPersistedRuntimeState(appsGatewayTurnKey(other)), { supervisor: "edge" });
   await removeAppsGateway(other);
 });
+
+test("the plain remove of an owned gateway refuses before it deletes any of its versions or events", async () => {
+  const { randomUUID } = await import("node:crypto");
+  const { appsGatewaySecretRef, deleteAppsGatewayData, readAppsGatewayEvents, recordAppsGatewayEvent, readActiveAppsGatewayVersion, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
+  const id = randomUUID();
+  await addOwnedAppsGateway({ id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url: `http://127.0.0.1:${20000 + Math.floor(Math.random() * 20000)}` });
+  const ref = (name) => appsGatewaySecretRef(id, name);
+  await writeAppsGatewayVersion(id, {
+    adminGroups: [],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    listen: { host: "127.0.0.1", port: 8080 },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: ref("a"), issuer: "https://id.example.com" },
+    session: { jwtSecretRefs: [ref("b")], ttlHours: 8 },
+    store: { postgresUrlRef: ref("c") },
+    upstream: { kind: "llmr" }
+  });
+  await recordAppsGatewayEvent(id, { action: "start", actor: { kind: "operator" }, at: new Date().toISOString(), outcome: "started", version: 1 });
+
+  await assert.rejects(removeAppsGateway(id, { refuseOwned: true }), /Remove it from its Process section/);
+
+  assert.equal((await readActiveAppsGatewayVersion(id)).number, 1);
+  assert.equal((await readAppsGatewayEvents(id, 10)).length, 1);
+  await deleteAppsGatewayData(id);
+  await removeAppsGateway(id);
+});

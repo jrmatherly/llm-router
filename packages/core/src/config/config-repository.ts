@@ -331,7 +331,7 @@ export class ConfigRepository {
   }
 
   // `operation` runs inside BEGIN IMMEDIATE and the commit follows its return, so it must not await.
-  async superviseAppsGateway<T>(operation: (store: AppsGatewaySupervision) => T): Promise<T> {
+  async runAppsGatewaySupervision<T>(operation: (store: AppsGatewaySupervision) => T): Promise<T> {
     const database = await this.getDatabase();
     let result: T | undefined;
     runTransaction(database, () => {
@@ -365,7 +365,7 @@ export class ConfigRepository {
           else replaceJsonRow(database, "runtime_state", appsGatewayTurnKey(gatewayId), turn);
         }
       });
-      if (result instanceof Promise) throw new Error("superviseAppsGateway needs a synchronous operation.");
+      if (result instanceof Promise) throw new Error("runAppsGatewaySupervision needs a synchronous operation.");
     });
     secureDatabaseFilePermissions(this.dbFile);
     return result as T;
@@ -620,7 +620,7 @@ export async function discardPersistedAppsGatewayDraft(gatewayId: string, secret
 }
 
 export async function runPersistedAppsGatewaySupervision<T>(operation: (store: AppsGatewaySupervision) => T): Promise<T> {
-  return configRepository.superviseAppsGateway(operation);
+  return configRepository.runAppsGatewaySupervision(operation);
 }
 
 export async function changePersistedAppsGatewayVersionState(

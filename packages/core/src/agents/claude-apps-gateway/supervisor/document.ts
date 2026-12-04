@@ -160,7 +160,7 @@ function upstreamLines(
 // The ${ check runs first, so the refusal never quotes the address.
 function llmrAtBaseUrl(value: string): string {
   const rendered = scalar("upstream.baseUrl", value);
-  if (!URL.canParse(value)) throw new Error("the gateway's upstream.baseUrl must be a URL");
+  if (!isHttpsOrLoopbackHttp(value)) throw new Error("the gateway's upstream.baseUrl must be an https address, or http on a loopback address");
   return rendered;
 }
 

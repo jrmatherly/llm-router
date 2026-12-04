@@ -429,6 +429,16 @@ test("an llmr-at upstream forwards identity to its own address with its key, and
   );
 });
 
+test("an llmr-at upstream, which is sent the key and each person's identity, takes https, or http on a loopback address, and the refusal does not quote the address", () => {
+  const at = (baseUrl) => remoteWith({ apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl, kind: "llmr-at" });
+  for (const baseUrl of ["https://llmr.example.test", "http://127.0.0.1:3456", "http://localhost:3456", "http://[::1]:3456"]) {
+    assert.equal(yaml.load(renderAppsGatewayConfig(at(baseUrl), {}).yaml).upstreams[0].base_url, baseUrl);
+  }
+  for (const baseUrl of ["http://llmr.example.test", "http://10.0.0.5:3456", "http://127.0.0.1.example.test", "ftp://llmr.example.test", "file:///etc/passwd", "javascript:alert(1)", "x:y"]) {
+    assert.throws(() => renderAppsGatewayConfig(at(baseUrl), {}), (error) => error.message.includes("upstream.baseUrl") && !error.message.includes(baseUrl), baseUrl);
+  }
+});
+
 test("pick keeps a public address and an llmr-at upstream's fields, and drops what the model does not hold", () => {
   const llmrAt = { apiKeyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "https://llmr.example.test", kind: "llmr-at" };
   const picked = pickAppsGatewayDocument(remoteWith({ ...llmrAt, stray: "y" }, { listen: { ...remoteListen, stray: "y" } }));

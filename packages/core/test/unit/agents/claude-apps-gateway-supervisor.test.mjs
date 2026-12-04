@@ -869,6 +869,12 @@ test("an env: reference is read from the environment, and a missing one is named
     missing: "The environment has no GATEWAY_SECRET_JWT_A.",
     values: { GATEWAY_SECRET_PG: "pg-from-env" }
   });
+
+  process.env.GATEWAY_SECRET_JWT_A = "";
+  assert.deepEqual(await readAppsGatewaySecrets(gateway, envNames), {
+    missing: "The environment has no GATEWAY_SECRET_JWT_A.",
+    values: { GATEWAY_SECRET_PG: "pg-from-env" }
+  });
 });
 
 test("a gateway whose document listens on 0.0.0.0 is found ready", { skip }, async (t) => {
