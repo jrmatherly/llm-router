@@ -1,8 +1,7 @@
 import type {
-  AppsGatewayAdminRequest, AppsGatewayCopyRequest, AppsGatewayDraftRequest, AppsGatewayDraftSecret, AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayProcessRequest, AppsGatewayPublishBasis,
+  AppsGatewayAdminRequest, AppsGatewayCopyRequest, AppsGatewayDraftRequest, AppsGatewayDraftSecret, AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayProcessRequest,
   AppsGatewayPublishCheck, AppsGatewayPublishResult, AppsGatewayPublishVersionRequest, AppsGatewayRollbackRequest, AppsGatewayVersion, AppsGatewayVersions, AppsGatewayVersionState
 } from "@llmr/core/contracts/app";
-import { appsGatewayPublishBasisWords } from "./apps-gateway-process";
 
 export type AppsGatewaySecretEdit = { state: "kept" } | { state: "new"; value: string };
 export type AppsGatewayValueSecret = Exclude<AppsGatewayDraftSecret, "signingSecret">;
@@ -32,7 +31,8 @@ export type AppsGatewayConfigAction =
   | { rotate: boolean; type: "rotate" }
   | { dropped: boolean; position: number; type: "signing-drop" };
 
-// From the editor of a version with no draft, this is the active version: a save then sends its `updatedAt`.
+// From the editor of a version with no draft, this is the active version: a save then sends its `updatedAt`. Its note
+// describes that version, such as a rollback's, so a new draft starts with none.
 export function loadAppsGatewayConfig(version: AppsGatewayVersion): AppsGatewayConfigState {
   const { document } = version;
   const form: AppsGatewayConfigForm = {
@@ -45,7 +45,7 @@ export function loadAppsGatewayConfig(version: AppsGatewayVersion): AppsGatewayC
     extra: Object.keys(document.extra).length === 0 ? "" : JSON.stringify(document.extra, null, 2),
     groupsClaim: document.oidc.groupsClaim ?? "",
     issuer: document.oidc.issuer,
-    note: version.note ?? "",
+    note: version.state === "draft" ? (version.note ?? "") : "",
     number: version.number,
     secrets: { clientSecret: { state: "kept" }, postgresUrl: { state: "kept" }, ...(document.upstream.kind === "anthropic" ? { upstreamApiKey: { state: "kept" } } : {}) },
     signing: { rotate: false, secrets: document.session.jwtSecretRefs.map(() => "kept") },
@@ -195,11 +195,6 @@ const versionStateLabels: Record<AppsGatewayVersionState, string> = {
 
 export function appsGatewayVersionStateLabel(state: AppsGatewayVersionState): string {
   return versionStateLabels[state];
-}
-
-export function appsGatewayBasisLabel(basis: AppsGatewayPublishBasis): string {
-  const words = appsGatewayPublishBasisWords[basis];
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 // P-7. A running gateway that no LLM Router watches is published to, so it gets no hint.
@@ -368,9 +363,11 @@ export function appsGatewayPublishResultLines(result: AppsGatewayPublishResult):
   }
 }
 
-// A failed check changes no state, so the way back is the version that was live before this one.
+// A failed check changes no state, so the way back is the version that was live before this one. Until the re-read
+// shows the published version as active, the list is the one from before the publish and would name the wrong version.
 export function appsGatewayRollbackAfterChecks(result: AppsGatewayPublishResult | undefined, versions: AppsGatewayVersion[]): number | undefined {
   if (result?.outcome !== "published" || !result.checks.some((check) => check.ok === false)) return undefined;
+  if (!versions.some((version) => version.number === result.version && version.state === "active")) return undefined;
   const before = versions.filter((version) => version.state === "superseded").map((version) => version.number);
   return before.length === 0 ? undefined : Math.max(...before);
 }

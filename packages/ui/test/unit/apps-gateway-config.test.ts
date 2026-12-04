@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  type AppsGatewayDocument, type AppsGatewayPublishBasis, type AppsGatewayPublishResult, type AppsGatewayVersion, type AppsGatewayVersions, type AppsGatewayVersionState, appsGatewayEditorsVersion
+  type AppsGatewayDocument, type AppsGatewayPublishResult, type AppsGatewayVersion, type AppsGatewayVersions, type AppsGatewayVersionState, appsGatewayEditorsVersion
 } from "@llmr/core/contracts/app.ts";
 import {
-  appsGatewayBasisLabel, appsGatewayConfigChanged, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayConfigFormAfterRead, appsGatewayExportLine, appsGatewayRollbackCandidate, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState, appsGatewayCopyConfirmLines,
+  appsGatewayConfigChanged, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayConfigFormAfterRead, appsGatewayExportLine, appsGatewayRollbackCandidate, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState, appsGatewayCopyConfirmLines,
   appsGatewayDiscardConfirmLines, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayPublishConfirmLines, appsGatewayPublishHint, appsGatewayPublishResultLines,
-  appsGatewayRollbackConfirmLines, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
+  appsGatewayRollbackAfterChecks, appsGatewayRollbackConfirmLines, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
 } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
 
 const document: AppsGatewayDocument = {
@@ -181,14 +181,12 @@ test("each version state has its label, and a candidate reads as Publishing", ()
   for (const [state, label] of Object.entries(labels)) assert.equal(appsGatewayVersionStateLabel(state as AppsGatewayVersionState), label);
 });
 
-test("each basis has its label", () => {
-  const labels: Record<AppsGatewayPublishBasis, string> = {
-    admin: "As a gateway admin",
-    "gateway-down": "Without an admin, because the gateway was down",
-    "no-admin-group": "Without an admin, because the gateway names no admin group",
-    "sign-in-failing": "Without an admin, because sign-in was failing"
-  };
-  for (const [basis, label] of Object.entries(labels)) assert.equal(appsGatewayBasisLabel(basis as AppsGatewayPublishBasis), label);
+test("a form opened from the active version starts with an empty note, so an edit after a rollback is not saved as the rollback", () => {
+  const fromActive = loadAppsGatewayConfig(version(4, "active", { note: "Rollback to version 1" }));
+  assert.equal(fromActive.current.note, "");
+  const built = appsGatewayDraftRequest(fromActive, "g-1");
+  assert.equal("request" in built ? built.request.note : "missing", undefined);
+  assert.equal(loadAppsGatewayConfig(version(5, "draft", { note: "Rollback to version 1" })).current.note, "Rollback to version 1");
 });
 
 const restartLine = "While it restarts, connections are refused for up to 25 seconds, and a reply still streaming then is cut.";
@@ -433,6 +431,15 @@ test("a copy or a rollback asked over unsaved changes says they are discarded an
   }
   const noSecret = run(opened, { field: "issuer", type: "field", value: "https://typed.example.test" });
   assert.ok(appsGatewayConfirmation({ act: "copy", form: noSecret, number: 2, versions })?.lines.includes("The unsaved changes in the form are discarded."));
+});
+
+test("a failed check offers the version before only once the list shows the published version as active", () => {
+  const failed: AppsGatewayPublishResult = { checks: [{ detail: "403", name: "reachable", ok: false }], outcome: "published", restarted: true, version: 4 };
+  const after = [version(4, "active"), version(3, "superseded"), version(2, "failed"), version(1, "superseded")];
+  assert.equal(appsGatewayRollbackAfterChecks(failed, after), 3);
+  assert.equal(appsGatewayRollbackAfterChecks(failed, [version(4, "draft"), version(3, "active"), version(2, "failed"), version(1, "superseded")]), undefined);
+  assert.equal(appsGatewayRollbackAfterChecks(failed, [version(4, "candidate"), version(3, "active"), version(1, "superseded")]), undefined);
+  assert.equal(appsGatewayRollbackAfterChecks({ ...failed, checks: [{ detail: "401", name: "reachable", ok: true }] }, after), undefined);
 });
 
 test("the export line names the file and the variables it needs, never a value", () => {

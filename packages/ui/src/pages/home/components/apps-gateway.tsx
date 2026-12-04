@@ -348,6 +348,7 @@ export function AppsGatewayView({
                     gateway={selected}
                     onActed={() => {
                       setActivityReads((count) => count + 1);
+                      setConfigReads((count) => count + 1);
                       void readStatuses();
                       void readView(selected);
                     }}

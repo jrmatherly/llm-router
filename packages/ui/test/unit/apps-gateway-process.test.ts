@@ -76,6 +76,13 @@ test("Q-4: a detail that does not parse shows no document", () => {
   }
 });
 
+test("Q-4: a result named like a property of every object shows no result words", () => {
+  for (const result of ["toString", "constructor", "hasOwnProperty", "__proto__", "valueOf"]) {
+    const words = appsGatewayEventWords({ ...event("publish", "ok"), basis: "admin", detail: JSON.stringify({ result }), version: 4 });
+    assert.equal(words, "published version 4 as a gateway admin", result);
+  }
+});
+
 test("Q-2: a running process no LLM Router watches says so, with no since", () => {
   assert.deepEqual(appsGatewayProcessLines({ pid: 4242, restarts: 0, since, state: "running", unwatched: true }, []), [
     "Running as process 4242. No LLM Router is watching it, so it is not restarted if it exits. Start takes it over."
