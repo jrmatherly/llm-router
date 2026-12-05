@@ -460,6 +460,17 @@ test("a relative --claude is kept as an absolute path, and a later --claude that
   assert.ok(warning?.includes(fakeBinary), again.output());
 });
 
+test("a bare --claude name is looked up on PATH, not taken as a file in the working folder", { skip }, async (t) => {
+  const gateway = await served(t);
+  const cwd = mkdtempSync(path.join(testTempRoot, "supervisor-cwd-"));
+  const sup = supervise(t, gateway, gateway.tokens["edge-1"], {
+    claude: "claude",
+    cwd,
+    env: { PATH: `${path.dirname(fakeBinary)}:${path.dirname(process.execPath)}:/usr/bin:/bin` }
+  });
+  await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.running === gateway.v1, `edge-1 running v1\n${sup.output()}`);
+});
+
 test("the test poll interval has a floor of 50 ms and a value that is not a number is ignored", async (t) => {
   for (const value of ["1", "-5"]) {
     const { seen, url } = await refusingLlmr(t);
