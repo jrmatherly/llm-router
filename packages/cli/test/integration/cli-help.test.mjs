@@ -178,14 +178,21 @@ test("apps-gateway-supervisor is a command, not a profile: its help names its op
   assert.match(runCli(["--help"]).stdout, /llmr apps-gateway-supervisor .*\[--token-file <path>\]/);
 });
 
-test("apps-gateway-supervisor passes on its supervisor's exit code and a SIGTERM", async () => {
+test("apps-gateway-supervisor passes on its supervisor's exit code", () => {
   const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-supervisor-"));
-  let child;
   try {
     const missing = runCli(["apps-gateway-supervisor", "--llmr-url", "http://127.0.0.1:9", "--state-dir", path.join(home, "state")], { env: isolateTestHome(home, {}) });
     assert.equal(missing.status, 2, missing.stderr);
     assert.match(missing.stderr, /LLMR_SUPERVISOR_TOKEN/);
+  } finally {
+    rmSync(home, { force: true, recursive: true });
+  }
+});
 
+test("apps-gateway-supervisor passes on a SIGTERM", { skip: process.platform === "win32" && "the supervisor runs on Linux and macOS, and a signal on Windows ends a process at once" }, async () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-supervisor-"));
+  let child;
+  try {
     child = spawn(process.execPath, [cliRuntime, "apps-gateway-supervisor", "--llmr-url", "http://127.0.0.1:9", "--state-dir", path.join(home, "state")], {
       env: { ...process.env, ...isolateTestHome(home, {}), LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"), LLMR_SUPERVISOR_TOKEN: "llmr-sup-cli-test" },
       stdio: ["ignore", "pipe", "pipe"]

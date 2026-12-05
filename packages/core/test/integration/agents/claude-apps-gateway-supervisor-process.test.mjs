@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
@@ -11,7 +12,8 @@ import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { testTempRoot } from "../../support/test-temp-dir.mjs";
 
 // The supervisor as it ships: the built entry, a child with a home and a state folder of its own, polling the real
-// supervisor API of this process's store.
+// supervisor API of this process's store. It runs on Linux and macOS only: on Windows a gateway is unsupported, and a
+// signal ends a process at once.
 const skip = process.platform === "win32";
 const entry = path.join(process.cwd(), ".test-dist", "core", "runtime", "apps-gateway-supervisor.js");
 const secrets = {
@@ -111,10 +113,11 @@ function childEnv(home, extra = {}) {
 }
 
 // One supervisor child, killed with what it started when the test ends.
-function supervise(t, gateway, token, { claude = fakeBinary, cwd, env = {}, stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-")) } = {}) {
+// `args` replaces the flags, which are read from the environment then.
+function supervise(t, gateway, token, { args, claude = fakeBinary, cwd, env = {}, stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-")) } = {}) {
   const { files, home } = plantedHome();
   const configFile = path.join(stateDir, "apps-gateways", gateway.id, "gateway.yaml");
-  const child = spawn(process.execPath, [entry, "--llmr-url", gateway.url, "--state-dir", stateDir, "--claude", claude], {
+  const child = spawn(process.execPath, [entry, ...(args ?? ["--llmr-url", gateway.url, "--state-dir", stateDir, "--claude", claude])], {
     cwd,
     env: childEnv(home, { LLMR_SUPERVISOR_TOKEN: token, ...env }),
     stdio: ["ignore", "pipe", "pipe"]
@@ -165,7 +168,8 @@ test("with no token, no address or no state folder it exits 2 and names what is 
   }
   for (const [args, said] of [
     [["--state-dir", "--allow-http", "--llmr-url", "http://127.0.0.1:9"], /Missing value for --state-dir/],
-    [["--llmr-url", "http://10.0.0.5:3460", "--state-dir", stateDir, "--allow-http=0"], /--allow-http takes no value/]
+    [["--llmr-url", "http://10.0.0.5:3460", "--state-dir", stateDir, "--allow-http=0"], /--allow-http takes no value/],
+    [["--llmr-url", "http://127.0.0.1:9", "--state-dir", stateDir, "--claude", `no-such-claude-${randomUUID()}`], /is not an executable file on PATH/]
   ]) {
     const result = run(args, token);
     assert.equal(result.status, 2, result.stderr);
@@ -173,15 +177,20 @@ test("with no token, no address or no state folder it exits 2 and names what is 
   }
 });
 
-test("an http address on a host that is not loopback is refused without --allow-http, and accepted with it after a warning", async (t) => {
+test("an http address on a host that is not loopback is refused without --allow-http, naming both ways to allow it", () => {
   const stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-"));
   const token = { LLMR_SUPERVISOR_TOKEN: "llmr-sup-x" };
   const refused = run(["--llmr-url", "http://llmr.example.test:3460", "--state-dir", stateDir], token);
   assert.equal(refused.status, 2, refused.stderr);
   assert.match(refused.stderr, /--allow-http/);
+  assert.match(refused.stderr, /LLMR_SUPERVISOR_ALLOW_HTTP=1/);
   const notHttp = run(["--llmr-url", "ftp://127.0.0.1:3460", "--state-dir", stateDir], token);
   assert.equal(notHttp.status, 2, notHttp.stderr);
+});
 
+test("an http address on a host that is not loopback is accepted with --allow-http after a warning", { skip }, async (t) => {
+  const stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-"));
+  const token = { LLMR_SUPERVISOR_TOKEN: "llmr-sup-x" };
   // 0.0.0.0 is not a loopback name, and it reaches this machine, so the accepted supervisor polls nothing outside it.
   const port = await reserveLoopbackPort();
   for (const [args, env] of [
@@ -237,9 +246,9 @@ test("the built entry runs the gateway from its own store, a publish ends active
   assert.ok(signals.at(-1).startsWith("SIGTERM"), signals.join("\n"));
 });
 
-test("two supervisors of one gateway: one takes the canary, the other follows only after it, and never do both apply", { skip }, async (t) => {
-  // The first gateway takes 5 s to end, so the canary's swap lasts while the second supervisor starts and asks.
-  const gateway = await served(t, ["edge-1", "edge-2"], { exitAfterMs: 5000, mode: "ready" });
+test("two supervisors of one gateway: one takes the canary, the other follows only after it", { skip }, async (t) => {
+  // The first gateway takes 15 s to end, so the canary's swap lasts while the second supervisor starts and asks.
+  const gateway = await served(t, ["edge-1", "edge-2"], { exitAfterMs: 15_000, mode: "ready" });
   const first = supervise(t, gateway, gateway.tokens["edge-1"]);
   await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.running === gateway.v1, `edge-1 running v1\n${first.output()}`);
 
@@ -287,7 +296,9 @@ test("two supervisors of one gateway: one takes the canary, the other follows on
   ]);
   sampling = false;
   await sampler;
-  assert.equal(both, false, "both supervisors reported applying at once");
+  // edge-2 never starts a gateway here, so this cannot fail. The rule that two never apply at once is pinned on the server
+  // side, in claude-apps-gateway-supervisors.test.mjs.
+  assert.equal(both, false, "edge-2, which starts no gateway, never reported applying beside edge-1");
 });
 
 test("a supervisor with another one's token and a state folder of its own is refused, logs the 409 once, starts no gateway and goes on polling", { skip }, async (t) => {
@@ -384,7 +395,7 @@ async function dumpedEnv(t, llmrUrl, polled, { args = [], env = {} } = {}) {
   return { env: JSON.parse(readFileSync(dump, "utf8")), output, stateDir };
 }
 
-test("the entry deletes the token from its environment and points the store's three folders at the state folder", async (t) => {
+test("the entry deletes the token from its environment and points the store's three folders at the state folder", { skip }, async (t) => {
   const port = await reserveLoopbackPort();
   const { env, stateDir } = await dumpedEnv(t, `http://127.0.0.1:${port}`, (output) => output.includes("cannot be reached"), { env: { LLMR_SUPERVISOR_TOKEN: "llmr-sup-env-test" } });
   assert.equal(env.LLMR_SUPERVISOR_TOKEN, undefined);
@@ -408,7 +419,7 @@ async function refusingLlmr(t) {
   return { seen, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-test("a token file wins over LLMR_SUPERVISOR_TOKEN, its contents trimmed, and neither variable nor token reaches the environment or the output", async (t) => {
+test("a token file wins over LLMR_SUPERVISOR_TOKEN, its contents trimmed, and neither variable nor token reaches the environment or the output", { skip }, async (t) => {
   const llmr = await refusingLlmr(t);
   const tokenFile = path.join(mkdtempSync(path.join(testTempRoot, "supervisor-token-")), "token");
   writeFileSync(tokenFile, "  llmr-sup-from-file\n");
@@ -463,16 +474,37 @@ test("a relative --claude is kept as an absolute path, and a later --claude that
 test("a bare --claude name is looked up on PATH, not taken as a file in the working folder", { skip }, async (t) => {
   const gateway = await served(t);
   const cwd = mkdtempSync(path.join(testTempRoot, "supervisor-cwd-"));
+  // An executable claude in the working folder that is not the gateway.
+  writeFileSync(path.join(cwd, "claude"), "#!/bin/sh\nexit 1\n");
+  chmodSync(path.join(cwd, "claude"), 0o755);
   const sup = supervise(t, gateway, gateway.tokens["edge-1"], {
     claude: "claude",
     cwd,
     env: { PATH: `${path.dirname(fakeBinary)}:${path.dirname(process.execPath)}:/usr/bin:/bin` }
   });
   await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.running === gateway.v1, `edge-1 running v1\n${sup.output()}`);
+  const database = new DatabaseSync(path.join(sup.stateDir, ".llm-router", "config.sqlite"), { readOnly: true });
+  t.after(() => database.close());
+  const { value_json: config } = database.prepare("SELECT value_json FROM app_config WHERE key = 'default'").get();
+  const [record] = JSON.parse(config).appsGateways;
+  assert.equal(record.binaryPath, fakeBinary, "the absolute path found on PATH");
 });
 
-test("the test poll interval has a floor of 50 ms and a value that is not a number is ignored", async (t) => {
-  for (const value of ["1", "-5"]) {
+test("with no flags the entry reads its address, state folder and binary from the environment", { skip }, async (t) => {
+  const gateway = await served(t);
+  const stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-"));
+  const sup = supervise(t, gateway, gateway.tokens["edge-1"], {
+    args: [],
+    env: { LLMR_SUPERVISOR_CLAUDE: fakeBinary, LLMR_SUPERVISOR_STATE_DIR: stateDir, LLMR_SUPERVISOR_URL: gateway.url },
+    stateDir
+  });
+  await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.running === gateway.v1, `edge-1 running v1\n${sup.output()}`);
+  assert.ok(existsSync(path.join(stateDir, ".llm-router", "config.sqlite")), "the store is in that state folder");
+  assert.equal(sup.pids().length, 1);
+});
+
+test("the test poll interval has a floor of 50 ms and a value that is not a number is ignored", { skip }, async (t) => {
+  for (const [value, most] of [["1", 25], ["-5", 25], ["abc", 1]]) {
     const { seen, url } = await refusingLlmr(t);
     const sup = supervise(t, { id: randomUUID(), url }, "llmr-sup-floor", { env: { LLMR_TEST_SUPERVISOR_POLL_MS: value } });
     await waitFor(() => seen.length > 0, "a first poll");
@@ -480,7 +512,7 @@ test("the test poll interval has a floor of 50 ms and a value that is not a numb
     const polls = seen.filter(({ at }) => at - seen[0].at <= 1000).length;
     sup.child.kill("SIGTERM");
     assert.deepEqual(await sup.exited, { code: 0, signal: null }, sup.output());
-    assert.ok(polls <= 25, `${value}: ${polls} polls in a second`);
+    assert.ok(polls <= most, `${value}: ${polls} polls in a second`);
   }
 });
 
@@ -492,5 +524,15 @@ test("a state folder that is the home is refused with exit 2, and the home's LLM
     assert.match(result.stderr, /home/);
     assert.ok(result.stderr.includes(path.join(home, "apps-gateway-supervisor")), result.stderr);
   }
+  for (const [file, text] of Object.entries(files)) assert.equal(readFileSync(file, "utf8"), text, file);
+});
+
+test("a state folder that is a link to the home is refused with exit 2, and the home's LLM Router is untouched", { skip }, () => {
+  const { files, home } = plantedHome();
+  const link = path.join(mkdtempSync(path.join(testTempRoot, "supervisor-link-")), "state");
+  symlinkSync(home, link);
+  const result = run(["--llmr-url", "http://127.0.0.1:9", "--state-dir", link], { LLMR_SUPERVISOR_TOKEN: "llmr-sup-x" }, home);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /home/);
   for (const [file, text] of Object.entries(files)) assert.equal(readFileSync(file, "utf8"), text, file);
 });

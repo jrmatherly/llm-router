@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -85,6 +85,14 @@ function readTokenFile(file: string): string {
   return token;
 }
 
+// A bare name is looked up on PATH, as a shell does, so the record holds an absolute path.
+function resolveClaude(name: string, isExecutableFile: (file: string) => boolean): string {
+  if (path.basename(name) !== name) return path.resolve(name);
+  const found = (process.env.PATH ?? "").split(path.delimiter).filter((dir) => path.isAbsolute(dir)).map((dir) => path.join(dir, name)).find(isExecutableFile);
+  if (!found) throw new UsageError(`--claude ${name} is not an executable file on PATH.`);
+  return found;
+}
+
 async function main(): Promise<number> {
   const options = parseArgs(process.argv.slice(2), process.env);
   if (options.help) {
@@ -104,8 +112,15 @@ async function main(): Promise<number> {
   if (!token || !options.llmrUrl || !options.stateDir) throw new UsageError(`Missing ${missing.join(", ")}.`);
 
   const stateDir = path.resolve(options.stateDir);
+  const real = (dir: string) => {
+    try {
+      return realpathSync(dir);
+    } catch {
+      return path.resolve(dir);
+    }
+  };
   // The store would take the config of the home's own LLM Router as its first config, and remove it.
-  if (stateDir === path.resolve(os.homedir())) {
+  if (real(stateDir) === real(os.homedir())) {
     throw new UsageError(`--state-dir is the home folder, which holds LLM Router's own config. Give a folder of its own, such as ${path.join(stateDir, "apps-gateway-supervisor")}.`);
   }
   process.env.LLMR_INTERNAL_HOME_DIR = stateDir;
@@ -116,13 +131,16 @@ async function main(): Promise<number> {
   if (!isHttpsOrLoopbackHttp(options.llmrUrl)) {
     const url = URL.parse(options.llmrUrl);
     if (url?.protocol !== "http:" || !options.allowHttp) {
-      throw new UsageError("--llmr-url must be https, or http on loopback. --allow-http accepts http to another host, on a private network.");
+      throw new UsageError("--llmr-url must be https, or http on loopback. --allow-http or LLMR_SUPERVISOR_ALLOW_HTTP=1 accepts http to another host, on a private network.");
     }
     process.stderr.write(`[apps-gateway-supervisor] --allow-http: the token goes to ${url.host} in the clear.\n`);
   }
 
+  const { isExecutableFile } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts");
+  const claude = options.claude === undefined ? undefined : resolveClaude(options.claude, isExecutableFile);
+
   const { runAppsGatewayFollower } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/follower.ts");
-  // For tests only: the poll's interval, at least 50 ms.
+  // For tests only.
   const testPollMs = Number(process.env.LLMR_TEST_SUPERVISOR_POLL_MS || Number.NaN);
   const pollMs = Number.isFinite(testPollMs) ? Math.max(50, testPollMs) : undefined;
   // Started by `llmr apps-gateway-supervisor`: that command's end, a closed terminal's SIGHUP or a kill, stops this one
@@ -131,7 +149,7 @@ async function main(): Promise<number> {
     process.channel.unref();
     process.once("disconnect", () => process.kill(process.pid, "SIGTERM"));
   }
-  return runAppsGatewayFollower({ claude: options.claude && path.resolve(options.claude), llmrUrl: options.llmrUrl, pollMs, token });
+  return runAppsGatewayFollower({ claude, llmrUrl: options.llmrUrl, pollMs, token });
 }
 
 main().then(
@@ -139,8 +157,12 @@ main().then(
     process.exitCode = code;
   },
   (error: unknown) => {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-    if (error instanceof UsageError) process.stderr.write(`Usage: ${usage}\n`);
-    process.exitCode = error instanceof UsageError ? 2 : 1;
+    if (error instanceof UsageError) {
+      process.stderr.write(`${error.message}\nUsage: ${usage}\n`);
+      process.exitCode = 2;
+    } else {
+      process.stderr.write(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    }
   }
 );

@@ -40,6 +40,7 @@ const legacyCliRuntimeFileName = "ccr-cli.js";
 export const legacyCliLauncherFileNames = ["ccr", "ccr.cmd", "ccr-app", "ccr-app.cmd", legacyCliRuntimeFileName];
 const desktopCliCommandNameEnv = "LLMR_CLI_COMMAND_NAME";
 export const LLMR_CLI_COMPANION_RUNTIME_FILE_NAMES = [
+  "apps-gateway-supervisor.js",
   "browser-web-search-proxy-mcp.js",
   "fusion-tool-fallback-mcp.js",
   "fusion-vision-mcp.js",

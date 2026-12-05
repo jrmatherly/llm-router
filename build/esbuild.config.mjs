@@ -281,6 +281,7 @@ export function createMainBuildOptions({ mode = "production", plugins = [] } = {
     entryPoints: [
       path.join(electronSourceRoot, "main", "main.ts"),
       path.join(electronSourceRoot, "main", "browser-preload.ts"),
+      path.join(coreSourceRoot, "entrypoints", "apps-gateway-supervisor.ts"),
       gatewayRuntimeInput,
       path.join(coreSourceRoot, "gateway", "core-runtime", "gateway-bootstrap.ts"),
       path.join(coreSourceRoot, "mcp", "browser-web-search-proxy-mcp.ts"),

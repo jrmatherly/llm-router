@@ -145,7 +145,7 @@ const failureOutcomes: readonly unknown[] = ["failed", "outage", "refused"] sati
 export const maxIdLength = 128;
 const maxLines = 100;
 const maxLineLength = 2000;
-// The last lines of a failure, each cut to its first characters. The supervisor sends what this keeps.
+// The supervisor sends what this keeps.
 export const cutFailureLines = (lines: string[]): string[] => lines.slice(-maxLines).map((line) => line.slice(0, maxLineLength));
 const isShortString = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
 

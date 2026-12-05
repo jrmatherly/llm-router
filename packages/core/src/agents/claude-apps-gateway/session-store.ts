@@ -25,7 +25,7 @@ export type ClaudeAppsGatewayAdminSession = Omit<ClaudeAppsGatewaySession, "sour
 
 export type GatewayRequestOptions = {
   maxBytes?: number;
-  // Who is asked, in a timeout's message. The gateway, unless another peer is named.
+  // Who is asked, in a timeout's message.
   peer?: string;
   redirect?: RequestRedirect;
   timeoutMs?: number;

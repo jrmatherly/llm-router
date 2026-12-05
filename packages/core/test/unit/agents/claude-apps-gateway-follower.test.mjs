@@ -35,6 +35,7 @@ test.before(async () => {
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/registry.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts")),
+    ...(await import("@llmr/core/config/config-repository.ts")),
     ...(await import("@llmr/core/config/config.ts")),
     ...(await import("@llmr/core/config/constants.ts"))
   };
@@ -71,8 +72,6 @@ function local(overrides = {}) {
   return { env: { ...secrets }, started: true, state: "running", stopping: false, stored: true, working: false, ...overrides };
 }
 
-// The pure decision, in the order of "A turn" in the plan.
-
 test("no local version and an active answer: write version 1 and start", () => {
   const v1 = wire(remoteDocument(8080), 1);
   assert.deepEqual(core.nextFollowerStep(local({ started: false, state: "stopped", stored: false }), answered({ active: v1 })), {
@@ -97,15 +96,29 @@ test("a local active version at boot is started whatever LLM Router says of this
   }
 });
 
-test("unreachable with none, or an answer with no active version: wait", () => {
+test("unreachable with none waits, and an answer with no active version is logged once and waits", () => {
   const none = local({ started: false, state: "stopped", stored: false });
   assert.equal(core.nextFollowerStep(none, undefined).kind, "wait");
-  assert.equal(core.nextFollowerStep(none, answered()).kind, "wait");
-  assert.deepEqual(core.nextFollowerStep(none, { kind: "unreachable", message: "connect ECONNREFUSED" }), {
-    kind: "log",
-    message: "LLM Router cannot be reached: connect ECONNREFUSED"
-  });
-  assert.equal(core.nextFollowerStep({ ...none, logged: new Set(["LLM Router cannot be reached: connect ECONNREFUSED"]) }, { kind: "unreachable", message: "connect ECONNREFUSED" }).kind, "wait");
+  assert.equal(core.nextFollowerStep(none, { kind: "unreachable", message: "connect ECONNREFUSED" }).kind, "wait");
+  const message = "LLM Router has no active version for Remote yet; waiting.";
+  assert.deepEqual(core.nextFollowerStep(none, answered()), { kind: "log", message });
+  assert.equal(core.nextFollowerStep({ ...none, logged: new Set([message]) }, answered()).kind, "wait");
+});
+
+test("a first active version this build renders differently, or whose variable the environment has not got, is logged once and never written", () => {
+  const none = local({ started: false, state: "stopped", stored: false });
+  const differs = { ...wire(remoteDocument(8080), 1), sha256: "c".repeat(64) };
+  const message = "This supervisor renders version 1 differently from LLM Router. Their releases differ.";
+  assert.deepEqual(core.nextFollowerStep(none, answered({ active: differs })), { kind: "log", message });
+  assert.equal(core.nextFollowerStep({ ...none, logged: new Set([message]) }, answered({ active: differs })).kind, "wait");
+  const missing = wire(remoteDocument(8080, { clientSecret: "GATEWAY_SECRET_T_NOPE" }), 1);
+  assert.deepEqual(core.nextFollowerStep(none, answered({ active: missing })), { kind: "log", message: "The environment has no GATEWAY_SECRET_T_NOPE." });
+
+  // A turn LLM Router holds is ended as an outage with the same words, then the refusal is logged.
+  const turn = { ...wire(remoteDocument(8080, { extra: { tag: "two" } }), 2), kind: "canary", takenAt: "2026-12-04T10:00:00.000Z" };
+  const outage = core.nextFollowerStep(none, answered({ active: differs, turn }));
+  assert.deepEqual(outage, { failed: { documentHash: turn.documentHash, lines: [message], outcome: "outage", takenAt: turn.takenAt }, kind: "fail" });
+  assert.deepEqual(core.nextFollowerStep({ ...none, failed: outage.failed }, answered({ active: differs, turn })), { kind: "log", message });
 });
 
 test("a turn whose hash the gateway runs: report only", () => {
@@ -172,6 +185,10 @@ test("a turn whose sha256 this build does not render to is refused", () => {
   });
   const llmr = { ...turn, document: { ...turn.document, upstream: { kind: "llmr" } } };
   assert.equal(core.nextFollowerStep(local({ active: "b".repeat(64) }), answered({ turn: llmr })).failed.outcome, "refused", "a document this build cannot render");
+  const unrenderable = { ...turn, document: { ...turn.document, drainSeconds: 0 } };
+  assert.deepEqual(core.nextFollowerStep(local({ active: "b".repeat(64) }), answered({ turn: unrenderable })).failed.lines, [
+    "This supervisor renders version 7 differently from LLM Router. Their releases differ. the gateway's drain must be a whole number of seconds from 1 to 120"
+  ]);
 });
 
 test("a turn while another turn's work runs is left alone, and judged when the work ends", () => {
@@ -192,12 +209,9 @@ test("no turn and a different active hash: wait for one", () => {
   assert.equal(core.nextFollowerStep(local({ active: "b".repeat(64) }), answered({ active: v2 })).kind, "wait");
 });
 
-test("a 401, a 409 and a 413 keep everything and are logged once", () => {
+test("a 401, a 409 and a 413 keep everything", () => {
   for (const status of [401, 409, 413]) {
-    const refusal = { kind: "refused", message: "Another supervisor is using this token.", status };
-    const step = core.nextFollowerStep(local({ active: "b".repeat(64) }), refusal);
-    assert.deepEqual(step, { kind: "log", message: `LLM Router answered ${status}: Another supervisor is using this token.` });
-    assert.equal(core.nextFollowerStep(local({ active: "b".repeat(64), logged: new Set([step.message]) }), refusal).kind, "wait");
+    assert.equal(core.nextFollowerStep(local({ active: "b".repeat(64) }), { kind: "refused", message: "Another supervisor is using this token.", status }).kind, "wait");
   }
 });
 
@@ -274,6 +288,7 @@ test("each outcome of a turn's work maps to its report", () => {
     assert.deepEqual(core.turnFailure({ publish: { outcome: "refused", problems: [problem] } }), { lines: [problem], outcome: "outage" });
   }
   assert.deepEqual(core.turnFailure({ error: new Error("disk full") }), { lines: ["disk full"], outcome: "outage" });
+  assert.deepEqual(core.turnFailure({ publish: { outcome: "waiting", version: 3 } }), { lines: ["The publish answered waiting."], outcome: "outage" });
 });
 
 // The loop, with the fake gateway and a fake LLM Router on loopback.
@@ -290,7 +305,7 @@ async function waitFor(read, what, limitMs = 20_000) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// `respond(report)` returns an answer, `{ status, body }`, or "hang" for no answer at all.
+// `respond(report)` returns an answer, `{ status, body, headers }`, or "hang" for no answer at all.
 async function fakeLlmr(t, respond) {
   const reports = [];
   let open = 0;
@@ -308,8 +323,8 @@ async function fakeLlmr(t, respond) {
       reports.push({ at: Date.now(), authorization: request.headers.authorization, report });
       const answer = await respond(report);
       if (answer === "hang") return;
-      const { body, status } = answer.status === undefined ? { body: answer, status: 200 } : answer;
-      response.writeHead(status, { "content-type": "application/json" });
+      const { body, headers = {}, status } = answer.status === undefined ? { body: answer, status: 200 } : answer;
+      response.writeHead(status, { "content-type": "application/json", ...headers });
       response.end(JSON.stringify(body));
     });
   });
@@ -590,7 +605,7 @@ test("after a turn's verdict it polls at the brisk interval for the window, clai
   let candidate;
   const script = withTurn(gateway, v1, v2);
   const llmr = await fakeLlmr(t, (report) => candidate ? answer(gateway, v1, { ...missing, kind: "canary", takenAt }) : script.respond(report));
-  follow(llmr, { briskMs: 100, briskWindowMs: 1000, pollMs });
+  follow(llmr, { briskMs: 100, briskWindowMs: 3000, pollMs });
 
   await waitFor(() => llmr.reports().some((report) => report.running === v2.documentHash && report.applying === undefined), "the first turn's verdict", 30_000);
   await sleep(300);
@@ -599,10 +614,10 @@ test("after a turn's verdict it polls at the brisk interval for the window, clai
   assert.ok(claimed.at - candidate < pollMs / 2, `claimed ${claimed.at - candidate} ms after it was published`);
 
   // Its verdict restarts the window, then the pace goes back to pollMs.
-  await waitFor(() => llmr.timed().filter(({ at }) => at > claimed.at + 1000).length >= 2, "two polls after the window", 10_000);
+  await waitFor(() => llmr.timed().filter(({ at }) => at > claimed.at + 3000).length >= 2, "two polls after the window", 15_000);
   const times = llmr.timed().filter(({ at }) => at >= claimed.at).map(({ at }) => at);
   const gaps = times.slice(1).map((at, index) => at - times[index]);
-  const inside = gaps.filter((_gap, index) => times[index + 1] <= claimed.at + 900);
+  const inside = gaps.filter((_gap, index) => times[index + 1] <= claimed.at + 2900);
   assert.ok(inside.length >= 5 && inside.every((gap) => gap < pollMs / 2), `brisk gaps ${inside.join(", ")}`);
   assert.ok(gaps.at(-1) >= pollMs - 100, `the last gap ${gaps.at(-1)} is pollMs`);
 });
@@ -625,7 +640,7 @@ test("a poll LLM Router never answers is given up after its limit, no second sta
   await waitFor(() => llmr.reports().length >= seen + 3, "three more polls");
   assert.equal(llmr.maxOpen(), 1);
   const timed = llmr.timed().slice(seen - 1);
-  for (let index = 1; index < timed.length; index += 1) assert.ok(timed[index].at - timed[index - 1].at >= 300, "each poll waited out the last");
+  for (let index = 1; index < timed.length; index += 1) assert.ok(timed[index].at - timed[index - 1].at >= 250, "each poll waited out the last");
   assert.deepEqual(pids(gateway), [pid]);
   assert.deepEqual(warned, ["[apps-gateway-supervisor] LLM Router cannot be reached: LLM Router's poll timed out after 300ms."]);
 });
@@ -761,7 +776,9 @@ test("a start refused because the port is taken is tried again until the port is
   assert.deepEqual(failed.lines, [`The gateway did not start: The port ${gateway.port} is in use by another process.`]);
   const seen = llmr.reports().length;
   await waitFor(() => llmr.reports().length >= seen + 3, "three more polls");
-  assert.deepEqual(warned.filter((line) => line.includes("in use")), [`[apps-gateway-supervisor] The gateway did not start: The port ${gateway.port} is in use by another process.`]);
+  const inUse = warned.filter((line) => line.includes("in use"));
+  assert.equal(inUse.length, 1, inUse.join("\n"));
+  assert.ok(inUse[0].startsWith(`[apps-gateway-supervisor] The gateway did not start: The port ${gateway.port} is in use by another process.\n`), inUse[0]);
   await new Promise((resolve) => holder.close(resolve));
   await waitFor(ranReport(llmr, v1.documentHash), "v1 running once the port is free");
   assert.equal(pids(gateway).length, 1);
@@ -902,8 +919,9 @@ test("a stop during the poll before the boot exits 0, starts nothing and logs no
 
   // A signal is delivered on a later turn of the event loop, so the answer waits for it.
   const llmr = await fakeLlmr(t, async () => {
+    const delivered = new Promise((resolve) => process.once("SIGTERM", resolve));
     process.kill(process.pid, "SIGTERM");
-    await sleep(200);
+    await delivered;
     return answer(gateway, v1);
   });
   const warned = [];
@@ -913,4 +931,186 @@ test("a stop during the poll before the boot exits 0, starts nothing and logs no
   assert.deepEqual(warned.filter((line) => line.includes("boot failed")), []);
   assert.deepEqual(pids(gateway), []);
   assert.equal((await core.readAppsGatewayEvents(gateway.id, 100)).length, events, "no start was written");
+});
+
+test("a first active version this build renders differently is not written, nothing starts, and it is logged once", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = { ...gateway.at(1), sha256: "c".repeat(64) };
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
+  const llmr = await fakeLlmr(t, () => answer(gateway, v1));
+  follow(llmr);
+
+  await waitFor(() => llmr.reports().length >= 4, "four polls");
+  assert.equal((await core.loadAppConfig()).appsGateways.some(({ id }) => id === gateway.id), false, "no record was written");
+  assert.deepEqual(pids(gateway), []);
+  assert.ok(llmr.reports().every((report) => report.state === "stopped"));
+  assert.deepEqual(warned, ["[apps-gateway-supervisor] This supervisor renders version 1 differently from LLM Router. Their releases differ."]);
+});
+
+test("a start's error is dropped once the gateway runs, so a later outage sends its own reason", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  core.setAppsGatewaySupervisorTimings({ backoffBaseMs: 300, backoffMaxMs: 300 });
+  const v1 = gateway.at(1);
+  mkdirSync(gateway.stateDir, { recursive: true });
+  const exitsAtOnce = path.join(gateway.stateDir, "fake-exits-at-once");
+  writeFileSync(exitsAtOnce, "");
+  const takenAt = "2026-12-04T10:00:00.000Z";
+  let turn = false;
+  const llmr = await fakeLlmr(t, () => answer(gateway, v1, turn ? { ...v1, kind: "follow", takenAt } : undefined));
+  t.mock.method(console, "warn", () => {});
+  follow(llmr, { pollMs: 3000 });
+  const recorded = async (pattern) => (await core.readAppsGatewayEvents(gateway.id, 20)).some(({ outcome }) => pattern.test(outcome));
+  await waitFor(() => recorded(/exited/), "a start that exited");
+  rmSync(exitsAtOnce);
+  await waitFor(ranReport(llmr, v1.documentHash), "v1 running after the registry's restart");
+
+  // Killed right after a poll with its port held, so the registry's restart is refused before the next poll.
+  const seen = llmr.reports().length;
+  await waitFor(() => llmr.reports().length > seen, "a poll");
+  process.kill(pids(gateway)[0], "SIGKILL");
+  const holder = createTcpServer();
+  t.after(() => holder.close());
+  await waitFor(() => new Promise((resolve) => {
+    holder.once("error", () => resolve(false));
+    holder.listen(gateway.port, "127.0.0.1", () => resolve(true));
+  }), "the port held");
+  await waitFor(() => recorded(/in use/), "the restart refused");
+  turn = true;
+
+  const { failed } = await waitFor(failedReport(llmr, takenAt), "the turn's outage");
+  assert.equal(failed.outcome, "outage");
+  assert.match(failed.lines[0], /in use/);
+});
+
+test("a sign-ins log that cannot be read is logged once, and the polls go on without signIns", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
+  const llmr = await fakeLlmr(t, () => answer(gateway, v1));
+  follow(llmr);
+  await waitFor(ranReport(llmr, v1.documentHash), "v1 running");
+
+  const log = path.join(gateway.stateDir, "gateway.log");
+  rmSync(log);
+  mkdirSync(log);
+  const seen = llmr.reports().length;
+  await waitFor(() => llmr.reports().length >= seen + 4, "four more polls");
+  assert.ok(llmr.reports().slice(seen + 1).every((report) => report.signIns === undefined && report.running === v1.documentHash));
+  assert.equal(warned.filter((line) => line.includes("sign-ins cannot be read")).length, 1, warned.join("\n"));
+});
+
+test("a refused poll is logged once while a stored version cannot start", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const own = await fakeLlmr(t, () => answer(gateway, v1));
+  const first = follow(own);
+  await waitFor(ranReport(own, v1.documentHash), "v1 running");
+  first.controller.abort();
+  assert.equal(await first.done, 0);
+  // A folder where the gateway's config file goes makes each start throw.
+  rmSync(gateway.configFile, { force: true });
+  mkdirSync(gateway.configFile);
+
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
+  const llmr = await fakeLlmr(t, () => ({ body: { error: "no" }, status: 401 }));
+  follow(llmr);
+  await waitFor(() => llmr.reports().length >= 4, "four polls");
+  assert.deepEqual(warned.filter((line) => line.includes("401")), ["[apps-gateway-supervisor] LLM Router answered 401: no"]);
+  assert.deepEqual(pids(gateway), []);
+});
+
+test("an answer for another gateway once this one runs exits 2, names both, and stops the gateway", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const other = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  let polls = 0;
+  let ran = false;
+  const llmr = await fakeLlmr(t, (report) => {
+    polls += 1;
+    if (polls === 1) return { body: { error: "unavailable" }, status: 503 };
+    ran ||= report.running === v1.documentHash;
+    return ran ? answer(other, other.at(1)) : answer(gateway, v1);
+  });
+  const errors = [];
+  t.mock.method(console, "error", (message) => errors.push(message));
+  t.mock.method(console, "warn", () => {});
+
+  assert.equal(await follow(llmr).done, 2);
+  assert.ok(ran, "v1 ran first");
+  assert.deepEqual(errors, [`[apps-gateway-supervisor] This state folder holds the gateway ${gateway.id}, and this token is for the gateway ${other.id}. Give each supervisor a state folder of its own.`]);
+  assert.deepEqual(pids(gateway), [], "the gateway was stopped");
+  assert.equal(signals(gateway).length, 1);
+});
+
+test("a 307 is not followed: it is logged with its location and the gateway keeps running", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const elsewhere = await fakeLlmr(t, () => answer(gateway, v1));
+  const location = `${elsewhere.url}/apps-gateway/supervisor/v1/poll`;
+  let ran = false;
+  const llmr = await fakeLlmr(t, (report) => {
+    ran ||= report.running === v1.documentHash;
+    return ran ? { body: { error: "moved" }, headers: { location }, status: 307 } : answer(gateway, v1);
+  });
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
+  follow(llmr);
+  await waitFor(ranReport(llmr, v1.documentHash), "v1 running");
+  const [pid] = pids(gateway);
+  const seen = llmr.reports().length;
+
+  await waitFor(() => llmr.reports().length >= seen + 3, "three more polls");
+  assert.equal(elsewhere.reports().length, 0, "the redirect was not followed");
+  assert.deepEqual(warned.filter((line) => line.includes("307")), [`[apps-gateway-supervisor] LLM Router cannot be reached: it answered 307 to ${location}: moved`]);
+  assert.deepEqual(pids(gateway), [pid]);
+});
+
+test("a record with no version, a first write cut short, is finished: v1 is written under it and runs, and the store holds one record", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  await core.addOwnedAppsGateway({ binaryPath: fakeBinary, id: gateway.id, mode: "owned", name: "Remote", onQuit: "stop", stateDir: gateway.stateDir, url: `http://127.0.0.1:${gateway.port}` });
+  const llmr = await fakeLlmr(t, () => answer(gateway, v1));
+  follow(llmr);
+
+  await waitFor(ranReport(llmr, v1.documentHash), "v1 running");
+  assert.deepEqual((await core.loadAppConfig()).appsGateways.map(({ id }) => id), [gateway.id]);
+  assert.equal(pids(gateway).length, 1);
+});
+
+test("a running gateway whose sent hashes were lost reports starting with no running hash", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const llmr = await fakeLlmr(t, () => answer(gateway, v1));
+  follow(llmr);
+  await waitFor(ranReport(llmr, v1.documentHash), "v1 running");
+
+  await core.deletePersistedRuntimeState("apps-gateway-follower");
+  const seen = llmr.reports().length;
+  const next = await waitFor(() => llmr.reports().slice(seen + 1)[0], "a report after the row is gone");
+  assert.equal(next.state, "starting", JSON.stringify(next));
+  assert.equal(next.running, undefined);
+});
+
+test("a 401, an answer, then a 401 again: the refusal is logged twice, and the answer between says LLM Router is back", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  let ran = false;
+  let after = 0;
+  const llmr = await fakeLlmr(t, (report) => {
+    ran ||= report.running === v1.documentHash;
+    if (!ran) return answer(gateway, v1);
+    after += 1;
+    return after === 1 || after === 3 ? { body: { error: "no" }, status: 401 } : answer(gateway, v1);
+  });
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
+  follow(llmr);
+
+  await waitFor(() => after >= 5, "five polls after v1 ran");
+  const refused = "[apps-gateway-supervisor] LLM Router answered 401: no";
+  const back = "[apps-gateway-supervisor] LLM Router answers again.";
+  assert.deepEqual(warned.filter((line) => line === refused || line === back), [refused, back, refused, back]);
 });

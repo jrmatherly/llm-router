@@ -39,7 +39,7 @@ import {
 export type AppsGatewayFollowerOptions = {
   briskMs?: number;
   briskWindowMs?: number;
-  // The gateway binary. Without it, the claude on PATH.
+  // The gateway binary. Without it, or when it is not executable, claude on PATH or in ~/.local/bin.
   claude?: string;
   llmrUrl: string;
   pollLimitMs?: number;
@@ -51,15 +51,13 @@ export type AppsGatewayFollowerOptions = {
 type Failure = NonNullable<AppsGatewaySupervisorReport["failed"]>;
 type FollowerTurn = NonNullable<AppsGatewaySupervisorAnswer["turn"]>;
 
-// A 4xx is LLM Router's answer. A network failure, a timeout or a 5xx means it cannot be reached.
+// A 4xx is LLM Router's answer. Anything else but a 200 with a supervisor's answer means it cannot be reached.
 export type FollowerAnswer =
   | { answer: AppsGatewaySupervisorAnswer; kind: "answered" }
   | { kind: "refused"; message: string; status: number }
   | { kind: "unreachable"; message: string };
 
-// `stored` says the store has an active version, and `active` is the hash LLM Router sent for it, when the store kept
-// it. `state` is the gateway process's, `listed` the gateway the store lists, `logged` the messages logged, and
-// `startError` why the last start or first write failed.
+// `active` is the hash LLM Router sent for the store's active version, and `stored` says the store has an active version.
 export type FollowerLocal = {
   active?: string;
   env: NodeJS.ProcessEnv;
@@ -90,6 +88,9 @@ const failTurn = (turn: FollowerTurn, outcome: Failure["outcome"], line: string)
   kind: "fail"
 });
 
+// A message is logged once, until a poll finds the gateway running.
+const logStep = (local: FollowerLocal, message: string): FollowerStep => local.logged?.has(message) ? wait : { kind: "log", message };
+
 const failedAlready = (failed: Failure | undefined, turn: FollowerTurn): boolean => failed?.takenAt === turn.takenAt && failed.documentHash === turn.documentHash;
 
 // What a poll's answer means, or with no answer, what the follower does at boot.
@@ -107,22 +108,39 @@ export function nextFollowerStep(local: FollowerLocal, answer?: FollowerAnswer):
   if (!local.started && local.startError !== undefined && turn && !failedAlready(local.failed, turn)) return failTurn(turn, "outage", local.startError);
   // The version this machine ran last starts first, whatever LLM Router says of this gateway and when it cannot be reached.
   if (!local.started && local.stored) return { kind: "start" };
-  if (answer === undefined) return wait;
-  if (answer.kind !== "answered") {
-    const message = answer.kind === "refused" ? `LLM Router answered ${answer.status}: ${answer.message}` : `LLM Router cannot be reached: ${answer.message}`;
-    return local.logged?.has(message) ? wait : { kind: "log", message };
-  }
+  // The loop logs an answer that did not come.
+  if (answer?.kind !== "answered") return wait;
   const { active, gatewayId, gatewayName } = answer.answer;
-  if (!local.started) return active ? { gatewayId, gatewayName, kind: "write", version: active } : wait;
+  if (!local.started) {
+    if (!active) return logStep(local, `LLM Router has no active version for ${gatewayName} yet; waiting.`);
+    const refused = refusalOf(active, local.env);
+    // LLM Router holds a turn until a report ends it, and this machine can run none.
+    if (refused && turn && !failedAlready(local.failed, turn)) return failTurn(turn, "outage", refused);
+    return refused ? logStep(local, refused) : { gatewayId, gatewayName, kind: "write", version: active };
+  }
   if (!turn || local.working || failedAlready(local.failed, turn)) return wait;
   // A gateway that is down cannot run the turn's document, and LLM Router holds the turn until a report ends it. One
   // that is starting soon runs it or crashes.
   if (turn.documentHash === local.active) return local.state === "running" || local.state === "starting" ? wait : failTurn(turn, "outage", "The gateway is not running.");
   if (local.stopping) return failTurn(turn, "outage", "The supervisor is stopping.");
-  const missing = missingVariable(turn, local.env);
-  if (missing) return failTurn(turn, "refused", `The environment has no ${missing}.`);
-  if (!rendersAsSent(turn)) return failTurn(turn, "refused", `This supervisor renders version ${turn.number} differently from LLM Router. Their releases differ.`);
-  return { kind: "apply", turn };
+  const refused = refusalOf(turn, local.env);
+  return refused ? failTurn(turn, "refused", refused) : { kind: "apply", turn };
+}
+
+function unansweredMessage(answer: Exclude<FollowerAnswer, { kind: "answered" }>): string {
+  return answer.kind === "refused" ? `LLM Router answered ${answer.status}: ${answer.message}` : `LLM Router cannot be reached: ${answer.message}`;
+}
+
+// Why this machine cannot run a version LLM Router sent, or nothing.
+function refusalOf(version: AppsGatewayWireVersion, env: NodeJS.ProcessEnv): string | undefined {
+  const missing = missingVariable(version, env);
+  if (missing) return `The environment has no ${missing}.`;
+  const differs = `This supervisor renders version ${version.number} differently from LLM Router. Their releases differ.`;
+  try {
+    return appsGatewayVersionSha256(version.document) === version.sha256 ? undefined : differs;
+  } catch (error) {
+    return `${differs} ${errorMessage(error)}`;
+  }
 }
 
 // A document this build cannot render names no variable here; the hash check refuses it.
@@ -135,21 +153,13 @@ function missingVariable({ document }: AppsGatewayWireVersion, env: NodeJS.Proce
   }
 }
 
-function rendersAsSent({ document, sha256 }: AppsGatewayWireVersion): boolean {
-  try {
-    return appsGatewayVersionSha256(document) === sha256;
-  } catch {
-    return false;
-  }
-}
-
 type TurnResult =
   | { error: unknown }
   | { preflight: Exclude<AppsGatewayPreflight, { rendered: true }> }
   | { publish: AppsGatewayPublishResult };
 
 // None when the turn's document runs, or when the preflight found nothing. Only the document's own faults are `failed` or
-// `refused`. Phase 5's refusals here (LLM Router stopping, a stopped gateway) are this machine's state: an outage.
+// `refused`. A publish this machine's state refuses (the supervisor stopping, a stopped gateway) is an outage.
 export function turnFailure(result: TurnResult): Pick<Failure, "lines" | "outcome"> | undefined {
   if ("error" in result) return { lines: [errorMessage(result.error)], outcome: "outage" };
   if ("preflight" in result) {
@@ -159,7 +169,7 @@ export function turnFailure(result: TurnResult): Pick<Failure, "lines" | "outcom
   const { publish } = result;
   if (publish.outcome === "published") return undefined;
   if (publish.outcome === "failed") return { lines: publish.lines, outcome: "failed" };
-  return { lines: "lines" in publish ? publish.lines : "problems" in publish ? publish.problems : [], outcome: "outage" };
+  return { lines: "lines" in publish ? publish.lines : "problems" in publish ? publish.problems : ["The publish answered waiting."], outcome: "outage" };
 }
 
 // What is sent of a failure: the token and the values this machine holds hidden, then cut as LLM Router cuts it, with the
@@ -190,7 +200,6 @@ async function updateRow(hashes: (current: Record<string, string>) => Record<str
   }) as Required<FollowerRow>;
 }
 
-// What the store says: the gateway it lists, its active version and that version's sent hash, and its process.
 type Observed = { active?: AppsGatewayVersion; hash?: string; listed?: string; owned?: OwnedAppsGateway; process?: AppsGatewayProcess };
 
 async function observe(): Promise<Observed> {
@@ -219,14 +228,15 @@ function isAnswer(value: unknown): value is AppsGatewaySupervisorAnswer {
     (turn === undefined || (isRecord(turn) && (turn.kind === "canary" || turn.kind === "follow") && typeof turn.takenAt === "string" && Number.isFinite(Date.parse(turn.takenAt)) && isWireVersion(turn)));
 }
 
-// A start that met another process's gateway on this state folder. The follower exits and stops nothing.
+// Ends the follower with code 2 and stops nothing: a token for another gateway before the boot, or another process running
+// this state folder's gateway.
 class FollowerExit extends Error {}
 
 function warn(message: string): void {
   console.warn(`[apps-gateway-supervisor] ${message}`);
 }
 
-// Polls LLM Router for the versions of one gateway and runs them on this machine with phase 5's publish, through the
+// Polls LLM Router for the versions of one gateway and runs them on this machine with the publish, through the
 // registry, which holds the only supervisor of the gateway. Resolves with the exit code: 0 once stopped, 2 when the store
 // is another gateway's or another process runs its gateway.
 export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions): Promise<number> {
@@ -243,12 +253,14 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
   let startError: string | undefined;
   let binary: string | undefined;
   let failed: Failure | undefined;
-  // Each message is logged once, until a poll finds the gateway running and nothing fails.
   const logged = new Set<string>();
   let name: string | undefined;
   let work: { applying: string; done: Promise<void> } | undefined;
   let unreported = false;
   let stopped: Promise<void> | undefined;
+  let signInsError: string | undefined;
+  // The messages of polls that were not answered, so the next answer says it is back and they log again.
+  const unanswered = new Set<string>();
 
   // Resolved by the interval or by anything that wants a poll now, which a poll in flight does not lose.
   let nudge = Promise.withResolvers<void>();
@@ -279,12 +291,24 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
   options.signal?.addEventListener("abort", stop, { once: true });
   if (options.signal?.aborted) stop();
 
-  const logOnce = (message: string) => {
+  // An error's stack is logged with the message the first time.
+  const logOnce = (message: string, error?: unknown) => {
     if (logged.has(message)) return;
-    // shortcut: a follower down for days with ever-new wordings forgets the old ones and may log one again.
+    // shortcut: past 100 distinct messages the set is cleared, so an old one may log again; upgrade if a long outage logs ever-new wordings.
     if (logged.size >= 100) logged.clear();
     logged.add(message);
-    warn(message);
+    warn(error instanceof Error && error.stack ? `${message}\n${error.stack}` : message);
+  };
+  const heard = (answer: FollowerAnswer) => {
+    if (answer.kind !== "answered") {
+      const message = unansweredMessage(answer);
+      unanswered.add(message);
+      return logOnce(message);
+    }
+    if (unanswered.size === 0) return;
+    for (const message of unanswered) logged.delete(message);
+    unanswered.clear();
+    warn("LLM Router answers again.");
   };
   const actor = (): AppsGatewayActor | undefined => name === undefined ? undefined : { kind: "remote-supervisor", name };
   const fail = (failure: Failure) => {
@@ -302,7 +326,7 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
     failed,
     listed,
     logged,
-    // The registry restarts a gateway that ran. A start it refused, or one that threw, is owed.
+    // A crashed gateway the registry will not restart (no nextStartAt) is owed a start, unless a turn's work is restarting it.
     started: started && !(work === undefined && gateway?.state === "crashed" && gateway.nextStartAt === undefined),
     startError,
     state: stateOf(gateway),
@@ -312,7 +336,16 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
   });
 
   function report({ active, hash, owned, process: gateway }: Observed): AppsGatewaySupervisorReport {
-    const signIns = owned && active ? readAppsGatewaySignIns(owned.stateDir, Date.parse(active.updatedAt)) : undefined;
+    let signIns: ReturnType<typeof readAppsGatewaySignIns> | undefined;
+    try {
+      signIns = owned && active ? readAppsGatewaySignIns(owned.stateDir, Date.parse(active.updatedAt)) : undefined;
+      signInsError = undefined;
+    } catch (error) {
+      // Not logOnce: an answered poll with the gateway running clears what was logged, and this would log at every poll.
+      const message = `The gateway's sign-ins cannot be read: ${errorMessage(error)}`;
+      if (message !== signInsError) warn(message);
+      signInsError = message;
+    }
     const shownBinary = (binary ?? active?.binaryVersion)?.slice(0, maxIdLength);
     const base = {
       ...(work ? { applying: work.applying } : {}),
@@ -346,7 +379,8 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
       }, "poll", { peer: "LLM Router's", redirect: "manual", timeoutMs: pollLimitMs });
       const said = typeof payload?.error === "string" ? payload.error : text.slice(0, 200);
       if (response.status >= 400 && response.status < 500) return { kind: "refused", message: said, status: response.status };
-      if (response.status !== 200) return { kind: "unreachable", message: `it answered ${response.status}: ${said}` };
+      const location = response.headers.get("location");
+      if (response.status !== 200) return { kind: "unreachable", message: `it answered ${response.status}${location ? ` to ${location}` : ""}: ${said}` };
       return isAnswer(payload) ? { answer: payload, kind: "answered" } : { kind: "unreachable", message: "its answer is not a supervisor's answer." };
     } catch (error) {
       return { kind: "unreachable", message: errorMessage(error) };
@@ -385,8 +419,7 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
     await writeAppsGatewayVersion(gatewayId, version.document);
   }
 
-  // The first write and every start. What failed is kept to end a turn with until the next one, which is tried at the
-  // next poll.
+  // The first write and every start. What failed is kept to end a turn with, and cleared when the next one is tried.
   async function boot(step: Extract<FollowerStep, { kind: "start" | "write" }>, observed: Observed): Promise<void> {
     startError = undefined;
     try {
@@ -414,7 +447,10 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
   function apply(gateway: OwnedAppsGateway, turn: FollowerTurn): void {
     const publisher: AppsGatewayPublisher = { actor: actor() ?? { kind: "supervisor" }, basis: "llmr" };
     const done = tryTurn(gateway, turn, publisher)
-      .catch((error: unknown) => turnFailure({ error }))
+      .catch((error: unknown) => {
+        logOnce(errorMessage(error), error);
+        return turnFailure({ error });
+      })
       .then((outcome) => {
         if (outcome) fail({ ...outcome, documentHash: turn.documentHash, takenAt: turn.takenAt });
       })
@@ -468,8 +504,11 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
         const answer = first ?? await poll(report(before));
         first = undefined;
         if (answer.kind === "answered") name = answer.answer.supervisor;
+        heard(answer);
         // Read again when a turn's work ran: it may have ended during the poll.
         const observed = busy ? await observe() : before;
+        const running = stateOf(observed.process) === "running";
+        if (running) startError = undefined;
         const step = nextFollowerStep(local(observed), answer);
         if (step.kind === "exit") {
           console.error(`[apps-gateway-supervisor] ${step.message}`);
@@ -479,16 +518,20 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
         }
         await act(step, observed);
         // An answered poll with the gateway running, and no error, ends what was logged, so it is logged again when it comes back.
-        if (answer.kind === "answered" && stateOf(observed.process) === "running") logged.clear();
+        if (answer.kind === "answered" && running) logged.clear();
       } catch (error) {
         if (error instanceof FollowerExit) throw error;
-        logOnce(errorMessage(error));
+        logOnce(errorMessage(error), error);
       }
       await pause();
     }
     await work?.done;
-    if (unreported) await poll(report(await observe()));
-    await stopped;
+    try {
+      const last = unreported ? await poll(report(await observe())) : undefined;
+      if (last && last.kind !== "answered") warn(`The last report did not reach LLM Router. ${unansweredMessage(last)}`);
+    } finally {
+      await stopped;
+    }
     return 0;
   } catch (error) {
     if (!(error instanceof FollowerExit)) throw error;
