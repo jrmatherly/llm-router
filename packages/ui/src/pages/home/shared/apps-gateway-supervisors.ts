@@ -1,5 +1,8 @@
-import type { AppsGatewayDocument, AppsGatewaySupervisor, AppsGatewaySupervisorAdded, AppsGatewaySupervisors, AppsGatewaySupervisorState, AppsGatewayVersion } from "@llmr/core/contracts/app";
-import { appsGatewayVersionWarning } from "./apps-gateway-config";
+import type {
+  AppsGatewayDocument, AppsGatewayPreflight, AppsGatewaySupervisor, AppsGatewaySupervisorAdded, AppsGatewaySupervisors, AppsGatewaySupervisorState, AppsGatewayVersion, AppsGatewayVersions
+} from "@llmr/core/contracts/app";
+import type { AppsGatewayLoad } from "./apps-gateway-admin";
+import { type AppsGatewayConfigState, type AppsGatewayConfirm, appsGatewayConfirmation, appsGatewayPublishUnasked, appsGatewayVersionWarning } from "./apps-gateway-config";
 import { appsGatewayRemoveLines } from "./apps-gateway-process";
 
 // The same as the server's: a supervisor not seen for 2 minutes is not live, and a turn's holder keeps it for 8.
@@ -77,26 +80,30 @@ function envNames({ oidc, session, store, upstream }: AppsGatewayDocument): stri
 }
 
 // Shown once, with the token. `document` is the active version's, whose variables the supervisor's environment needs.
+// `block` is what Copy copies, so it holds only lines a shell runs.
 export function appsGatewaySupervisorTokenLines({ added, api, desktop, document }: {
   added: AppsGatewaySupervisorAdded;
   api: AppsGatewaySupervisors["api"];
   desktop: boolean;
   document?: AppsGatewayDocument;
-}): string[] {
+}): { block: string[]; notes: string[]; title: string } {
   const host = api && (wildcardHosts.has(api.host) ? "<this machine's address>" : api.host.includes(":") ? `[${api.host}]` : api.host);
   // The supervisor refuses http to a host that is not loopback unless told it may.
   const plainHttp = api !== null && !loopbackHosts.has(api.host);
   const names = document ? envNames(document) : [];
-  return [
-    `The token of ${added.supervisor.name}. It is shown this once: copy it now.`,
-    added.token,
-    ...(api ? [] : [desktop ? "A supervisor needs an LLM Router it can reach. Run llmr serve or the Docker image." : "The supervisor API is off. Start LLM Router with --supervisor-api-port."]),
-    "Start the supervisor on the gateway's machine with this environment, and a folder of its own as --state-dir:",
-    `LLMR_SUPERVISOR_TOKEN=${added.token}`,
-    ...(names.length > 0 ? [`${list.format(names)}, set to the gateway's secrets`] : []),
-    `llmr apps-gateway-supervisor --llmr-url ${api ? `http://${host}:${api.port}` : "<address>"} --state-dir <folder>${plainHttp ? " --allow-http" : ""}`,
-    ...(plainHttp ? ["The supervisor API speaks plain http, which carries the token in the clear: --allow-http accepts that. Keep it on a network you trust."] : [])
-  ];
+  return {
+    block: [
+      `export LLMR_SUPERVISOR_TOKEN=${added.token}`,
+      `llmr apps-gateway-supervisor --llmr-url ${api ? `http://${host}:${api.port}` : "<address>"} --state-dir <folder>${plainHttp ? " --allow-http" : ""}`
+    ],
+    notes: [
+      ...(api ? [] : [desktop ? "A supervisor needs an LLM Router it can reach. Run llmr serve or the Docker image." : "The supervisor API is off. Start LLM Router with --supervisor-api-port."]),
+      ...(names.length > 0 ? [`The supervisor's shell needs ${list.format(names)}, set to the gateway's secrets.`] : []),
+      ...(plainHttp ? ["The supervisor API speaks plain http, which carries the token in the clear: --allow-http accepts that. Keep it on a network you trust."] : []),
+      "On the gateway's machine, run these in a shell, with a folder of the supervisor's own as --state-dir:"
+    ],
+    title: `The token of ${added.supervisor.name}. It is shown this once: copy it now.`
+  };
 }
 
 function live(supervisor: AppsGatewaySupervisor, now: number): boolean {
@@ -106,6 +113,30 @@ function live(supervisor: AppsGatewaySupervisor, now: number): boolean {
 // The ones a publish counts: a confirmation says whether the replicas restart one at a time.
 export function appsGatewayLiveSupervisorCount(supervisors: AppsGatewaySupervisor[], now: number): number {
   return supervisors.filter((supervisor) => live(supervisor, now)).length;
+}
+
+// Whether the page polls fast for a candidate's report. A failed read says nothing of the candidate, so the poll goes on
+// as the last read that answered left it, and the next tick reads again.
+export function appsGatewayPublishingAfterRead(publishing: boolean, load: AppsGatewayLoad<{ versions?: AppsGatewayVersions }>): boolean {
+  if (load.state !== "loaded") return publishing;
+  return load.result.versions?.versions.some((version) => version.state === "candidate") ?? false;
+}
+
+export type AppsGatewayPublishAskApi = Pick<NonNullable<Window["llmr"]>, "checkAppsGatewayDraft" | "getAppsGatewaySupervisors">;
+
+// The check, then the confirmation. A remote gateway's supervisors are read again for it: a draft can be edited for longer
+// than a supervisor stays live, and the count of the page's last read would then be 0.
+export async function askAppsGatewayPublish(api: AppsGatewayPublishAskApi, { form, gatewayId, number, remote, versions }: {
+  form?: AppsGatewayConfigState;
+  gatewayId: string;
+  number: number;
+  remote: boolean;
+  versions: AppsGatewayVersions;
+}, now: () => number = Date.now): Promise<{ answer: AppsGatewayPreflight; confirm?: AppsGatewayConfirm; problems: string[] }> {
+  const [answer, rows] = await Promise.all([api.checkAppsGatewayDraft({ gatewayId }), remote ? api.getAppsGatewaySupervisors({ gatewayId }) : undefined]);
+  const supervisors = rows ? { supervisors: appsGatewayLiveSupervisorCount(rows.supervisors, now()) } : {};
+  const confirm = appsGatewayConfirmation({ act: "publish", form, number, preflight: answer, versions, ...supervisors });
+  return { answer, confirm, problems: !answer.problems && !confirm ? [appsGatewayPublishUnasked(number, versions.versions)] : [] };
 }
 
 export function appsGatewayTurnLine({ kind, number, supervisor }: NonNullable<AppsGatewaySupervisors["turn"]>): string {

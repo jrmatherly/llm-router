@@ -6,10 +6,10 @@ import { type AppsGatewayLoad, loadAppsGatewaySection } from "../shared/apps-gat
 import {
   type AppsGatewayConfigAct, appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigFormAfterRead, type AppsGatewayConfigList, appsGatewayConfigReducer, type AppsGatewayConfigState, type AppsGatewayConfigText,
   type AppsGatewayConfirm, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayExportLine, appsGatewayHasNoConfig, appsGatewayPublishHint,
-  appsGatewayPublishResultLines, appsGatewayPublishUnasked, appsGatewayRemoteConfigRequest, type AppsGatewayRemoteName, appsGatewayRollbackAfterChecks, type AppsGatewayValueSecret,
+  appsGatewayPublishResultLines, appsGatewayRemoteConfigRequest, type AppsGatewayRemoteName, appsGatewayRollbackAfterChecks, type AppsGatewayValueSecret,
   appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, newAppsGatewayRemoteConfig, parseAppsGatewayExtra
 } from "../shared/apps-gateway-config";
-import { appsGatewayCandidateLine, appsGatewayLiveSupervisorCount, appsGatewayRemotePublishHint } from "../shared/apps-gateway-supervisors";
+import { appsGatewayCandidateLine, appsGatewayLiveSupervisorCount, appsGatewayPublishingAfterRead, appsGatewayRemotePublishHint, askAppsGatewayPublish } from "../shared/apps-gateway-supervisors";
 import { appsGatewayActorLabel } from "../shared/apps-gateway-process";
 import { Badge, Button, Checkbox, Copy, copyTextToClipboard, Field, formatAppError, Input, LoaderCircle, Textarea, useEffect, useRef, useState, X } from "../shared/index";
 import { AppsGatewayTextField } from "./apps-gateway-first-run";
@@ -397,7 +397,7 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
   const request = { adminHandle, gatewayId: gateway.id };
   const remote = gateway.mode === "remote";
   const versions = load.state === "loaded" ? load.result.versions : undefined;
-  const publishing = versions?.versions.some((version) => version.state === "candidate") ?? false;
+  const [publishing, setPublishing] = useState(false);
 
   async function readRemote(api: NonNullable<Window["llmr"]>): Promise<AppsGatewayRemoteConfigLoaded> {
     const [supervisors, list, info] = await Promise.all([
@@ -433,6 +433,7 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
     });
     if (started !== readRequest.current) return;
     setLoad(next);
+    setPublishing((current) => appsGatewayPublishingAfterRead(current, next));
     if (next.state !== "loaded") return;
     const list = next.result.versions?.versions;
     if (!list) {
@@ -448,10 +449,11 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
     void read();
   }, [gateway.id, reads]);
 
-  // A candidate waits for a supervisor's report, which a poll brings within seconds of the supervisor's own.
+  // A candidate waits for a supervisor's report, which a poll brings within seconds of the supervisor's own. Otherwise a slow
+  // poll keeps the supervisors' rows within their 2 minutes of being live, which the publish hint reads.
   useEffect(() => {
-    if (!remote || !publishing) return;
-    const timer = setInterval(() => void read(), 5000);
+    if (!remote) return;
+    const timer = setInterval(() => void read(), publishing ? 5000 : 30_000);
     return () => clearInterval(timer);
   }, [gateway.id, publishing]);
 
@@ -486,17 +488,17 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
   function ask(which: AppsGatewayConfigAct, number: number) {
     if (!versions) return;
     clearAnswers();
-    // The live ones as the last read saw them: with one, the confirmation says its gateway is the whole gateway.
+    // A rollback's live ones as the last read saw them, at most a slow poll old. A publish reads them again.
     const supervisors = load.state === "loaded" && "remote" in load.result ? { supervisors: appsGatewayLiveSupervisorCount(load.result.remote.supervisors.supervisors, Date.now()) } : {};
     if (which !== "publish") {
       setConfirm(appsGatewayConfirmation({ act: which, form, number, preflight, versions, ...supervisors }));
       return;
     }
     void act(async (api) => {
-      const answer = await runCheck(api);
+      const { answer, confirm: asked, problems: unasked } = await askAppsGatewayPublish(api, { form, gatewayId: gateway.id, number, remote, versions });
+      if ("binaryVersion" in answer) setPreflight(answer);
       if (answer.problems) setCheck(answer);
-      const asked = appsGatewayConfirmation({ act: which, form, number, preflight: answer, versions, ...supervisors });
-      if (!answer.problems && !asked) setProblems([appsGatewayPublishUnasked(number, versions.versions)]);
+      setProblems(unasked);
       setConfirm(asked);
     });
   }

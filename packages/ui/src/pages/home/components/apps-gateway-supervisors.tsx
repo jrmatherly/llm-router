@@ -7,7 +7,8 @@ import { AppsGatewayLoadBody, AppsGatewayMuted, ErrorBox, SectionTitle } from ".
 import { AppsGatewayEventRows, rowListClass } from "./apps-gateway-process";
 
 type SupervisorHandlers = {
-  add: (name: string) => void;
+  // Resolves true once the supervisor is added.
+  add: (name: string) => Promise<boolean>;
   ask: (name: string | undefined) => void;
   copy: (text: string) => void;
   dismiss: () => void;
@@ -49,10 +50,10 @@ export function SupervisorsSection({ added, busy, copied, error, load, on, revok
 }) {
   const [name, setName] = useState("");
   const locked = busy || revoking !== undefined;
-  const add = () => {
-    on.add(name.trim());
-    setName("");
-  };
+  // A second add would replace the token on show, which is never shown again, so adding waits for Done.
+  const adding = locked || added !== undefined;
+  // A refused add keeps the name, to correct.
+  const add = () => void on.add(name.trim()).then((done) => done && setName(""));
   return (
     <div className="space-y-2 text-[12px]">
       <SectionTitle>Supervisors</SectionTitle>
@@ -60,9 +61,10 @@ export function SupervisorsSection({ added, busy, copied, error, load, on, revok
         {({ remote: { desktop, supervisors }, versions }) => {
           const listed = versions?.versions ?? [];
           const active = listed.find((version) => version.state === "active");
-          // A copy shares its source's hash, so the active version wins it, and otherwise the newest, which the list gives first.
-          const numbers = new Map(listed.toReversed().map((version) => [version.documentHash, version.number]));
-          if (active) numbers.set(active.documentHash, active.number);
+          // A copy shares its source's hash, so the active version wins it, then the newest that was sent to supervisors, then
+          // the newest, which the list gives first. A later entry of the map wins.
+          const rank = ({ state }: { state: string }) => (state === "active" ? 2 : state === "draft" ? 0 : 1);
+          const numbers = new Map(listed.toReversed().toSorted((a, b) => rank(a) - rank(b)).map((version) => [version.documentHash, version.number]));
           const context = { ...(active ? { activeNumber: active.number } : {}), numbers };
           const tokenLines = added && appsGatewaySupervisorTokenLines({ added, api: supervisors.api, desktop, ...(active ? { document: active.document } : {}) });
           return (
@@ -77,12 +79,13 @@ export function SupervisorsSection({ added, busy, copied, error, load, on, revok
               )}
               {added && tokenLines ? (
                 <div className="space-y-2 rounded-lg border border-border bg-background p-3">
-                  <div className="break-words font-semibold">{tokenLines[0]}</div>
+                  <div className="break-words font-semibold">{tokenLines.title}</div>
+                  {tokenLines.notes.map((line) => <div className="break-words" key={line}>{line}</div>)}
                   <pre aria-label={`The token of ${added.supervisor.name}`} className="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-muted/30 p-2 font-mono text-[11px]" role="region" tabIndex={0}>
-                    {tokenLines.slice(1).join("\n")}
+                    {tokenLines.block.join("\n")}
                   </pre>
                   <div className={actsClass}>
-                    <Button onClick={() => on.copy(tokenLines.slice(1).join("\n"))} size="sm" type="button" variant="outline">
+                    <Button onClick={() => on.copy(tokenLines.block.join("\n"))} size="sm" type="button" variant="outline">
                       <Copy className="h-3.5 w-3.5" />
                       Copy
                     </Button>
@@ -104,17 +107,17 @@ export function SupervisorsSection({ added, busy, copied, error, load, on, revok
                 <Input
                   aria-label="Supervisor name"
                   className="min-w-0 flex-1"
-                  disabled={locked}
+                  disabled={adding}
                   onChange={(event) => setName(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key !== "Enter" || !name.trim()) return;
+                    if (event.key !== "Enter" || !name.trim() || adding) return;
                     event.preventDefault();
                     add();
                   }}
                   placeholder="edge-1"
                   value={name}
                 />
-                <Button disabled={locked || !name.trim()} onClick={add} size="sm" type="button" variant="outline">Add supervisor</Button>
+                <Button disabled={adding || !name.trim()} onClick={add} size="sm" type="button" variant="outline">Add supervisor</Button>
               </div>
               <AppsGatewayEventRows events={supervisors.events} />
             </>
@@ -126,7 +129,7 @@ export function SupervisorsSection({ added, busy, copied, error, load, on, revok
   );
 }
 
-// The rows come from the Config panel's read, which polls while a version is the candidate. `onChanged` asks it to read again.
+// The rows come from the Config panel's read, which polls, fast while a version is the candidate. `onChanged` asks it to read again.
 export function AppsGatewaySupervisorsPanel({ adminHandle, gateway, load, onChanged }: {
   adminHandle: string | undefined;
   gateway: ManagedAppsGateway;
@@ -156,10 +159,15 @@ export function AppsGatewaySupervisorsPanel({ adminHandle, gateway, load, onChan
   }
 
   const on: SupervisorHandlers = {
-    add: (name) => void act(async (api) => {
-      setCopied(undefined);
-      setAdded(await api.addAppsGatewaySupervisor({ ...request, name }));
-    }),
+    add: async (name) => {
+      let done = false;
+      await act(async (api) => {
+        setCopied(undefined);
+        setAdded(await api.addAppsGatewaySupervisor({ ...request, name }));
+        done = true;
+      });
+      return done;
+    },
     ask: setRevoking,
     copy: (text) => void copyTextToClipboard(text).then(setCopied, () => setCopied(false)),
     dismiss: () => setAdded(undefined),

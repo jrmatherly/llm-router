@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AppsGatewayDocument, AppsGatewaySupervisor, AppsGatewaySupervisorReport, AppsGatewayVersion } from "@llmr/core/contracts/app.ts";
+import { type AppsGatewayDocument, appsGatewayEditorsVersion, type AppsGatewaySupervisor, type AppsGatewaySupervisorReport, type AppsGatewayVersion } from "@llmr/core/contracts/app.ts";
 import {
-  appsGatewayCandidateLine, appsGatewayRemotePublishHint, appsGatewayRemoteRemoveLines, appsGatewaySupervisorLines, appsGatewaySupervisorRefusedReportLine, appsGatewaySupervisorTokenLines,
+  appsGatewayCandidateLine, appsGatewayPublishingAfterRead, askAppsGatewayPublish, appsGatewayRemotePublishHint, appsGatewayRemoteRemoveLines, appsGatewaySupervisorLines, appsGatewaySupervisorRefusedReportLine, appsGatewaySupervisorTokenLines,
   appsGatewaySupervisorVersionWarning
 } from "@llmr/ui/pages/home/shared/apps-gateway-supervisors.ts";
 
@@ -122,40 +122,39 @@ test("the version warning names the supervisor, with an unknown version until it
   assert.equal(appsGatewaySupervisorVersionWarning(supervisor({ revokedAt: ago(1) }), "2.1.336"), undefined);
 });
 
-test("a new token's lines give the token, the environment and the command with the supervisor API's address", () => {
+// What Copy copies is pasted into a shell, so it is the export and the command alone, and the words are outside it.
+test("a new token's lines give the variables to set, and a block of the export and the command with the supervisor API's address", () => {
   const added = { supervisor: supervisor({ report: undefined, seenAt: undefined }), token: "llmr-sup-secret" };
-  assert.deepEqual(appsGatewaySupervisorTokenLines({ added, api: { host: "127.0.0.1", port: 3459 }, desktop: false, document: remoteDocument }), [
-    "The token of edge-1. It is shown this once: copy it now.",
-    "llmr-sup-secret",
-    "Start the supervisor on the gateway's machine with this environment, and a folder of its own as --state-dir:",
-    "LLMR_SUPERVISOR_TOKEN=llmr-sup-secret",
-    "GATEWAY_SECRET_CLIENT, GATEWAY_SECRET_JWT_2, GATEWAY_SECRET_JWT_1, and GATEWAY_SECRET_PG, set to the gateway's secrets",
-    "llmr apps-gateway-supervisor --llmr-url http://127.0.0.1:3459 --state-dir <folder>"
-  ]);
+  assert.deepEqual(appsGatewaySupervisorTokenLines({ added, api: { host: "127.0.0.1", port: 3459 }, desktop: false, document: remoteDocument }), {
+    block: ["export LLMR_SUPERVISOR_TOKEN=llmr-sup-secret", "llmr apps-gateway-supervisor --llmr-url http://127.0.0.1:3459 --state-dir <folder>"],
+    notes: [
+      "The supervisor's shell needs GATEWAY_SECRET_CLIENT, GATEWAY_SECRET_JWT_2, GATEWAY_SECRET_JWT_1, and GATEWAY_SECRET_PG, set to the gateway's secrets.",
+      "On the gateway's machine, run these in a shell, with a folder of the supervisor's own as --state-dir:"
+    ],
+    title: "The token of edge-1. It is shown this once: copy it now."
+  });
 });
 
 test("a supervisor API on every address names a placeholder for this machine and needs --allow-http", () => {
   const added = { supervisor: supervisor(), token: "llmr-sup-secret" };
-  const lines = appsGatewaySupervisorTokenLines({ added, api: { host: "0.0.0.0", port: 3459 }, desktop: false });
-  assert.deepEqual(lines.slice(2), [
-    "Start the supervisor on the gateway's machine with this environment, and a folder of its own as --state-dir:",
-    "LLMR_SUPERVISOR_TOKEN=llmr-sup-secret",
-    "llmr apps-gateway-supervisor --llmr-url http://<this machine's address>:3459 --state-dir <folder> --allow-http",
-    "The supervisor API speaks plain http, which carries the token in the clear: --allow-http accepts that. Keep it on a network you trust."
-  ]);
-  assert.equal(appsGatewaySupervisorTokenLines({ added, api: { host: "::1", port: 3459 }, desktop: false }).at(-1), "llmr apps-gateway-supervisor --llmr-url http://[::1]:3459 --state-dir <folder>");
-  assert.equal(appsGatewaySupervisorTokenLines({ added, api: { host: "10.0.0.5", port: 3459 }, desktop: false }).at(-2), "llmr apps-gateway-supervisor --llmr-url http://10.0.0.5:3459 --state-dir <folder> --allow-http");
+  assert.deepEqual(appsGatewaySupervisorTokenLines({ added, api: { host: "0.0.0.0", port: 3459 }, desktop: false }), {
+    block: ["export LLMR_SUPERVISOR_TOKEN=llmr-sup-secret", "llmr apps-gateway-supervisor --llmr-url http://<this machine's address>:3459 --state-dir <folder> --allow-http"],
+    notes: [
+      "The supervisor API speaks plain http, which carries the token in the clear: --allow-http accepts that. Keep it on a network you trust.",
+      "On the gateway's machine, run these in a shell, with a folder of the supervisor's own as --state-dir:"
+    ],
+    title: "The token of edge-1. It is shown this once: copy it now."
+  });
+  assert.equal(appsGatewaySupervisorTokenLines({ added, api: { host: "::1", port: 3459 }, desktop: false }).block[1], "llmr apps-gateway-supervisor --llmr-url http://[::1]:3459 --state-dir <folder>");
+  assert.equal(appsGatewaySupervisorTokenLines({ added, api: { host: "10.0.0.5", port: 3459 }, desktop: false }).block[1], "llmr apps-gateway-supervisor --llmr-url http://10.0.0.5:3459 --state-dir <folder> --allow-http");
 });
 
 test("with the supervisor API off the lines say how to turn it on, and the desktop app says a supervisor cannot reach it", () => {
   const added = { supervisor: supervisor(), token: "llmr-sup-secret" };
-  assert.deepEqual(appsGatewaySupervisorTokenLines({ added, api: null, desktop: false }).slice(2), [
-    "The supervisor API is off. Start LLM Router with --supervisor-api-port.",
-    "Start the supervisor on the gateway's machine with this environment, and a folder of its own as --state-dir:",
-    "LLMR_SUPERVISOR_TOKEN=llmr-sup-secret",
-    "llmr apps-gateway-supervisor --llmr-url <address> --state-dir <folder>"
-  ]);
-  assert.equal(appsGatewaySupervisorTokenLines({ added, api: null, desktop: true })[2], "A supervisor needs an LLM Router it can reach. Run llmr serve or the Docker image.");
+  const off = appsGatewaySupervisorTokenLines({ added, api: null, desktop: false });
+  assert.deepEqual(off.notes, ["The supervisor API is off. Start LLM Router with --supervisor-api-port.", "On the gateway's machine, run these in a shell, with a folder of the supervisor's own as --state-dir:"]);
+  assert.deepEqual(off.block, ["export LLMR_SUPERVISOR_TOKEN=llmr-sup-secret", "llmr apps-gateway-supervisor --llmr-url <address> --state-dir <folder>"]);
+  assert.equal(appsGatewaySupervisorTokenLines({ added, api: null, desktop: true }).notes[0], "A supervisor needs an LLM Router it can reach. Run llmr serve or the Docker image.");
 });
 
 test("the publish hint for a remote gateway reads the rows", () => {
@@ -203,4 +202,31 @@ test("the remove of a remote gateway with config says what is deleted and what i
     "Each supervisor keeps its gateway running as it is, and LLM Router refuses it from then on. Stop each on its own machine."
   ]);
   assert.deepEqual(appsGatewayRemoteRemoveLines(["Team"]).at(-1), "The provider Team uses this gateway and is left in place.");
+});
+
+// The page reads its supervisors with the versions, which it polls only during a publish, so by the click its rows can be
+// minutes old and count none live.
+test("a remote publish's confirmation counts the supervisors live at the click, read again then", async () => {
+  const at = (number: number, state: AppsGatewayVersion["state"]) => ({ createdAt: ago(30), document: remoteDocument, documentHash: activeHash, number, sha256: "f".repeat(64), state, updatedAt: ago(5) });
+  const versions = { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions: [at(5, "draft"), at(4, "active")] };
+  const api = {
+    checkAppsGatewayDraft: async () => ({ rendered: true as const }),
+    getAppsGatewaySupervisors: async () => ({ api: null, events: [], supervisors: [supervisor(), supervisor({ name: "edge-2" })] })
+  };
+  const asked = await askAppsGatewayPublish(api, { gatewayId: "g-1", number: 5, remote: true, versions }, () => now);
+  assert.deepEqual(asked.problems, []);
+  assert.match(asked.confirm?.lines.join(" ") ?? "", /The replicas restart one at a time\./);
+});
+
+test("a failed read keeps the fast poll of a publish going, and a read that answers settles it", () => {
+  const listing = (state: AppsGatewayVersion["state"]) => ({
+    result: { versions: { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions: [{ createdAt: ago(1), document: remoteDocument, documentHash: candidateHash, number: 5, sha256: "f".repeat(64), state, updatedAt: ago(1) }] } },
+    state: "loaded" as const
+  });
+  const failed = { error: "fetch failed", state: "failed" as const };
+  assert.equal(appsGatewayPublishingAfterRead(false, listing("candidate")), true);
+  assert.equal(appsGatewayPublishingAfterRead(true, failed), true);
+  assert.equal(appsGatewayPublishingAfterRead(false, failed), false);
+  assert.equal(appsGatewayPublishingAfterRead(true, listing("active")), false);
+  assert.equal(appsGatewayPublishingAfterRead(true, { result: {}, state: "loaded" }), false);
 });

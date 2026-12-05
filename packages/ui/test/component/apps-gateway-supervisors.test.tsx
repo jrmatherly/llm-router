@@ -93,11 +93,19 @@ test("three supervisors in three states each read their own lines, with the turn
 });
 
 // A copy holds the document it was copied from, so a copied version and a draft copied from the active one share its hash.
-test("a hash two versions share reads as the active one, else the newest", () => {
+test("a hash two versions share reads as the active one, else the newest that was sent to supervisors, else the newest", () => {
   const shared = (number: number, state: AppsGatewayVersionState): Listed => ({ ...version(number, state), documentHash: hashOf(2) });
   const rows = (versions: Listed[]) => text(render({ load: loaded([running("edge-1", 2)], {}, false, versions) }));
   assert.match(rows([shared(4, "draft"), shared(3, "active"), shared(2, "failed")]), /Runs version 3, the active version\./);
   assert.match(rows([shared(3, "superseded"), shared(2, "failed"), version(1, "active")]), /Runs version 3\. Waiting for its turn\./);
+  assert.match(rows([shared(3, "draft"), version(1, "active")]), /Runs version 3\. Waiting for its turn\./);
+  // A draft copied from failed version 3 is not what failed.
+  const failed: AppsGatewaySupervisor = {
+    ...running("edge-1", 4),
+    report: { failed: { documentHash: hashOf(2), lines: [], outcome: "failed", takenAt: ago(3) }, instance: "i-edge-1", protocol: 1, running: hashOf(4), state: "running" }
+  };
+  const copied = text(render({ load: loaded([failed], {}, false, [shared(5, "draft"), version(4, "active"), shared(3, "failed")]) }));
+  assert.match(copied, /Version 3 failed on its machine/);
 });
 
 test("a supervisor that never asked, one that is stale, and the version warning for an older claude", () => {
@@ -121,13 +129,15 @@ test("a new token is shown once with the command and environment that start its 
   const html = render({ added, load: loaded([running("edge-1", 4)]) });
   const region = html.match(/<pre[^>]*aria-label="The token of edge-4"[^>]*>[^<]*<\/pre>/)?.[0] ?? "";
   assert.match(region, /role="region"/);
-  assert.match(region, /llmr-sup-abc/);
-  assert.match(region, /LLMR_SUPERVISOR_TOKEN=llmr-sup-abc/);
-  assert.match(region, /llmr apps-gateway-supervisor --llmr-url http:\/\/127\.0\.0\.1:4100 --state-dir &lt;folder&gt;/);
-  assert.match(region, /GATEWAY_SECRET_OIDC, GATEWAY_SECRET_JWT, GATEWAY_SECRET_PG, and GATEWAY_SECRET_KEY, set to the gateway&#x27;s secrets/);
+  // The region is what Copy copies, so it holds only what a shell runs.
+  assert.match(region, />export LLMR_SUPERVISOR_TOKEN=llmr-sup-abc\nllmr apps-gateway-supervisor --llmr-url http:\/\/127\.0\.0\.1:4100 --state-dir &lt;folder&gt;<\/pre>/);
+  assert.match(text(html), /The supervisor's shell needs GATEWAY_SECRET_OIDC, GATEWAY_SECRET_JWT, GATEWAY_SECRET_PG, and GATEWAY_SECRET_KEY, set to the gateway's secrets\./);
   assert.match(text(html), /The token of edge-4\. It is shown this once: copy it now\./);
   assert.ok(button(html, "Copy"));
   assert.ok(button(html, "Done"));
+  // A second add would replace this token, which is never shown again, so adding waits for Done.
+  assert.match(html, /<input[^>]*aria-label="Supervisor name"[^>]*disabled=""/);
+  assert.doesNotMatch(button(html, "Revoke") ?? "", / disabled=""/);
 });
 
 test("the desktop app's token says a supervisor needs an LLM Router it can reach", () => {
