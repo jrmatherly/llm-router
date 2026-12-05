@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { type AppsGatewayDocument, appsGatewayEditorsVersion, type AppsGatewaySupervisor, type AppsGatewaySupervisorReport, type AppsGatewayVersion } from "@llmr/core/contracts/app.ts";
+import { appsGatewayPublishUnasked } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
 import {
-  appsGatewayCandidateLine, appsGatewayPublishingAfterRead, askAppsGatewayPublish, appsGatewayRemotePublishHint, appsGatewayRemoteRemoveLines, appsGatewaySupervisorLines, appsGatewaySupervisorRefusedReportLine, appsGatewaySupervisorTokenLines,
+  appsGatewayCandidateLine, appsGatewayOutsideCheckFailedLine, appsGatewayPublishingAfterRead, askAppsGatewayPublish, appsGatewayRemotePublishHint, appsGatewayRemoteRemoveLines, appsGatewaySupervisorLines, appsGatewaySupervisorRefusedReportLine, appsGatewaySupervisorTokenLines,
   appsGatewaySupervisorVersionWarning
 } from "@llmr/ui/pages/home/shared/apps-gateway-supervisors.ts";
 
@@ -229,4 +230,50 @@ test("a failed read keeps the fast poll of a publish going, and a read that answ
   assert.equal(appsGatewayPublishingAfterRead(false, failed), false);
   assert.equal(appsGatewayPublishingAfterRead(true, listing("active")), false);
   assert.equal(appsGatewayPublishingAfterRead(true, { result: {}, state: "loaded" }), false);
+});
+
+test("a check from outside that could not run after a remote publish says the version is active all the same", () => {
+  assert.equal(appsGatewayOutsideCheckFailedLine(5, "fetch failed"), "Version 5 is active, but the check from outside could not run: fetch failed");
+});
+
+function publishFixture(supervisors: AppsGatewaySupervisor[] = [], check: () => Promise<{ problems: string[] } | { rendered: true }> = async () => ({ rendered: true as const })) {
+  const at = (number: number, state: AppsGatewayVersion["state"]) => ({ createdAt: ago(30), document: remoteDocument, documentHash: activeHash, number, sha256: "f".repeat(64), state, updatedAt: ago(5) });
+  const versions = { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions: [at(5, "draft"), at(4, "active")] };
+  const api = { checkAppsGatewayDraft: check, getAppsGatewaySupervisors: async () => ({ api: null, events: [], supervisors }) };
+  return { api, versions };
+}
+
+test("an owned gateway's publish reads no supervisors, and its confirmation names none", async () => {
+  const { versions } = publishFixture();
+  const api = {
+    checkAppsGatewayDraft: async () => ({ binaryPath: "/usr/local/bin/claude", binaryVersion: "2.1.336" }),
+    getAppsGatewaySupervisors: async (): Promise<never> => {
+      throw new Error("an owned gateway has no supervisors");
+    }
+  };
+  const asked = await askAppsGatewayPublish(api, { gatewayId: "g-1", number: 5, remote: false, versions }, () => now);
+  assert.ok(asked.confirm);
+  assert.doesNotMatch(asked.confirm.lines.join(" "), /supervisor/i);
+});
+
+test("a remote publish's confirmation counts only the live supervisors", async () => {
+  const { api, versions } = publishFixture([supervisor(), supervisor({ name: "edge-2", seenAt: ago(3) })]);
+  const asked = await askAppsGatewayPublish(api, { gatewayId: "g-1", number: 5, remote: true, versions }, () => now);
+  assert.doesNotMatch(asked.confirm?.lines.join(" ") ?? "", /one at a time/);
+  assert.match(asked.confirm?.lines.join(" ") ?? "", /With one supervisor/);
+});
+
+test("a publish of a version that is not the draft says why, and a check with problems leaves them to the check", async () => {
+  const { api, versions } = publishFixture([supervisor()]);
+  const active = await askAppsGatewayPublish(api, { gatewayId: "g-1", number: 4, remote: true, versions }, () => now);
+  assert.deepEqual(active.problems, [appsGatewayPublishUnasked(4, versions.versions)]);
+  const failing = publishFixture([supervisor()], async () => ({ problems: ["oidc.issuer is not a URL"] }));
+  const refused = await askAppsGatewayPublish(failing.api, { gatewayId: "g-1", number: 5, remote: true, versions: failing.versions }, () => now);
+  assert.deepEqual(refused.problems, []);
+  assert.equal(refused.confirm, undefined);
+});
+
+test("a read that lists only a draft ends the fast poll", () => {
+  const listing = { result: { versions: { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions: [{ createdAt: ago(1), document: remoteDocument, documentHash: candidateHash, number: 5, sha256: "f".repeat(64), state: "draft" as const, updatedAt: ago(1) }] } }, state: "loaded" as const };
+  assert.equal(appsGatewayPublishingAfterRead(true, listing), false);
 });

@@ -39,13 +39,14 @@ function SupervisorRow({ context, editorsVersion, locked, on, supervisor }: {
   );
 }
 
-export function SupervisorsSection({ added, busy, copied, error, load, on, revoking }: {
+export function SupervisorsSection({ added, busy, copied, error, load, on, readError, revoking }: {
   added?: AppsGatewaySupervisorAdded;
   busy: boolean;
   copied?: boolean;
   error: string;
   load: AppsGatewayLoad<AppsGatewayRemoteConfigLoaded>;
   on: SupervisorHandlers;
+  readError?: string;
   revoking?: string;
 }) {
   const [name, setName] = useState("");
@@ -57,6 +58,7 @@ export function SupervisorsSection({ added, busy, copied, error, load, on, revok
   return (
     <div className="space-y-2 text-[12px]">
       <SectionTitle>Supervisors</SectionTitle>
+      {readError ? <ErrorBox message={readError} /> : null}
       <AppsGatewayLoadBody load={load}>
         {({ remote: { desktop, supervisors }, versions }) => {
           const listed = versions?.versions ?? [];
@@ -130,11 +132,12 @@ export function SupervisorsSection({ added, busy, copied, error, load, on, revok
 }
 
 // The rows come from the Config panel's read, which polls, fast while a version is the candidate. `onChanged` asks it to read again.
-export function AppsGatewaySupervisorsPanel({ adminHandle, gateway, load, onChanged }: {
+export function AppsGatewaySupervisorsPanel({ adminHandle, gateway, load, onChanged, readError }: {
   adminHandle: string | undefined;
   gateway: ManagedAppsGateway;
   load: AppsGatewayLoad<AppsGatewayRemoteConfigLoaded>;
   onChanged: () => void;
+  readError: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -178,5 +181,5 @@ export function AppsGatewaySupervisorsPanel({ adminHandle, gateway, load, onChan
     }
   };
 
-  return <SupervisorsSection added={added} busy={busy} copied={copied} error={error} load={load} on={on} revoking={revoking} />;
+  return <SupervisorsSection added={added} busy={busy} copied={copied} error={error} load={load} on={on} readError={readError} revoking={revoking} />;
 }

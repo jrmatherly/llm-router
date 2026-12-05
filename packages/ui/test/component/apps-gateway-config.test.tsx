@@ -393,3 +393,12 @@ test("a failed check after a publish offers the version that was live before, an
   const passed = render({ load: versions, result: { ...published, checks: [{ detail: "401", name: "reachable", ok: true }, { detail: "No one is signed in.", name: "admin", ok: "skipped" }] } });
   assert.equal(button(passed, "Roll back to version 3"), undefined);
 });
+
+// A failed read keeps the last result on show, so Cancel the publish stays, with the read's error above it.
+test("a failed read that kept the last result shows its error above the candidate and its Cancel", () => {
+  const versions = [remoteVersion(4, "candidate", { updatedAt: new Date(now - 30_000).toISOString() }), remoteVersion(3, "active")];
+  const html = render({ load: remoteLoaded(versions, [live]), now, readError: "fetch failed" });
+  assert.match(html, /role="alert"[^>]*>(?:(?!<\/div>).)*fetch failed/);
+  assert.ok(html.indexOf("fetch failed") < html.indexOf("Publishing version 4"));
+  assert.ok(button(html, "Cancel the publish"));
+});

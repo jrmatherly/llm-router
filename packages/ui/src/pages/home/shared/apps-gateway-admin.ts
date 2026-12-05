@@ -142,6 +142,12 @@ export async function loadAppsGatewaySection<R>(read: () => Promise<R>): Promise
   }
 }
 
+// A failed read after one that loaded keeps the loaded result on show, with the read's error beside it: what it shows, such
+// as a token shown once or a publish to cancel, must not vanish with a read.
+export function appsGatewayLoadAfterRead<R>(previous: AppsGatewayLoad<R>, next: AppsGatewayLoad<R>): { load: AppsGatewayLoad<R>; readError: string } {
+  return next.state === "failed" && previous.state === "loaded" ? { load: previous, readError: next.error } : { load: next, readError: "" };
+}
+
 async function reloadAppsGatewayAdminSections(
   api: AppsGatewayAdminApi,
   request: AppsGatewayAdminRequest,

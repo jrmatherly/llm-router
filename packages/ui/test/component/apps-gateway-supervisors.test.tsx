@@ -150,3 +150,13 @@ test("an error shows in the section, and a failed load is an alert", () => {
   assert.match(render({ error: "This gateway already has a supervisor named edge-1." }), /role="alert"[^>]*>(?:(?!<\/div>).)*already has a supervisor named edge-1/);
   assert.match(render({ load: { error: "LLM Router could not read the supervisors.", state: "failed" } }), /role="alert"/);
 });
+
+// The token is shown once, so a failed read after it keeps it on show, with the read's error above the section.
+test("a failed read that kept the last result shows its error above the rows and the token", () => {
+  const added = { supervisor: { createdAt: ago(0), name: "edge-4", stale: false }, token: "llmr-sup-abc" };
+  const html = render({ added, load: loaded([running("edge-1", 4)]), readError: "fetch failed" });
+  const words = text(html);
+  assert.match(html, /role="alert"[^>]*>(?:(?!<\/div>).)*fetch failed/);
+  assert.ok(words.indexOf("fetch failed") < words.indexOf("edge-1"));
+  assert.match(html, /aria-label="The token of edge-4"/);
+});

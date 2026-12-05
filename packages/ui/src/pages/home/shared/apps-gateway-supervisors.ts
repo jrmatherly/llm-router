@@ -139,6 +139,10 @@ export async function askAppsGatewayPublish(api: AppsGatewayPublishAskApi, { for
   return { answer, confirm, problems: !answer.problems && !confirm ? [appsGatewayPublishUnasked(number, versions.versions)] : [] };
 }
 
+export function appsGatewayOutsideCheckFailedLine(number: number, message: string): string {
+  return `Version ${number} is active, but the check from outside could not run: ${message}`;
+}
+
 export function appsGatewayTurnLine({ kind, number, supervisor }: NonNullable<AppsGatewaySupervisors["turn"]>): string {
   return kind === "canary" ? `${supervisor} is trying version ${number}.` : `${supervisor} is following to version ${number}.`;
 }

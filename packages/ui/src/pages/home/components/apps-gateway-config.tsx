@@ -2,14 +2,14 @@ import { useId } from "react";
 import type {
   AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayPublishResult, AppsGatewaySupervisors, AppsGatewayVersion, AppsGatewayVersions, ManagedAppsGateway
 } from "@llmr/core/contracts/app";
-import { type AppsGatewayLoad, loadAppsGatewaySection } from "../shared/apps-gateway-admin";
+import { type AppsGatewayLoad, appsGatewayLoadAfterRead, loadAppsGatewaySection } from "../shared/apps-gateway-admin";
 import {
   type AppsGatewayConfigAct, appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigFormAfterRead, type AppsGatewayConfigList, appsGatewayConfigReducer, type AppsGatewayConfigState, type AppsGatewayConfigText,
   type AppsGatewayConfirm, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayExportLine, appsGatewayHasNoConfig, appsGatewayPublishHint,
   appsGatewayPublishResultLines, appsGatewayRemoteConfigRequest, type AppsGatewayRemoteName, appsGatewayRollbackAfterChecks, type AppsGatewayValueSecret,
   appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, newAppsGatewayRemoteConfig, parseAppsGatewayExtra
 } from "../shared/apps-gateway-config";
-import { appsGatewayCandidateLine, appsGatewayLiveSupervisorCount, appsGatewayPublishingAfterRead, appsGatewayRemotePublishHint, askAppsGatewayPublish } from "../shared/apps-gateway-supervisors";
+import { appsGatewayCandidateLine, appsGatewayLiveSupervisorCount, appsGatewayOutsideCheckFailedLine, appsGatewayPublishingAfterRead, appsGatewayRemotePublishHint, askAppsGatewayPublish } from "../shared/apps-gateway-supervisors";
 import { appsGatewayActorLabel } from "../shared/apps-gateway-process";
 import { Badge, Button, Checkbox, Copy, copyTextToClipboard, Field, formatAppError, Input, LoaderCircle, Textarea, useEffect, useRef, useState, X } from "../shared/index";
 import { AppsGatewayTextField } from "./apps-gateway-first-run";
@@ -281,7 +281,7 @@ function VersionRow({ busy, on, version }: { busy: boolean; on: ConfigHandlers; 
   );
 }
 
-export function ConfigSection({ busy, check, confirm, copied, error, exported, form, gatewayVersion, load, now = Date.now(), on, problems, result }: {
+export function ConfigSection({ busy, check, confirm, copied, error, exported, form, gatewayVersion, load, now = Date.now(), on, problems, readError, result }: {
   busy: boolean;
   check?: AppsGatewayPreflight;
   confirm?: AppsGatewayConfirm;
@@ -294,6 +294,7 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
   now?: number;
   on: ConfigHandlers;
   problems: string[];
+  readError?: string;
   result?: AppsGatewayPublishResult;
 }) {
   const stale = appsGatewayDraftStale(problems) || (result?.outcome === "refused" && appsGatewayDraftStale(result.problems));
@@ -303,6 +304,7 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
   return (
     <div className="space-y-2 text-[12px]">
       <SectionTitle>Config</SectionTitle>
+      {readError ? <ErrorBox message={readError} /> : null}
       <AppsGatewayLoadBody load={load}>
         {(loaded) => {
           const { versions } = loaded;
@@ -378,7 +380,7 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
   onPublished: () => void;
   reads: number;
 }) {
-  const [load, setLoad] = useState<AppsGatewayLoad<AppsGatewayConfigLoaded>>({ state: "loading" });
+  const [{ load, readError }, setRead] = useState<{ load: AppsGatewayLoad<AppsGatewayConfigLoaded>; readError: string }>({ load: { state: "loading" }, readError: "" });
   const [form, setForm] = useState<AppsGatewayConfigState | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -419,7 +421,7 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
     // The candidate settled, so "waits for a supervisor" no longer holds. The version's row says how it ended.
     setResult((current) => (current?.outcome === "waiting" ? undefined : current));
     if (!list.some((version) => version.number === number && version.state === "active")) return;
-    void api.checkAppsGatewayFromOutside(request).then((checks) => setResult({ checks, outcome: "published", restarted: true, version: number }), (caught) => setError(formatAppError(caught)));
+    void api.checkAppsGatewayFromOutside(request).then((checks) => setResult({ checks, outcome: "published", restarted: true, version: number }), (caught) => setError(appsGatewayOutsideCheckFailedLine(number, formatAppError(caught))));
   }
 
   async function read(reloadDraft = false) {
@@ -432,7 +434,7 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
       return { process: process.process, versions: list };
     });
     if (started !== readRequest.current) return;
-    setLoad(next);
+    setRead((current) => appsGatewayLoadAfterRead(current.load, next));
     setPublishing((current) => appsGatewayPublishingAfterRead(current, next));
     if (next.state !== "loaded") return;
     const list = next.result.versions?.versions;
@@ -602,12 +604,12 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
     }
   };
 
-  const config = <ConfigSection busy={busy} check={check} confirm={confirm} copied={copied} error={error} exported={exported} form={form} gatewayVersion={gatewayVersion} load={load} on={on} problems={problems} result={result} />;
+  const config = <ConfigSection busy={busy} check={check} confirm={confirm} copied={copied} error={error} exported={exported} form={form} gatewayVersion={gatewayVersion} load={load} on={on} problems={problems} readError={readError} result={result} />;
   if (!remote) return config;
   const supervisorsLoad: AppsGatewayLoad<AppsGatewayRemoteConfigLoaded> = load.state !== "loaded" ? load : "remote" in load.result ? { result: load.result, state: "loaded" } : { state: "loading" };
   return (
     <>
-      <AppsGatewaySupervisorsPanel adminHandle={adminHandle} gateway={gateway} load={supervisorsLoad} onChanged={() => void read()} />
+      <AppsGatewaySupervisorsPanel adminHandle={adminHandle} gateway={gateway} load={supervisorsLoad} onChanged={() => void read()} readError={readError} />
       {config}
     </>
   );
