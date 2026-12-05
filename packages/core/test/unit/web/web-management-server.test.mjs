@@ -1008,14 +1008,223 @@ const configMethods = [
   ["exportAppsGatewayVersion", { number: 1 }]
 ];
 
-test("every config method refuses a gateway LLM Router does not run", async (t) => {
+test("every config method refuses a remote gateway that has no version yet", async (t) => {
   const { authToken, runtime } = await startAppsGatewayWebServer(t);
   const gatewayId = await listAppsGateway(t, runtime.url, authToken, `http://127.0.0.1:${await reserveLoopbackPort()}`);
   for (const [method, request] of configMethods) {
     const response = await rpcResponse(runtime.url, authToken, method, [{ ...request, gatewayId }]);
     assert.equal(response.status, 500, method);
-    assert.equal(response.body.error.message, "This gateway is not run by LLM Router.", method);
+    assert.equal(response.body.error.message, "This gateway has no config in LLM Router yet.", method);
   }
+});
+
+// A remote gateway's first config as the page sends it. Its address is a loopback port nothing answers.
+function remoteConfigRequest(gatewayId, { adminGroups = ["admins"], upstream = { kind: "anthropic" } } = {}) {
+  return {
+    fields: {
+      adminGroups,
+      autoIncludeBuiltinModels: true,
+      drainSeconds: 25,
+      extra: {},
+      listen: { host: "0.0.0.0", port: 8080 },
+      oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", issuer: "https://idp.example.com" },
+      publicUrl: "https://gw.example.test",
+      ttlHours: 8
+    },
+    gatewayId,
+    names: { clientSecret: "GATEWAY_SECRET_OIDC", jwtSecret: "GATEWAY_SECRET_JWT", postgresUrl: "GATEWAY_SECRET_POSTGRES", upstreamApiKey: "GATEWAY_SECRET_KEY" },
+    upstream
+  };
+}
+
+// A poll as the supervisor that holds `token` would send it, at `now`.
+async function supervisorPoll(token, report, now = new Date()) {
+  const { appsGatewaySupervisorTokenDigest, pollAppsGatewaySupervisor } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts");
+  return pollAppsGatewaySupervisor(appsGatewaySupervisorTokenDigest(token), { instance: "instance-1", protocol: 1, ...report }, { now, processStartedAt: new Date(0) });
+}
+
+const supervisorMethods = [
+  ["getAppsGatewaySupervisors", {}],
+  ["addAppsGatewaySupervisor", { name: "edge-1" }],
+  ["revokeAppsGatewaySupervisor", { name: "edge-1" }],
+  ["createAppsGatewayRemoteConfig", remoteConfigRequest(undefined)],
+  ["cancelAppsGatewayPublish", {}],
+  ["checkAppsGatewayFromOutside", {}]
+];
+
+test("each supervisor and remote config method is reached over the web and refuses a gateway that is not listed", async (t) => {
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  for (const [method, request] of supervisorMethods) {
+    const response = await rpcResponse(runtime.url, authToken, method, [{ ...request, gatewayId: randomUUID() }]);
+    assert.equal(response.status, 500, method);
+    assert.equal(response.body.error.message, "This gateway is not listed.", method);
+  }
+});
+
+test("the supervisor methods but the check from outside refuse a gateway LLM Router runs", { skip: process.platform === "win32" }, async (t) => {
+  const { gateway } = await ownedAppsGatewayFixture(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  for (const [method, request] of supervisorMethods.filter(([method]) => method !== "checkAppsGatewayFromOutside")) {
+    const response = await rpcResponse(runtime.url, authToken, method, [{ ...request, gatewayId: gateway.id }]);
+    assert.equal(response.status, 500, method);
+    assert.match(response.body.error.message, /^LLM Router runs this gateway/, method);
+  }
+});
+
+test("a remote gateway gets its config and a supervisor over the web: the token is answered once, the list holds no hash, and a cancel names the caller", async (t) => {
+  const { appsGatewaySupervisorTokenDigest } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts");
+  const { appsGatewayDocumentHash } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/document.ts");
+  const { dropAppsGatewayAdminSession, keepAppsGatewayAdminSession } = await import("@llmr/core/agents/claude-apps-gateway/admin-sessions.ts");
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const call = async (method, request) => (await rpc(runtime.url, authToken, method, [request])).value;
+  const gatewayUrl = `http://127.0.0.1:${await reserveLoopbackPort()}`;
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, gatewayUrl);
+  assert.deepEqual(await call("getAppsGatewaySupervisors", { gatewayId }), { api: null, events: [], supervisors: [] });
+
+  const version = await call("createAppsGatewayRemoteConfig", remoteConfigRequest(gatewayId, { adminGroups: [] }));
+  assert.deepEqual({ number: version.number, state: version.state }, { number: 1, state: "active" });
+  assert.deepEqual(version.document, {
+    adminGroups: [],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
+    store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
+    upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+  });
+
+  const added = await call("addAppsGatewaySupervisor", { gatewayId, name: "edge-1" });
+  assert.match(added.token, /^llmr-sup-[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(added.supervisor, { createdAt: added.supervisor.createdAt, name: "edge-1", stale: false });
+  const activeHash = appsGatewayDocumentHash(version.document);
+  await supervisorPoll(added.token, { running: activeHash, state: "running" }, new Date(Date.now() - 11 * 60_000));
+  const stale = await call("getAppsGatewaySupervisors", { gatewayId });
+  assert.deepEqual(stale.supervisors.map(({ name, report, stale }) => ({ name, report, stale })), [
+    { name: "edge-1", report: { instance: "instance-1", protocol: 1, running: activeHash, state: "running" }, stale: true }
+  ]);
+  assert.equal(typeof stale.supervisors[0].seenAt, "string");
+
+  await supervisorPoll(added.token, { running: activeHash, state: "running" });
+  const [active] = (await call("getAppsGatewayVersions", { gatewayId })).versions;
+  const draft = (await call("saveAppsGatewayDraft", { fields: draftFields(active.document, { ttlHours: 4 }), gatewayId, updatedAt: active.updatedAt })).draft;
+  assert.deepEqual(await call("publishAppsGatewayVersion", { gatewayId, number: draft.number, updatedAt: draft.updatedAt }), { outcome: "waiting", version: 2 });
+  assert.equal((await supervisorPoll(added.token, { running: activeHash, state: "running" })).answer.turn.kind, "canary");
+  const waiting = await call("getAppsGatewaySupervisors", { gatewayId });
+  assert.deepEqual(waiting.turn, { kind: "canary", number: 2, seenAt: waiting.turn.seenAt, supervisor: "edge-1" });
+  assert.equal(waiting.supervisors[0].stale, false);
+
+  const claims = Buffer.from(JSON.stringify({ email: "ada@example.com", sub: "user-ada" })).toString("base64url");
+  const adminHandle = keepAppsGatewayAdminSession({ accessToken: `header.${claims}.signature`, expiresAt: Math.floor(Date.now() / 1000) + 3600, gatewayUrl, models: [] });
+  t.after(() => dropAppsGatewayAdminSession(adminHandle, gatewayUrl));
+  assert.equal(await call("cancelAppsGatewayPublish", { adminHandle, gatewayId }), undefined);
+  const cancelled = await rpcResponse(runtime.url, authToken, "cancelAppsGatewayPublish", [{ gatewayId }]);
+  assert.equal(cancelled.body.error.message, "No version is being published.");
+  await call("revokeAppsGatewaySupervisor", { gatewayId, name: "edge-1" });
+
+  const listed = await call("getAppsGatewaySupervisors", { gatewayId });
+  assert.equal(typeof listed.supervisors[0].revokedAt, "string");
+  assert.deepEqual(listed.events.map(({ action, actor, basis }) => ({ action, actor, basis })), [
+    { action: "supervisor-revoke", actor: { kind: "operator" }, basis: "no-admin-group" },
+    { action: "cancel", actor: { email: "ada@example.com", kind: "person", sub: "user-ada" }, basis: undefined },
+    { action: "claim", actor: { kind: "remote-supervisor", name: "edge-1" }, basis: undefined },
+    { action: "publish", actor: { kind: "operator" }, basis: "no-admin-group" },
+    { action: "supervisor-add", actor: { kind: "operator" }, basis: "no-admin-group" },
+    { action: "create", actor: { kind: "operator" }, basis: "gateway-down" }
+  ]);
+  for (const answer of [listed, await call("getAppsGatewayVersions", { gatewayId }), await call("checkAppsGatewayFromOutside", { gatewayId })]) {
+    const text = JSON.stringify(answer);
+    assert.equal(text.includes(added.token), false);
+    assert.equal(text.includes(appsGatewaySupervisorTokenDigest(added.token)), false);
+  }
+});
+
+test("the supervisors' list names the supervisor API's address when it listens", async (t) => {
+  const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
+  const authToken = "test-web-auth-token";
+  const port = await reserveLoopbackPort();
+  const runtime = await startWebManagementServer({ authToken, host: "127.0.0.1", port: 0, startGateway: false, supervisorApiPort: port });
+  t.after(() => runtime.close());
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, `http://127.0.0.1:${await reserveLoopbackPort()}`);
+  assert.deepEqual((await rpc(runtime.url, authToken, "getAppsGatewaySupervisors", [{ gatewayId }])).value.api, { host: "127.0.0.1", port });
+});
+
+test("the eight config methods work for a remote gateway with a version, and its draft names each secret by its variable", async (t) => {
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const call = async (method, request) => (await rpc(runtime.url, authToken, method, [request])).value;
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, `http://127.0.0.1:${await reserveLoopbackPort()}`);
+  await call("createAppsGatewayRemoteConfig", remoteConfigRequest(gatewayId, { upstream: { baseUrl: "https://llmr.example.test", kind: "llmr-at" } }));
+  const { token } = await call("addAppsGatewaySupervisor", { gatewayId, name: "edge-1" });
+  await supervisorPoll(token, { state: "stopped" });
+
+  const listed = await call("getAppsGatewayVersions", { gatewayId });
+  assert.deepEqual(listed.newSecrets, []);
+  const [active] = listed.versions;
+  const save = (change) => call("saveAppsGatewayDraft", { fields: draftFields(active.document), gatewayId, updatedAt: active.updatedAt, ...change });
+  assert.deepEqual(await save({ secrets: { clientSecret: "a-value" } }), { problems: ["This gateway's secrets live on its own machine: name each by its variable, not its value."] });
+  assert.deepEqual(await save({ signing: { rotate: true } }), { problems: ["This gateway's secrets live on its own machine: name each by its variable, not its value."] });
+  assert.deepEqual(await save({ fields: { ...draftFields(active.document), upstream: { kind: "anthropic" } } }), { problems: ["A version cannot change the kind of its upstream."] });
+  assert.deepEqual(await save({ names: { clientSecret: "PATH" } }), { problems: ["The gateway's oidc.clientSecretRef must name one of this gateway's own secrets, or a variable as env:GATEWAY_SECRET_<NAME>."] });
+  assert.equal((await call("getAppsGatewayVersions", { gatewayId })).versions.length, 1);
+
+  const { draft } = await save({
+    names: { clientSecret: "GATEWAY_SECRET_OIDC_2", upstreamApiKey: "GATEWAY_SECRET_KEY_2" },
+    signing: { add: "GATEWAY_SECRET_JWT_2" },
+    upstreamBaseUrl: "https://llmr-2.example.test"
+  });
+  assert.equal(draft.document.oidc.clientSecretRef, "env:GATEWAY_SECRET_OIDC_2");
+  assert.deepEqual(draft.document.session.jwtSecretRefs, ["env:GATEWAY_SECRET_JWT_2", "env:GATEWAY_SECRET_JWT"]);
+  assert.deepEqual(draft.document.store, { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" });
+  assert.deepEqual(draft.document.upstream, { baseUrl: "https://llmr-2.example.test", keyRef: "env:GATEWAY_SECRET_KEY_2", kind: "llmr-at" });
+  assert.deepEqual((await call("getAppsGatewayVersions", { gatewayId })).newSecrets, ["clientSecret", "signingSecret", "upstreamApiKey"]);
+
+  assert.deepEqual(await call("checkAppsGatewayDraft", { gatewayId }), { rendered: true });
+  const exported = await call("exportAppsGatewayVersion", { gatewayId, number: 2 });
+  assert.ok(exported.yaml.includes("${GATEWAY_SECRET_OIDC_2}"), exported.yaml);
+  assert.ok(exported.yaml.includes("https://llmr-2.example.test"), exported.yaml);
+  for (const name of ["GATEWAY_SECRET_OIDC_2", "GATEWAY_SECRET_JWT_2", "GATEWAY_SECRET_JWT", "GATEWAY_SECRET_POSTGRES", "GATEWAY_SECRET_KEY_2"]) assert.ok(exported.envNames.includes(name), name);
+
+  assert.deepEqual(await call("publishAppsGatewayVersion", { gatewayId, number: 2, updatedAt: draft.updatedAt }), { outcome: "waiting", version: 2 });
+  await call("cancelAppsGatewayPublish", { gatewayId });
+  const copied = await call("copyAppsGatewayVersionToDraft", { gatewayId, number: 1 });
+  assert.deepEqual({ number: copied.number, state: copied.state }, { number: 2, state: "draft" });
+  assert.deepEqual(await call("rollbackAppsGateway", { draftUpdatedAt: copied.updatedAt, gatewayId, number: 1 }), { outcome: "refused", problems: ["Version 1 is active, and only a superseded version is rolled back to."] });
+  await call("discardAppsGatewayDraft", { gatewayId });
+  assert.deepEqual((await call("getAppsGatewayVersions", { gatewayId })).versions.map(({ number, state }) => ({ number, state })), [{ number: 1, state: "active" }]);
+
+  const plain = await call("saveAppsGatewayDraft", { fields: draftFields(active.document, { oidc: { ...draftFields(active.document).oidc, issuer: "http://idp.example.com" } }), gatewayId, updatedAt: active.updatedAt });
+  assert.equal(plain.draft.number, 2);
+  const checked = await call("checkAppsGatewayDraft", { gatewayId });
+  assert.deepEqual(checked, { problems: ["the gateway's oidc.issuer must be an https address, or http on a loopback address"] });
+});
+
+test("a draft of a gateway LLM Router runs refuses variable names, an added signing name and an upstream address", { skip: process.platform === "win32" }, async (t) => {
+  const { gateway } = await ownedAppsGatewayFixture(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const [active] = (await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value.versions;
+  for (const change of [{ names: { clientSecret: "GATEWAY_SECRET_X" } }, { signing: { add: "GATEWAY_SECRET_X" } }, { upstreamBaseUrl: "https://llmr.example.test" }]) {
+    const saved = (await rpc(runtime.url, authToken, "saveAppsGatewayDraft", [{ fields: draftFields(active.document), gatewayId: gateway.id, updatedAt: active.updatedAt, ...change }])).value;
+    assert.deepEqual(saved, { problems: ["LLM Router keeps this gateway's secrets: a draft gives a secret's value, and names no variable or upstream address."] }, JSON.stringify(change));
+  }
+  assert.equal((await rpc(runtime.url, authToken, "getAppsGatewayVersions", [{ gatewayId: gateway.id }])).value.versions.length, 1);
+});
+
+test("the checks from outside ask the gateway with the caller's session, and with none skip the two that need one", async (t) => {
+  const fake = await startFakeAppsGateway(t);
+  const { authToken, runtime } = await startAppsGatewayWebServer(t);
+  const gatewayId = await listAppsGateway(t, runtime.url, authToken, fake.url);
+  const signedOut = (await rpc(runtime.url, authToken, "checkAppsGatewayFromOutside", [{ gatewayId }])).value;
+  assert.deepEqual(signedOut, [
+    { detail: "/v1/models with no token answered 404.", name: "reachable", ok: false },
+    { detail: "No one is signed in.", name: "models", ok: "skipped" },
+    { detail: "No one is signed in.", name: "admin", ok: "skipped" }
+  ]);
+
+  const adminHandle = await webSignInKept(t, runtime.url, authToken, fake.url);
+  const signedIn = (await rpc(runtime.url, authToken, "checkAppsGatewayFromOutside", [{ adminHandle, gatewayId }])).value;
+  assert.deepEqual(signedIn.map(({ name, ok }) => ({ name, ok })), [{ name: "reachable", ok: false }, { name: "models", ok: false }, { name: "admin", ok: true }]);
+  assert.ok(fake.requests.some(({ authorization, path }) => path === "/v1/organizations/spend_limits" && authorization === "Bearer web-token"));
 });
 
 // The draft's fields as the editor sends them back, from a version's document.

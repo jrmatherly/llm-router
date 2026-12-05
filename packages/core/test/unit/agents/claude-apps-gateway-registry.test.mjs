@@ -694,3 +694,18 @@ test("setAppsGatewayOnQuit writes stop as stop, and changes only the gateway it 
   assert.equal(stored.find(({ id }) => id === named.gateway.id).onQuit, "stop");
   assert.equal(stored.find(({ id }) => id === other.gateway.id).onQuit, "leave");
 });
+
+test("the desktop app adds a supervisor to a remote gateway and lists it, with no supervisor API", async (t) => {
+  const { desktopAppsGatewayAdminTarget } = await import("@llmr/core/agents/claude-apps-gateway/desktop.ts");
+  const { id } = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url: `http://127.0.0.1:${await reserveLoopbackPort()}` })).at(-1);
+  t.after(() => core.removeAppsGateway(id));
+  const request = { gatewayId: id, name: "edge-1" };
+
+  const added = await core.addAppsGatewaySupervisorRecord(request, () => desktopAppsGatewayAdminTarget(request));
+
+  assert.match(added.token, /^llmr-sup-/);
+  const listed = await core.readAppsGatewaySupervisorList({ gatewayId: id }, null);
+  assert.equal(listed.api, null);
+  assert.deepEqual(listed.supervisors.map(({ name }) => name), ["edge-1"]);
+  assert.deepEqual(listed.events.map(({ action, basis }) => ({ action, basis })), [{ action: "supervisor-add", basis: "first-supervisor" }]);
+});

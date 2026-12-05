@@ -2,13 +2,20 @@ import { lstatSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gateway/admin-api";
 import { dropAppsGatewayAdminSessionsFor } from "@llmr/core/agents/claude-apps-gateway/admin-sessions";
-import { claudeAppsGatewayTokenClaims, normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
+import { claudeAppsGatewaySessionExpired, claudeAppsGatewayTokenClaims, normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
 import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import { appsGatewayFiles, readAppsGatewayLogEvents, readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { claimAppsGateway, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
-import { preflightAppsGatewayVersion, publishAppsGatewayVersion, rollbackAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/publish";
-import { resolveAppsGatewayPublisher } from "@llmr/core/agents/claude-apps-gateway/supervisor/publisher";
+import {
+  type AppsGatewayRemoteAct,
+  checkAppsGatewayFromOutside,
+  preflightAppsGatewayVersion,
+  publishAppsGatewayVersion,
+  rollbackAppsGatewayVersion
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/publish";
+import { resolveAppsGatewayPublisher, resolveAppsGatewayRemotePublisher } from "@llmr/core/agents/claude-apps-gateway/supervisor/publisher";
+import { createAppsGatewayRemoteConfig, remoteAppsGatewayDocumentProblems } from "@llmr/core/agents/claude-apps-gateway/supervisor/remote-config";
 import {
   type AppsGatewayPublishHandle,
   type AppsGatewaySupervisor,
@@ -17,6 +24,13 @@ import {
   readAppsGatewaySecrets,
   readUnwatchedAppsGateway
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
+import {
+  addAppsGatewaySupervisor,
+  cancelAppsGatewayPublish,
+  listAppsGatewaySupervisors,
+  readAppsGatewayTurn,
+  revokeAppsGatewaySupervisor
+} from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
 import {
   copyAppsGatewayVersionToDraft,
   deleteAppsGatewayData,
@@ -41,9 +55,13 @@ import {
   type AppsGatewayPreflight,
   type AppsGatewayProcess,
   type AppsGatewayProcessView,
+  type AppsGatewayPublishCheck,
   type AppsGatewayPublishResult,
+  type AppsGatewayRemoteConfigRequest,
   type AppsGatewayRemoval,
   type AppsGatewayStatus,
+  type AppsGatewaySupervisorAdded,
+  type AppsGatewaySupervisors,
   type AppsGatewayVersion,
   type AppsGatewayVersions,
   appsGatewayActivityKinds,
@@ -104,6 +122,21 @@ function sameStart(left: OwnedAppsGateway, right: OwnedAppsGateway): boolean {
 async function ownedRecord(gatewayId: unknown): Promise<OwnedAppsGateway> {
   const gateway = await listedAppsGateway(gatewayId);
   if (!isOwned(gateway)) throw new Error("This gateway is not run by LLM Router.");
+  return gateway;
+}
+
+type RemoteAppsGateway = Extract<ManagedAppsGateway, { mode: "remote" }>;
+
+async function remoteRecord(gatewayId: unknown, refusal: string): Promise<RemoteAppsGateway> {
+  const gateway = await listedAppsGateway(gatewayId);
+  if (isOwned(gateway)) throw new Error(refusal);
+  return gateway;
+}
+
+// A remote gateway has config once it has a version: the versions table is the one place that says so.
+async function configRecord(gatewayId: unknown): Promise<ManagedAppsGateway> {
+  const gateway = await listedAppsGateway(gatewayId);
+  if (!isOwned(gateway) && (await listAppsGatewayVersions(gateway.id)).length === 0) throw new Error("This gateway has no config in LLM Router yet.");
   return gateway;
 }
 
@@ -343,18 +376,19 @@ function requestedString(request: unknown, field: "draftUpdatedAt" | "note" | "u
   return value;
 }
 
-// Compared by ref name: a secret given in a draft always takes a new ref.
+// Compared by ref: a secret given in a draft always takes a new ref, and a variable named anew is one the gateway's
+// machine must now have.
 function newDraftSecrets(draft: AppsGatewayDocument, active: AppsGatewayDocument): AppsGatewayDraftSecret[] {
   const names: AppsGatewayDraftSecret[] = [];
   if (draft.oidc.clientSecretRef !== active.oidc.clientSecretRef) names.push("clientSecret");
   if (draft.store.postgresUrlRef !== active.store.postgresUrlRef) names.push("postgresUrl");
   if (draft.session.jwtSecretRefs.some((ref) => !active.session.jwtSecretRefs.includes(ref))) names.push("signingSecret");
-  if (draft.upstream.kind === "anthropic" && active.upstream.kind === "anthropic" && draft.upstream.keyRef !== active.upstream.keyRef) names.push("upstreamApiKey");
+  if (draft.upstream.kind !== "llmr" && active.upstream.kind !== "llmr" && draft.upstream.keyRef !== active.upstream.keyRef) names.push("upstreamApiKey");
   return names;
 }
 
 export async function readAppsGatewayVersionList(request: unknown): Promise<AppsGatewayVersions> {
-  const gateway = await ownedRecord(requestedGatewayId(request));
+  const gateway = await configRecord(requestedGatewayId(request));
   const versions = await listAppsGatewayVersions(gateway.id);
   const draft = versions.find(({ state }) => state === "draft");
   const active = versions.find(({ state }) => state === "active");
@@ -363,46 +397,63 @@ export async function readAppsGatewayVersionList(request: unknown): Promise<Apps
 
 // Any error of the save, a stale updatedAt among them, is the draft's problem, for the editor to show beside it.
 export async function saveAppsGatewayDraftRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayDraftSaved> {
-  const gateway = await ownedRecord(requestedGatewayId(request));
+  const gateway = await configRecord(requestedGatewayId(request));
+  const draft = request as AppsGatewayDraftRequest;
   try {
-    return { draft: await saveAppsGatewayDraft({ ...(request as AppsGatewayDraftRequest), gatewayId: gateway.id }, await actorFrom(target)) };
+    if (isOwned(gateway) && (Object.values(draft.names ?? {}).some((name) => name !== undefined) || draft.signing?.add !== undefined || draft.upstreamBaseUrl !== undefined)) {
+      throw new Error("LLM Router keeps this gateway's secrets: a draft gives a secret's value, and names no variable or upstream address.");
+    }
+    return { draft: await saveAppsGatewayDraft({ ...draft, gatewayId: gateway.id }, await actorFrom(target), gateway.mode) };
   } catch (error) {
     return { problems: [formatError(error)] };
   }
 }
 
 export async function discardAppsGatewayDraftRecord(request: unknown): Promise<void> {
-  const gateway = await ownedRecord(requestedGatewayId(request));
+  const gateway = await configRecord(requestedGatewayId(request));
   await discardAppsGatewayDraft(gateway.id);
 }
 
+// A remote gateway's binary is on its own machine, so its check is the render and the rules of a remote document.
 export async function checkAppsGatewayDraftRecord(request: unknown): Promise<AppsGatewayPreflight> {
-  const gateway = await ownedRecord(requestedGatewayId(request));
+  const gateway = await configRecord(requestedGatewayId(request));
   const draft = await readAppsGatewayDraft(gateway.id);
   if (!draft) return { problems: ["The gateway has no draft."] };
-  return preflightAppsGatewayVersion(gateway, draft.document);
+  if (isOwned(gateway)) return preflightAppsGatewayVersion(gateway, draft.document);
+  const problems = remoteAppsGatewayDocumentProblems(draft.document);
+  return problems.length > 0 ? { problems } : { rendered: true };
+}
+
+// Each is asked only for a gateway of its own mode, which the publish reads from the record.
+function publisherResolvers(target: AdminTarget, gateway: ManagedAppsGateway) {
+  return {
+    owned: (process: AppsGatewayProcess) => isOwned(gateway) ? resolveAppsGatewayPublisher(target, gateway, process) : Promise.reject(new Error("This gateway is not run by LLM Router.")),
+    remote: (act: AppsGatewayRemoteAct) => isOwned(gateway) ? Promise.reject(new Error("LLM Router runs this gateway.")) : resolveAppsGatewayRemotePublisher(target, gateway, act)
+  };
 }
 
 export async function publishAppsGatewayDraftRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayPublishResult> {
-  const gateway = await ownedRecord(requestedGatewayId(request));
+  const gateway = await configRecord(requestedGatewayId(request));
   const updatedAt = requestedString(request, "updatedAt");
   if (updatedAt === undefined) throw new Error("A publish needs the updatedAt of the draft it was given.");
-  return publishAppsGatewayVersion(gateway.id, { number: requestedNumber(request), updatedAt }, (process) => resolveAppsGatewayPublisher(target, gateway, process));
+  const { owned, remote } = publisherResolvers(target, gateway);
+  return publishAppsGatewayVersion(gateway.id, { number: requestedNumber(request), updatedAt }, owned, remote);
 }
 
 export async function copyAppsGatewayVersionRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayVersion> {
-  const gateway = await ownedRecord(requestedGatewayId(request));
+  const gateway = await configRecord(requestedGatewayId(request));
   return copyAppsGatewayVersionToDraft(gateway.id, requestedNumber(request), requestedString(request, "note"), await actorFrom(target));
 }
 
 export async function rollbackAppsGatewayRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayPublishResult> {
-  const gateway = await ownedRecord(requestedGatewayId(request));
-  return rollbackAppsGatewayVersion(gateway.id, { draftUpdatedAt: requestedString(request, "draftUpdatedAt"), number: requestedNumber(request) }, (process) => resolveAppsGatewayPublisher(target, gateway, process));
+  const gateway = await configRecord(requestedGatewayId(request));
+  const { owned, remote } = publisherResolvers(target, gateway);
+  return rollbackAppsGatewayVersion(gateway.id, { draftUpdatedAt: requestedString(request, "draftUpdatedAt"), number: requestedNumber(request) }, owned, remote);
 }
 
-// The file as the gateway reads it, at LLM Router's own address, with ${VAR} names where the secrets go.
+// The file as the gateway reads it, at LLM Router's own address for an owned gateway, with ${VAR} names where the secrets go.
 export async function exportAppsGatewayVersionRecord(request: unknown): Promise<AppsGatewayExport> {
-  const gateway = await ownedRecord(requestedGatewayId(request));
+  const gateway = await configRecord(requestedGatewayId(request));
   const number = requestedNumber(request);
   const version = await readAppsGatewayVersion(gateway.id, number);
   if (!version) throw new Error(`The gateway has no version ${number}.`);
@@ -416,4 +467,80 @@ export async function removeOwnedAppsGatewayRecord(request: unknown, target: Adm
   await deleteOwnedAppsGateway(gateway.id, await actorFrom(target));
   const config = await loadAppConfig();
   return { apiKeys: config.APIKEYS, gateways: config.appsGateways };
+}
+
+const runsNoSupervisor = "LLM Router runs this gateway, so it has no supervisor.";
+
+function requestedName(request: unknown): string {
+  const name = (request as { name?: unknown } | undefined)?.name;
+  if (typeof name !== "string") throw new Error("A supervisor's name must be text.");
+  return name;
+}
+
+// No hash of any token, and the turn without the document it was taken for.
+export async function readAppsGatewaySupervisorList(request: unknown, api: AppsGatewaySupervisors["api"]): Promise<AppsGatewaySupervisors> {
+  const gateway = await remoteRecord(requestedGatewayId(request), runsNoSupervisor);
+  const turn = await readAppsGatewayTurn(gateway.id);
+  return {
+    api,
+    events: await readAppsGatewayEvents(gateway.id, 20),
+    supervisors: await listAppsGatewaySupervisors(gateway.id),
+    ...(turn ? { turn: { kind: turn.kind, number: turn.number, seenAt: turn.seenAt, supervisor: turn.supervisor } } : {})
+  };
+}
+
+export async function addAppsGatewaySupervisorRecord(request: unknown, target: AdminTarget): Promise<AppsGatewaySupervisorAdded> {
+  const gateway = await remoteRecord(requestedGatewayId(request), runsNoSupervisor);
+  const { remote } = publisherResolvers(target, gateway);
+  return addAppsGatewaySupervisor(gateway.id, (request as { name?: unknown } | undefined)?.name, remote);
+}
+
+export async function revokeAppsGatewaySupervisorRecord(request: unknown, target: AdminTarget): Promise<void> {
+  const gateway = await remoteRecord(requestedGatewayId(request), runsNoSupervisor);
+  const { remote } = publisherResolvers(target, gateway);
+  await revokeAppsGatewaySupervisor(gateway.id, requestedName(request), remote);
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+// The request names each secret by its variable, so the document holds `env:` references only.
+function remoteConfigDocument(request: unknown): AppsGatewayDocument {
+  const { fields, names, upstream } = (request ?? {}) as Partial<AppsGatewayRemoteConfigRequest>;
+  if (!isObject(fields) || !isObject(fields.oidc) || !isObject(fields.listen) || !isObject(names) || !isObject(upstream)) {
+    throw new Error("A remote gateway's config needs its fields, the names of its secrets' variables and its upstream.");
+  }
+  if (upstream.kind !== "anthropic" && upstream.kind !== "llmr-at") {
+    throw new Error("A remote gateway's upstream is Anthropic's API, or LLM Router at an address the gateway's machine reaches.");
+  }
+  const { allowedEmailDomains, allowedGroups, clientId, groupsClaim, issuer } = fields.oidc;
+  const keyRef = `env:${names.upstreamApiKey}`;
+  return {
+    adminGroups: fields.adminGroups,
+    autoIncludeBuiltinModels: fields.autoIncludeBuiltinModels,
+    drainSeconds: fields.drainSeconds,
+    extra: fields.extra,
+    listen: { host: fields.listen.host, port: fields.listen.port, publicUrl: fields.publicUrl },
+    oidc: { allowedEmailDomains, allowedGroups, clientId, clientSecretRef: `env:${names.clientSecret}`, ...(groupsClaim === undefined ? {} : { groupsClaim }), issuer },
+    session: { jwtSecretRefs: [`env:${names.jwtSecret}`], ttlHours: fields.ttlHours },
+    store: { postgresUrlRef: `env:${names.postgresUrl}` },
+    upstream: upstream.kind === "llmr-at" ? { baseUrl: upstream.baseUrl, keyRef, kind: "llmr-at" } : { keyRef, kind: "anthropic" }
+  };
+}
+
+export async function createAppsGatewayRemoteConfigRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayVersion> {
+  const gateway = await remoteRecord(requestedGatewayId(request), "LLM Router runs this gateway, so its config is made when it is created.");
+  const { remote } = publisherResolvers(target, gateway);
+  return createAppsGatewayRemoteConfig(gateway.id, remoteConfigDocument(request), remote);
+}
+
+// No admin: it only takes a publish back.
+export async function cancelAppsGatewayPublishRecord(request: unknown, target: AdminTarget): Promise<void> {
+  const gateway = await remoteRecord(requestedGatewayId(request), "LLM Router runs this gateway, so its publish is not cancelled here.");
+  await cancelAppsGatewayPublish(gateway.id, await actorFrom(target));
+}
+
+// For a promotion a supervisor made after the publisher's call had answered.
+export async function checkAppsGatewayFromOutsideRecord(target: AdminTarget): Promise<AppsGatewayPublishCheck[]> {
+  const { gateway, session } = await target();
+  return checkAppsGatewayFromOutside(gateway, session && !claudeAppsGatewaySessionExpired(session) ? session : undefined);
 }

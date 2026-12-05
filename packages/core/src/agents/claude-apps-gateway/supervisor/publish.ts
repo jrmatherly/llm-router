@@ -308,7 +308,7 @@ async function runPublish(
       swapping = false;
       await recordAppsGatewayBinaryVersion(gateway.id, number, preflight.binaryVersion).catch(warn(gateway, "could not record the binary's version"));
       await record("published", `Published version ${number}. ${swapped.started}`);
-      return { checks: await checkFromOutside(gateway, publisher.session), outcome: "published", restarted: true, version: number };
+      return { checks: await checkAppsGatewayFromOutside(gateway, publisher.session), outcome: "published", restarted: true, version: number };
     }
     if (swapped.outcome === "restored") {
       // With no start, the swap refused before it touched the running gateway, so a fault from here stopped nothing.
@@ -337,7 +337,7 @@ async function runPublish(
 }
 
 // A failed check changes no state; the caller decides whether to roll back.
-async function checkFromOutside(gateway: OwnedAppsGateway, session: ClaudeAppsGatewayAdminSession | undefined): Promise<AppsGatewayPublishCheck[]> {
+export async function checkAppsGatewayFromOutside(gateway: Pick<ManagedAppsGateway, "url">, session: ClaudeAppsGatewayAdminSession | undefined): Promise<AppsGatewayPublishCheck[]> {
   const url = normalizeClaudeAppsGatewayUrl(gateway.url);
   const status = (route: string, bearer?: string) => gatewayRequest(`${url}${route}`, {
     headers: { accept: "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },

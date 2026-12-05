@@ -22,17 +22,23 @@ import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/ser
 import { type AppsGatewaySupervisorApi, startAppsGatewaySupervisorApi } from "@llmr/core/agents/claude-apps-gateway/supervisor-api";
 import { checkOwnedAppsGatewayDraft, createOwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import {
+  addAppsGatewaySupervisorRecord,
+  cancelAppsGatewayPublishRecord,
   checkAppsGatewayDraftRecord,
+  checkAppsGatewayFromOutsideRecord,
   copyAppsGatewayVersionRecord,
+  createAppsGatewayRemoteConfigRecord,
   discardAppsGatewayDraftRecord,
   exportAppsGatewayVersionRecord,
   markAppsGatewayHostRunning,
   publishAppsGatewayDraftRecord,
   readAppsGatewayActivity,
   readAppsGatewayProcess,
+  readAppsGatewaySupervisorList,
   readAppsGatewayVersionList,
   readListedAppsGatewayStatus,
   removeOwnedAppsGatewayRecord,
+  revokeAppsGatewaySupervisorRecord,
   rollbackAppsGatewayRecord,
   saveAppsGatewayDraftRecord,
   startAppsGatewayProcess,
@@ -498,6 +504,12 @@ const rpcHandlers: Record<string, RpcHandler> = {
   copyAppsGatewayVersionToDraft: (request) => copyAppsGatewayVersionRecord(request, () => webAppsGatewayAdminTarget(request)),
   rollbackAppsGateway: (request) => rollbackAppsGatewayRecord(request, () => webAppsGatewayAdminTarget(request)),
   exportAppsGatewayVersion: (request) => exportAppsGatewayVersionRecord(request),
+  getAppsGatewaySupervisors: (request) => readAppsGatewaySupervisorList(request, appsGatewaySupervisorApiAddress()),
+  addAppsGatewaySupervisor: (request) => addAppsGatewaySupervisorRecord(request, () => webAppsGatewayAdminTarget(request)),
+  revokeAppsGatewaySupervisor: (request) => revokeAppsGatewaySupervisorRecord(request, () => webAppsGatewayAdminTarget(request)),
+  createAppsGatewayRemoteConfig: (request) => createAppsGatewayRemoteConfigRecord(request, () => webAppsGatewayAdminTarget(request)),
+  cancelAppsGatewayPublish: (request) => cancelAppsGatewayPublishRecord(request, () => webAppsGatewayAdminTarget(request)),
+  checkAppsGatewayFromOutside: (request) => checkAppsGatewayFromOutsideRecord(() => webAppsGatewayAdminTarget(request)),
   getAppsGatewayPeople: async (request) => readAppsGatewayPeople(() => webAppsGatewayAdminTarget(request), (request as AppsGatewaySpendRequest | undefined)?.period),
   getAppsGatewayServed: async (request) => {
     const { session, sessionError } = await webAppsGatewayAdminTarget(request);

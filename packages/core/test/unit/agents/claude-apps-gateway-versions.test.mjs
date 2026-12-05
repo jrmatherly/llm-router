@@ -801,3 +801,31 @@ test("no field of a draft request puts a publicUrl, an env: reference or an llmr
   await assert.rejects(saveAppsGatewayDraft({ ...hostile, fields: { ...fields, extra: { listen: { public_url: "https://evil.example" } } }, updatedAt: saved.updatedAt }).then((draft) => renderAppsGatewayConfig(draft.document, {})), /extra must not hold listen/);
   await deleteAppsGatewayData(id);
 });
+
+test("a remote gateway's draft takes variable names, an added signing name first and an llmr-at address, and refuses a value or a rotation", async () => {
+  const gatewayId = randomUUID();
+  await writeAppsGatewayVersion(gatewayId, envDocument());
+  const active = await readAppsGatewayVersion(gatewayId, 1);
+  const request = { fields: fieldsOf(active.document), gatewayId, updatedAt: active.updatedAt };
+  const refusal = "This gateway's secrets live on its own machine: name each by its variable, not its value.";
+  await assert.rejects(saveAppsGatewayDraft({ ...request, secrets: { postgresUrl: "postgres://x" } }, undefined, "remote"), { message: refusal });
+  await assert.rejects(saveAppsGatewayDraft({ ...request, signing: { rotate: true } }, undefined, "remote"), { message: refusal });
+
+  const draft = await saveAppsGatewayDraft({
+    ...request,
+    names: { postgresUrl: "GATEWAY_SECRET_PG_2" },
+    signing: { add: "GATEWAY_SECRET_JWT_C", drop: [1] },
+    upstreamBaseUrl: "https://llmr-2.example.test"
+  }, undefined, "remote");
+
+  assert.deepEqual(draft.document, {
+    ...envDocument(),
+    session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT_C", "env:GATEWAY_SECRET_JWT_A"], ttlHours: 8 },
+    store: { postgresUrlRef: "env:GATEWAY_SECRET_PG_2" },
+    upstream: { baseUrl: "https://llmr-2.example.test", keyRef: "env:GATEWAY_SECRET_LLMR_KEY", kind: "llmr-at" }
+  });
+  const anthropic = randomUUID();
+  await writeAppsGatewayVersion(anthropic, envDocument({ upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" } }));
+  const base = await readAppsGatewayVersion(anthropic, 1);
+  await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(base.document), gatewayId: anthropic, updatedAt: base.updatedAt, upstreamBaseUrl: "https://x.example.test" }, undefined, "remote"), { message: "The gateway's upstream is Anthropic's API, which takes no address." });
+});

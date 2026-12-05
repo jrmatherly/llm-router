@@ -300,6 +300,10 @@ function pollIn(
   };
 }
 
+export async function readAppsGatewayTurn(gatewayId: string): Promise<AppsGatewayTurn | undefined> {
+  return runPersistedAppsGatewaySupervision((store) => parseTurn(store.readTurn(gatewayId)));
+}
+
 // A held canary turn becomes a follow turn of the active version for the same holder, which may be mid-swap: the turn is
 // what keeps a second replica from restarting beside it, so a cancel never frees it.
 export async function cancelAppsGatewayPublish(gatewayId: string, actor: AppsGatewayActor, now = new Date()): Promise<void> {

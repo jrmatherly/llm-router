@@ -1946,7 +1946,8 @@ export type AppsGatewayVersion = {
 
 // A draft cannot change listen or the kind of its upstream, so neither is a field. `updatedAt` is that of what the editor
 // loaded: the draft's when there is one, else the active version's. A secret given takes a new reference.
-// `signing.drop` holds positions in the list, never 0, the secret that signs.
+// `signing.drop` holds positions in the list, never 0, the secret that signs. `names`, `signing.add` and `upstreamBaseUrl`
+// are a remote gateway's only, whose secrets are variables on its own machine: `secrets` and `signing.rotate` are an owned one's.
 export type AppsGatewayDraftRequest = {
   adminHandle?: string;
   fields: {
@@ -1959,9 +1960,19 @@ export type AppsGatewayDraftRequest = {
   };
   gatewayId: string;
   note?: string;
+  names?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string };
   secrets?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string };
-  signing?: { drop?: number[]; rotate?: true };
+  signing?: { add?: string; drop?: number[]; rotate?: true };
   updatedAt: string;
+  upstreamBaseUrl?: string;
+};
+// A remote gateway's version 1. Each name is a variable of the supervisor's environment, GATEWAY_SECRET_ and the rest.
+export type AppsGatewayRemoteConfigRequest = {
+  adminHandle?: string;
+  fields: AppsGatewayDraftRequest["fields"] & { listen: { host: string; port: number }; publicUrl: string };
+  gatewayId: string;
+  names: { clientSecret: string; jwtSecret: string; postgresUrl: string; upstreamApiKey: string };
+  upstream: { kind: "anthropic" } | { baseUrl: string; kind: "llmr-at" };
 };
 
 export type AppsGatewayPublishBasis = "admin" | "first-supervisor" | "gateway-down" | "llmr" | "no-admin-group" | "sign-in-failing";
@@ -2040,6 +2051,9 @@ export type AppsGatewaySupervisors = {
   supervisors: AppsGatewaySupervisor[];
   turn?: Pick<AppsGatewayTurn, "kind" | "number" | "seenAt" | "supervisor">;
 };
+export type AppsGatewaySupervisorRequest = AppsGatewayAdminRequest & { name: string };
+// The token is answered here once, and by nothing else.
+export type AppsGatewaySupervisorAdded = { supervisor: AppsGatewaySupervisor; token: string };
 export type AppsGatewayTurn = { documentHash: string; kind: "canary" | "follow"; number: number; seenAt: string; supervisor: string; takenAt: string };
 // What a remote supervisor's gateway can be doing. It runs only where a gateway runs, and its state folder is its own.
 export const appsGatewaySupervisorStates = ["starting", "running", "stopped", "crashed"] as const;

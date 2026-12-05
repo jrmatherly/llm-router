@@ -36,6 +36,11 @@ import type {
   AppsGatewayPreflight,
   AppsGatewayProcess,
   AppsGatewayProcessRequest,
+  AppsGatewaySupervisors,
+  AppsGatewaySupervisorRequest,
+  AppsGatewaySupervisorAdded,
+  AppsGatewayRemoteConfigRequest,
+  AppsGatewayPublishCheck,
   AppsGatewayProcessView,
   AppsGatewayPublishResult,
   AppsGatewayPublishVersionRequest,
@@ -174,6 +179,12 @@ declare global {
       copyAppsGatewayVersionToDraft: (request: AppsGatewayCopyRequest) => Promise<AppsGatewayVersion>;
       rollbackAppsGateway: (request: AppsGatewayRollbackRequest) => Promise<AppsGatewayPublishResult>;
       exportAppsGatewayVersion: (request: AppsGatewayVersionRequest) => Promise<AppsGatewayExport>;
+      getAppsGatewaySupervisors: (request: AppsGatewayProcessRequest) => Promise<AppsGatewaySupervisors>;
+      addAppsGatewaySupervisor: (request: AppsGatewaySupervisorRequest) => Promise<AppsGatewaySupervisorAdded>;
+      revokeAppsGatewaySupervisor: (request: AppsGatewaySupervisorRequest) => Promise<void>;
+      createAppsGatewayRemoteConfig: (request: AppsGatewayRemoteConfigRequest) => Promise<AppsGatewayVersion>;
+      cancelAppsGatewayPublish: (request: AppsGatewayAdminRequest) => Promise<void>;
+      checkAppsGatewayFromOutside: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayPublishCheck[]>;
       getAppsGatewayServed: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayServed>;
       getAppsGatewaySpend: (request: AppsGatewaySpendRequest) => Promise<AppsGatewayAdminResult<AppsGatewaySpend>>;
       getAppsGatewayStatus: (request: AppsGatewayStatusRequest) => Promise<AppsGatewayStatus>;
