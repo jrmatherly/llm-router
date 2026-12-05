@@ -317,6 +317,22 @@ export function describeWebManagementUrl(runtime: Pick<WebManagementServerRuntim
   return runtime.tokenGenerated ? runtime.openUrl : `${runtime.url} (sign in with your LLMR_WEB_AUTH_TOKEN)`;
 }
 
+export function describeAppsGatewaySupervisorApi(address: WebManagementServerRuntime["supervisorApi"]): { lines: string[]; warnings: string[] } {
+  if (!address) return { lines: [], warnings: [] };
+  const lines = [`The supervisor API is running at http://${formatListenHost(address.host)}:${address.port}/`];
+  if (loopbackWebCorsHosts.has(normalizeHostname(address.host))) return { lines, warnings: [] };
+  return {
+    lines,
+    warnings: [`Warning: the supervisor API listens on ${address.host}, which is not loopback. Supervisors poll it in plain http, which carries their token in the clear, and it checks nothing but a supervisor's token. Keep it on a network you trust.`]
+  };
+}
+
+export function writeAppsGatewaySupervisorApiStart(address: WebManagementServerRuntime["supervisorApi"]): void {
+  const { lines, warnings } = describeAppsGatewaySupervisorApi(address);
+  for (const line of lines) process.stdout.write(`${line}\n`);
+  for (const warning of warnings) process.stderr.write(`${warning}\n`);
+}
+
 async function handleRequest(request: IncomingMessage, response: ServerResponse, security: WebManagementSecurityContext): Promise<void> {
   if (!isAllowedWebRequestHost(request, security)) {
     sendText(response, 403, "Forbidden host");

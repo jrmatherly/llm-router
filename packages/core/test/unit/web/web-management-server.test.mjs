@@ -128,6 +128,21 @@ test("a supplied token is never part of what LLMR prints, a generated one is", a
   assert.equal(describeWebManagementUrl({ openUrl, tokenGenerated: true, url }), openUrl);
 });
 
+test("the supervisor API's start line names its address, and warns off loopback", async () => {
+  const { describeAppsGatewaySupervisorApi } = await import("@llmr/core/web/management-server.ts");
+  assert.deepEqual(describeAppsGatewaySupervisorApi(null), { lines: [], warnings: [] });
+  assert.deepEqual(describeAppsGatewaySupervisorApi({ host: "127.0.0.1", port: 3459 }), {
+    lines: ["The supervisor API is running at http://127.0.0.1:3459/"],
+    warnings: []
+  });
+  assert.deepEqual(describeAppsGatewaySupervisorApi({ host: "::1", port: 3459 }).warnings, []);
+  assert.deepEqual(describeAppsGatewaySupervisorApi({ host: "0.0.0.0", port: 3459 }), {
+    lines: ["The supervisor API is running at http://0.0.0.0:3459/"],
+    warnings: ["Warning: the supervisor API listens on 0.0.0.0, which is not loopback. Supervisors poll it in plain http, which carries their token in the clear, and it checks nothing but a supervisor's token. Keep it on a network you trust."]
+  });
+  assert.equal(describeAppsGatewaySupervisorApi({ host: "::", port: 3459 }).lines[0], "The supervisor API is running at http://[::]:3459/");
+});
+
 test("an exported database opened alone holds every committed row, with no -wal or -shm entry", async (t) => {
   const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
   const { USAGE_DB_FILE } = await import("@llmr/core/config/constants.ts");
