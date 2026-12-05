@@ -337,10 +337,11 @@ RUN groupadd --gid 10002 supervisor \
   && mkdir -p /state && chown supervisor:supervisor /state
 COPY --from=fetch /claude /usr/local/bin/claude
 USER supervisor
+HEALTHCHECK NONE
 ENTRYPOINT ["node", "/app/packages/core/dist/main/apps-gateway-supervisor.js"]
 ```
 
-The entrypoint replaces the image's own, which would set up and start an LLM Router. Run the supervisor as a user of its own, as here, so that no other process of the container's user can read its token file or its environment.
+The entrypoint replaces the image's own, which would set up and start an LLM Router. `HEALTHCHECK NONE` drops the image's own health check, which asks for LLM Router's web interface on port 8080: on a gateway that listens on 8080 it writes a refused request into the gateway's log every 30 seconds, and on any other port it marks the container unhealthy. Run the supervisor as a user of its own, as here, so that no other process of the container's user can read its token file or its environment.
 
 ```yaml
 services:
