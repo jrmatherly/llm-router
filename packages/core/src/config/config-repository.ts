@@ -57,6 +57,8 @@ export type AppsGatewaySupervisorRow = {
   name: string;
   outageAt?: string;
   refusedInstanceAt?: string;
+  refusedReportAt?: string;
+  refusedReportReason?: string;
   reportJson?: string;
   revokedAt?: string;
   seenAt?: string;
@@ -354,11 +356,12 @@ export class ConfigRepository {
         versionInState: (gatewayId, state) => versionRowInState(database, gatewayId, state),
         writeSupervisor: (supervisor) => {
           database.prepare(`
-            UPDATE apps_gateway_supervisors SET instance = ?, seen_at = ?, refused_instance_at = ?, outage_at = ?, report_json = ?
+            UPDATE apps_gateway_supervisors SET instance = ?, seen_at = ?, refused_instance_at = ?, outage_at = ?, report_json = ?,
+              refused_report_at = ?, refused_report_reason = ?
             WHERE gateway_id = ? AND name = ?
           `).run(
             supervisor.instance ?? null, supervisor.seenAt ?? null, supervisor.refusedInstanceAt ?? null, supervisor.outageAt ?? null,
-            supervisor.reportJson ?? null, supervisor.gatewayId, supervisor.name
+            supervisor.reportJson ?? null, supervisor.refusedReportAt ?? null, supervisor.refusedReportReason ?? null, supervisor.gatewayId, supervisor.name
           );
         },
         writeTurn: (gatewayId, turn) => {
@@ -755,6 +758,8 @@ function createSchema(database: SqlDatabase): void {
       refused_instance_at TEXT,
       outage_at TEXT,
       report_json TEXT,
+      refused_report_at TEXT,
+      refused_report_reason TEXT,
       PRIMARY KEY (gateway_id, name)
     );
 
@@ -831,6 +836,7 @@ function createSchema(database: SqlDatabase): void {
     }
     addTextColumns(database, "apps_gateway_versions", ["updated_at", "binary_version", "failure_json"]);
     addTextColumns(database, "apps_gateway_events", ["basis", "detail"]);
+    addTextColumns(database, "apps_gateway_supervisors", ["refused_report_at", "refused_report_reason"]);
   });
 }
 
@@ -870,7 +876,7 @@ function insertAppsGatewayVersionRow(database: SqlDatabase, version: AppsGateway
   );
 }
 
-const supervisorColumns = "gateway_id, name, created_at, revoked_at, instance, seen_at, refused_instance_at, outage_at, report_json";
+const supervisorColumns = "gateway_id, name, created_at, revoked_at, instance, seen_at, refused_instance_at, outage_at, report_json, refused_report_at, refused_report_reason";
 
 function supervisorRows(database: SqlDatabase, where: string, params: SqlValue[]): AppsGatewaySupervisorRow[] {
   const text = (value: SqlValue) => (value === null ? undefined : String(value));
@@ -881,6 +887,8 @@ function supervisorRows(database: SqlDatabase, where: string, params: SqlValue[]
     name: String(row.name),
     outageAt: text(row.outage_at),
     refusedInstanceAt: text(row.refused_instance_at),
+    refusedReportAt: text(row.refused_report_at),
+    refusedReportReason: text(row.refused_report_reason),
     reportJson: text(row.report_json),
     revokedAt: text(row.revoked_at),
     seenAt: text(row.seen_at)

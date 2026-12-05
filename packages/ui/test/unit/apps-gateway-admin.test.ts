@@ -7,6 +7,7 @@ import {
   appsGatewayCapDraft,
   appsGatewayCapDraftError,
   appsGatewayCapPoolAllowed,
+  appsGatewayLoadAfterRead,
   appsGatewayLoadGate,
   appsGatewayReloadEnded,
   appsGatewayRereadFailed,
@@ -320,4 +321,13 @@ test("a gateway candidate is matched to a listed gateway by its host", () => {
   assert.equal(appsGatewayCandidateListed("claude-apps-gateway:gw.example.test-8443", [{ id: "a", mode: "remote", name: "A", url: "https://gw.example.test:8443" }]), true);
   assert.equal(appsGatewayCandidateListed("claude-apps-gateway:other.example.test", gateways), false);
   assert.equal(appsGatewayCandidateListed("claude-code:local", gateways), false);
+});
+
+// A section that showed a token once or a publish to cancel keeps showing it through a failed read, with the error beside it.
+test("a failed read after one that loaded keeps the loaded result with the error, and a first failed read shows only the error", () => {
+  const loaded = { result: 1, state: "loaded" as const };
+  const failed = { error: "fetch failed", state: "failed" as const };
+  assert.deepEqual(appsGatewayLoadAfterRead(loaded, failed), { load: loaded, readError: "fetch failed" });
+  assert.deepEqual(appsGatewayLoadAfterRead<number>({ state: "loading" }, failed), { load: failed, readError: "" });
+  assert.deepEqual(appsGatewayLoadAfterRead<number>(failed, { result: 2, state: "loaded" }), { load: { result: 2, state: "loaded" }, readError: "" });
 });

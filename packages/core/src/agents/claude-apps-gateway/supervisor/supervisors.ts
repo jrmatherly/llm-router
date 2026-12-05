@@ -58,6 +58,7 @@ function toSupervisor(row: AppsGatewaySupervisorRow, now: Date): AppsGatewaySupe
     createdAt: row.createdAt,
     name: row.name,
     ...(row.refusedInstanceAt === undefined ? {} : { refusedInstanceAt: row.refusedInstanceAt }),
+    ...(row.refusedReportAt === undefined ? {} : { refusedReport: { at: row.refusedReportAt, reason: row.refusedReportReason ?? "" } }),
     ...(report === undefined ? {} : { report }),
     ...(row.revokedAt === undefined ? {} : { revokedAt: row.revokedAt }),
     ...(row.seenAt === undefined ? {} : { seenAt: row.seenAt }),
@@ -119,6 +120,20 @@ export async function liveAppsGatewaySupervisors(gatewayId: string, now: Date): 
 }
 
 const liveMs = 2 * 60_000;
+
+// A supervisor whose reports are refused asks, but settles no turn, so it is not live. The publish's refusal names it.
+export async function appsGatewayNoSupervisorAsking(gatewayId: string, now: Date): Promise<string> {
+  const refused = (await listAppsGatewaySupervisors(gatewayId, now))
+    .find(({ refusedReport, revokedAt }) => revokedAt === undefined && refusedReport !== undefined && now.getTime() - Date.parse(refusedReport.at) < liveMs);
+  return refused?.refusedReport
+    ? `The supervisor ${refused.name} asks for versions, but LLM Router refuses its reports: ${refused.refusedReport.reason}`
+    : "No supervisor is asking for versions. Start one, or check its address and token.";
+}
+
+export function appsGatewayReportRefusal(field: string | undefined): string {
+  return field === undefined ? "The body is not a supervisor's report." : `The body is not a supervisor's report: its ${field} is not valid.`;
+}
+
 // Longer than a holder goes between polls while it swaps versions.
 const turnHoldMs = 8 * 60_000;
 
@@ -232,18 +247,22 @@ function pollIn(
 ): Refusal | { answer: Omit<AppsGatewaySupervisorAnswer, "gatewayName">; outcome: "answered" } {
   const row = store.supervisorByTokenDigest(tokenDigest);
   if (!row || row.revokedAt !== undefined) return { outcome: "unauthorized" };
-  if (!isRecord(body)) return { outcome: "invalid" };
+  const at = now.toISOString();
+  const invalid = (field?: string): Refusal => {
+    store.writeSupervisor({ ...row, refusedReportAt: at, refusedReportReason: appsGatewayReportRefusal(field) });
+    return { ...(field === undefined ? {} : { field }), outcome: "invalid" };
+  };
+  if (!isRecord(body)) return invalid();
   if (body.protocol !== 1) return { outcome: "protocol" };
   const parsed = parseReport(body);
-  if (!("report" in parsed)) return { field: parsed.field, outcome: "invalid" };
+  if (!("report" in parsed)) return invalid(parsed.field);
   const { report } = parsed;
-  const at = now.toISOString();
   if (row.instance !== undefined && row.instance !== report.instance && row.seenAt !== undefined && now.getTime() - Date.parse(row.seenAt) < liveMs) {
     store.writeSupervisor({ ...row, refusedInstanceAt: at });
     return { outcome: "in-use" };
   }
   const { gatewayId, name } = row;
-  const supervisor = { ...row, instance: report.instance, reportJson: JSON.stringify(report), seenAt: at };
+  const supervisor = { ...row, instance: report.instance, refusedReportAt: undefined, refusedReportReason: undefined, reportJson: JSON.stringify(report), seenAt: at };
   const secretPrefix = appsGatewaySecretPrefix(gatewayId);
   const runs = (hash: string) => report.state === "running" && report.running === hash;
   const record = (action: "claim" | "verdict", turn: AppsGatewayTurn, result: AppsGatewayPublishDetail["result"], outcome: string) => store.insertEvent(gatewayId, {

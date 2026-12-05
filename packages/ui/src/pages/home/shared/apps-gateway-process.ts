@@ -53,7 +53,8 @@ const appsGatewayPublishBasisWords: Record<AppsGatewayPublishBasis, string> = {
   admin: "as a gateway admin",
   "first-supervisor": "without an admin, because the gateway had never had a supervisor",
   "gateway-down": "without an admin, because the gateway was down",
-  llmr: "on LLM Router's word",
+  // The publish a remote supervisor makes on its own machine, of a version LLM Router sent it.
+  llmr: "because LLM Router sent it",
   "no-admin-group": "without an admin, because the gateway names no admin group",
   "sign-in-failing": "without an admin, because sign-in was failing"
 };
@@ -63,10 +64,12 @@ const publishResultWords: Record<AppsGatewayPublishDetail["result"], string | un
   fault: "it failed with an error",
   outage: "it ended in an outage",
   published: undefined,
-  waiting: "it waits for a supervisor"
+  waiting: "it waits for a supervisor to try it"
 };
 
-function publishDetail(detail: string | undefined): { document?: string; result?: AppsGatewayPublishDetail["result"] } {
+type PublishDetail = Partial<Pick<AppsGatewayPublishDetail, "document" | "result" | "supervisor" | "turn">>;
+
+function publishDetail(detail: string | undefined): PublishDetail {
   let parsed: unknown;
   try {
     parsed = JSON.parse(detail ?? "");
@@ -74,21 +77,42 @@ function publishDetail(detail: string | undefined): { document?: string; result?
     return {};
   }
   if (typeof parsed !== "object" || parsed === null) return {};
-  const { document, result } = parsed as Record<string, unknown>;
+  const { document, result, supervisor, turn } = parsed as Record<string, unknown>;
   return {
     ...(typeof document === "string" && /^[0-9a-f]{64}$/.test(document) ? { document } : {}),
-    ...(typeof result === "string" && Object.hasOwn(publishResultWords, result) ? { result: result as AppsGatewayPublishDetail["result"] } : {})
+    ...(typeof result === "string" && Object.hasOwn(publishResultWords, result) ? { result: result as AppsGatewayPublishDetail["result"] } : {}),
+    ...(typeof supervisor === "string" ? { supervisor } : {}),
+    ...(turn === "canary" || turn === "follow" ? { turn } : {})
   };
 }
 
+// The actor's label comes before these words, and for a claim or a verdict it is the supervisor's name.
+function turnWords(action: "claim" | "verdict", version: number | undefined, { result, turn }: PublishDetail): string {
+  const number = version === undefined ? "" : ` version ${version}`;
+  if (action === "claim") return turn === "canary" ? `took the canary's turn for${number}` : turn === "follow" ? `took a turn to follow${number}` : `took a turn for${number}`;
+  if (!turn || !result) return `ended a turn for${number}`;
+  const ended = publishResultWords[result];
+  if (!ended) return turn === "canary" ? `ran${number} as the canary` : `followed to${number}`;
+  return turn === "canary" ? `tried${number} as the canary, and ${ended}` : `tried to follow${number}, and ${ended}`;
+}
+
 export function appsGatewayEventWords(event: AppsGatewayEvent): string {
+  const detail = publishDetail(event.detail);
+  const basis = event.basis && `${appsGatewayPublishBasisWords[event.basis]}${event.basis === "sign-in-failing" && detail.supervisor ? ` on ${detail.supervisor}` : ""}`;
+  if (event.action === "claim" || event.action === "verdict") return turnWords(event.action, event.version, detail);
+  if (event.action === "cancel") return event.version === undefined ? "cancelled a publish" : `cancelled the publish of version ${event.version}`;
+  if (event.action === "supervisor-add" || event.action === "supervisor-revoke") {
+    return [event.action === "supervisor-add" ? "added a supervisor" : "revoked a supervisor", ...(basis ? [basis] : [])].join(" ");
+  }
   if (event.action !== "publish" && event.action !== "rollback") return event.action;
-  const { document, result } = publishDetail(event.detail);
+  const { document, result } = detail;
   const ended = result && publishResultWords[result];
-  // A rollback publishes a new version that holds the old document, so it is "rolled back with" that new version.
-  const words = [event.action === "publish" ? (ended ? "tried to publish" : "published") : (ended ? "tried to roll back" : "rolled back")];
+  // A rollback publishes a new version that holds the old document, so it is "rolled back with" that new version. One
+  // that waits has not been tried yet.
+  const verb = result === "waiting" ? "asked to" : "tried to";
+  const words = [event.action === "publish" ? (ended ? `${verb} publish` : "published") : (ended ? `${verb} roll back` : "rolled back")];
   if (event.version !== undefined) words.push(event.action === "publish" ? `version ${event.version}` : `with version ${event.version}`);
-  if (event.basis) words.push(appsGatewayPublishBasisWords[event.basis]);
+  if (basis) words.push(basis);
   return [words.join(" "), ...(document ? [`document ${document.slice(0, 8)}`] : []), ...(ended ? [`and ${ended}`] : [])].join(", ");
 }
 

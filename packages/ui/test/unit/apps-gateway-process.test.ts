@@ -69,6 +69,44 @@ test("a publish or a rollback shows the first 8 characters of its document and h
   assert.equal(appsGatewayEventWords(publish("rollback", "fault")), "tried to roll back with version 4 as a gateway admin, document 1a2b3c4d, and it failed with an error");
 });
 
+test("a publish that waits for a supervisor does not read as published", () => {
+  const hash = `1a2b3c4d${"e".repeat(56)}`;
+  const waiting = (action: AppsGatewayEvent["action"]): AppsGatewayEvent => ({ ...event(action, "ok"), basis: "admin", detail: JSON.stringify({ document: hash, result: "waiting" }), version: 4 });
+  assert.equal(appsGatewayEventWords(waiting("publish")), "asked to publish version 4 as a gateway admin, document 1a2b3c4d, and it waits for a supervisor to try it");
+  assert.equal(appsGatewayEventWords(waiting("rollback")), "asked to roll back with version 4 as a gateway admin, document 1a2b3c4d, and it waits for a supervisor to try it");
+});
+
+test("each basis reads as a reason, LLM Router's and the first supervisor's among them", () => {
+  const publish = (basis: AppsGatewayEvent["basis"]): AppsGatewayEvent => ({ ...event("publish", "ok"), basis, version: 4 });
+  assert.equal(appsGatewayEventWords(publish("llmr")), "published version 4 because LLM Router sent it");
+  assert.equal(appsGatewayEventWords({ ...event("supervisor-add", "Added the supervisor edge-1."), actor: { kind: "operator" }, basis: "first-supervisor" }), "added a supervisor without an admin, because the gateway had never had a supervisor");
+  assert.equal(appsGatewayEventWords({ ...event("supervisor-add", "Added the supervisor edge-2."), basis: "admin" }), "added a supervisor as a gateway admin");
+  assert.equal(appsGatewayEventWords({ ...event("supervisor-revoke", "Revoked the supervisor edge-1."), basis: "gateway-down" }), "revoked a supervisor without an admin, because the gateway was down");
+});
+
+test("a publish whose basis rested on a supervisor's report names it", () => {
+  const detail = JSON.stringify({ document: "a".repeat(64), result: "waiting", supervisor: "edge-1" });
+  assert.equal(
+    appsGatewayEventWords({ ...event("publish", "ok"), basis: "sign-in-failing", detail, version: 4 }),
+    "asked to publish version 4 without an admin, because sign-in was failing on edge-1, document aaaaaaaa, and it waits for a supervisor to try it"
+  );
+});
+
+test("a claim, a verdict and a cancel each have their line, and the actor label names the supervisor", () => {
+  const turnEvent = (action: "claim" | "verdict", result: string, turn: string): AppsGatewayEvent => ({
+    ...event(action, "ok"), actor: { kind: "remote-supervisor", name: "edge-1" }, detail: JSON.stringify({ document: "a".repeat(64), result, turn }), version: 5
+  });
+  assert.equal(appsGatewayActorLabel(turnEvent("claim", "waiting", "canary").actor), "edge-1");
+  assert.equal(appsGatewayEventWords(turnEvent("claim", "waiting", "canary")), "took the canary's turn for version 5");
+  assert.equal(appsGatewayEventWords(turnEvent("claim", "waiting", "follow")), "took a turn to follow version 5");
+  assert.equal(appsGatewayEventWords(turnEvent("verdict", "published", "canary")), "ran version 5 as the canary");
+  assert.equal(appsGatewayEventWords(turnEvent("verdict", "published", "follow")), "followed to version 5");
+  assert.equal(appsGatewayEventWords(turnEvent("verdict", "failed", "canary")), "tried version 5 as the canary, and it failed");
+  assert.equal(appsGatewayEventWords(turnEvent("verdict", "outage", "follow")), "tried to follow version 5, and it ended in an outage");
+  assert.equal(appsGatewayEventWords({ ...event("verdict", "ok"), version: 5 }), "ended a turn for version 5");
+  assert.equal(appsGatewayEventWords({ ...event("cancel", "ok"), actor: { email: "a@example.test", kind: "person" }, version: 5 }), "cancelled the publish of version 5");
+});
+
 test("a detail that does not parse shows no document", () => {
   const words = (detail: string) => appsGatewayEventWords({ ...event("publish", "ok"), basis: "admin", detail, version: 4 });
   for (const detail of ["not json", "null", "{}", JSON.stringify({ document: 5, result: "published" }), JSON.stringify({ document: "short", result: "published" }), JSON.stringify({ document: "a".repeat(63), result: "published" })]) {

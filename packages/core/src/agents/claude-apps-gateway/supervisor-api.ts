@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { appsGatewaySupervisorTokenDigest, knownAppsGatewaySupervisor, pollAppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
+import { appsGatewayReportRefusal, appsGatewaySupervisorTokenDigest, knownAppsGatewaySupervisor, pollAppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
 
 export type AppsGatewaySupervisorApi = { address: { host: string; port: number }; close: () => Promise<void> };
 
@@ -63,7 +63,7 @@ async function answer(request: IncomingMessage, response: ServerResponse, proces
     case "unauthorized": return send(response, 401, { error: "This token is unknown or revoked." });
     case "protocol": return send(response, 409, { error: "This LLM Router speaks protocol 1.", protocol: 1 });
     case "in-use": return send(response, 409, { error: "Another supervisor is using this token." });
-    case "invalid": return send(response, 400, { error: polled.field === undefined ? "The body is not a supervisor's report." : `The body is not a supervisor's report: its ${polled.field} is not valid.` });
+    case "invalid": return send(response, 400, { error: appsGatewayReportRefusal(polled.field) });
   }
 }
 

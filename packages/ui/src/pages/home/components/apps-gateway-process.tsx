@@ -1,4 +1,4 @@
-import type { AppsGatewayRemoval, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type { AppsGatewayEvent, AppsGatewayRemoval, ManagedAppsGateway } from "@llmr/core/contracts/app";
 import type { AppsGatewayLoad } from "../shared/apps-gateway-admin";
 import {
   appsGatewayActorLabel, appsGatewayEventWords, appsGatewayOnQuitChoice, type AppsGatewayOnQuitChoice, appsGatewayProcessLines, type AppsGatewayProcessLoaded, appsGatewayRemoveLines,
@@ -14,6 +14,21 @@ const onQuitOptions: Array<{ label: string; value: AppsGatewayOnQuitChoice }> = 
 ];
 export const rowListClass = "divide-y divide-border/60 rounded-lg border border-border";
 export const rowClass = "flex min-w-0 items-center gap-3 px-3 py-2";
+
+export function AppsGatewayEventRows({ events }: { events: AppsGatewayEvent[] }) {
+  return events.length === 0 ? <AppsGatewayMuted>No events yet.</AppsGatewayMuted> : (
+    <div className={rowListClass}>
+      {events.map((event, index) => (
+        <div className={rowClass} key={`${event.at}-${index}`}>
+          <div className="min-w-0 flex-1">
+            <div className="break-words"><span className="font-semibold">{appsGatewayActorLabel(event.actor)}</span> {appsGatewayEventWords(event)}</div>
+            <div className="break-words text-muted-foreground">{`${new Date(event.at).toLocaleString()} · ${event.outcome}`}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function ProcessSection({ busy, confirmingRemove, error, gateway, load, onAct, onConfirmRemove, onQuitChange, onRemove, providerNames }: {
   busy: boolean;
@@ -56,18 +71,7 @@ export function ProcessSection({ busy, confirmingRemove, error, gateway, load, o
               {view.tailWithheld ? <AppsGatewayMuted>The log is not shown, because a secret to hide in it could not be read.</AppsGatewayMuted> : view.tail.length === 0 ? <AppsGatewayMuted>No messages of its own in the log.</AppsGatewayMuted> : (
                 <pre aria-label="Gateway log" className="max-h-60 overflow-auto rounded-lg border border-border bg-muted/30 p-2 font-mono text-[11px]" role="region" tabIndex={0}>{view.tail.join("\n")}</pre>
               )}
-              {view.events.length === 0 ? <AppsGatewayMuted>No events yet.</AppsGatewayMuted> : (
-                <div className={rowListClass}>
-                  {view.events.map((event, index) => (
-                    <div className={rowClass} key={`${event.at}-${index}`}>
-                      <div className="min-w-0 flex-1">
-                        <div className="break-words"><span className="font-semibold">{appsGatewayActorLabel(event.actor)}</span> {appsGatewayEventWords(event)}</div>
-                        <div className="break-words text-muted-foreground">{`${new Date(event.at).toLocaleString()} · ${event.outcome}`}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <AppsGatewayEventRows events={view.events} />
             </>
           );
         }}

@@ -1,6 +1,6 @@
 import type {
   AppsGatewayAdminRequest, AppsGatewayCopyRequest, AppsGatewayDraftRequest, AppsGatewayDraftSecret, AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayProcessRequest,
-  AppsGatewayPublishCheck, AppsGatewayPublishResult, AppsGatewayPublishVersionRequest, AppsGatewayRollbackRequest, AppsGatewayVersion, AppsGatewayVersions, AppsGatewayVersionState
+  AppsGatewayPublishCheck, AppsGatewayPublishResult, AppsGatewayPublishVersionRequest, AppsGatewayRemoteConfigRequest, AppsGatewayRollbackRequest, AppsGatewayVersion, AppsGatewayVersions, AppsGatewayVersionState
 } from "@llmr/core/contracts/app";
 
 type AppsGatewaySecretEdit = { state: "kept" } | { state: "new"; value: string };
@@ -8,13 +8,25 @@ export type AppsGatewayValueSecret = Exclude<AppsGatewayDraftSecret, "signingSec
 export type AppsGatewayConfigList = "adminGroups" | "allowedEmailDomains" | "allowedGroups";
 export type AppsGatewayConfigText = "clientId" | "drainSeconds" | "extra" | "groupsClaim" | "issuer" | "note" | "ttlHours";
 
+export type AppsGatewayRemoteName = "clientSecret" | "postgresUrl" | "upstreamApiKey";
+// A remote gateway's secrets are variables on its own machine, so the form holds their names and never a value. `create`
+// exists only before its first version, the one time listen can be set; `baseUrl` only for an `llmr-at` upstream.
+type AppsGatewayRemoteForm = {
+  baseUrl?: string;
+  create?: { host: string; port: string; publicUrl: string };
+  names: Record<AppsGatewayRemoteName, string>;
+  signingNames: string[];
+};
+
 // Numbers and the raw block are kept as typed. A secret is never a saved value: "kept" leaves the saved one in place.
 // `upstreamApiKey` exists only for an Anthropic upstream. `signing.secrets` lines up with the loaded list of signing secrets.
+// `signing.add` is a remote gateway's new first signing secret, by its variable's name.
 type AppsGatewayConfigForm = Record<AppsGatewayConfigList, string[]> & Record<AppsGatewayConfigText, string> & {
   autoIncludeBuiltinModels: boolean;
   number: number;
+  remote?: AppsGatewayRemoteForm;
   secrets: { clientSecret: AppsGatewaySecretEdit; postgresUrl: AppsGatewaySecretEdit; upstreamApiKey?: AppsGatewaySecretEdit };
-  signing: { rotate: boolean; secrets: Array<"dropped" | "kept"> };
+  signing: { add?: string; rotate: boolean; secrets: Array<"dropped" | "kept"> };
   updatedAt: string;
 };
 export type AppsGatewayConfigState = { current: AppsGatewayConfigForm; loaded: AppsGatewayConfigForm };
@@ -29,7 +41,15 @@ export type AppsGatewayConfigAction =
   | { name: AppsGatewayValueSecret; type: "secret-set"; value: string }
   | { name: AppsGatewayValueSecret; type: "secret-clear" }
   | { rotate: boolean; type: "rotate" }
-  | { dropped: boolean; position: number; type: "signing-drop" };
+  | { dropped: boolean; position: number; type: "signing-drop" }
+  | { field: keyof NonNullable<AppsGatewayRemoteForm["create"]>; type: "remote-listen"; value: string }
+  | { kind: "anthropic" | "llmr-at"; type: "remote-upstream" }
+  | { type: "remote-base-url"; value: string }
+  | { name: AppsGatewayRemoteName; type: "remote-name"; value: string }
+  | { type: "signing-add"; value: string };
+
+const envRefPrefix = "env:";
+const nameOf = (ref: string) => (ref.startsWith(envRefPrefix) ? ref.slice(envRefPrefix.length) : ref);
 
 // With no draft, `version` is the active one, and a save sends its `updatedAt`. Its note describes that version, a
 // rollback's say, so a new draft starts with none.
@@ -47,12 +67,58 @@ export function loadAppsGatewayConfig(version: AppsGatewayVersion): AppsGatewayC
     issuer: document.oidc.issuer,
     note: version.state === "draft" ? (version.note ?? "") : "",
     number: version.number,
+    // Only a remote gateway's document has a public address.
+    ...(document.listen.publicUrl === undefined ? {} : { remote: loadRemote(document) }),
     secrets: { clientSecret: { state: "kept" }, postgresUrl: { state: "kept" }, ...(document.upstream.kind === "anthropic" ? { upstreamApiKey: { state: "kept" } } : {}) },
     signing: { rotate: false, secrets: document.session.jwtSecretRefs.map(() => "kept") },
     ttlHours: String(document.session.ttlHours),
     updatedAt: version.updatedAt
   };
   return { current: form, loaded: form };
+}
+
+function loadRemote({ oidc, session, store, upstream }: AppsGatewayVersion["document"]): AppsGatewayRemoteForm {
+  return {
+    ...(upstream.kind === "llmr-at" ? { baseUrl: upstream.baseUrl } : {}),
+    names: { clientSecret: nameOf(oidc.clientSecretRef), postgresUrl: nameOf(store.postgresUrlRef), upstreamApiKey: upstream.kind === "llmr" ? "" : nameOf(upstream.keyRef) },
+    signingNames: session.jwtSecretRefs.map(nameOf)
+  };
+}
+
+// A remote gateway with no version yet. Its first signing secret is `signing.add`, as "Add a signing secret" sets it.
+export function newAppsGatewayRemoteConfig(publicUrl: string): AppsGatewayConfigState {
+  const form: AppsGatewayConfigForm = {
+    adminGroups: [],
+    allowedEmailDomains: [],
+    allowedGroups: [],
+    autoIncludeBuiltinModels: true,
+    clientId: "",
+    drainSeconds: "25",
+    extra: "",
+    groupsClaim: "",
+    issuer: "",
+    note: "",
+    number: 0,
+    remote: { create: { host: "0.0.0.0", port: "", publicUrl }, names: { clientSecret: "", postgresUrl: "", upstreamApiKey: "" }, signingNames: [] },
+    secrets: { clientSecret: { state: "kept" }, postgresUrl: { state: "kept" } },
+    signing: { rotate: false, secrets: [] },
+    ttlHours: "8",
+    updatedAt: ""
+  };
+  return { current: form, loaded: form };
+}
+
+const secretNameRule = /^GATEWAY_SECRET_[A-Z0-9_]{1,48}$/;
+
+// The supervisor reads a secret only from a variable with this prefix, which is the operator's consent to hand it on.
+export function appsGatewaySecretNameProblem(name: string): string | undefined {
+  return secretNameRule.test(name) ? undefined : "A secret is read only from a variable named GATEWAY_SECRET_ and 1 to 48 of A to Z, 0 to 9 and _.";
+}
+
+// The signing secrets as the saved draft will list them: the added one first, then those kept.
+export function appsGatewaySigningNames({ current }: AppsGatewayConfigState): string[] {
+  const kept = (current.remote?.signingNames ?? []).filter((_, index) => current.signing.secrets[index] !== "dropped");
+  return current.signing.add === undefined ? kept : [current.signing.add, ...kept];
 }
 
 // A re-read never overwrites what the person typed: a stale save then answers the server's sentence instead.
@@ -76,6 +142,7 @@ function edit(state: AppsGatewayConfigState, change: Partial<AppsGatewayConfigFo
 
 export function appsGatewayConfigReducer(state: AppsGatewayConfigState, action: AppsGatewayConfigAction): AppsGatewayConfigState {
   const { current } = state;
+  const { remote } = current;
   switch (action.type) {
     case "load":
       return loadAppsGatewayConfig(action.version);
@@ -91,12 +158,29 @@ export function appsGatewayConfigReducer(state: AppsGatewayConfigState, action: 
       return edit(state, { [action.list]: current[action.list].filter((_, index) => index !== action.index) });
     case "secret-set":
     case "secret-clear": {
-      if (!current.secrets[action.name]) return state;
+      if (remote || !current.secrets[action.name]) return state;
       const value = action.type === "secret-set" ? action.value : "";
       return edit(state, { secrets: { ...current.secrets, [action.name]: value ? { state: "new", value } : { state: "kept" } } });
     }
     case "rotate":
-      return edit(state, { signing: { ...current.signing, rotate: action.rotate } });
+      return remote ? state : edit(state, { signing: { ...current.signing, rotate: action.rotate } });
+    case "remote-listen":
+      return remote?.create ? edit(state, { remote: { ...remote, create: { ...remote.create, [action.field]: action.value } } }) : state;
+    case "remote-upstream": {
+      if (!remote?.create) return state;
+      const { baseUrl, ...rest } = remote;
+      return edit(state, { remote: action.kind === "llmr-at" ? { ...rest, baseUrl: baseUrl ?? "" } : rest });
+    }
+    case "remote-base-url":
+      return remote?.baseUrl === undefined ? state : edit(state, { remote: { ...remote, baseUrl: action.value } });
+    case "remote-name":
+      return remote ? edit(state, { remote: { ...remote, names: { ...remote.names, [action.name]: action.value.trim() } } }) : state;
+    case "signing-add": {
+      if (!remote) return state;
+      const { add: _, ...signing } = current.signing;
+      const value = action.value.trim();
+      return edit(state, { signing: value ? { ...signing, add: value } : signing });
+    }
     case "signing-drop":
       // The first signs the gateway's tokens, and the server refuses to drop it.
       if (action.position < 1 || action.position >= current.signing.secrets.length) return state;
@@ -151,38 +235,78 @@ function decimal(text: string): number {
   return /^\d+(\.\d+)?$/.test(text.trim()) ? Number(text.trim()) : Number.NaN;
 }
 
-// The panel adds the admin handle. A save that sends no note clears it, so the loaded note goes back unless edited.
+function requestFields(current: AppsGatewayConfigForm, extra: Record<string, unknown>): AppsGatewayDraftRequest["fields"] {
+  const groupsClaim = current.groupsClaim.trim();
+  return {
+    adminGroups: current.adminGroups,
+    autoIncludeBuiltinModels: current.autoIncludeBuiltinModels,
+    drainSeconds: wholeNumber(current.drainSeconds),
+    extra,
+    oidc: {
+      allowedEmailDomains: current.allowedEmailDomains,
+      allowedGroups: current.allowedGroups,
+      clientId: current.clientId.trim(),
+      ...(groupsClaim ? { groupsClaim } : {}),
+      issuer: current.issuer.trim()
+    },
+    ttlHours: decimal(current.ttlHours)
+  };
+}
+
+// One line for any number of bad names, since the rule is the same for each.
+function nameProblems(names: Array<string | undefined>): string[] {
+  const problem = names.map((name) => (name === undefined ? undefined : appsGatewaySecretNameProblem(name))).find(Boolean);
+  return problem ? [problem] : [];
+}
+
+// The panel adds the admin handle. A save that sends no note clears it, so the loaded note goes back unless edited. A
+// remote gateway's save sends only the names and the address that changed.
 export function appsGatewayDraftRequest(state: AppsGatewayConfigState, gatewayId: string): { problems: string[] } | { request: AppsGatewayDraftRequest } {
-  const { current } = state;
+  const { current, loaded } = state;
   const extra = parseAppsGatewayExtra(current.extra);
   if ("problem" in extra) return { problems: [extra.problem] };
   const secrets = Object.fromEntries(
     Object.entries(current.secrets).flatMap(([name, secret]) => (secret?.state === "new" ? [[name, secret.value]] : []))
   ) as NonNullable<AppsGatewayDraftRequest["secrets"]>;
+  const names = Object.fromEntries(
+    Object.entries(current.remote?.names ?? {}).filter(([name, value]) => loaded.remote?.names[name as AppsGatewayRemoteName] !== value)
+  ) as NonNullable<AppsGatewayDraftRequest["names"]>;
+  const problems = nameProblems([...Object.values(names), current.signing.add]);
+  if (problems.length > 0) return { problems };
+  const baseUrl = current.remote?.baseUrl?.trim();
   const drop = current.signing.secrets.flatMap((kept, index) => (kept === "dropped" ? [index] : []));
-  const groupsClaim = current.groupsClaim.trim();
+  const { add, rotate } = current.signing;
   const note = current.note.trim();
   return {
     request: {
-      fields: {
-        adminGroups: current.adminGroups,
-        autoIncludeBuiltinModels: current.autoIncludeBuiltinModels,
-        drainSeconds: wholeNumber(current.drainSeconds),
-        extra: extra.extra,
-        oidc: {
-          allowedEmailDomains: current.allowedEmailDomains,
-          allowedGroups: current.allowedGroups,
-          clientId: current.clientId.trim(),
-          ...(groupsClaim ? { groupsClaim } : {}),
-          issuer: current.issuer.trim()
-        },
-        ttlHours: decimal(current.ttlHours)
-      },
+      fields: requestFields(current, extra.extra),
       gatewayId,
+      ...(Object.keys(names).length > 0 ? { names } : {}),
       ...(note ? { note } : {}),
       ...(Object.keys(secrets).length > 0 ? { secrets } : {}),
-      ...(drop.length > 0 || current.signing.rotate ? { signing: { ...(drop.length > 0 ? { drop } : {}), ...(current.signing.rotate ? { rotate: true as const } : {}) } } : {}),
-      updatedAt: current.updatedAt
+      ...(drop.length > 0 || rotate || add ? { signing: { ...(add ? { add } : {}), ...(drop.length > 0 ? { drop } : {}), ...(rotate ? { rotate: true as const } : {}) } } : {}),
+      updatedAt: current.updatedAt,
+      ...(baseUrl !== undefined && baseUrl !== loaded.remote?.baseUrl ? { upstreamBaseUrl: baseUrl } : {})
+    }
+  };
+}
+
+// A remote gateway's version 1, from the form `newAppsGatewayRemoteConfig` opened.
+export function appsGatewayRemoteConfigRequest({ current }: AppsGatewayConfigState, gatewayId: string): { problems: string[] } | { request: AppsGatewayRemoteConfigRequest } {
+  const { remote } = current;
+  if (!remote?.create) return { problems: ["This gateway has a config already."] };
+  const extra = parseAppsGatewayExtra(current.extra);
+  if ("problem" in extra) return { problems: [extra.problem] };
+  const jwtSecret = current.signing.add ?? "";
+  const problems = nameProblems([...Object.values(remote.names), jwtSecret]);
+  if (problems.length > 0) return { problems };
+  const { host, port, publicUrl } = remote.create;
+  return {
+    request: {
+      fields: { ...requestFields(current, extra.extra), listen: { host: host.trim(), port: wholeNumber(port) }, publicUrl: publicUrl.trim() },
+      gatewayId,
+      names: { ...remote.names, jwtSecret },
+      upstream: remote.baseUrl === undefined ? { kind: "anthropic" } : { baseUrl: remote.baseUrl.trim(), kind: "llmr-at" }
     }
   };
 }
@@ -217,21 +341,32 @@ function draftLine(verb: "deletes" | "replaces", draft: AppsGatewayVersion, newS
   return newSecrets.length === 0 ? `${named}.` : `${named}, and the new values it holds for ${list.format(newSecrets.map((name) => secretWords[name]))}.`;
 }
 
-// The drain is the live process's, which is the one that is ended.
-export function appsGatewayPublishConfirmLines({ active, candidate, preflight }: {
+// The drain is the live process's, which is the one that is ended. `supervisors`, the live ones, is given for a remote
+// gateway, whose binaries are on other machines and are named by no check.
+export function appsGatewayPublishConfirmLines({ active, candidate, preflight, supervisors }: {
   active: AppsGatewayVersion;
   candidate: AppsGatewayVersion;
   preflight?: Pick<Extract<AppsGatewayPreflight, { binaryVersion: string }>, "binaryVersion" | "liveVersion">;
+  supervisors?: number;
 }): string[] {
-  const lines = [
-    `Publish version ${candidate.number}? It is tried beside the live gateway first, and the gateway restarts on it only if the trial passes.`,
-    `While it restarts, connections are refused for up to ${active.document.drainSeconds} seconds, and a reply still streaming then is cut.`
-  ];
+  const { drainSeconds } = active.document;
+  const lines = supervisors === undefined
+    ? [
+        `Publish version ${candidate.number}? It is tried beside the live gateway first, and the gateway restarts on it only if the trial passes.`,
+        `While it restarts, connections are refused for up to ${drainSeconds} seconds, and a reply still streaming then is cut.`
+      ]
+    : [
+        `Publish version ${candidate.number}? A supervisor tries it beside its gateway first, and restarts that gateway on it only if the trial passes. The other supervisors then follow it.`,
+        supervisors > 1
+          ? `The replicas restart one at a time. Each refuses connections for up to ${drainSeconds} seconds, and a reply still streaming then is cut.`
+          : `With one supervisor, its gateway is the whole gateway: connections are refused for up to ${drainSeconds} seconds, and a reply still streaming then is cut.`
+      ];
   const signing = active.document.session.jwtSecretRefs[0];
   if (signing && !candidate.document.session.jwtSecretRefs.includes(signing)) {
     lines.push("This version no longer holds the secret that signs today's tokens, so every access token is refused at once. A person is back when their client refreshes or signs in again.");
   }
   if (candidate.document.adminGroups.length === 0) lines.push("After this, the gateway names no admin group, and a publish will need no admin.");
+  if (supervisors !== undefined) return lines;
   const binary = preflight && releaseOf(preflight.binaryVersion);
   const live = preflight?.liveVersion && releaseOf(preflight.liveVersion);
   if (preflight?.liveVersion && binary && live && compareReleases(binary, live) !== 0) {
@@ -248,18 +383,21 @@ function unsavedLine(form: AppsGatewayConfigState | undefined): string[] {
 }
 
 // Built when the person asks. `seen` is the draft's `updatedAt` as the list showed it then, absent with no draft.
-export function appsGatewayConfirmation({ act, form, number, preflight, versions }: {
+// `supervisors` is given for a remote gateway, whose check passes when the draft renders.
+export function appsGatewayConfirmation({ act, form, number, preflight, supervisors, versions }: {
   act: AppsGatewayConfigAct;
   form?: AppsGatewayConfigState;
   number: number;
   preflight?: AppsGatewayPreflight;
+  supervisors?: number;
   versions: AppsGatewayVersions;
 }): AppsGatewayConfirm | undefined {
   const draft = versions.versions.find((version) => version.state === "draft");
   const active = versions.versions.find((version) => version.state === "active");
   const asked = (lines: string[]): AppsGatewayConfirm => ({ act, lines, number, ...(draft ? { seen: draft.updatedAt } : {}) });
   // A rollback's confirmation names the binary of the last check that passed, since the binary is the gateway's.
-  const passed = preflight && "binaryVersion" in preflight ? preflight : undefined;
+  const binary = preflight && "binaryVersion" in preflight ? preflight : undefined;
+  const passed = supervisors === undefined ? binary : preflight && "rendered" in preflight ? preflight : undefined;
   switch (act) {
     case "discard":
       return draft ? asked([`Discard the draft, version ${draft.number}?`, draftLine("deletes", draft, versions.newSecrets)]) : undefined;
@@ -267,11 +405,11 @@ export function appsGatewayConfirmation({ act, form, number, preflight, versions
       return asked([...(draft ? [`Copy version ${number} into the draft?`, draftLine("replaces", draft, versions.newSecrets)] : [`Copy version ${number} into a new draft?`]), ...unsavedLine(form)]);
     case "publish":
       // The check's problems stop the publish, so the confirmation waits for a check that passed and can name its binary.
-      return draft?.number === number && active && passed ? asked(appsGatewayPublishConfirmLines({ active, candidate: draft, preflight: passed })) : undefined;
+      return draft?.number === number && active && passed ? asked(appsGatewayPublishConfirmLines({ active, candidate: draft, preflight: binary, supervisors })) : undefined;
     case "rollback": {
       const target = versions.versions.find((version) => version.number === number);
       if (!target) return undefined;
-      const publish = active ? appsGatewayPublishConfirmLines({ active, candidate: appsGatewayRollbackCandidate(target, versions.versions), preflight: passed }) : [];
+      const publish = active ? appsGatewayPublishConfirmLines({ active, candidate: appsGatewayRollbackCandidate(target, versions.versions), preflight: binary, supervisors }) : [];
       // A rollback copies before it publishes, and a refusal after the copy leaves the copy as the draft.
       return asked([
         `Roll back to version ${number}? It is copied into a new draft, which is then published.`,
@@ -311,6 +449,13 @@ export function appsGatewayConfirmRequest({ act, number, seen }: AppsGatewayConf
     case "rollback":
       return { act, request: { ...request, ...(seen ? { draftUpdatedAt: seen } : {}) } };
   }
+}
+
+const noConfig = "This gateway has no config in LLM Router yet.";
+
+// The versions read refuses a remote gateway with no version by this sentence alone, and the page then offers the create.
+export function appsGatewayHasNoConfig(message: string): boolean {
+  return message === noConfig;
 }
 
 const staleDraft = "The draft changed since you opened it.";
@@ -390,7 +535,7 @@ function compareReleases(left: number[], right: number[]): number {
   return 0;
 }
 
-export function appsGatewayVersionWarning(gatewayVersion: string | undefined, editorsVersion: string): string | undefined {
+export function appsGatewayVersionWarning(gatewayVersion: string | undefined, editorsVersion: string, subject = "The gateway"): string | undefined {
   const running = gatewayVersion === undefined ? undefined : releaseOf(gatewayVersion);
   const editors = releaseOf(editorsVersion);
   if (!running || !editors) return undefined;
@@ -398,6 +543,6 @@ export function appsGatewayVersionWarning(gatewayVersion: string | undefined, ed
   if (order === 0) return undefined;
   const shown = running.join(".");
   return order < 0
-    ? `The gateway runs claude ${shown}, older than ${editorsVersion}, the release these fields were written for. A field it does not know fails the check.`
-    : `The gateway runs claude ${shown}, newer than ${editorsVersion}, the release these fields were written for. A key added since then goes in the raw block.`;
+    ? `${subject} runs claude ${shown}, older than ${editorsVersion}, the release these fields were written for. A field it does not know fails the check.`
+    : `${subject} runs claude ${shown}, newer than ${editorsVersion}, the release these fields were written for. A key added since then goes in the raw block.`;
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { installSocketTypeOfServiceCompat } from "@llmr/core/platform/socket-compat";
-import { describeWebManagementUrl, startWebManagementServer } from "@llmr/core/web/management-server";
+import { describeWebManagementUrl, startWebManagementServer, writeAppsGatewaySupervisorApiStart } from "@llmr/core/web/management-server";
 
 installSocketTypeOfServiceCompat();
 
@@ -32,6 +32,7 @@ export async function runCoreServer(args = process.argv.slice(2)): Promise<void>
     supervisorApiPort: options.supervisorApiPort
   });
   process.stdout.write(`LLMR core server is running at ${describeWebManagementUrl(runtime)}\n`);
+  writeAppsGatewaySupervisorApiStart(runtime.supervisorApi);
 
   let closing = false;
   const shutdown = (signal: NodeJS.Signals) => {

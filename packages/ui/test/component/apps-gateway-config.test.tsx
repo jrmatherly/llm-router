@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { type AppsGatewayDocument, appsGatewayEditorsVersion, type AppsGatewayVersion, type AppsGatewayVersionState, type ManagedAppsGateway } from "@llmr/core/contracts/app.ts";
+import {
+  type AppsGatewayDocument, appsGatewayEditorsVersion, type AppsGatewaySupervisor, type AppsGatewaySupervisors, type AppsGatewayVersion, type AppsGatewayVersionState, type ManagedAppsGateway
+} from "@llmr/core/contracts/app.ts";
 import { AppsGatewayView } from "@llmr/ui/pages/home/components/apps-gateway.tsx";
 import { type AppsGatewayConfigLoaded, ConfigSection } from "@llmr/ui/pages/home/components/apps-gateway-config.tsx";
 import type { AppsGatewayLoad } from "@llmr/ui/pages/home/shared/apps-gateway-admin.ts";
-import { appsGatewayConfigReducer, loadAppsGatewayConfig } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
+import { appsGatewayConfigReducer, loadAppsGatewayConfig, newAppsGatewayRemoteConfig } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
 import { appConfigFixture } from "../fixtures/index.ts";
 
 const noop = () => undefined;
@@ -32,9 +34,13 @@ const active = version(3, "active", { author: { email: "ana@example.test", kind:
 const history = [active, version(2, "failed", { failure: ["error: unknown key frobnicate", "error: the gateway did not start"] }), version(1, "superseded", { author: { kind: "operator" } })];
 const draft = version(4, "draft", { note: "try 9 hours", updatedAt: "2026-12-04T10:00:00.000Z" });
 
+// A version's document hash, as the list answers it, made from its number.
+const hashOf = (number: number) => number.toString(16).padStart(64, "0");
+const withHash = (version: AppsGatewayVersion) => ({ ...version, documentHash: hashOf(version.number) });
+
 function loaded(versions: AppsGatewayVersion[], state: "running" | "stopped" = "running"): AppsGatewayLoad<AppsGatewayConfigLoaded> {
   const process = state === "running" ? { pid: 4242, restarts: 0, since: Date.parse(at), state } as const : { restarts: 0, since: Date.parse(at), state } as const;
-  return { result: { process, versions: { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions } }, state: "loaded" };
+  return { result: { process, versions: { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions: versions.map(withHash) } }, state: "loaded" };
 }
 
 function render(props: Partial<Parameters<typeof ConfigSection>[0]> = {}) {
@@ -62,13 +68,98 @@ function text(html: string): string {
   return html.replace(/<[^>]+>/g, " ").replace(/&quot;/g, "\"").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 }
 
-test("an owned gateway mounts Config after Process, and a remote one has none", () => {
+test("an owned gateway mounts Config after Process, and a remote one Supervisors, then Config, and no Process", () => {
   const page = (appsGateways: ManagedAppsGateway[]) => renderToStaticMarkup(
     <AppsGatewayView config={{ ...appConfigFixture(), appsGateways }} onAddGateway={async () => undefined} onChangeKey={async () => undefined} onCreateOwnedGateway={async () => undefined} onRemoveGateway={async () => undefined} />
   );
   const ownedHtml = page([owned]);
   assert.ok(ownedHtml.indexOf(">Config<") > ownedHtml.indexOf(">Process<"));
-  assert.doesNotMatch(page([remote]), />Config</);
+  assert.doesNotMatch(ownedHtml, />Supervisors</);
+  const remoteHtml = page([remote]);
+  assert.ok(remoteHtml.indexOf(">Config<") > remoteHtml.indexOf(">Supervisors<"));
+  assert.ok(remoteHtml.indexOf(">Supervisors<") > 0);
+  assert.doesNotMatch(remoteHtml, />Process</);
+});
+
+// A gateway on another machine: its secrets are variables there, and its supervisors take a publish.
+const now = Date.parse("2026-12-04T10:30:00.000Z");
+const remoteDocument: AppsGatewayDocument = {
+  ...document,
+  listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" },
+  oidc: { ...document.oidc, clientSecretRef: "env:GATEWAY_SECRET_OIDC" },
+  session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT_2", "env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
+  store: { postgresUrlRef: "env:GATEWAY_SECRET_PG" },
+  upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+};
+const remoteVersion = (number: number, state: AppsGatewayVersionState, overrides: Partial<AppsGatewayVersion> = {}) => version(number, state, { document: remoteDocument, ...overrides });
+const live: AppsGatewaySupervisor = {
+  createdAt: at, name: "edge-1", report: { instance: "i-1", protocol: 1, running: hashOf(3), state: "running" }, seenAt: new Date(now - 20_000).toISOString(), stale: false
+};
+
+function remoteLoaded(versions: AppsGatewayVersion[] | undefined, supervisors: AppsGatewaySupervisor[] = [live], turn?: AppsGatewaySupervisors["turn"]): AppsGatewayLoad<AppsGatewayConfigLoaded> {
+  return {
+    result: {
+      remote: { desktop: false, supervisors: { api: null, events: [], supervisors, ...(turn ? { turn } : {}) } },
+      ...(versions ? { versions: { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions: versions.map(withHash) } } : {})
+    },
+    state: "loaded"
+  };
+}
+
+test("a remote gateway with no config shows the create form: where it listens, its address, its upstream and each secret by its variable", () => {
+  const html = render({ form: newAppsGatewayRemoteConfig("https://gw.example.test"), load: remoteLoaded(undefined), now });
+  assert.match(text(html), /This gateway has no config in LLM Router yet\./);
+  for (const label of ["Listen host", "Listen port", "Public address", "Issuer", "Client ID", "Client secret variable", "Postgres address variable", "API key variable", "Signing secret variable"]) {
+    assert.ok(input(html, label), label);
+  }
+  assert.match(input(html, "Public address") ?? "", /value="https:\/\/gw\.example\.test"/);
+  assert.match(input(html, "Listen host") ?? "", /value="0\.0\.0\.0"/);
+  assert.ok(input(html, "The upstream is LLM Router at an address"));
+  assert.equal(input(html, "LLM Router address"), undefined);
+  assert.ok(button(html, "Create config"));
+  for (const label of ["Publish", "Save draft", "Close", "Edit", "Check"]) assert.equal(button(html, label), undefined, label);
+  const llmr = appsGatewayConfigReducer(newAppsGatewayRemoteConfig("https://gw.example.test"), { kind: "llmr-at", type: "remote-upstream" });
+  assert.ok(input(render({ form: llmr, load: remoteLoaded(undefined), now }), "LLM Router address"));
+});
+
+test("a remote gateway with an active version offers Edit, and its form names each secret's variable and adds a signing secret by name", () => {
+  const active = remoteVersion(3, "active");
+  assert.ok(button(render({ load: remoteLoaded([active]), now }), "Edit"));
+  const html = render({ form: loadAppsGatewayConfig(active), load: remoteLoaded([active]), now });
+  assert.match(input(html, "Client secret variable") ?? "", /value="GATEWAY_SECRET_OIDC"/);
+  assert.match(input(html, "API key variable") ?? "", /value="GATEWAY_SECRET_KEY"/);
+  assert.ok(input(html, "Add a signing secret"));
+  assert.ok(input(html, "Drop signing secret 2"));
+  assert.match(text(html), /GATEWAY_SECRET_JWT_2/);
+  for (const label of ["Client secret", "Put a new signing secret first", "Listen host", "Public address"]) assert.equal(input(html, label), undefined, label);
+  assert.ok(button(html, "Save draft"));
+});
+
+test("a remote draft's Publish waits for a supervisor that asks, and says so", () => {
+  const versions = [remoteVersion(4, "draft"), remoteVersion(3, "active")];
+  const html = render({ form: loadAppsGatewayConfig(versions[0]), load: remoteLoaded(versions, [{ ...live, seenAt: new Date(now - 5 * 60_000).toISOString() }]), now });
+  assert.match(text(html), /No supervisor is asking for versions\./);
+  assert.match(button(html, "Publish") ?? "", / disabled=""/);
+  assert.doesNotMatch(button(render({ form: loadAppsGatewayConfig(versions[0]), load: remoteLoaded(versions), now }), "Publish") ?? "", / disabled=""/);
+});
+
+test("a remote candidate reads Publishing with who is trying it, offers Cancel and no Publish", () => {
+  const versions = [remoteVersion(4, "candidate", { updatedAt: new Date(now - 30_000).toISOString() }), remoteVersion(3, "active")];
+  const html = render({ load: remoteLoaded(versions, [live], { kind: "canary", number: 4, seenAt: new Date(now - 10_000).toISOString(), supervisor: "edge-1" }), now });
+  assert.match(text(html), /Version 4 Publishing/);
+  assert.match(text(html), /Publishing version 4\. edge-1 is trying it\./);
+  assert.ok(button(html, "Cancel the publish"));
+  assert.equal(button(html, "Publish"), undefined);
+  const waiting = render({ form: loadAppsGatewayConfig(versions[1]), load: remoteLoaded(versions), now });
+  assert.match(text(waiting), /Publishing version 4\. Waiting for a supervisor\./);
+  assert.equal(button(waiting, "Publish"), undefined);
+});
+
+test("a remote gateway's failed version shows its lines, and a passed check says it renders", () => {
+  const versions = [remoteVersion(4, "failed", { failure: ["edge-1: unknown key frobnicate"] }), remoteVersion(3, "active")];
+  const html = render({ load: remoteLoaded(versions), now });
+  assert.match(html, /<pre[^>]*aria-label="Why version 4 failed"[^>]*>edge-1: unknown key frobnicate<\/pre>/);
+  assert.match(render({ check: { rendered: true }, load: remoteLoaded(versions), now }), /role="status"[^>]*>(?:(?!<\/div>).)*The check found no problem\. Each supervisor tries it on its own machine\./);
 });
 
 test("the version list shows each version's number, state, author, time and note, with the active one marked", () => {
@@ -301,4 +392,13 @@ test("a failed check after a publish offers the version that was live before, an
   assert.ok(button(failed, "Roll back to version 3"));
   const passed = render({ load: versions, result: { ...published, checks: [{ detail: "401", name: "reachable", ok: true }, { detail: "No one is signed in.", name: "admin", ok: "skipped" }] } });
   assert.equal(button(passed, "Roll back to version 3"), undefined);
+});
+
+// A failed read keeps the last result on show, so Cancel the publish stays, with the read's error above it.
+test("a failed read that kept the last result shows its error above the candidate and its Cancel", () => {
+  const versions = [remoteVersion(4, "candidate", { updatedAt: new Date(now - 30_000).toISOString() }), remoteVersion(3, "active")];
+  const html = render({ load: remoteLoaded(versions, [live]), now, readError: "fetch failed" });
+  assert.match(html, /role="alert"[^>]*>(?:(?!<\/div>).)*fetch failed/);
+  assert.ok(html.indexOf("fetch failed") < html.indexOf("Publishing version 4"));
+  assert.ok(button(html, "Cancel the publish"));
 });

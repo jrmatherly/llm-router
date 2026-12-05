@@ -6,7 +6,8 @@ import {
 import {
   appsGatewayConfigChanged, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayConfigFormAfterRead, appsGatewayExportLine, appsGatewayRollbackCandidate, type AppsGatewayConfigAction, appsGatewayConfigReducer, type AppsGatewayConfigState,
   appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayPublishConfirmLines, appsGatewayPublishHint, appsGatewayPublishResultLines, appsGatewayPublishUnasked,
-  appsGatewayRollbackAfterChecks, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
+  appsGatewayRemoteConfigRequest, appsGatewayRollbackAfterChecks, appsGatewaySecretNameProblem, appsGatewaySigningNames, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig,
+  newAppsGatewayRemoteConfig, parseAppsGatewayExtra
 } from "@llmr/ui/pages/home/shared/apps-gateway-config.ts";
 
 const document: AppsGatewayDocument = {
@@ -413,7 +414,7 @@ test("a rollback publishes a copy that takes the number after every version but 
 });
 
 function listed(versions: AppsGatewayVersion[], newSecrets: AppsGatewayVersions["newSecrets"] = []): AppsGatewayVersions {
-  return { editorsVersion: appsGatewayEditorsVersion, newSecrets, versions };
+  return { editorsVersion: appsGatewayEditorsVersion, newSecrets, versions: versions.map((version) => ({ ...version, documentHash: "0".repeat(64) })) };
 }
 
 const binary = { binaryPath: "/usr/bin/claude", binaryVersion: "2.1.336 (Claude Code)" };
@@ -517,4 +518,141 @@ test("the export line names the file and the variables it needs, never a value",
     "Version 3 as gateway-v3.yaml. The file names its secrets and holds none of them: set LLMR_GATEWAY_CLIENT_SECRET and LLMR_GATEWAY_POSTGRES_URL where the gateway reads it."
   );
   assert.equal(appsGatewayExportLine(1, { envNames: [], filename: "gateway-v1.yaml" }), "Version 1 as gateway-v1.yaml. The file holds no secret.");
+});
+
+const remoteDocument: AppsGatewayDocument = {
+  ...document,
+  listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gateway.example.test" },
+  oidc: { ...document.oidc, clientSecretRef: "env:GATEWAY_SECRET_CLIENT" },
+  session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT_1", "env:GATEWAY_SECRET_JWT_0"], ttlHours: 8 },
+  store: { postgresUrlRef: "env:GATEWAY_SECRET_PG" },
+  upstream: { baseUrl: "https://llmr.example.test", keyRef: "env:GATEWAY_SECRET_KEY", kind: "llmr-at" }
+};
+const remoteLoaded = loadAppsGatewayConfig(version(3, "draft", { document: remoteDocument, updatedAt: "2026-12-04T10:00:00.000Z" }));
+const nameRule = "A secret is read only from a variable named GATEWAY_SECRET_ and 1 to 48 of A to Z, 0 to 9 and _.";
+
+test("a remote gateway's version loads its variables' names, its upstream's address, and no listen fields", () => {
+  assert.deepEqual(remoteLoaded.current.remote, {
+    baseUrl: "https://llmr.example.test",
+    names: { clientSecret: "GATEWAY_SECRET_CLIENT", postgresUrl: "GATEWAY_SECRET_PG", upstreamApiKey: "GATEWAY_SECRET_KEY" },
+    signingNames: ["GATEWAY_SECRET_JWT_1", "GATEWAY_SECRET_JWT_0"]
+  });
+  assert.equal(appsGatewayConfigChanged(remoteLoaded), false);
+  assert.equal(loaded.current.remote, undefined);
+});
+
+test("listen, the public address and the upstream's kind change on the create only", () => {
+  for (const action of [
+    { field: "host", type: "remote-listen", value: "::" },
+    { field: "port", type: "remote-listen", value: "9090" },
+    { field: "publicUrl", type: "remote-listen", value: "https://other.example.test" },
+    { kind: "anthropic", type: "remote-upstream" }
+  ] as AppsGatewayConfigAction[]) {
+    assert.equal(run(remoteLoaded, action), remoteLoaded, action.type);
+    assert.equal(run(loaded, action), loaded, action.type);
+  }
+  const created = newAppsGatewayRemoteConfig("https://gateway.example.test");
+  assert.deepEqual(created.current.remote?.create, { host: "0.0.0.0", port: "", publicUrl: "https://gateway.example.test" });
+  assert.equal(appsGatewayConfigChanged(created), false);
+  const edited = run(created, { field: "port", type: "remote-listen", value: "8080" }, { kind: "llmr-at", type: "remote-upstream" }, { type: "remote-base-url", value: "https://llmr.example.test" });
+  assert.equal(edited.current.remote?.create?.port, "8080");
+  assert.equal(edited.current.remote?.baseUrl, "https://llmr.example.test");
+  assert.equal(appsGatewayConfigChanged(edited), true);
+  assert.equal(run(edited, { kind: "anthropic", type: "remote-upstream" }).current.remote?.baseUrl, undefined);
+});
+
+test("an upstream's address changes only for LLM Router at an address", () => {
+  const anthropic = loadAppsGatewayConfig(version(3, "draft", { document: { ...remoteDocument, upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" } } }));
+  assert.equal(run(anthropic, { type: "remote-base-url", value: "https://x.example.test" }), anthropic);
+  assert.equal(run(remoteLoaded, { type: "remote-base-url", value: "https://x.example.test" }).current.remote?.baseUrl, "https://x.example.test");
+});
+
+test("a reference field takes a variable's name, and a bad one gets the rule's words", () => {
+  const renamed = run(remoteLoaded, { name: "clientSecret", type: "remote-name", value: "GATEWAY_SECRET_CLIENT_2" });
+  assert.equal(renamed.current.remote?.names.clientSecret, "GATEWAY_SECRET_CLIENT_2");
+  assert.equal(appsGatewayConfigChanged(renamed), true);
+  assert.equal(appsGatewayConfigChanged(run(renamed, { name: "clientSecret", type: "remote-name", value: "GATEWAY_SECRET_CLIENT" })), false);
+  assert.equal(run(loaded, { name: "clientSecret", type: "remote-name", value: "GATEWAY_SECRET_X" }), loaded);
+  for (const name of ["", "AWS_SECRET_ACCESS_KEY", "GATEWAY_SECRET_", "gateway_secret_x", "GATEWAY_SECRET_A-B", `GATEWAY_SECRET_${"A".repeat(49)}`]) {
+    assert.equal(appsGatewaySecretNameProblem(name), nameRule, name);
+  }
+  assert.equal(appsGatewaySecretNameProblem(`GATEWAY_SECRET_${"A".repeat(48)}`), undefined);
+  assert.deepEqual(appsGatewayDraftRequest(run(remoteLoaded, { name: "postgresUrl", type: "remote-name", value: "PGURL" }), "g-1"), { problems: [nameRule] });
+});
+
+test("a remote form takes no secret value and no rotation, and an owned one no added signing name", () => {
+  assert.equal(run(remoteLoaded, { name: "clientSecret", type: "secret-set", value: "s3cret" }), remoteLoaded);
+  assert.equal(run(remoteLoaded, { rotate: true, type: "rotate" }), remoteLoaded);
+  assert.equal(run(loaded, { type: "signing-add", value: "GATEWAY_SECRET_JWT_2" }), loaded);
+});
+
+test("Add a signing secret puts a name first, a drop is refused for the first, and the request sends both", () => {
+  const added = run(remoteLoaded, { type: "signing-add", value: "GATEWAY_SECRET_JWT_2" }, { dropped: true, position: 1, type: "signing-drop" }, { dropped: true, position: 0, type: "signing-drop" });
+  assert.deepEqual(appsGatewaySigningNames(added), ["GATEWAY_SECRET_JWT_2", "GATEWAY_SECRET_JWT_1"]);
+  assert.deepEqual(appsGatewaySigningNames(remoteLoaded), ["GATEWAY_SECRET_JWT_1", "GATEWAY_SECRET_JWT_0"]);
+  assert.equal(appsGatewayConfigChanged(run(added, { type: "signing-add", value: "" }, { dropped: false, position: 1, type: "signing-drop" })), false);
+  const request = appsGatewayDraftRequest(added, "g-1");
+  assert.ok("request" in request);
+  assert.deepEqual(request.request.signing, { add: "GATEWAY_SECRET_JWT_2", drop: [1] });
+  assert.equal(request.request.secrets, undefined);
+  assert.deepEqual(appsGatewayDraftRequest(run(remoteLoaded, { type: "signing-add", value: "jwt" }), "g-1"), { problems: [nameRule] });
+});
+
+test("a remote save sends only the names and the address that changed", () => {
+  const unchanged = appsGatewayDraftRequest(remoteLoaded, "g-1");
+  assert.ok("request" in unchanged);
+  assert.equal(unchanged.request.names, undefined);
+  assert.equal(unchanged.request.upstreamBaseUrl, undefined);
+  assert.equal(unchanged.request.signing, undefined);
+  const edited = appsGatewayDraftRequest(run(remoteLoaded, { name: "upstreamApiKey", type: "remote-name", value: "GATEWAY_SECRET_KEY_2" }, { type: "remote-base-url", value: " https://llmr2.example.test " }), "g-1");
+  assert.ok("request" in edited);
+  assert.deepEqual(edited.request.names, { upstreamApiKey: "GATEWAY_SECRET_KEY_2" });
+  assert.equal(edited.request.upstreamBaseUrl, "https://llmr2.example.test");
+});
+
+test("the create's request carries listen, the public address, every name and the upstream", () => {
+  const created = run(
+    newAppsGatewayRemoteConfig("https://gateway.example.test"),
+    { field: "port", type: "remote-listen", value: "8080" },
+    { field: "issuer", type: "field", value: "https://idp.example.test" },
+    { field: "clientId", type: "field", value: "llmr" },
+    { name: "clientSecret", type: "remote-name", value: "GATEWAY_SECRET_CLIENT" },
+    { name: "postgresUrl", type: "remote-name", value: "GATEWAY_SECRET_PG" },
+    { name: "upstreamApiKey", type: "remote-name", value: "GATEWAY_SECRET_KEY" },
+    { type: "signing-add", value: "GATEWAY_SECRET_JWT" }
+  );
+  assert.deepEqual(appsGatewayRemoteConfigRequest(created, "g-1"), {
+    request: {
+      fields: {
+        adminGroups: [], autoIncludeBuiltinModels: true, drainSeconds: 25, extra: {}, listen: { host: "0.0.0.0", port: 8080 },
+        oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", issuer: "https://idp.example.test" }, publicUrl: "https://gateway.example.test", ttlHours: 8
+      },
+      gatewayId: "g-1",
+      names: { clientSecret: "GATEWAY_SECRET_CLIENT", jwtSecret: "GATEWAY_SECRET_JWT", postgresUrl: "GATEWAY_SECRET_PG", upstreamApiKey: "GATEWAY_SECRET_KEY" },
+      upstream: { kind: "anthropic" }
+    }
+  });
+  const atLlmr = appsGatewayRemoteConfigRequest(run(created, { kind: "llmr-at", type: "remote-upstream" }, { type: "remote-base-url", value: "https://llmr.example.test" }), "g-1");
+  assert.ok("request" in atLlmr);
+  assert.deepEqual(atLlmr.request.upstream, { baseUrl: "https://llmr.example.test", kind: "llmr-at" });
+  assert.deepEqual(appsGatewayRemoteConfigRequest(newAppsGatewayRemoteConfig("https://gateway.example.test"), "g-1"), { problems: [nameRule] });
+  assert.deepEqual(appsGatewayRemoteConfigRequest(remoteLoaded, "g-1"), { problems: ["This gateway has a config already."] });
+});
+
+test("a remote publish's confirmation opens on a rendered check, names no binary, and says the replicas restart one at a time", () => {
+  const versions = listed([version(3, "draft", { document: remoteDocument }), version(2, "active", { document: remoteDocument })]);
+  const asked = (supervisors: number) => appsGatewayConfirmation({ act: "publish", number: 3, preflight: { rendered: true }, supervisors, versions })?.lines;
+  assert.deepEqual(asked(2), [
+    "Publish version 3? A supervisor tries it beside its gateway first, and restarts that gateway on it only if the trial passes. The other supervisors then follow it.",
+    "The replicas restart one at a time. Each refuses connections for up to 25 seconds, and a reply still streaming then is cut."
+  ]);
+  assert.equal(asked(1)?.[1], "With one supervisor, its gateway is the whole gateway: connections are refused for up to 25 seconds, and a reply still streaming then is cut.");
+  assert.equal(appsGatewayConfirmation({ act: "publish", number: 3, preflight: { rendered: true }, versions }), undefined);
+});
+
+test("the version warning can name whose gateway it is", () => {
+  assert.equal(
+    appsGatewayVersionWarning("2.1.300", "2.1.336", "edge-1's gateway"),
+    "edge-1's gateway runs claude 2.1.300, older than 2.1.336, the release these fields were written for. A field it does not know fails the check."
+  );
 });

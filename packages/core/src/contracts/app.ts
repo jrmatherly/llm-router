@@ -1995,8 +1995,11 @@ export type AppsGatewayPublishResult =
 export const appsGatewayEditorsVersion = "2.1.336";
 // Names of the draft's secrets that hold a value, or name a variable, the active version does not. Never a value.
 export type AppsGatewayDraftSecret = "clientSecret" | "postgresUrl" | "signingSecret" | "upstreamApiKey";
-export type AppsGatewayVersions = { editorsVersion: string; newSecrets: AppsGatewayDraftSecret[]; versions: AppsGatewayVersion[] };
+// `documentHash` is how a supervisor's report names a version.
+export type AppsGatewayListedVersion = AppsGatewayVersion & { documentHash: string };
+export type AppsGatewayVersions = { editorsVersion: string; newSecrets: AppsGatewayDraftSecret[]; versions: AppsGatewayListedVersion[] };
 export type AppsGatewayDraftSaved = { draft: AppsGatewayVersion; problems?: undefined } | { problems: string[] };
+export type AppsGatewayRemoteConfigCreated = { problems?: undefined; version: AppsGatewayVersion } | { problems: string[] };
 // `rejected` only when `--check config` rejected the file.
 export type AppsGatewayPreflight =
   | { binaryPath: string; binaryVersion: string; liveVersion?: string; problems?: undefined }
@@ -2040,6 +2043,8 @@ export type AppsGatewaySupervisor = {
   createdAt: string;
   name: string;
   refusedInstanceAt?: string;
+  // The last report LLM Router refused as not a report, until one is taken.
+  refusedReport?: { at: string; reason: string };
   report?: AppsGatewaySupervisorReport;
   revokedAt?: string;
   seenAt?: string;
