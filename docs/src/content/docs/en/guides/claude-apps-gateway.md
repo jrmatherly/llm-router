@@ -241,7 +241,7 @@ At start, beside the address of the web interface, LLM Router prints:
 The supervisor API is running at http://0.0.0.0:3460/
 ```
 
-A supervisor on another machine or in another container cannot reach `127.0.0.1`, so there the host is `0.0.0.0` or an address of the machine. The supervisor API needs no `--allow-remote`, because its token is not the web token: a supervisor's token reads a version and reports on it, and nothing else. When the host is not loopback, LLM Router warns on every start:
+The default host, loopback, is reached only from the same machine. A container on Docker Desktop or OrbStack can reach the host's loopback through `host.docker.internal`, but a supervisor on another machine, or in a container on another host, cannot. When the supervisors are elsewhere, the host is `0.0.0.0` or an address of the machine. The supervisor API needs no `--allow-remote`, because its token is not the web token: a supervisor's token reads a version and reports on it, and nothing else. When the host is not loopback, LLM Router warns on every start:
 
 ```text
 Warning: the supervisor API listens on 0.0.0.0, which is not loopback. Supervisors poll it in plain http, which carries their token in the clear, and it checks nothing but a supervisor's token. Keep it on a network you trust.

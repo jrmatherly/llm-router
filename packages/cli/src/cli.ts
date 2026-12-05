@@ -472,6 +472,8 @@ async function startService(options: WebCliOptions): Promise<ServiceState> {
       throw new Error(`LLMR service did not report ready within ${serviceStartTimeoutMs}ms.`);
     }
     process.stdout.write(`LLMR service started at ${describeServiceUrl(state)} (pid ${state.pid}).\n`);
+    // The child's output goes nowhere, so its start line and warning are written here.
+    writeAppsGatewaySupervisorApiStart(state.supervisorApi ?? null);
     if (options.open) {
       await openManagementUrl(state);
     }

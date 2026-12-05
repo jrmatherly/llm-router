@@ -136,6 +136,10 @@ test("the supervisor API's start line names its address, and warns off loopback"
     warnings: []
   });
   assert.deepEqual(describeAppsGatewaySupervisorApi({ host: "::1", port: 3459 }).warnings, []);
+  assert.deepEqual(describeAppsGatewaySupervisorApi({ host: "localhost", port: 3459 }), {
+    lines: ["The supervisor API is running at http://localhost:3459/"],
+    warnings: []
+  });
   assert.deepEqual(describeAppsGatewaySupervisorApi({ host: "0.0.0.0", port: 3459 }), {
     lines: ["The supervisor API is running at http://0.0.0.0:3459/"],
     warnings: ["Warning: the supervisor API listens on 0.0.0.0, which is not loopback. Supervisors poll it in plain http, which carries their token in the clear, and it checks nothing but a supervisor's token. Keep it on a network you trust."]

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import os from "node:os";
@@ -115,6 +115,7 @@ test("serve --daemon passes the supervisor API to its child, and a reused servic
 
   const started = run(["serve", "--daemon", "--port", String(webPort), "--supervisor-api-port", String(supervisorPort), "--supervisor-api-host", "127.0.0.1", "--no-open", "--no-gateway"]);
   assert.equal(started.status, 0, started.stderr);
+  assert.match(started.stdout, new RegExp(`LLMR service started at .*\\nThe supervisor API is running at http://127\\.0\\.0\\.1:${supervisorPort}/\\n`));
   assert.deepEqual(JSON.parse(readFileSync(stateFile, "utf8")).supervisorApi, { host: "127.0.0.1", port: supervisorPort });
   const unauthorized = await fetch(`http://127.0.0.1:${supervisorPort}/apps-gateway/supervisor/v1/poll`, { body: "{}", method: "POST" });
   assert.equal(unauthorized.status, 401);
@@ -206,6 +207,37 @@ function serviceStateFile(home) {
     ? path.join(home, "app-data", "llm-router", "service.json")
     : path.join(home, ".llm-router", "service.json");
 }
+
+test("serve in the foreground prints the supervisor API's start line after its own", async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-daemon-"));
+  const env = isolateTestHome(home, {
+    ...process.env,
+    LLMR_CLI_COMMAND_NAME: "",
+    LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"),
+    LLMR_WEB_AUTH_TOKEN: token
+  });
+  delete env.LLMR_SUPERVISOR_API_HOST;
+  delete env.LLMR_SUPERVISOR_API_PORT;
+  const supervisorPort = await freePort();
+  const child = spawn(process.execPath, [cliRuntime, "serve", "--port", String(await freePort()), "--supervisor-api-port", String(supervisorPort), "--no-open", "--no-gateway"], { env });
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  t.after(async () => {
+    child.kill("SIGTERM");
+    await exited;
+    rmSync(home, { force: true, recursive: true });
+  });
+  let stdout = "";
+  await new Promise((resolve, reject) => {
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+      if (stdout.includes("LLMR web management is running at ")) resolve();
+    });
+    void exited.then(() => reject(new Error(`serve exited before its start line: ${stdout}`)));
+  });
+  // The supervisor API's line is written right after, so a second is ample for it to arrive.
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.match(stdout, new RegExp(`LLMR web management is running at .*\\nThe supervisor API is running at http://127\\.0\\.0\\.1:${supervisorPort}/\\n`));
+});
 
 function freePort() {
   return new Promise((resolve, reject) => {

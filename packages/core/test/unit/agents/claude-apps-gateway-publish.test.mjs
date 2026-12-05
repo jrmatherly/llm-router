@@ -1339,6 +1339,17 @@ test("a remote publish whose only asking supervisor has its reports refused is r
   assert.deepEqual(await publishRemote(id, draft), { outcome: "refused", problems: [noSupervisor] });
 });
 
+test("a supervisor whose reports were refused and that was then revoked is not named by the publish's refusal", async (t) => {
+  const id = await remoteGateway(t, { seen: 3 });
+  const draft = await remoteDraft(id);
+  const anyone = async () => ({ actor: { kind: "operator" }, basis: "admin" });
+  const { token } = await core.addAppsGatewaySupervisor(id, "edge-2", anyone);
+  const now = new Date();
+  assert.equal((await core.pollAppsGatewaySupervisor(core.appsGatewaySupervisorTokenDigest(token), { instance: "i-2", protocol: 1, state: "bogus" }, { now, processStartedAt: now })).outcome, "invalid");
+  await core.revokeAppsGatewaySupervisor(id, "edge-2", anyone);
+  assert.deepEqual(await publishRemote(id, draft), { outcome: "refused", problems: [noSupervisor] });
+});
+
 test("a remote publish with a live supervisor waits: the version is the candidate, with one publish event", async (t) => {
   const id = await remoteGateway(t);
   const draft = await remoteDraft(id);
