@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 for (const file of readdirSync(".github/workflows").map((name) => `.github/workflows/${name}`)) {
@@ -124,7 +124,7 @@ test("Renovate covers the lockfiles, the workflows and the images, and Dependabo
     assert.ok(renovate.enabledManagers.includes(manager), manager);
   }
   assert.equal(renovate.forkProcessing, "enabled", "the repository is a fork, which Renovate skips without this");
-  assert.match(readFileSync(".github/dependabot.yml", "utf8"), /^updates: \[\]$/m);
+  for (const name of ["yml", "yaml"]) assert.equal(existsSync(`.github/dependabot.${name}`), false, `with no dependabot.${name}, Dependabot opens no version update`);
   assert.notEqual(renovate.enabled, false, "with Renovate off, nothing opens a version update");
   for (const config of [renovate, ...renovate.packageRules]) assert.notEqual(config.automerge, true, config.description ?? "top level");
   assert.match(renovate.minimumReleaseAge ?? "", /^\d+ days?$/, "a release waits before Renovate offers it");
