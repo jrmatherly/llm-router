@@ -124,7 +124,7 @@ test("Renovate covers the lockfiles, the workflows and the images, and Dependabo
     assert.ok(renovate.enabledManagers.includes(manager), manager);
   }
   assert.equal(renovate.forkProcessing, "enabled", "the repository is a fork, which Renovate skips without this");
-  assert.equal(existsSync(".github/dependabot.yml"), false, "with no file, Dependabot opens no version update");
+  for (const name of ["yml", "yaml"]) assert.equal(existsSync(`.github/dependabot.${name}`), false, `with no dependabot.${name}, Dependabot opens no version update`);
   assert.notEqual(renovate.enabled, false, "with Renovate off, nothing opens a version update");
   for (const config of [renovate, ...renovate.packageRules]) assert.notEqual(config.automerge, true, config.description ?? "top level");
   assert.match(renovate.minimumReleaseAge ?? "", /^\d+ days?$/, "a release waits before Renovate offers it");
