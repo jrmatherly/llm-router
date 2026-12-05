@@ -63,7 +63,7 @@ async function answer(request: IncomingMessage, response: ServerResponse, proces
     case "unauthorized": return send(response, 401, { error: "This token is unknown or revoked." });
     case "protocol": return send(response, 409, { error: "This LLM Router speaks protocol 1.", protocol: 1 });
     case "in-use": return send(response, 409, { error: "Another supervisor is using this token." });
-    case "invalid": return send(response, 400, { error: "The body is not a supervisor's report." });
+    case "invalid": return send(response, 400, { error: polled.field === undefined ? "The body is not a supervisor's report." : `The body is not a supervisor's report: its ${polled.field} is not valid.` });
   }
 }
 
@@ -72,13 +72,17 @@ export async function startAppsGatewaySupervisorApi({ host, port }: { host: stri
   const processStartedAt = new Date();
   const server = createServer((request, response) => {
     answer(request, response, processStartedAt).catch((error) => {
-      console.error(`[apps-gateway] The supervisor API could not answer a poll: ${error instanceof Error ? error.message : String(error)}`);
+      console.error(`[apps-gateway] The supervisor API could not answer a poll: ${error instanceof Error ? error.stack : String(error)}`);
       if (!response.headersSent) send(response, 503, { error: "LLM Router could not read its store." });
     });
   });
   await new Promise<void>((resolve, reject) => {
-    server.once("error", (error) => reject(new Error(`The supervisor API could not listen on ${host} port ${port}: ${error.message}`)));
-    server.listen(port, host, resolve);
+    const refuse = (error: Error) => reject(new Error(`The supervisor API could not listen on ${host} port ${port}: ${error.message}`));
+    server.once("error", refuse);
+    server.listen(port, host, () => {
+      server.off("error", refuse);
+      resolve();
+    });
   });
   const address = server.address();
   return {

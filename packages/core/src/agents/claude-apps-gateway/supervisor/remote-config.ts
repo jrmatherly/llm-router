@@ -1,6 +1,6 @@
 import { isHttpsOrLoopbackHttp, isValidAppsGatewayEnvRef, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import type { AppsGatewayRemotePublisherResolver } from "@llmr/core/agents/claude-apps-gateway/supervisor/publish";
-import { listAppsGatewayVersions, readAppsGatewayVersion, recordAppsGatewayEvent, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
+import { listAppsGatewayVersions, readAppsGatewayVersion, writeAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 import { enqueueAppConfigWrite, listedAppsGateway } from "@llmr/core/config/config";
 import type { AppsGatewayDocument, AppsGatewayVersion } from "@llmr/core/contracts/app";
 
@@ -58,8 +58,7 @@ export async function createAppsGatewayRemoteConfig(
   return enqueueAppConfigWrite(async () => {
     await listedAppsGateway(gateway.id);
     if ((await listAppsGatewayVersions(gateway.id)).length > 0) throw new Error("This gateway has a config already.");
-    await writeAppsGatewayVersion(gateway.id, document);
-    await recordAppsGatewayEvent(gateway.id, { action: "create", actor: publisher.actor, at: new Date().toISOString(), basis: publisher.basis, outcome: "Created version 1.", version: 1 });
+    await writeAppsGatewayVersion(gateway.id, document, { action: "create", actor: publisher.actor, at: new Date().toISOString(), basis: publisher.basis, outcome: "Created version 1.", version: 1 });
     const version = await readAppsGatewayVersion(gateway.id, 1);
     if (!version) throw new Error("The gateway's version 1 was not written.");
     return version;

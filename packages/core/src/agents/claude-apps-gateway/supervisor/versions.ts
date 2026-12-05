@@ -61,7 +61,7 @@ function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): 
 }
 
 // Every write is version 1, so a second write for one gateway is refused.
-export async function writeAppsGatewayVersion(gatewayId: string, document: AppsGatewayDocument): Promise<{ number: number; sha256: string }> {
+export async function writeAppsGatewayVersion(gatewayId: string, document: AppsGatewayDocument, event?: AppsGatewayEvent): Promise<{ number: number; sha256: string }> {
   assertOwnSecretRefs(gatewayId, document);
   const written = { number: 1, sha256: appsGatewayVersionSha256(document) };
   const createdAt = new Date().toISOString();
@@ -72,7 +72,7 @@ export async function writeAppsGatewayVersion(gatewayId: string, document: AppsG
     ...written,
     state: "active",
     updatedAt: createdAt
-  });
+  }, event && eventRow(event));
   return written;
 }
 
@@ -177,9 +177,9 @@ function signingRefs(refs: string[], signing: AppsGatewayDraftRequest["signing"]
 
 // A name arrives over RPC untyped: one that is not a string stays as it is, and the remote document's check refuses it
 // by its field, where a template would turn a list of one name into that name.
-export const appsGatewayEnvRef = (name: string): string => (typeof name === "string" ? `env:${name}` : name);
+export const appsGatewayEnvRef = (name: unknown): string => (typeof name === "string" ? `env:${name}` : (name as string));
 
-// A remote gateway's secrets are variables on its own machine, so its draft names them, and an owned one's takes values.
+// A remote upstream's key is a named variable, and only `llmr-at` takes an address.
 function remoteUpstream(upstream: AppsGatewayDocument["upstream"], keyName: string | undefined, baseUrl: string | undefined): AppsGatewayDocument["upstream"] {
   if (baseUrl !== undefined && upstream.kind !== "llmr-at") throw new Error("The gateway's upstream is Anthropic's API, which takes no address.");
   if (upstream.kind === "llmr") return upstream;
@@ -318,8 +318,8 @@ export async function deleteAppsGatewayData(gatewayId: string): Promise<void> {
   await deletePersistedAppsGatewayData(gatewayId, appsGatewaySecretPrefix(gatewayId));
 }
 
-export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatewayEvent): Promise<void> {
-  await insertPersistedAppsGatewayEvent(gatewayId, {
+function eventRow(event: AppsGatewayEvent) {
+  return {
     action: event.action,
     actorJson: JSON.stringify(event.actor),
     at: event.at,
@@ -327,7 +327,11 @@ export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatew
     ...(event.detail === undefined ? {} : { detail: event.detail }),
     outcome: event.outcome,
     ...(event.version === undefined ? {} : { version: event.version })
-  });
+  };
+}
+
+export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatewayEvent): Promise<void> {
+  await insertPersistedAppsGatewayEvent(gatewayId, eventRow(event));
 }
 
 const appsGatewayPublishBases: ReadonlySet<string> = new Set<AppsGatewayPublishBasis>(["admin", "first-supervisor", "gateway-down", "llmr", "no-admin-group", "sign-in-failing"]);

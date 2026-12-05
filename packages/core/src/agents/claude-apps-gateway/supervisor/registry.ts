@@ -452,7 +452,7 @@ export async function rollbackAppsGatewayRecord(request: unknown, target: AdminT
   return rollbackAppsGatewayVersion(gateway.id, { draftUpdatedAt: requestedString(request, "draftUpdatedAt"), number: requestedNumber(request) }, owned, remote);
 }
 
-// The file as the gateway reads it, at LLM Router's own address for an owned gateway, with ${VAR} names where the secrets go.
+// The file as the gateway reads it, at LLM Router's own address for an `llmr` upstream, with ${VAR} names where the secrets go.
 export async function exportAppsGatewayVersionRecord(request: unknown): Promise<AppsGatewayExport> {
   const gateway = await configRecord(requestedGatewayId(request));
   const number = requestedNumber(request);
@@ -478,7 +478,7 @@ function requestedName(request: unknown): string {
   return name;
 }
 
-// No hash of any token, and the turn without the document it was taken for.
+// No hash of any token, and the turn without its `documentHash` and `takenAt`.
 export async function readAppsGatewaySupervisorList(request: unknown, api: AppsGatewaySupervisors["api"]): Promise<AppsGatewaySupervisors> {
   const gateway = await remoteRecord(requestedGatewayId(request), runsNoSupervisor);
   const turn = await readAppsGatewayTurn(gateway.id);

@@ -110,8 +110,13 @@ async function saveDraft(id, document, { fields = {}, secrets } = {}) {
   return core.saveAppsGatewayDraft({ fields: { ...fieldsOf(document), ...fields }, gatewayId: id, ...(secrets ? { secrets } : {}), updatedAt: loaded.updatedAt });
 }
 
+// An owned gateway's publish never asks the remote resolver.
+const remoteResolverUnused = async () => {
+  throw new Error("An owned gateway's publish asked the remote resolver.");
+};
+
 function publish(id, draft, resolvePublisher = async () => operator, request = {}) {
-  return core.publishAppsGatewayVersion(id, { number: draft.number, updatedAt: draft.updatedAt, ...request }, resolvePublisher);
+  return core.publishAppsGatewayVersion(id, { number: draft.number, updatedAt: draft.updatedAt, ...request }, resolvePublisher, remoteResolverUnused);
 }
 
 async function stateOf(id, number) {
@@ -980,7 +985,7 @@ test("a rollback is recorded as a rollback", { skip }, async (t) => {
 });
 
 function rollback(id, number, draftUpdatedAt, resolvePublisher = async () => operator) {
-  return core.rollbackAppsGatewayVersion(id, { ...(draftUpdatedAt === undefined ? {} : { draftUpdatedAt }), number }, resolvePublisher);
+  return core.rollbackAppsGatewayVersion(id, { ...(draftUpdatedAt === undefined ? {} : { draftUpdatedAt }), number }, resolvePublisher, remoteResolverUnused);
 }
 
 test("a rollback to an active, a failed or a draft version is refused, and the draft is left as it was", { skip }, async (t) => {
@@ -1332,6 +1337,15 @@ test("a remote publish with a live supervisor waits: the version is the candidat
     version: draft.number
   });
   assert.equal((await publishEvents(id)).length, 1);
+});
+
+test("two remote publishes of one draft at once: one waits, the other is refused, and one publish event is written", async (t) => {
+  const id = await remoteGateway(t);
+  const draft = await remoteDraft(id);
+  const answers = await Promise.all([publishRemote(id, draft), publishRemote(id, draft)]);
+  assert.deepEqual(answers.map(({ outcome }) => outcome).sort(), ["refused", "waiting"]);
+  assert.equal((await core.readAppsGatewayVersion(id, draft.number)).state, "candidate");
+  assert.deepEqual((await publishEvents(id)).map(({ action }) => action), ["publish"]);
 });
 
 test("a remote publish whose basis rested on a supervisor's report names it in the event", async (t) => {

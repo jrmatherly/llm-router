@@ -1018,7 +1018,7 @@ test("every config method refuses a remote gateway that has no version yet", asy
   }
 });
 
-// A remote gateway's first config as the page sends it. Its address is a loopback port nothing answers.
+// A remote gateway's first config as the page sends it.
 function remoteConfigRequest(gatewayId, { adminGroups = ["admins"], upstream = { kind: "anthropic" } } = {}) {
   return {
     fields: {
@@ -1182,7 +1182,7 @@ test("the eight config methods work for a remote gateway with a version, and its
   assert.deepEqual(await call("checkAppsGatewayDraft", { gatewayId }), { rendered: true });
   const exported = await call("exportAppsGatewayVersion", { gatewayId, number: 2 });
   assert.ok(exported.yaml.includes("${GATEWAY_SECRET_OIDC_2}"), exported.yaml);
-  assert.ok(exported.yaml.includes("https://llmr-2.example.test"), exported.yaml);
+  assert.match(exported.yaml, /^ {4}base_url: "https:\/\/llmr-2\.example\.test"$/m);
   for (const name of ["GATEWAY_SECRET_OIDC_2", "GATEWAY_SECRET_JWT_2", "GATEWAY_SECRET_JWT", "GATEWAY_SECRET_POSTGRES", "GATEWAY_SECRET_KEY_2"]) assert.ok(exported.envNames.includes(name), name);
 
   assert.deepEqual(await call("publishAppsGatewayVersion", { gatewayId, number: 2, updatedAt: draft.updatedAt }), { outcome: "waiting", version: 2 });

@@ -347,7 +347,7 @@ handle(IPC_CHANNELS.appRollbackAppsGateway, (_event, request: unknown) => {
 handle(IPC_CHANNELS.appExportAppsGatewayVersion, (_event, request: unknown) => {
   return exportAppsGatewayVersionRecord(request);
 });
-// The desktop app runs no server, so no supervisor API: a supervisor added here cannot reach it.
+// The desktop app runs no supervisor API, so it reports no address.
 handle(IPC_CHANNELS.appGetAppsGatewaySupervisors, (_event, request: unknown) => {
   return readAppsGatewaySupervisorList(request, null);
 });

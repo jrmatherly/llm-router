@@ -50,8 +50,11 @@ import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe
 
 // `session` is the publisher's own, which the checks after a promotion ask with. `supervisor` names the remote supervisor
 // whose report the basis rested on.
-export type AppsGatewayPublisher = { actor: AppsGatewayActor; basis: AppsGatewayPublishBasis; session?: ClaudeAppsGatewayAdminSession; supervisor?: string };
-// What a person does to a gateway on another machine. An add has a rule of its own (P-8).
+export type AppsGatewayPublisher = { actor: AppsGatewayActor; session?: ClaudeAppsGatewayAdminSession } & (
+  | { basis: Exclude<AppsGatewayPublishBasis, "sign-in-failing">; supervisor?: never }
+  | { basis: "sign-in-failing"; supervisor?: string }
+);
+// What a person does to a gateway on another machine. An add has a rule of its own: see resolveAppsGatewayRemotePublisher.
 export type AppsGatewayRemoteAct = "add" | "publish" | "revoke";
 export type AppsGatewayRemotePublisherResolver = (act: AppsGatewayRemoteAct) => Promise<AppsGatewayPublisher>;
 type AppsGatewayPublisherResolver = (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>;
@@ -110,7 +113,7 @@ export async function publishAppsGatewayVersion(
   gatewayId: string,
   request: AppsGatewayPublishRequest,
   resolvePublisher: AppsGatewayPublisherResolver,
-  resolveRemotePublisher?: AppsGatewayRemotePublisherResolver
+  resolveRemotePublisher: AppsGatewayRemotePublisherResolver
 ): Promise<AppsGatewayPublishResult> {
   const remote = await remoteRecord(gatewayId);
   if (remote) return runRemotePublish(remote, request, () => remotePublisher(remote, resolveRemotePublisher));
@@ -123,7 +126,7 @@ export async function rollbackAppsGatewayVersion(
   gatewayId: string,
   { draftUpdatedAt, number }: { draftUpdatedAt?: string; number: number },
   resolvePublisher: AppsGatewayPublisherResolver,
-  resolveRemotePublisher?: AppsGatewayRemotePublisherResolver
+  resolveRemotePublisher: AppsGatewayRemotePublisherResolver
 ): Promise<AppsGatewayPublishResult> {
   const remote = await remoteRecord(gatewayId);
   if (remote) {
@@ -163,9 +166,8 @@ async function remoteRecord(gatewayId: string): Promise<RemoteAppsGateway | unde
 // A supervisor must be asking before anyone is asked who publishes, so a publish no machine would take changes nothing.
 async function remotePublisher(
   gateway: RemoteAppsGateway,
-  resolveRemotePublisher: AppsGatewayRemotePublisherResolver | undefined
+  resolveRemotePublisher: AppsGatewayRemotePublisherResolver
 ): Promise<AppsGatewayPublisher | AppsGatewayPublishResult> {
-  if (!resolveRemotePublisher) throw new Error("A publish to a gateway on another machine needs its own resolver of the publisher.");
   if ((await liveAppsGatewaySupervisors(gateway.id, new Date())).length === 0) return refused(noSupervisorAsking);
   try {
     return await resolveRemotePublisher("publish");
@@ -176,8 +178,8 @@ async function remotePublisher(
 
 const noSupervisorAsking = "No supervisor is asking for versions. Start one, or check its address and token.";
 
-// The draft becomes the candidate, or with the active document the active version, in the transaction that writes its
-// event. No binary is asked: the canary's trial on the gateway's own machine is the judge.
+// The draft becomes the candidate, or the active version when its document equals the active one's, in the transaction
+// that writes its event. No binary is asked: the canary's trial on the gateway's own machine is the judge.
 async function runRemotePublish(
   gateway: RemoteAppsGateway,
   { number, rollbackOf, updatedAt }: AppsGatewayPublishRequest,

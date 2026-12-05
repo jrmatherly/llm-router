@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { testTempRoot } from "../../support/test-temp-dir.mjs";
 
 // The modules that read the home are imported once it is set, because a bundled file is given a home of its own at load.
@@ -125,6 +126,14 @@ test("a remote config needs the publisher a publish needs, and a refusal writes 
   assert.deepEqual(await core.readAppsGatewayEvents(id, 10), []);
 });
 
+test("a create whose event cannot be written leaves no version", async (t) => {
+  const id = await remoteGateway(t);
+  // An actor that stringifies to nothing breaks the event's NOT NULL actor column.
+  await assert.rejects(core.createAppsGatewayRemoteConfig(id, remoteDocument(), async () => ({ ...publisher, actor: undefined })));
+  assert.deepEqual(await core.listAppsGatewayVersions(id), []);
+  assert.deepEqual(await core.readAppsGatewayEvents(id, 10), []);
+});
+
 test("a create and its gateway's remove go one after the other, so no version outlives the record", async () => {
   for (let round = 0; round < 20; round += 1) {
     const { id } = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url: `https://gw-${randomUUID()}.example.test` })).at(-1);
@@ -147,11 +156,8 @@ test("two creates at once write one version and refuse the other", async (t) => 
 });
 
 // Over the RPC: a listed remote gateway whose address refuses connections, and nobody signed in.
-let deadPort = 0;
 async function remoteRecord(t) {
-  deadPort = deadPort || 1 + Math.floor(Math.random() * 1000);
-  deadPort += 1;
-  const gateway = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url: `http://127.0.0.1:${deadPort}` })).at(-1);
+  const gateway = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url: `http://127.0.0.1:${await reserveLoopbackPort()}` })).at(-1);
   t.after(() => core.removeAppsGateway(gateway.id));
   return { gateway, target: async () => ({ gateway, session: undefined }) };
 }

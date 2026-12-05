@@ -279,7 +279,6 @@ export async function startWebManagementServer(options: WebManagementServerOptio
 
 let runningSupervisorApi: AppsGatewaySupervisorApi | undefined;
 
-// Where this LLM Router's supervisor API listens, or null when it is off.
 export function appsGatewaySupervisorApiAddress(): AppsGatewaySupervisorApi["address"] | null {
   return runningSupervisorApi?.address ?? null;
 }
@@ -298,7 +297,7 @@ function webManagementHost(options: Pick<WebManagementServerOptions, "host">): s
   return unbracketed(options.host?.trim() || readEnvString("LLMR_WEB_HOST") || defaultWebHost);
 }
 
-// The host the supervisor API listens on for this flag value and the environment, as the web host is read.
+// Same precedence as the web host, but with no `--allow-remote` check.
 export function appsGatewaySupervisorApiHost(host?: string): string {
   return unbracketed(host?.trim() || readEnvString("LLMR_SUPERVISOR_API_HOST") || defaultWebHost);
 }

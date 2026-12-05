@@ -5,10 +5,13 @@ import { type OwnedAppsGateway, readAppsGatewaySignIns } from "@llmr/core/agents
 import type { AppsGatewayPublisher, AppsGatewayRemoteAct } from "@llmr/core/agents/claude-apps-gateway/supervisor/publish";
 import { listAppsGatewaySupervisors, liveAppsGatewaySupervisors } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
 import { readActiveAppsGatewayVersion, readAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
-import type { AppsGatewayActor, AppsGatewayProcess, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type { AppsGatewayActor, AppsGatewayProcess, AppsGatewayPublishBasis, ManagedAppsGateway } from "@llmr/core/contracts/app";
 
 type SignedIn = {
-  by: (basis: AppsGatewayPublisher["basis"], supervisor?: string) => AppsGatewayPublisher;
+  by: {
+    (basis: Exclude<AppsGatewayPublishBasis, "sign-in-failing">): AppsGatewayPublisher;
+    (basis: "sign-in-failing", supervisor?: string): AppsGatewayPublisher;
+  };
   refuse: (act: string) => never;
 };
 
@@ -25,9 +28,15 @@ async function signIn(target: () => Promise<AppsGatewayAdminTarget>): Promise<Si
     actor = { ...(email ? { email } : {}), kind: "person", ...(claims.sub ? { sub: claims.sub } : {}) };
     adminCheck = await readAdmin(session);
   }
+  const common = { actor, ...(session ? { session } : {}) };
+  function by(basis: Exclude<AppsGatewayPublishBasis, "sign-in-failing">): AppsGatewayPublisher;
+  function by(basis: "sign-in-failing", supervisor?: string): AppsGatewayPublisher;
+  function by(basis: AppsGatewayPublishBasis, supervisor?: string): AppsGatewayPublisher {
+    return basis === "sign-in-failing" ? { ...common, basis, ...(supervisor === undefined ? {} : { supervisor }) } : { ...common, basis };
+  }
   return {
     admin: adminCheck?.admin === "yes",
-    by: (basis, supervisor) => ({ actor, basis, ...(session ? { session } : {}), ...(supervisor === undefined ? {} : { supervisor }) }),
+    by,
     refuse: (act) => {
       if (sessionError) throw sessionError;
       if (adminCheck?.admin === "unknown") {
@@ -59,9 +68,9 @@ export async function resolveAppsGatewayPublisher(
   return refuse("publish");
 }
 
-// The rule of P-5 read from the supervisors that asked in the last 2 minutes, and for an add the rule of P-8: with no
-// admin, only a gateway that never had a supervisor, revoked ones counted, or whose active version names no admin group.
-// Whoever holds the web token could otherwise add a supervisor and have it promote a version no gateway tried.
+// With no admin: the supervisors' reports, LLM Router's own read of the address, or an active version with no admin group.
+// For an add, only a gateway that never had a supervisor (revoked ones count) or with no admin group. Whoever holds the
+// web token could otherwise add a supervisor and have it promote a version no gateway tried.
 export async function resolveAppsGatewayRemotePublisher(
   target: () => Promise<AppsGatewayAdminTarget>,
   gateway: Extract<ManagedAppsGateway, { mode: "remote" }>,

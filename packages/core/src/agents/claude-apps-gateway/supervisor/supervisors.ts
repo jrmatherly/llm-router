@@ -34,15 +34,22 @@ export function appsGatewaySupervisorTokenDigest(bearer: string): string {
   return createHash("sha256").update(bearer).digest("hex");
 }
 
-// A report that does not parse is dropped with a warning, so the rest of the list still reads.
+// A report that does not parse, or is not a report's shape, is dropped with a warning, so the rest of the list still reads.
 function storedReport(row: AppsGatewaySupervisorRow): AppsGatewaySupervisorReport | undefined {
   if (row.reportJson === undefined) return undefined;
-  try {
-    return JSON.parse(row.reportJson) as AppsGatewaySupervisorReport;
-  } catch {
-    console.warn(`[apps-gateway] Dropped the report of the supervisor ${row.name} of the gateway ${row.gatewayId}: it does not parse.`);
+  const drop = (problem: string) => {
+    console.warn(`[apps-gateway] Dropped the report of the supervisor ${row.name} of the gateway ${row.gatewayId}: ${problem}.`);
     return undefined;
+  };
+  let value: unknown;
+  try {
+    value = JSON.parse(row.reportJson);
+  } catch {
+    return drop("it does not parse");
   }
+  if (!isRecord(value)) return drop("it is not an object");
+  const parsed = parseReport(value);
+  return "report" in parsed ? parsed.report : drop(`its ${parsed.field} is not valid`);
 }
 
 function toSupervisor(row: AppsGatewaySupervisorRow, now: Date): AppsGatewaySupervisor {
@@ -74,7 +81,7 @@ export async function addAppsGatewaySupervisor(
   const row = { createdAt: now.toISOString(), gatewayId: gateway.id, name };
   await enqueueAppConfigWrite(async () => {
     await listedAppsGateway(gateway.id);
-    // Two adds with no one signed in may both have read an empty list.
+    // Two adds with no admin signed in may both have read an empty list.
     if (publisher.basis === "first-supervisor" && (await loadPersistedAppsGatewaySupervisors(gateway.id)).length > 0) {
       throw new Error("Sign in to this gateway as an admin to add a supervisor.");
     }
@@ -105,7 +112,7 @@ export async function listAppsGatewaySupervisors(gatewayId: string, now = new Da
   return (await loadPersistedAppsGatewaySupervisors(gatewayId)).map((row) => toSupervisor(row, now));
 }
 
-// Those that asked in the last 2 minutes and are not revoked. Only they count for a publish and for P-5.
+// Those that asked in the last 2 minutes and are not revoked. Only they count for a publish and for its publisher's basis.
 export async function liveAppsGatewaySupervisors(gatewayId: string, now: Date): Promise<AppsGatewaySupervisor[]> {
   return (await listAppsGatewaySupervisors(gatewayId, now))
     .filter(({ revokedAt, seenAt }) => revokedAt === undefined && seenAt !== undefined && now.getTime() - Date.parse(seenAt) < liveMs);
@@ -115,7 +122,7 @@ const liveMs = 2 * 60_000;
 // Longer than a holder goes between polls while it swaps versions.
 const turnHoldMs = 8 * 60_000;
 
-type Refusal = { outcome: "in-use" | "invalid" | "protocol" | "unauthorized" };
+type Refusal = { outcome: "in-use" | "protocol" | "unauthorized" } | { field?: string; outcome: "invalid" };
 export type AppsGatewaySupervisorPoll =
   | Refusal
   | { answer: AppsGatewaySupervisorAnswer; outcome: "answered" };
@@ -133,29 +140,40 @@ const isHash = (value: unknown): value is string => typeof value === "string" &&
 const failureOutcomes: readonly unknown[] = ["failed", "outage", "refused"] satisfies NonNullable<AppsGatewaySupervisorReport["failed"]>["outcome"][];
 
 // Generous for real use: an instance is a UUID, a binary a version string, and a failure's lines the output of a
-// config check or a start, which the 256 KiB body cap bounds as a whole. The caps keep one report from filling the page.
+// config check or a start, which the 256 KiB body cap bounds as a whole. The caps keep one report from filling the page. A
+// failure is cut to its last lines rather than refused, so a canary with long output still reports its verdict.
 const maxIdLength = 128;
 const maxLines = 100;
 const maxLineLength = 2000;
 const isShortString = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
 
-function parseFailed(value: unknown): AppsGatewaySupervisorReport["failed"] | false {
-  if (!isRecord(value)) return false;
+function parseFailed(value: unknown): AppsGatewaySupervisorReport["failed"] | undefined {
+  if (!isRecord(value)) return undefined;
   const { documentHash, lines, outcome, takenAt } = value;
-  const known = Array.isArray(lines) && lines.length <= maxLines && lines.every((line) => isShortString(line, maxLineLength)) && failureOutcomes.includes(outcome);
-  if (!known || !isHash(documentHash) || typeof takenAt !== "string" || !Number.isFinite(Date.parse(takenAt))) return false;
-  // One spelling, so the turn's takenAt, an ISO string, compares to it as text.
-  return { documentHash, lines, outcome: outcome as "failed" | "outage" | "refused", takenAt: new Date(takenAt).toISOString() };
+  if (!Array.isArray(lines) || !lines.every((line) => typeof line === "string") || !failureOutcomes.includes(outcome)) return undefined;
+  if (!isHash(documentHash) || typeof takenAt !== "string" || !Number.isFinite(Date.parse(takenAt))) return undefined;
+  return {
+    documentHash,
+    lines: lines.slice(-maxLines).map((line: string) => line.slice(0, maxLineLength)),
+    outcome: outcome as "failed" | "outage" | "refused",
+    // One spelling, so the turn's takenAt, an ISO string, compares to it as text.
+    takenAt: new Date(takenAt).toISOString()
+  };
 }
 
-// The report crosses the wire, so it is rebuilt from the known fields alone, and `running` is kept for a running gateway only.
-function parseReport(value: Record<string, unknown>): AppsGatewaySupervisorReport | undefined {
+// The report crosses the wire, so it is rebuilt from the known fields alone, and `running` is kept for a running gateway
+// only. A refusal names the first field that failed.
+function parseReport(value: Record<string, unknown>): { report: AppsGatewaySupervisorReport } | { field: string } {
   const { applying, binary, instance, running, signIns } = value;
   const state = appsGatewaySupervisorStates.find((known) => known === value.state);
   const failed = value.failed === undefined ? undefined : parseFailed(value.failed);
   const signInsKnown = isRecord(signIns) && [signIns.failed, signIns.reachesBack, signIns.succeeded].every((flag) => typeof flag === "boolean");
-  if (!isShortString(instance, maxIdLength) || instance === "" || state === undefined || failed === false) return undefined;
-  if ((applying !== undefined && !isHash(applying)) || (binary !== undefined && !isShortString(binary, maxIdLength)) || (signIns !== undefined && !signInsKnown)) return undefined;
+  if (!isShortString(instance, maxIdLength) || instance === "") return { field: "instance" };
+  if (state === undefined) return { field: "state" };
+  if (applying !== undefined && !isHash(applying)) return { field: "applying" };
+  if (binary !== undefined && !isShortString(binary, maxIdLength)) return { field: "binary" };
+  if (value.failed !== undefined && failed === undefined) return { field: "failed" };
+  if (signIns !== undefined && !signInsKnown) return { field: "signIns" };
   const base = {
     ...(applying === undefined ? {} : { applying }),
     ...(binary === undefined ? {} : { binary }),
@@ -164,8 +182,8 @@ function parseReport(value: Record<string, unknown>): AppsGatewaySupervisorRepor
     protocol: 1 as const,
     ...(signInsKnown ? { signIns: { failed: signIns.failed as boolean, reachesBack: signIns.reachesBack as boolean, succeeded: signIns.succeeded as boolean } } : {})
   };
-  if (state !== "running") return { ...base, state };
-  return isHash(running) ? { ...base, running, state } : undefined;
+  if (state !== "running") return { report: { ...base, state } };
+  return isHash(running) ? { report: { ...base, running, state } } : { field: "running" };
 }
 
 function wireVersion(version: AppsGatewayVersion): AppsGatewayWireVersion {
@@ -214,8 +232,9 @@ function pollIn(
   if (!row || row.revokedAt !== undefined) return { outcome: "unauthorized" };
   if (!isRecord(body)) return { outcome: "invalid" };
   if (body.protocol !== 1) return { outcome: "protocol" };
-  const report = parseReport(body);
-  if (!report) return { outcome: "invalid" };
+  const parsed = parseReport(body);
+  if (!("report" in parsed)) return { field: parsed.field, outcome: "invalid" };
+  const { report } = parsed;
   const at = now.toISOString();
   if (row.instance !== undefined && row.instance !== report.instance && row.seenAt !== undefined && now.getTime() - Date.parse(row.seenAt) < liveMs) {
     store.writeSupervisor({ ...row, refusedInstanceAt: at });

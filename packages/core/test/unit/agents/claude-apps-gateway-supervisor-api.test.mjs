@@ -22,13 +22,13 @@ after(() => {
 });
 
 // Imported once the store's folders are set above.
-let addAppsGateway, removeAppsGateway, APP_CONFIG_DB_FILE, createBetterSqliteDatabase, addAppsGatewaySupervisor, revokeAppsGatewaySupervisor;
+let addAppsGateway, removeAppsGateway, APP_CONFIG_DB_FILE, createBetterSqliteDatabase, addAppsGatewaySupervisor, listAppsGatewaySupervisors, revokeAppsGatewaySupervisor;
 let writeAppsGatewayVersion, startAppsGatewaySupervisorApi, appsGatewaySupervisorApiAddress, startWebManagementServer, activeHash;
 before(async () => {
   ({ addAppsGateway, removeAppsGateway } = await import("@llmr/core/config/config.ts"));
   ({ APP_CONFIG_DB_FILE } = await import("@llmr/core/config/constants.ts"));
   ({ createBetterSqliteDatabase } = await import("@llmr/core/storage/sqlite-native.ts"));
-  ({ addAppsGatewaySupervisor, revokeAppsGatewaySupervisor } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts"));
+  ({ addAppsGatewaySupervisor, listAppsGatewaySupervisors, revokeAppsGatewaySupervisor } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts"));
   ({ writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts"));
   ({ startAppsGatewaySupervisorApi } = await import("@llmr/core/agents/claude-apps-gateway/supervisor-api.ts"));
   ({ appsGatewaySupervisorApiAddress, startWebManagementServer } = await import("@llmr/core/web/management-server.ts"));
@@ -167,8 +167,16 @@ test("a wrong protocol and a second instance are 409, a body over 256 KiB 413, a
   assert.equal(inUse.status, 409);
   assert.match((await inUse.json()).error, /Another supervisor is using this token\./);
   assert.equal((await poll({ ...report, padding: "x".repeat(256 * 1024) })).status, 413);
-  for (const body of ["not json", "null", "[]", JSON.stringify({ ...report, state: "unsupported" }), JSON.stringify({ ...report, running: undefined })]) {
-    assert.equal((await poll(body)).status, 400, body);
+  for (const [body, error] of [
+    ["not json", "The body is not a supervisor's report."],
+    ["null", "The body is not a supervisor's report."],
+    ["[]", "The body is not a supervisor's report."],
+    [JSON.stringify({ ...report, state: "unsupported" }), "The body is not a supervisor's report: its state is not valid."],
+    [JSON.stringify({ ...report, running: undefined }), "The body is not a supervisor's report: its running is not valid."]
+  ]) {
+    const response = await poll(body);
+    assert.equal(response.status, 400, body);
+    assert.deepEqual(await response.json(), { error }, body);
   }
   assert.equal((await poll()).status, 200);
 });
@@ -301,6 +309,23 @@ test("an unknown token is refused before its body is read, and waits on no lock 
   }
 });
 
+test("a revoked token is refused before its body is read, and waits on no lock of the store", async (t) => {
+  const { api, gateway, token } = await served(t);
+  await revokeAppsGatewaySupervisor(gateway.id, "edge-1", asOperator);
+  assert.match(await raw(t, api.address.port, head(token, "Content-Length: 1000\r\n"), { waitMs: 1000 }), /^HTTP\/1\.1 401 /);
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  t.after(() => database.close());
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const started = performance.now();
+    const response = await fetch(`http://127.0.0.1:${api.address.port}${pollPath}`, { body: "{}", headers: { authorization: `Bearer ${token}` }, method: "POST" });
+    assert.equal(response.status, 401);
+    assert.ok(performance.now() - started < 1000, `answered after ${performance.now() - started} ms`);
+  } finally {
+    database.exec("COMMIT");
+  }
+});
+
 test("a streamed body over 256 KiB is 413", async (t) => {
   const { api, token } = await served(t);
   const big = "x".repeat(300 * 1024);
@@ -321,19 +346,26 @@ test("close() ends a connection whose request is still arriving", async (t) => {
   assert.equal(closed, "closed");
 });
 
-test("a report's instance, binary and failure lines are capped", async (t) => {
-  const { poll, report } = await served(t);
+test("a report's instance and binary are capped, and its failure keeps the last 100 lines, each cut to 2000 characters", async (t) => {
+  const { gateway, poll, report } = await served(t);
   const instance = "i".repeat(128);
   const failed = (lines) => ({ documentHash: activeHash, lines, outcome: "failed", takenAt: new Date(0).toISOString() });
   assert.equal((await poll({ ...report, binary: "b".repeat(128), failed: failed(Array(100).fill("l".repeat(2000))), instance })).status, 200);
   for (const [label, body] of [
     ["instance", { ...report, instance: `${instance}i` }],
-    ["binary", { ...report, binary: "b".repeat(129), instance }],
-    ["a line", { ...report, failed: failed(["l".repeat(2001)]), instance }],
-    ["the lines", { ...report, failed: failed(Array(101).fill("l")), instance }]
+    ["binary", { ...report, binary: "b".repeat(129), instance }]
   ]) {
-    assert.equal((await poll(body)).status, 400, label);
+    const response = await poll(body);
+    assert.equal(response.status, 400, label);
+    assert.deepEqual(await response.json(), { error: `The body is not a supervisor's report: its ${label} is not valid.` }, label);
   }
+  const lines = Array.from({ length: 150 }, (_, index) => `line ${index} `.padEnd(index === 149 ? 2500 : 10, "x"));
+  assert.equal((await poll({ ...report, failed: failed(lines), instance })).status, 200);
+  const [supervisor] = await listAppsGatewaySupervisors(gateway.id);
+  const kept = supervisor.report.failed.lines;
+  assert.equal(kept.length, 100);
+  assert.equal(kept[0], lines[50]);
+  assert.equal(kept.at(-1), lines[149].slice(0, 2000));
 });
 
 test("a supervisor API host in brackets listens on that address", async (t) => {

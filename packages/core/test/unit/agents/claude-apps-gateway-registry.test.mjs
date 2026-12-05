@@ -709,3 +709,23 @@ test("the desktop app adds a supervisor to a remote gateway and lists it, with n
   assert.deepEqual(listed.supervisors.map(({ name }) => name), ["edge-1"]);
   assert.deepEqual(listed.events.map(({ action, basis }) => ({ action, basis })), [{ action: "supervisor-add", basis: "first-supervisor" }]);
 });
+
+test("the check from outside skips both session checks for an expired session, and asks with a live one", async () => {
+  const gateway = { url: `http://127.0.0.1:${await reserveLoopbackPort()}` };
+  const session = (expiresAt) => ({ accessToken: "header.e30.signature", expiresAt, gatewayUrl: gateway.url, models: [] });
+  const now = Math.floor(Date.now() / 1000);
+  const expired = await core.checkAppsGatewayFromOutsideRecord(async () => ({ gateway, session: session(now - 10) }));
+  assert.deepEqual(expired.slice(1).map(({ name, ok }) => ({ name, ok })), [{ name: "models", ok: "skipped" }, { name: "admin", ok: "skipped" }]);
+  const live = await core.checkAppsGatewayFromOutsideRecord(async () => ({ gateway, session: session(now + 3600) }));
+  assert.deepEqual(live.slice(1).map(({ name, ok }) => ({ name, ok })), [{ name: "models", ok: false }, { name: "admin", ok: false }]);
+});
+
+test("the supervisors' list holds the 20 newest events, newest first", async (t) => {
+  const { id } = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url: `https://gw-${randomUUID()}.example.test` })).at(-1);
+  t.after(() => core.removeAppsGateway(id));
+  for (let index = 0; index < 25; index += 1) {
+    await core.recordAppsGatewayEvent(id, { action: "cancel", actor: { kind: "operator" }, at: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(), outcome: `event ${index}` });
+  }
+  const { events } = await core.readAppsGatewaySupervisorList({ gatewayId: id }, null);
+  assert.deepEqual(events.map(({ outcome }) => outcome), Array.from({ length: 20 }, (_, index) => `event ${24 - index}`));
+});

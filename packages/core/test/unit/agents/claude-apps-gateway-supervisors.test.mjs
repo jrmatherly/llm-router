@@ -534,22 +534,22 @@ test("a stored turn whose times are not dates is free, and the next poll takes i
   assert.equal((await turnOf(id)).supervisor, "a");
 });
 
-test("a stored report that does not parse leaves the list readable, without that report, and says so", async (t) => {
-  const { base, id, poll } = await fleet(["a", "b"]);
-  await poll("a", { running: activeHash }, 0);
-  await poll("b", { running: activeHash }, 0);
+test("a stored report that does not parse, or is not a report, leaves the list readable, without that report, and says so", async (t) => {
+  const { base, id, poll } = await fleet(["a", "b", "c"]);
+  for (const name of ["a", "b", "c"]) await poll(name, { running: activeHash }, 0);
   const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
   try {
     database.prepare("UPDATE apps_gateway_supervisors SET report_json = '{' WHERE gateway_id = ? AND name = 'a'").run(id);
+    database.prepare(`UPDATE apps_gateway_supervisors SET report_json = '{"protocol":1,"instance":7,"state":"running"}' WHERE gateway_id = ? AND name = 'c'`).run(id);
   } finally {
     database.close();
   }
   const warn = t.mock.method(console, "warn", () => {});
   const listed = await listAppsGatewaySupervisors(id, at(base, 0));
-  assert.equal(listed[0].report, undefined);
-  assert.equal(listed[1].report.instance, "instance-b");
-  assert.equal(warn.mock.callCount(), 1);
+  assert.deepEqual(listed.map(({ name, report }) => [name, report?.instance]), [["a", undefined], ["b", "instance-b"], ["c", undefined]]);
+  assert.equal(warn.mock.callCount(), 2);
   assert.match(warn.mock.calls[0].arguments[0], new RegExp(`supervisor a of the gateway ${id}`));
+  assert.match(warn.mock.calls[1].arguments[0], new RegExp(`supervisor c of the gateway ${id}: its instance is not valid`));
 });
 
 test("a turn's 8 minutes count from its holder's last poll, not from when it took the turn", async () => {
@@ -603,18 +603,18 @@ test("a report that is not the protocol's shape is invalid after the token and p
   const good = { instance: "instance-a", protocol: 1, running: activeHash, state: "running" };
   const failed = { documentHash: activeHash, lines: ["no"], outcome: "failed", takenAt: base.toISOString() };
   const cases = [
-    null, "report", [], { protocol: 1, state: "stopped" },
-    { ...good, instance: 7 }, { ...good, instance: "" }, { ...good, instance: null },
-    { ...good, running: undefined }, { ...good, running: "not a hash" }, { ...good, running: 7 },
-    { ...good, state: "unsupported" }, { ...good, state: "owned-elsewhere" }, { ...good, state: "bogus" },
-    { ...good, applying: null }, { ...good, applying: "not a hash" }, { ...good, binary: 7 },
-    { ...good, failed: { ...failed, takenAt: undefined, turn: failed.takenAt } }, { ...good, failed: { ...failed, takenAt: "yesterday" } },
-    { ...good, failed: { ...failed, outcome: "maybe" } }, { ...good, failed: { ...failed, lines: [7] } }, { ...good, failed: { ...failed, documentHash: 7 } },
-    { ...good, failed: null }, { ...good, signIns: { failed: "yes", reachesBack: true, succeeded: false } }, { ...good, signIns: null }
+    [null], ["report"], [[]], [{ protocol: 1, state: "stopped" }, "instance"],
+    [{ ...good, instance: 7 }, "instance"], [{ ...good, instance: "" }, "instance"], [{ ...good, instance: null }, "instance"],
+    [{ ...good, running: undefined }, "running"], [{ ...good, running: "not a hash" }, "running"], [{ ...good, running: 7 }, "running"],
+    [{ ...good, state: "unsupported" }, "state"], [{ ...good, state: "owned-elsewhere" }, "state"], [{ ...good, state: "bogus" }, "state"],
+    [{ ...good, applying: null }, "applying"], [{ ...good, applying: "not a hash" }, "applying"], [{ ...good, binary: 7 }, "binary"],
+    [{ ...good, failed: { ...failed, takenAt: undefined, turn: failed.takenAt } }, "failed"], [{ ...good, failed: { ...failed, takenAt: "yesterday" } }, "failed"],
+    [{ ...good, failed: { ...failed, outcome: "maybe" } }, "failed"], [{ ...good, failed: { ...failed, lines: [7] } }, "failed"], [{ ...good, failed: { ...failed, documentHash: 7 } }, "failed"],
+    [{ ...good, failed: null }, "failed"], [{ ...good, signIns: { failed: "yes", reachesBack: true, succeeded: false } }, "signIns"], [{ ...good, signIns: null }, "signIns"]
   ];
-  for (const report of cases) {
+  for (const [report, field] of cases) {
     const outcome = await pollAppsGatewaySupervisor(digests.a, report, { now: base, processStartedAt: at(base, -60) });
-    assert.deepEqual(outcome, { outcome: "invalid" }, JSON.stringify(report));
+    assert.deepEqual(outcome, { outcome: "invalid", ...(field === undefined ? {} : { field }) }, JSON.stringify(report));
   }
   assert.deepEqual(await pollAppsGatewaySupervisor("0".repeat(64), null, { now: base, processStartedAt: base }), { outcome: "unauthorized" });
   assert.deepEqual(await pollAppsGatewaySupervisor(digests.a, { ...good, protocol: 2, state: "bogus" }, { now: base, processStartedAt: base }), { outcome: "protocol" });

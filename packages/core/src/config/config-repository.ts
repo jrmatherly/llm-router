@@ -245,13 +245,14 @@ export class ConfigRepository {
   }
 
   // The number is checked first: a taken number would otherwise be reported by whichever index SQLite checks first.
-  async insertAppsGatewayVersion(version: AppsGatewayVersionRow): Promise<void> {
+  async insertAppsGatewayVersion(version: AppsGatewayVersionRow, event?: AppsGatewayEventRow): Promise<void> {
     const database = await this.getDatabase();
     runTransaction(database, () => {
       if (queryRows(database, "SELECT 1 FROM apps_gateway_versions WHERE gateway_id = ? AND number = ?", [version.gatewayId, version.number]).length > 0) {
         throw new Error(`The gateway ${version.gatewayId} already has version ${version.number}.`);
       }
       insertAppsGatewayVersionRow(database, version);
+      if (event) insertAppsGatewayEventRow(database, version.gatewayId, event);
     });
     secureDatabaseFilePermissions(this.dbFile);
   }
@@ -605,8 +606,8 @@ export async function deletePersistedSecretsWithPrefix(prefix: string): Promise<
   await configRepository.deleteSecretsWithPrefix(prefix);
 }
 
-export async function insertPersistedAppsGatewayVersion(version: AppsGatewayVersionRow): Promise<void> {
-  await configRepository.insertAppsGatewayVersion(version);
+export async function insertPersistedAppsGatewayVersion(version: AppsGatewayVersionRow, event?: AppsGatewayEventRow): Promise<void> {
+  await configRepository.insertAppsGatewayVersion(version, event);
 }
 
 export async function loadPersistedAppsGatewayVersionInState(gatewayId: string, state: string): Promise<AppsGatewayVersionRow | undefined> {
