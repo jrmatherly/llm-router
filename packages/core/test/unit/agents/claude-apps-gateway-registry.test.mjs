@@ -694,3 +694,38 @@ test("setAppsGatewayOnQuit writes stop as stop, and changes only the gateway it 
   assert.equal(stored.find(({ id }) => id === named.gateway.id).onQuit, "stop");
   assert.equal(stored.find(({ id }) => id === other.gateway.id).onQuit, "leave");
 });
+
+test("the desktop app adds a supervisor to a remote gateway and lists it, with no supervisor API", async (t) => {
+  const { desktopAppsGatewayAdminTarget } = await import("@llmr/core/agents/claude-apps-gateway/desktop.ts");
+  const { id } = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url: `http://127.0.0.1:${await reserveLoopbackPort()}` })).at(-1);
+  t.after(() => core.removeAppsGateway(id));
+  const request = { gatewayId: id, name: "edge-1" };
+
+  const added = await core.addAppsGatewaySupervisorRecord(request, () => desktopAppsGatewayAdminTarget(request));
+
+  assert.match(added.token, /^llmr-sup-/);
+  const listed = await core.readAppsGatewaySupervisorList({ gatewayId: id }, null);
+  assert.equal(listed.api, null);
+  assert.deepEqual(listed.supervisors.map(({ name }) => name), ["edge-1"]);
+  assert.deepEqual(listed.events.map(({ action, basis }) => ({ action, basis })), [{ action: "supervisor-add", basis: "first-supervisor" }]);
+});
+
+test("the check from outside skips both session checks for an expired session, and asks with a live one", async () => {
+  const gateway = { url: `http://127.0.0.1:${await reserveLoopbackPort()}` };
+  const session = (expiresAt) => ({ accessToken: "header.e30.signature", expiresAt, gatewayUrl: gateway.url, models: [] });
+  const now = Math.floor(Date.now() / 1000);
+  const expired = await core.checkAppsGatewayFromOutsideRecord(async () => ({ gateway, session: session(now - 10) }));
+  assert.deepEqual(expired.slice(1).map(({ name, ok }) => ({ name, ok })), [{ name: "models", ok: "skipped" }, { name: "admin", ok: "skipped" }]);
+  const live = await core.checkAppsGatewayFromOutsideRecord(async () => ({ gateway, session: session(now + 3600) }));
+  assert.deepEqual(live.slice(1).map(({ name, ok }) => ({ name, ok })), [{ name: "models", ok: false }, { name: "admin", ok: false }]);
+});
+
+test("the supervisors' list holds the 20 newest events, newest first", async (t) => {
+  const { id } = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url: `https://gw-${randomUUID()}.example.test` })).at(-1);
+  t.after(() => core.removeAppsGateway(id));
+  for (let index = 0; index < 25; index += 1) {
+    await core.recordAppsGatewayEvent(id, { action: "cancel", actor: { kind: "operator" }, at: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(), outcome: `event ${index}` });
+  }
+  const { events } = await core.readAppsGatewaySupervisorList({ gatewayId: id }, null);
+  assert.deepEqual(events.map(({ outcome }) => outcome), Array.from({ length: 20 }, (_, index) => `event ${24 - index}`));
+});

@@ -45,6 +45,7 @@ export function appsGatewayRestartsLine(process: AppsGatewayProcess): string | u
 
 export function appsGatewayActorLabel(actor: AppsGatewayActor): string {
   if (actor.kind === "person") return actor.email ?? actor.sub ?? "A signed-in person";
+  if (actor.kind === "remote-supervisor") return actor.name;
   return actor.kind === "operator" ? "Operator" : "LLM Router";
 }
 

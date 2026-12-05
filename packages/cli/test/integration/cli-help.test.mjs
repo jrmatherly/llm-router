@@ -41,6 +41,14 @@ test("every service command exposes its package-owned command help", () => {
   }
 });
 
+test("serve's help names the supervisor API's flags and their environment variables", () => {
+  const result = runCli(["serve", "--help"]);
+  assert.equal(result.status, 0, result.stderr);
+  for (const name of ["--supervisor-api-port <port>", "--supervisor-api-host <host>", "LLMR_SUPERVISOR_API_PORT", "LLMR_SUPERVISOR_API_HOST"]) {
+    assert.ok(result.stdout.includes(name), name);
+  }
+});
+
 test("built CLI accepts --daemon on service commands", () => {
   for (const args of [
     ["start", "--daemon", "--help"],
@@ -59,6 +67,11 @@ test("built CLI rejects missing, out-of-range, and unknown service options", () 
     [["serve", "--host="], /--host requires a value/],
     [["serve", "--port", "0"], /Invalid port: 0/],
     [["serve", "--port=65536"], /Invalid port: 65536/],
+    [["serve", "--supervisor-api-port", "0"], /--supervisor-api-port/],
+    [["serve", "--supervisor-api-port", "port"], /--supervisor-api-port/],
+    [["serve", "--supervisor-api-port=65536"], /--supervisor-api-port/],
+    [["serve", "--supervisor-api-port"], /--supervisor-api-port requires a value/],
+    [["serve", "--supervisor-api-host"], /--supervisor-api-host requires a value/],
     [["ui", "--unknown"], /Unknown web option: --unknown/],
     [["stop", "--force"], /Unknown stop option: --force/]
   ];

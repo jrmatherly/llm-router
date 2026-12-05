@@ -61,7 +61,7 @@ function assertOwnSecretRefs(gatewayId: string, document: AppsGatewayDocument): 
 }
 
 // Every write is version 1, so a second write for one gateway is refused.
-export async function writeAppsGatewayVersion(gatewayId: string, document: AppsGatewayDocument): Promise<{ number: number; sha256: string }> {
+export async function writeAppsGatewayVersion(gatewayId: string, document: AppsGatewayDocument, event?: AppsGatewayEvent): Promise<{ number: number; sha256: string }> {
   assertOwnSecretRefs(gatewayId, document);
   const written = { number: 1, sha256: appsGatewayVersionSha256(document) };
   const createdAt = new Date().toISOString();
@@ -72,7 +72,7 @@ export async function writeAppsGatewayVersion(gatewayId: string, document: AppsG
     ...written,
     state: "active",
     updatedAt: createdAt
-  });
+  }, event && eventRow(event));
   return written;
 }
 
@@ -161,25 +161,46 @@ function refuseFixedFields(fields: object): void {
   if ("upstream" in fields) throw new Error("A version cannot change the kind of its upstream.");
 }
 
-// Positions are of the list the editor loaded. Rotating puts a generated secret first, so the old first goes on verifying.
-function signingRefs(refs: string[], signing: AppsGatewayDraftRequest["signing"], fresh: (name: string, value: string) => string): string[] {
+// Positions are of the list the editor loaded. Rotating, or adding a variable's name, puts the new secret first, so the old
+// first goes on verifying.
+function signingRefs(refs: string[], signing: AppsGatewayDraftRequest["signing"], first: () => string | undefined): string[] {
   const drop = signing?.drop ?? [];
   for (const position of drop) {
     if (position === 0) throw new Error("The first signing secret signs the gateway's tokens, so it cannot be dropped. Rotate, then drop it.");
     if (!Number.isInteger(position) || position < 0 || position >= refs.length) throw new Error(`The draft has no signing secret at position ${position}.`);
   }
   const kept = refs.filter((_, index) => !drop.includes(index));
-  return signing?.rotate ? [fresh("jwt-secret", randomBytes(32).toString("base64url")), ...kept] : kept;
+  const added = first();
+  if (added !== undefined && kept.includes(added)) throw new Error(`The draft already has the signing secret ${added}.`);
+  return added === undefined ? kept : [added, ...kept];
 }
 
-// Built from the draft when there is one, else from the active version. A secret value given takes a new ref. The
-// store refuses the save unless `updatedAt` is that of the version it was built from.
-export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, author?: AppsGatewayActor): Promise<AppsGatewayVersion> {
+// A name arrives over RPC untyped: one that is not a string stays as it is, and the remote document's check refuses it
+// by its field, where a template would turn a list of one name into that name.
+export const appsGatewayEnvRef = (name: unknown): string => (typeof name === "string" ? `env:${name}` : (name as string));
+
+// A remote upstream's key is a named variable, and only `llmr-at` takes an address.
+function remoteUpstream(upstream: AppsGatewayDocument["upstream"], keyName: string | undefined, baseUrl: string | undefined): AppsGatewayDocument["upstream"] {
+  if (baseUrl !== undefined && upstream.kind !== "llmr-at") throw new Error("The gateway's upstream is Anthropic's API, which takes no address.");
+  if (upstream.kind === "llmr") return upstream;
+  const keyRef = keyName === undefined ? upstream.keyRef : appsGatewayEnvRef(keyName);
+  return upstream.kind === "anthropic" ? { keyRef, kind: "anthropic" } : { baseUrl: baseUrl ?? upstream.baseUrl, keyRef, kind: "llmr-at" };
+}
+
+// Built from the draft when there is one, else from the active version. A secret value given takes a new ref, and for a
+// remote gateway a name given takes `env:` and the name. The store refuses the save unless `updatedAt` is that of the
+// version it was built from.
+export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, author?: AppsGatewayActor, mode: "owned" | "remote" = "owned"): Promise<AppsGatewayVersion> {
   const { fields, gatewayId } = request;
+  const remote = mode === "remote";
+  if (remote && (Object.values(request.secrets ?? {}).some((value) => value !== undefined) || request.signing?.rotate)) {
+    throw new Error("This gateway's secrets live on its own machine: name each by its variable, not its value.");
+  }
   refuseFixedFields(fields);
   const base = (await readAppsGatewayVersionInState(gatewayId, "draft")) ?? (await readAppsGatewayVersionInState(gatewayId, "active"));
   if (!base) throw new Error(`The gateway ${gatewayId} has no active version.`);
-  const given = request.secrets ?? {};
+  const given = remote ? {} : request.secrets ?? {};
+  const names = remote ? request.names ?? {} : {};
   if (given.upstreamApiKey && base.document.upstream.kind !== "anthropic") throw new Error("The gateway's upstream is LLM Router, which takes no API key.");
   const secrets: Record<string, string> = {};
   const fresh = (name: string, value: string) => {
@@ -199,13 +220,21 @@ export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, aut
       allowedEmailDomains: oidc.allowedEmailDomains,
       allowedGroups: oidc.allowedGroups,
       clientId: oidc.clientId,
-      clientSecretRef: given.clientSecret ? fresh("oidc-client-secret", given.clientSecret) : base.document.oidc.clientSecretRef,
+      clientSecretRef: given.clientSecret ? fresh("oidc-client-secret", given.clientSecret) : names.clientSecret === undefined ? base.document.oidc.clientSecretRef : appsGatewayEnvRef(names.clientSecret),
       ...(oidc.groupsClaim === undefined ? {} : { groupsClaim: oidc.groupsClaim }),
       issuer: oidc.issuer
     },
-    session: { jwtSecretRefs: signingRefs(base.document.session.jwtSecretRefs, request.signing, fresh), ttlHours: fields.ttlHours },
-    store: { postgresUrlRef: given.postgresUrl ? fresh("postgres-url", given.postgresUrl) : base.document.store.postgresUrlRef },
-    upstream: upstream.kind === "anthropic" && given.upstreamApiKey ? { keyRef: fresh("upstream-api-key", given.upstreamApiKey), kind: "anthropic" } : upstream
+    session: {
+      jwtSecretRefs: signingRefs(base.document.session.jwtSecretRefs, request.signing, () => {
+        if (request.signing?.rotate) return fresh("jwt-secret", randomBytes(32).toString("base64url"));
+        return remote && request.signing?.add !== undefined ? appsGatewayEnvRef(request.signing.add) : undefined;
+      }),
+      ttlHours: fields.ttlHours
+    },
+    store: { postgresUrlRef: given.postgresUrl ? fresh("postgres-url", given.postgresUrl) : names.postgresUrl === undefined ? base.document.store.postgresUrlRef : appsGatewayEnvRef(names.postgresUrl) },
+    upstream: remote
+      ? remoteUpstream(upstream, names.upstreamApiKey, request.upstreamBaseUrl)
+      : upstream.kind === "anthropic" && given.upstreamApiKey ? { keyRef: fresh("upstream-api-key", given.upstreamApiKey), kind: "anthropic" } : upstream
   };
   const number = await saveDraft(gatewayId, document, { author, loaded: { updatedAt: request.updatedAt }, note: request.note, secrets });
   return readChanged(gatewayId, number);
@@ -289,8 +318,8 @@ export async function deleteAppsGatewayData(gatewayId: string): Promise<void> {
   await deletePersistedAppsGatewayData(gatewayId, appsGatewaySecretPrefix(gatewayId));
 }
 
-export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatewayEvent): Promise<void> {
-  await insertPersistedAppsGatewayEvent(gatewayId, {
+function eventRow(event: AppsGatewayEvent) {
+  return {
     action: event.action,
     actorJson: JSON.stringify(event.actor),
     at: event.at,
@@ -298,7 +327,11 @@ export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatew
     ...(event.detail === undefined ? {} : { detail: event.detail }),
     outcome: event.outcome,
     ...(event.version === undefined ? {} : { version: event.version })
-  });
+  };
+}
+
+export async function recordAppsGatewayEvent(gatewayId: string, event: AppsGatewayEvent): Promise<void> {
+  await insertPersistedAppsGatewayEvent(gatewayId, eventRow(event));
 }
 
 const appsGatewayPublishBases: ReadonlySet<string> = new Set<AppsGatewayPublishBasis>(["admin", "first-supervisor", "gateway-down", "llmr", "no-admin-group", "sign-in-failing"]);

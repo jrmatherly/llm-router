@@ -41,7 +41,7 @@ async function contend({ activeHash, digest, home, id, name, startAt }) {
     const { turn } = (await poll()).answer;
     if (!turn) continue;
     held += 1;
-    await poll({ failed: { documentHash: turn.documentHash, lines: ["no"], outcome: "failed", turn: turn.takenAt } });
+    await poll({ failed: { documentHash: turn.documentHash, lines: ["no"], outcome: "failed", takenAt: turn.takenAt } });
     try {
       const draft = await replaceAppsGatewayDraft(id, documentWith([`${name}-${round}`]));
       await markAppsGatewayCandidate(id, draft.number, draft.updatedAt);
@@ -66,6 +66,7 @@ if (contender) {
     const { appsGatewayDocumentHash } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/document.ts");
     const versions = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
     const { addAppsGatewaySupervisor, appsGatewaySupervisorTokenDigest } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts");
+    const asOperator = async () => ({ actor: { kind: "operator" }, basis: "admin" });
 
     const { id } = (await addAppsGateway({ name: "Race", url: `https://race-${randomUUID()}.example.test` })).at(-1);
     t.after(() => removeAppsGateway(id));
@@ -75,7 +76,7 @@ if (contender) {
     const home = Object.fromEntries(homeNames.map((name) => [name, process.env[name]]));
     const startAt = Date.now() + 1000;
     const contenders = await Promise.all(["a", "b"].map(async (name) => {
-      const digest = appsGatewaySupervisorTokenDigest((await addAppsGatewaySupervisor(id, name)).token);
+      const digest = appsGatewaySupervisorTokenDigest((await addAppsGatewaySupervisor(id, name, asOperator)).token);
       const env = { ...process.env, LLMR_TEST_APPS_GATEWAY_TURN_CONTENDER: JSON.stringify({ activeHash: appsGatewayDocumentHash(documentWith(["admins"])), digest, home, id, name, startAt }) };
       delete env.NODE_TEST_CONTEXT;
       const child = spawn(process.execPath, [process.argv[1]], { env, stdio: ["ignore", "pipe", "inherit"] });

@@ -17,16 +17,22 @@ import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/peo
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
 import { checkOwnedAppsGatewayDraft, createOwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import {
+  addAppsGatewaySupervisorRecord,
+  cancelAppsGatewayPublishRecord,
   checkAppsGatewayDraftRecord,
+  checkAppsGatewayFromOutsideRecord,
   copyAppsGatewayVersionRecord,
+  createAppsGatewayRemoteConfigRecord,
   discardAppsGatewayDraftRecord,
   exportAppsGatewayVersionRecord,
   publishAppsGatewayDraftRecord,
   readAppsGatewayActivity,
   readAppsGatewayProcess,
+  readAppsGatewaySupervisorList,
   readAppsGatewayVersionList,
   readListedAppsGatewayStatus,
   removeOwnedAppsGatewayRecord,
+  revokeAppsGatewaySupervisorRecord,
   rollbackAppsGatewayRecord,
   saveAppsGatewayDraftRecord,
   startAppsGatewayProcess,
@@ -340,6 +346,25 @@ handle(IPC_CHANNELS.appRollbackAppsGateway, (_event, request: unknown) => {
 });
 handle(IPC_CHANNELS.appExportAppsGatewayVersion, (_event, request: unknown) => {
   return exportAppsGatewayVersionRecord(request);
+});
+// The desktop app runs no supervisor API, so it reports no address.
+handle(IPC_CHANNELS.appGetAppsGatewaySupervisors, (_event, request: unknown) => {
+  return readAppsGatewaySupervisorList(request, null);
+});
+handle(IPC_CHANNELS.appAddAppsGatewaySupervisor, (_event, request: unknown) => {
+  return addAppsGatewaySupervisorRecord(request, () => desktopAppsGatewayAdminTarget(request));
+});
+handle(IPC_CHANNELS.appRevokeAppsGatewaySupervisor, (_event, request: unknown) => {
+  return revokeAppsGatewaySupervisorRecord(request, () => desktopAppsGatewayAdminTarget(request));
+});
+handle(IPC_CHANNELS.appCreateAppsGatewayRemoteConfig, (_event, request: unknown) => {
+  return createAppsGatewayRemoteConfigRecord(request, () => desktopAppsGatewayAdminTarget(request));
+});
+handle(IPC_CHANNELS.appCancelAppsGatewayPublish, (_event, request: unknown) => {
+  return cancelAppsGatewayPublishRecord(request, () => desktopAppsGatewayAdminTarget(request));
+});
+handle(IPC_CHANNELS.appCheckAppsGatewayFromOutside, (_event, request: unknown) => {
+  return checkAppsGatewayFromOutsideRecord(() => desktopAppsGatewayAdminTarget(request));
 });
 handle(IPC_CHANNELS.appStartAppsGateway, (_event, request: unknown) => {
   return startAppsGatewayProcess(request, () => desktopAppsGatewayAdminTarget(request));

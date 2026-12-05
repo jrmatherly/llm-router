@@ -1946,7 +1946,8 @@ export type AppsGatewayVersion = {
 
 // A draft cannot change listen or the kind of its upstream, so neither is a field. `updatedAt` is that of what the editor
 // loaded: the draft's when there is one, else the active version's. A secret given takes a new reference.
-// `signing.drop` holds positions in the list, never 0, the secret that signs.
+// `signing.drop` holds positions in the list, never 0, the secret that signs. `names`, `signing.add` and `upstreamBaseUrl`
+// are a remote gateway's only, whose secrets are variables on its own machine: `secrets` and `signing.rotate` are an owned one's.
 export type AppsGatewayDraftRequest = {
   adminHandle?: string;
   fields: {
@@ -1959,9 +1960,19 @@ export type AppsGatewayDraftRequest = {
   };
   gatewayId: string;
   note?: string;
+  names?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string };
   secrets?: { clientSecret?: string; postgresUrl?: string; upstreamApiKey?: string };
-  signing?: { drop?: number[]; rotate?: true };
+  signing?: { add?: string; drop?: number[]; rotate?: true };
   updatedAt: string;
+  upstreamBaseUrl?: string;
+};
+// A remote gateway's version 1. Each name is a `GATEWAY_SECRET_<NAME>` variable of the supervisor's environment.
+export type AppsGatewayRemoteConfigRequest = {
+  adminHandle?: string;
+  fields: AppsGatewayDraftRequest["fields"] & { listen: { host: string; port: number }; publicUrl: string };
+  gatewayId: string;
+  names: { clientSecret: string; jwtSecret: string; postgresUrl: string; upstreamApiKey: string };
+  upstream: { kind: "anthropic" } | { baseUrl: string; kind: "llmr-at" };
 };
 
 export type AppsGatewayPublishBasis = "admin" | "first-supervisor" | "gateway-down" | "llmr" | "no-admin-group" | "sign-in-failing";
@@ -1982,7 +1993,7 @@ export type AppsGatewayPublishResult =
 
 // The release of `claude` whose config reference the typed fields were written against.
 export const appsGatewayEditorsVersion = "2.1.336";
-// Names of the draft's secrets that hold a value the active version does not. Never a value.
+// Names of the draft's secrets that hold a value, or name a variable, the active version does not. Never a value.
 export type AppsGatewayDraftSecret = "clientSecret" | "postgresUrl" | "signingSecret" | "upstreamApiKey";
 export type AppsGatewayVersions = { editorsVersion: string; newSecrets: AppsGatewayDraftSecret[]; versions: AppsGatewayVersion[] };
 export type AppsGatewayDraftSaved = { draft: AppsGatewayVersion; problems?: undefined } | { problems: string[] };
@@ -1998,7 +2009,12 @@ export type AppsGatewayPublishVersionRequest = AppsGatewayVersionRequest & { upd
 export type AppsGatewayRollbackRequest = AppsGatewayVersionRequest & { draftUpdatedAt?: string };
 export type AppsGatewayExport = { envNames: string[]; filename: string; yaml: string };
 
-export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor"; name?: string };
+// `supervisor` is LLM Router's own; `remote-supervisor` runs a remote gateway on its own machine and is named.
+export type AppsGatewayActor =
+  | { email?: string; kind: "person"; sub?: string }
+  | { kind: "operator" }
+  | { kind: "supervisor" }
+  | { kind: "remote-supervisor"; name: string };
 
 export const appsGatewayEventActions = [
   "create", "start", "stop", "restart", "adopt", "remove", "publish", "rollback", "claim", "verdict", "cancel", "supervisor-add", "supervisor-revoke"
@@ -2008,7 +2024,7 @@ export function isAppsGatewayEventAction(value: unknown): value is AppsGatewayEv
   return (appsGatewayEventActions as readonly unknown[]).includes(value);
 }
 
-// `basis` is why a publish or a rollback was allowed.
+// `basis` is why the act was allowed: a publish, a rollback, a remote config's create, or a supervisor's add or revoke.
 export type AppsGatewayEvent = {
   action: AppsGatewayEventAction;
   actor: AppsGatewayActor;
@@ -2035,19 +2051,24 @@ export type AppsGatewaySupervisors = {
   supervisors: AppsGatewaySupervisor[];
   turn?: Pick<AppsGatewayTurn, "kind" | "number" | "seenAt" | "supervisor">;
 };
+export type AppsGatewaySupervisorRequest = AppsGatewayAdminRequest & { name: string };
+// The token is answered here once, and by nothing else.
+export type AppsGatewaySupervisorAdded = { supervisor: AppsGatewaySupervisor; token: string };
 export type AppsGatewayTurn = { documentHash: string; kind: "canary" | "follow"; number: number; seenAt: string; supervisor: string; takenAt: string };
-// `applying`, `running` and `failed.documentHash` are a version's `documentHash` as LLM Router sent it; `running` is
-// absent unless `state` is "running"; `failed.turn` is the `takenAt` of the turn that failed.
+// What a remote supervisor's gateway can be doing. Unlike `AppsGatewayProcess`, no `unsupported` (a supervisor runs only
+// where a gateway can) and no `owned-elsewhere` (its state folder is its own).
+export const appsGatewaySupervisorStates = ["starting", "running", "stopped", "crashed"] as const;
+export type AppsGatewaySupervisorState = (typeof appsGatewaySupervisorStates)[number];
+// `applying`, `running` and `failed.documentHash` are a version's `documentHash` as LLM Router sent it; `failed.takenAt`
+// is the `takenAt` of the turn that failed.
 export type AppsGatewaySupervisorReport = {
   applying?: string;
   binary?: string;
-  failed?: { documentHash: string; lines: string[]; outcome: "failed" | "outage" | "refused"; turn: string };
+  failed?: { documentHash: string; lines: string[]; outcome: "failed" | "outage" | "refused"; takenAt: string };
   instance: string;
   protocol: 1;
-  running?: string;
   signIns?: { failed: boolean; reachesBack: boolean; succeeded: boolean };
-  state: AppsGatewayProcess["state"];
-};
+} & ({ running: string; state: "running" } | { running?: never; state: Exclude<AppsGatewaySupervisorState, "running"> });
 export type AppsGatewayWireVersion = { document: AppsGatewayDocument; documentHash: string; number: number; sha256: string };
 export type AppsGatewaySupervisorAnswer = {
   active: null | AppsGatewayWireVersion;

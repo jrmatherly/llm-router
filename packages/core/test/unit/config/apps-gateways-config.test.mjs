@@ -184,6 +184,7 @@ test("removing a remote gateway deletes its versions, events, supervisors and tu
   const { appsGatewayTurnKey, loadPersistedRuntimeState, replacePersistedRuntimeState } = await import("@llmr/core/config/config-repository.ts");
   const { readActiveAppsGatewayVersion, readAppsGatewayEvents, recordAppsGatewayEvent, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
   const { addAppsGatewaySupervisor, listAppsGatewaySupervisors } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts");
+  const asOperator = async () => ({ actor: { kind: "operator" }, basis: "admin" });
   const document = {
     adminGroups: [],
     autoIncludeBuiltinModels: true,
@@ -200,8 +201,8 @@ test("removing a remote gateway deletes its versions, events, supervisors and tu
     const id = (await addAppsGateway({ name, url: `https://${name.toLowerCase()}-${Date.now()}.example.test` })).at(-1).id;
     ids.push(id);
     await writeAppsGatewayVersion(id, document);
-    await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
-    await addAppsGatewaySupervisor(id, "edge");
+    await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "remote-supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
+    await addAppsGatewaySupervisor(id, "edge", asOperator);
     await replacePersistedRuntimeState(appsGatewayTurnKey(id), { supervisor: "edge" });
   }
   const [removed, other] = ids;
@@ -214,7 +215,7 @@ test("removing a remote gateway deletes its versions, events, supervisors and tu
   assert.equal(await loadPersistedRuntimeState(appsGatewayTurnKey(removed)), undefined);
 
   assert.equal((await readActiveAppsGatewayVersion(other)).number, 1);
-  assert.equal((await readAppsGatewayEvents(other, 10)).length, 1);
+  assert.deepEqual((await readAppsGatewayEvents(other, 10)).map(({ action }) => action), ["supervisor-add", "claim"]);
   assert.equal((await listAppsGatewaySupervisors(other)).length, 1);
   assert.deepEqual(await loadPersistedRuntimeState(appsGatewayTurnKey(other)), { supervisor: "edge" });
   await removeAppsGateway(other);
@@ -240,7 +241,7 @@ test("removing a stored remote entry the loader skips deletes its versions, even
   await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), { id, url: "https://nameless-remote.example.test" }] }));
   assert.equal((await loadAppConfig()).appsGateways.some((gateway) => gateway.id === id), false);
   await writeAppsGatewayVersion(id, remoteDocument);
-  await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
+  await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "remote-supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
   await insertPersistedAppsGatewaySupervisor({ createdAt: new Date().toISOString(), gatewayId: id, name: "edge", tokenSha256: "f".repeat(64) });
   await replacePersistedRuntimeState(appsGatewayTurnKey(id), { supervisor: "edge" });
 

@@ -21,13 +21,15 @@ async function remoteGateway() {
   return listed.at(-1);
 }
 
+// A publisher every act accepts, for tests of what an add or a revoke does once it is allowed.
+const asOperator = async () => ({ actor: { kind: "operator" }, basis: "admin" });
 const minute = 60_000;
 const at = (base, minutes) => new Date(base.getTime() + minutes * minute);
 
 test("adding a supervisor returns its token once and stores only the token's SHA-256", async () => {
   const { id } = await remoteGateway();
   const now = new Date("2026-12-04T10:00:00.000Z");
-  const { supervisor, token } = await addAppsGatewaySupervisor(id, "replica-1", now);
+  const { supervisor, token } = await addAppsGatewaySupervisor(id, "replica-1", asOperator, now);
   assert.match(token, /^llmr-sup-[A-Za-z0-9_-]{43}$/);
   assert.equal(Buffer.from(token.slice("llmr-sup-".length), "base64url").length, 32);
   assert.deepEqual(supervisor, { createdAt: now.toISOString(), name: "replica-1", stale: false });
@@ -44,37 +46,37 @@ test("adding a supervisor returns its token once and stores only the token's SHA
   }
   assert.ok(!JSON.stringify(await listAppsGatewaySupervisors(id, now)).includes(token));
 
-  const second = await addAppsGatewaySupervisor(id, "replica-2", now);
+  const second = await addAppsGatewaySupervisor(id, "replica-2", asOperator, now);
   assert.notEqual(second.token, token);
 });
 
 test("a supervisor's name is 1 to 40 of a to z, 0 to 9 and -, unique for its gateway, and a revoked name is not given again", async () => {
   const { id } = await remoteGateway();
   for (const name of ["", "Replica", "a_b", "a b", "é", "a".repeat(41), 7]) {
-    await assert.rejects(addAppsGatewaySupervisor(id, name), /1 to 40 of a to z, 0 to 9 and -/, String(name));
+    await assert.rejects(addAppsGatewaySupervisor(id, name, asOperator), /1 to 40 of a to z, 0 to 9 and -/, String(name));
   }
-  await addAppsGatewaySupervisor(id, "a".repeat(40));
-  await addAppsGatewaySupervisor(id, "edge-1");
-  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: This gateway already has a supervisor named edge-1\.$/);
-  await revokeAppsGatewaySupervisor(id, "edge-1");
-  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: This gateway's supervisor edge-1 was revoked, and a revoked name is not used again\.$/);
+  await addAppsGatewaySupervisor(id, "a".repeat(40), asOperator);
+  await addAppsGatewaySupervisor(id, "edge-1", asOperator);
+  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1", asOperator), /^Error: This gateway already has a supervisor named edge-1\.$/);
+  await revokeAppsGatewaySupervisor(id, "edge-1", asOperator);
+  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1", asOperator), /^Error: This gateway's supervisor edge-1 was revoked, and a revoked name is not used again\.$/);
 
   const other = await remoteGateway();
-  await addAppsGatewaySupervisor(other.id, "edge-1");
+  await addAppsGatewaySupervisor(other.id, "edge-1", asOperator);
 });
 
 test("a supervisor is added only to a listed remote gateway", async () => {
-  await assert.rejects(addAppsGatewaySupervisor(randomUUID(), "edge-1"), /not listed/);
+  await assert.rejects(addAppsGatewaySupervisor(randomUUID(), "edge-1", asOperator), /not listed/);
 });
 
 test("the list gives each supervisor by when it was added, a revoke stays on its row, and one not seen for 10 minutes reads stale", async () => {
   const { id } = await remoteGateway();
   const base = new Date("2026-12-04T10:00:00.000Z");
-  await addAppsGatewaySupervisor(id, "first", base);
-  await addAppsGatewaySupervisor(id, "second", at(base, 1));
-  await revokeAppsGatewaySupervisor(id, "first", at(base, 2));
-  await revokeAppsGatewaySupervisor(id, "first", at(base, 3));
-  await assert.rejects(revokeAppsGatewaySupervisor(id, "nobody"), /^Error: This gateway has no supervisor named nobody\.$/);
+  await addAppsGatewaySupervisor(id, "first", asOperator, base);
+  await addAppsGatewaySupervisor(id, "second", asOperator, at(base, 1));
+  await revokeAppsGatewaySupervisor(id, "first", asOperator, at(base, 2));
+  await revokeAppsGatewaySupervisor(id, "first", asOperator, at(base, 3));
+  await assert.rejects(revokeAppsGatewaySupervisor(id, "nobody", asOperator), /^Error: This gateway has no supervisor named nobody\.$/);
 
   assert.deepEqual(await listAppsGatewaySupervisors(id, at(base, 10)), [
     { createdAt: base.toISOString(), name: "first", revokedAt: at(base, 2).toISOString(), stale: true },
@@ -105,10 +107,10 @@ async function fleet(names, { active = true } = {}) {
   const base = new Date(Date.now() + minute);
   if (active) await versions.writeAppsGatewayVersion(gateway.id, remoteDocument());
   const digests = {};
-  for (const name of names) digests[name] = appsGatewaySupervisorTokenDigest((await addAppsGatewaySupervisor(gateway.id, name, base)).token);
+  for (const name of names) digests[name] = appsGatewaySupervisorTokenDigest((await addAppsGatewaySupervisor(gateway.id, name, asOperator, base)).token);
   const startedAt = at(base, -60);
   const poll = (name, report, minutes, processStartedAt = startedAt) =>
-    pollAppsGatewaySupervisor(digests[name], { instance: `instance-${name}`, protocol: 1, state: "running", ...report }, { now: at(base, minutes), processStartedAt });
+    pollAppsGatewaySupervisor(digests[name], { instance: `instance-${name}`, protocol: 1, state: report.running === undefined ? "stopped" : "running", ...report }, { now: at(base, minutes), processStartedAt });
   return { base, digests, gateway, id: gateway.id, poll };
 }
 
@@ -141,7 +143,7 @@ test("a poll with an unknown or revoked token is unauthorized, another protocol 
   assert.equal((await listAppsGatewaySupervisors(id, at(base, 2)))[0].report.instance, "other");
   assert.deepEqual(await poll("a", { running: activeHash }, 3), { outcome: "in-use" });
 
-  await revokeAppsGatewaySupervisor(id, "b");
+  await revokeAppsGatewaySupervisor(id, "b", asOperator);
   assert.deepEqual(await poll("b", { running: activeHash }, 3), { outcome: "unauthorized" });
 });
 
@@ -199,7 +201,7 @@ test("a canary's failure fails the candidate with its lines, its refusal with it
     const { base, id, poll } = await fleet(["a"]);
     await publish(id, ["two"]);
     const { takenAt, documentHash } = (await poll("a", { running: activeHash }, 0)).answer.turn;
-    const failed = { documentHash, lines: [`${outcome} line`], outcome, turn: takenAt };
+    const failed = { documentHash, lines: [`${outcome} line`], outcome, takenAt: takenAt };
     assert.equal((await poll("a", { failed, running: activeHash }, 1)).answer.turn, undefined, outcome);
     const version = await versions.readAppsGatewayVersion(id, 2);
     assert.equal(version.state, state, outcome);
@@ -211,11 +213,24 @@ test("a canary's failure fails the candidate with its lines, its refusal with it
   }
 });
 
+test("a failure whose takenAt is the turn's instant in another spelling settles the turn", async () => {
+  const plusOne = (time) => new Date(Date.parse(time) + 60 * minute).toISOString().replace("Z", "+01:00");
+  for (const spell of [(time) => time.replace("Z", "+00:00"), plusOne]) {
+    const { id, poll } = await fleet(["a"]);
+    await publish(id, ["two"]);
+    const { takenAt, documentHash } = (await poll("a", { running: activeHash }, 0)).answer.turn;
+    const failed = { documentHash, lines: ["no"], outcome: "failed", takenAt: spell(takenAt) };
+    assert.equal((await poll("a", { failed, running: activeHash }, 1)).answer.turn, undefined, failed.takenAt);
+    assert.equal(await stateOf(id, 2), "failed");
+    assert.equal(await turnOf(id), undefined);
+  }
+});
+
 test("a failure that names an earlier turn, or a crashed report of the candidate's hash, changes nothing", async () => {
   const { id, poll } = await fleet(["a"]);
   const candidate = await publish(id, ["two"]);
   const { takenAt } = (await poll("a", { running: activeHash }, 0)).answer.turn;
-  const stale = { documentHash: candidate.hash, lines: ["old"], outcome: "failed", turn: at(new Date(takenAt), -5).toISOString() };
+  const stale = { documentHash: candidate.hash, lines: ["old"], outcome: "failed", takenAt: at(new Date(takenAt), -5).toISOString() };
   assert.equal((await poll("a", { failed: stale, running: activeHash }, 1)).answer.turn.takenAt, takenAt);
   assert.equal((await poll("a", { running: candidate.hash, state: "crashed" }, 2)).answer.turn.takenAt, takenAt);
   assert.equal(await stateOf(id, 2), "candidate");
@@ -262,7 +277,7 @@ test("after a promotion three followers take one turn at a time in the order the
   reports.c = { running: candidate.hash };
   await poll("c", reports.c, 4);
   assert.deepEqual(await ask(5), { b: "follow", c: undefined, d: undefined });
-  reports.b = { failed: { documentHash: candidate.hash, lines: ["no"], outcome: "failed", turn: (await turnOf(id)).takenAt }, running: activeHash };
+  reports.b = { failed: { documentHash: candidate.hash, lines: ["no"], outcome: "failed", takenAt: (await turnOf(id)).takenAt }, running: activeHash };
   await poll("b", reports.b, 6);
   assert.deepEqual(await ask(7), { b: undefined, c: undefined, d: "follow" });
   assert.equal(await stateOf(id, 2), "active");
@@ -280,7 +295,7 @@ test("a follower that failed the active document after it went live gets no turn
   const old = hashOf(["old"]);
   assert.equal((await poll("b", { running: activeHash }, 0)).answer.turn, undefined);
   const { takenAt } = (await poll("a", { running: old }, 0)).answer.turn;
-  const failed = { documentHash: activeHash, lines: ["no"], outcome: "refused", turn: takenAt };
+  const failed = { documentHash: activeHash, lines: ["no"], outcome: "refused", takenAt: takenAt };
   assert.equal((await poll("a", { failed, running: old }, 1)).answer.turn, undefined);
   assert.equal((await poll("a", { failed, running: old }, 2)).answer.turn, undefined);
 
@@ -294,7 +309,7 @@ test("a supervisor whose outage was settled less than 2 minutes ago is given no 
   const { id, poll } = await fleet(["a", "b"]);
   const old = hashOf(["old"]);
   const first = (await poll("a", { running: old }, 0)).answer.turn;
-  await poll("a", { failed: { documentHash: activeHash, lines: ["db down"], outcome: "outage", turn: first.takenAt }, running: old }, 1);
+  await poll("a", { failed: { documentHash: activeHash, lines: ["db down"], outcome: "outage", takenAt: first.takenAt }, running: old }, 1);
   assert.equal(await turnOf(id), undefined);
   assert.equal((await poll("a", { running: old }, 2)).answer.turn, undefined);
   assert.equal((await poll("b", { running: old }, 2)).answer.turn.kind, "follow");
@@ -339,7 +354,7 @@ test("a turn is held for 8 minutes from its holder's last poll or this process's
   const revoked = await fleet(["a", "b"]);
   await publish(revoked.id, ["two"]);
   await revoked.poll("a", { running: activeHash }, 0);
-  await revokeAppsGatewaySupervisor(revoked.id, "a");
+  await revokeAppsGatewaySupervisor(revoked.id, "a", asOperator);
   assert.equal((await revoked.poll("b", { running: activeHash }, 7.9)).answer.turn, undefined);
   assert.equal((await revoked.poll("b", { running: activeHash }, 8)).answer.turn.kind, "canary");
 });
@@ -403,7 +418,7 @@ test("a canary turn whose candidate was moved outside the poll is kept while its
 test("an owned gateway takes no supervisor, and its publish is not cancelled here", async () => {
   const id = randomUUID();
   await addOwnedAppsGateway({ id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url: `http://127.0.0.1:${20000 + Math.floor(Math.random() * 20000)}` });
-  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: LLM Router runs this gateway, so it takes no supervisor\.$/);
+  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1", asOperator), /^Error: LLM Router runs this gateway, so it takes no supervisor\.$/);
   const ref = (name) => versions.appsGatewaySecretRef(id, name);
   const owned = {
     ...remoteDocument(),
@@ -427,7 +442,7 @@ test("a follower is given its turn again once its outage is more than 2 minutes 
   const { poll } = await fleet(["a"]);
   const old = hashOf(["old"]);
   const first = (await poll("a", { running: old }, 0)).answer.turn;
-  const failed = { documentHash: activeHash, lines: ["db down"], outcome: "outage", turn: first.takenAt };
+  const failed = { documentHash: activeHash, lines: ["db down"], outcome: "outage", takenAt: first.takenAt };
   await poll("a", { failed, running: old }, 1);
   assert.equal((await poll("a", { failed, running: old }, 3)).answer.turn, undefined);
   const second = (await poll("a", { failed, running: old }, 3.01)).answer.turn;
@@ -438,8 +453,8 @@ test("a follower is given its turn again once its outage is more than 2 minutes 
 test("a follower is given its turn when the failure in its report is of another document, or is an outage", async () => {
   const later = at(new Date(), 60).toISOString();
   for (const failed of [
-    { documentHash: hashOf(["cancelled"]), lines: ["no"], outcome: "failed", turn: later },
-    { documentHash: activeHash, lines: ["db down"], outcome: "outage", turn: later }
+    { documentHash: hashOf(["cancelled"]), lines: ["no"], outcome: "failed", takenAt: later },
+    { documentHash: activeHash, lines: ["db down"], outcome: "outage", takenAt: later }
   ]) {
     const { poll } = await fleet(["a"]);
     assert.equal((await poll("a", { failed, running: hashOf(["old"]) }, 0)).answer.turn?.kind, "follow", failed.outcome);
@@ -461,7 +476,7 @@ test("a turn taken over after 8 minutes has a takenAt of its own, so the first h
   const first = (await poll("a", { running: activeHash }, 0)).answer.turn;
   const second = (await poll("b", { running: activeHash }, 9)).answer.turn;
   assert.notEqual(second.takenAt, first.takenAt);
-  await poll("b", { failed: { documentHash: candidate.hash, lines: ["a's"], outcome: "failed", turn: first.takenAt }, running: activeHash }, 9.5);
+  await poll("b", { failed: { documentHash: candidate.hash, lines: ["a's"], outcome: "failed", takenAt: first.takenAt }, running: activeHash }, 9.5);
   assert.equal(await stateOf(id, 2), "candidate");
 });
 
@@ -471,7 +486,7 @@ test("a follower whose gateway is not running is given a turn, and its outage fr
   const turn = (await poll("down", { state: "crashed" }, 0)).answer.turn;
   assert.equal(turn.kind, "follow");
   assert.equal((await poll("b", { running: old }, 0.1)).answer.turn, undefined);
-  await poll("down", { failed: { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", turn: turn.takenAt }, state: "crashed" }, 0.5);
+  await poll("down", { failed: { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", takenAt: turn.takenAt }, state: "crashed" }, 0.5);
   const [verdict] = await versions.readAppsGatewayEvents(id, 1);
   assert.deepEqual({ action: verdict.action, result: JSON.parse(verdict.detail).result }, { action: "verdict", result: "outage" });
   assert.equal((await poll("down", { state: "crashed" }, 0.6)).answer.turn, undefined);
@@ -504,7 +519,7 @@ test("a canary turn whose candidate went back to the draft and was then edited i
 test("a follower whose report runs its turn's document while it names an outage for that turn is not barred from the next turn", async () => {
   const { id, poll } = await fleet(["a"]);
   const turn = (await poll("a", { running: hashOf(["old"]) }, 0)).answer.turn;
-  const failed = { documentHash: turn.documentHash, lines: ["blip"], outcome: "outage", turn: turn.takenAt };
+  const failed = { documentHash: turn.documentHash, lines: ["blip"], outcome: "outage", takenAt: turn.takenAt };
   await poll("a", { failed, running: activeHash }, 1);
   assert.equal(JSON.parse((await versions.readAppsGatewayEvents(id, 1))[0].detail).result, "published");
   await publish(id, ["two"]);
@@ -519,22 +534,22 @@ test("a stored turn whose times are not dates is free, and the next poll takes i
   assert.equal((await turnOf(id)).supervisor, "a");
 });
 
-test("a stored report that does not parse leaves the list readable, without that report, and says so", async (t) => {
-  const { base, id, poll } = await fleet(["a", "b"]);
-  await poll("a", { running: activeHash }, 0);
-  await poll("b", { running: activeHash }, 0);
+test("a stored report that does not parse, or is not a report, leaves the list readable, without that report, and says so", async (t) => {
+  const { base, id, poll } = await fleet(["a", "b", "c"]);
+  for (const name of ["a", "b", "c"]) await poll(name, { running: activeHash }, 0);
   const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
   try {
     database.prepare("UPDATE apps_gateway_supervisors SET report_json = '{' WHERE gateway_id = ? AND name = 'a'").run(id);
+    database.prepare(`UPDATE apps_gateway_supervisors SET report_json = '{"protocol":1,"instance":7,"state":"running"}' WHERE gateway_id = ? AND name = 'c'`).run(id);
   } finally {
     database.close();
   }
   const warn = t.mock.method(console, "warn", () => {});
   const listed = await listAppsGatewaySupervisors(id, at(base, 0));
-  assert.equal(listed[0].report, undefined);
-  assert.equal(listed[1].report.instance, "instance-b");
-  assert.equal(warn.mock.callCount(), 1);
+  assert.deepEqual(listed.map(({ name, report }) => [name, report?.instance]), [["a", undefined], ["b", "instance-b"], ["c", undefined]]);
+  assert.equal(warn.mock.callCount(), 2);
   assert.match(warn.mock.calls[0].arguments[0], new RegExp(`supervisor a of the gateway ${id}`));
+  assert.match(warn.mock.calls[1].arguments[0], new RegExp(`supervisor c of the gateway ${id}: its instance is not valid`));
 });
 
 test("a turn's 8 minutes count from its holder's last poll, not from when it took the turn", async () => {
@@ -550,7 +565,7 @@ test("an outage on a canary turn bars that supervisor from the next canary turn 
   const { id, poll } = await fleet(["a", "b"]);
   await publish(id, ["two"]);
   const turn = (await poll("a", { running: activeHash }, 0)).answer.turn;
-  const failed = { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", turn: turn.takenAt };
+  const failed = { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", takenAt: turn.takenAt };
   await poll("a", { failed, running: activeHash }, 1);
   assert.equal(await stateOf(id, 2), "draft");
   await publish(id, ["three"]);
@@ -579,6 +594,63 @@ test("a poll refused as in use settles and claims nothing", async () => {
 
 test("a revoked token is unauthorized whatever protocol its report names", async () => {
   const { id, poll } = await fleet(["a"]);
-  await revokeAppsGatewaySupervisor(id, "a");
+  await revokeAppsGatewaySupervisor(id, "a", asOperator);
   assert.deepEqual(await poll("a", { protocol: 2, running: activeHash }, 0), { outcome: "unauthorized" });
+});
+
+test("a report that is not the protocol's shape is invalid after the token and protocol checks, and the poll writes nothing", async () => {
+  const { base, digests, id, poll } = await fleet(["a"]);
+  const good = { instance: "instance-a", protocol: 1, running: activeHash, state: "running" };
+  const failed = { documentHash: activeHash, lines: ["no"], outcome: "failed", takenAt: base.toISOString() };
+  const cases = [
+    [null], ["report"], [[]], [{ protocol: 1, state: "stopped" }, "instance"],
+    [{ ...good, instance: 7 }, "instance"], [{ ...good, instance: "" }, "instance"], [{ ...good, instance: null }, "instance"],
+    [{ ...good, running: undefined }, "running"], [{ ...good, running: "not a hash" }, "running"], [{ ...good, running: 7 }, "running"],
+    [{ ...good, state: "unsupported" }, "state"], [{ ...good, state: "owned-elsewhere" }, "state"], [{ ...good, state: "bogus" }, "state"],
+    [{ ...good, applying: null }, "applying"], [{ ...good, applying: "not a hash" }, "applying"], [{ ...good, binary: 7 }, "binary"],
+    [{ ...good, failed: { ...failed, takenAt: undefined, turn: failed.takenAt } }, "failed"], [{ ...good, failed: { ...failed, takenAt: "yesterday" } }, "failed"],
+    [{ ...good, failed: { ...failed, outcome: "maybe" } }, "failed"], [{ ...good, failed: { ...failed, lines: [7] } }, "failed"], [{ ...good, failed: { ...failed, documentHash: 7 } }, "failed"],
+    [{ ...good, failed: null }, "failed"], [{ ...good, signIns: { failed: "yes", reachesBack: true, succeeded: false } }, "signIns"], [{ ...good, signIns: null }, "signIns"]
+  ];
+  for (const [report, field] of cases) {
+    const outcome = await pollAppsGatewaySupervisor(digests.a, report, { now: base, processStartedAt: at(base, -60) });
+    assert.deepEqual(outcome, { outcome: "invalid", ...(field === undefined ? {} : { field }) }, JSON.stringify(report));
+  }
+  assert.deepEqual(await pollAppsGatewaySupervisor("0".repeat(64), null, { now: base, processStartedAt: base }), { outcome: "unauthorized" });
+  assert.deepEqual(await pollAppsGatewaySupervisor(digests.a, { ...good, protocol: 2, state: "bogus" }, { now: base, processStartedAt: base }), { outcome: "protocol" });
+  const [row] = await listAppsGatewaySupervisors(id, base);
+  assert.equal(row.seenAt, undefined);
+  assert.equal(row.report, undefined);
+  assert.equal((await poll("a", { running: activeHash }, 0)).outcome, "answered");
+});
+
+test("the poll stores a fresh report of the known fields only, and drops running unless the state is running", async () => {
+  const { base, id, poll } = await fleet(["a"]);
+  const signIns = { failed: false, reachesBack: true, succeeded: true };
+  await poll("a", { binary: "2.1.336", extra: "dropped", running: activeHash, signIns: { ...signIns, more: 1 }, state: "crashed" }, 0);
+  assert.deepEqual((await listAppsGatewaySupervisors(id, base))[0].report, { binary: "2.1.336", instance: "instance-a", protocol: 1, signIns, state: "crashed" });
+  await poll("a", { running: activeHash }, 1);
+  assert.deepEqual((await listAppsGatewaySupervisors(id, at(base, 1)))[0].report, { instance: "instance-a", protocol: 1, running: activeHash, state: "running" });
+});
+
+test("a remote supervisor's events name it with an actor kind of its own", async () => {
+  const { id, poll } = await fleet(["a"]);
+  await publish(id, ["two"]);
+  await poll("a", { running: activeHash }, 0);
+  const [claim] = await versions.readAppsGatewayEvents(id, 1);
+  assert.deepEqual({ action: claim.action, actor: claim.actor }, { action: "claim", actor: { kind: "remote-supervisor", name: "a" } });
+});
+
+test("a supervisor's add and its gateway's remove go one after the other, so no supervisor outlives the record", async () => {
+  for (let round = 0; round < 20; round += 1) {
+    const { id } = await remoteGateway();
+    let removal;
+    const added = addAppsGatewaySupervisor(id, "edge-1", async () => {
+      removal = removeAppsGateway(id);
+      return { actor: { kind: "operator" }, basis: "admin" };
+    });
+    await assert.rejects(added, /^Error: This gateway is not listed\.$/);
+    await removal;
+    assert.deepEqual(await loadPersistedAppsGatewaySupervisors(id), [], `round ${round}`);
+  }
 });

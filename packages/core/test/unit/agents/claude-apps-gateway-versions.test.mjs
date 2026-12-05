@@ -734,8 +734,8 @@ test("a reference of neither kind is refused by its field, an env: one outside t
 
 test("replacing the draft replaces one that exists in its number, takes the next number when none does, and is refused while a version is a candidate", async () => {
   const { document, gatewayId } = await gatewayWithVersion1();
-  const first = await replaceAppsGatewayDraft(gatewayId, { ...document, adminGroups: ["first"] }, { kind: "supervisor", name: "edge-1" });
-  assert.deepEqual({ number: first.number, state: first.state, author: first.author }, { author: { kind: "supervisor", name: "edge-1" }, number: 2, state: "draft" });
+  const first = await replaceAppsGatewayDraft(gatewayId, { ...document, adminGroups: ["first"] }, { kind: "remote-supervisor", name: "edge-1" });
+  assert.deepEqual({ number: first.number, state: first.state, author: first.author }, { author: { kind: "remote-supervisor", name: "edge-1" }, number: 2, state: "draft" });
   const second = await replaceAppsGatewayDraft(gatewayId, { ...document, adminGroups: ["second"] });
   assert.equal(second.number, 2);
   assert.deepEqual(second.document.adminGroups, ["second"]);
@@ -749,7 +749,7 @@ test("replacing the draft replaces one that exists in its number, takes the next
 
 test("an event of a supervisor's claim reads back with its name and the basis llmr, and each new action reads back", async () => {
   const gatewayId = randomUUID();
-  const supervisor = { kind: "supervisor", name: "a" };
+  const supervisor = { kind: "remote-supervisor", name: "a" };
   await recordAppsGatewayEvent(gatewayId, event("claim", "2026-12-04T00:00:00.000Z", { actor: supervisor, basis: "llmr", detail: "{\"document\":\"x\",\"result\":\"waiting\",\"turn\":\"canary\"}", version: 2 }));
   for (const [index, action] of ["verdict", "cancel", "supervisor-add", "supervisor-revoke"].entries()) {
     await recordAppsGatewayEvent(gatewayId, event(action, `2026-12-04T00:00:0${index + 1}.000Z`, { actor: supervisor }));
@@ -800,4 +800,46 @@ test("no field of a draft request puts a publicUrl, an env: reference or an llmr
   }
   await assert.rejects(saveAppsGatewayDraft({ ...hostile, fields: { ...fields, extra: { listen: { public_url: "https://evil.example" } } }, updatedAt: saved.updatedAt }).then((draft) => renderAppsGatewayConfig(draft.document, {})), /extra must not hold listen/);
   await deleteAppsGatewayData(id);
+});
+
+test("a remote gateway's draft takes variable names, an added signing name first and an llmr-at address, and refuses a value or a rotation", async () => {
+  const gatewayId = randomUUID();
+  await writeAppsGatewayVersion(gatewayId, envDocument());
+  const active = await readAppsGatewayVersion(gatewayId, 1);
+  const request = { fields: fieldsOf(active.document), gatewayId, updatedAt: active.updatedAt };
+  const refusal = "This gateway's secrets live on its own machine: name each by its variable, not its value.";
+  await assert.rejects(saveAppsGatewayDraft({ ...request, secrets: { postgresUrl: "postgres://x" } }, undefined, "remote"), { message: refusal });
+  await assert.rejects(saveAppsGatewayDraft({ ...request, signing: { rotate: true } }, undefined, "remote"), { message: refusal });
+
+  const draft = await saveAppsGatewayDraft({
+    ...request,
+    names: { postgresUrl: "GATEWAY_SECRET_PG_2" },
+    signing: { add: "GATEWAY_SECRET_JWT_C", drop: [1] },
+    upstreamBaseUrl: "https://llmr-2.example.test"
+  }, undefined, "remote");
+
+  assert.deepEqual(draft.document, {
+    ...envDocument(),
+    session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT_C", "env:GATEWAY_SECRET_JWT_A"], ttlHours: 8 },
+    store: { postgresUrlRef: "env:GATEWAY_SECRET_PG_2" },
+    upstream: { baseUrl: "https://llmr-2.example.test", keyRef: "env:GATEWAY_SECRET_LLMR_KEY", kind: "llmr-at" }
+  });
+  const anthropic = randomUUID();
+  await writeAppsGatewayVersion(anthropic, envDocument({ upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" } }));
+  const base = await readAppsGatewayVersion(anthropic, 1);
+  await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(base.document), gatewayId: anthropic, updatedAt: base.updatedAt, upstreamBaseUrl: "https://x.example.test" }, undefined, "remote"), { message: "The gateway's upstream is Anthropic's API, which takes no address." });
+});
+
+test("a remote draft's added signing name that the kept list already holds is refused, and one moved to the front is not", async () => {
+  const gatewayId = randomUUID();
+  await writeAppsGatewayVersion(gatewayId, envDocument());
+  const active = await readAppsGatewayVersion(gatewayId, 1);
+  const request = { fields: fieldsOf(active.document), gatewayId, updatedAt: active.updatedAt };
+  for (const name of ["GATEWAY_SECRET_JWT_A", "GATEWAY_SECRET_JWT_B"]) {
+    await assert.rejects(saveAppsGatewayDraft({ ...request, signing: { add: name } }, undefined, "remote"), { message: `The draft already has the signing secret env:${name}.` });
+  }
+  assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ state }) => state), ["active"]);
+  const moved = await saveAppsGatewayDraft({ ...request, signing: { add: "GATEWAY_SECRET_JWT_B", drop: [1] } }, undefined, "remote");
+  assert.deepEqual(moved.document.session.jwtSecretRefs, ["env:GATEWAY_SECRET_JWT_B", "env:GATEWAY_SECRET_JWT_A"]);
+  await deleteAppsGatewayData(gatewayId);
 });

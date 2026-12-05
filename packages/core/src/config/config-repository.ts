@@ -245,13 +245,14 @@ export class ConfigRepository {
   }
 
   // The number is checked first: a taken number would otherwise be reported by whichever index SQLite checks first.
-  async insertAppsGatewayVersion(version: AppsGatewayVersionRow): Promise<void> {
+  async insertAppsGatewayVersion(version: AppsGatewayVersionRow, event?: AppsGatewayEventRow): Promise<void> {
     const database = await this.getDatabase();
     runTransaction(database, () => {
       if (queryRows(database, "SELECT 1 FROM apps_gateway_versions WHERE gateway_id = ? AND number = ?", [version.gatewayId, version.number]).length > 0) {
         throw new Error(`The gateway ${version.gatewayId} already has version ${version.number}.`);
       }
       insertAppsGatewayVersionRow(database, version);
+      if (event) insertAppsGatewayEventRow(database, version.gatewayId, event);
     });
     secureDatabaseFilePermissions(this.dbFile);
   }
@@ -422,7 +423,7 @@ export class ConfigRepository {
   }
 
   // A revoked row stays, so a name the record still shows is never given to another supervisor.
-  async insertAppsGatewaySupervisor(supervisor: AppsGatewaySupervisorRow & { tokenSha256: string }): Promise<void> {
+  async insertAppsGatewaySupervisor(supervisor: AppsGatewaySupervisorRow & { tokenSha256: string }, event?: AppsGatewayEventRow): Promise<void> {
     const database = await this.getDatabase();
     runTransaction(database, () => {
       const existing = supervisorRows(database, "gateway_id = ? AND name = ?", [supervisor.gatewayId, supervisor.name])[0];
@@ -433,17 +434,27 @@ export class ConfigRepository {
       }
       database.prepare("INSERT INTO apps_gateway_supervisors (gateway_id, name, token_sha256, created_at) VALUES (?, ?, ?, ?)")
         .run(supervisor.gatewayId, supervisor.name, supervisor.tokenSha256, supervisor.createdAt);
+      if (event) insertAppsGatewayEventRow(database, supervisor.gatewayId, event);
     });
     secureDatabaseFilePermissions(this.dbFile);
   }
 
-  // A revoke of a revoked supervisor keeps its first time.
-  async revokeAppsGatewaySupervisor(gatewayId: string, name: string, revokedAt: string): Promise<void> {
+  // A revoke of a revoked supervisor keeps its first time and writes no second event.
+  async revokeAppsGatewaySupervisor(gatewayId: string, name: string, revokedAt: string, event?: AppsGatewayEventRow): Promise<void> {
     const database = await this.getDatabase();
-    const { changes } = database.prepare("UPDATE apps_gateway_supervisors SET revoked_at = COALESCE(revoked_at, ?) WHERE gateway_id = ? AND name = ?")
-      .run(revokedAt, gatewayId, name);
-    if (changes === 0) throw new Error(`This gateway has no supervisor named ${name}.`);
+    runTransaction(database, () => {
+      const existing = supervisorRows(database, "gateway_id = ? AND name = ?", [gatewayId, name])[0];
+      if (!existing) throw new Error(`This gateway has no supervisor named ${name}.`);
+      if (existing.revokedAt !== undefined) return;
+      database.prepare("UPDATE apps_gateway_supervisors SET revoked_at = ? WHERE gateway_id = ? AND name = ?").run(revokedAt, gatewayId, name);
+      if (event) insertAppsGatewayEventRow(database, gatewayId, event);
+    });
     secureDatabaseFilePermissions(this.dbFile);
+  }
+
+  async readAppsGatewaySupervisorByTokenDigest(tokenDigest: string): Promise<AppsGatewaySupervisorRow | undefined> {
+    const database = await this.getDatabase();
+    return supervisorRows(database, "token_sha256 = ?", [tokenDigest])[0];
   }
 
   async listAppsGatewaySupervisors(gatewayId: string): Promise<AppsGatewaySupervisorRow[]> {
@@ -595,8 +606,8 @@ export async function deletePersistedSecretsWithPrefix(prefix: string): Promise<
   await configRepository.deleteSecretsWithPrefix(prefix);
 }
 
-export async function insertPersistedAppsGatewayVersion(version: AppsGatewayVersionRow): Promise<void> {
-  await configRepository.insertAppsGatewayVersion(version);
+export async function insertPersistedAppsGatewayVersion(version: AppsGatewayVersionRow, event?: AppsGatewayEventRow): Promise<void> {
+  await configRepository.insertAppsGatewayVersion(version, event);
 }
 
 export async function loadPersistedAppsGatewayVersionInState(gatewayId: string, state: string): Promise<AppsGatewayVersionRow | undefined> {
@@ -645,12 +656,16 @@ export async function deletePersistedAppsGatewayData(gatewayId: string, secretPr
   await configRepository.deleteAppsGatewayData(gatewayId, secretPrefix);
 }
 
-export async function insertPersistedAppsGatewaySupervisor(supervisor: AppsGatewaySupervisorRow & { tokenSha256: string }): Promise<void> {
-  await configRepository.insertAppsGatewaySupervisor(supervisor);
+export async function insertPersistedAppsGatewaySupervisor(supervisor: AppsGatewaySupervisorRow & { tokenSha256: string }, event?: AppsGatewayEventRow): Promise<void> {
+  await configRepository.insertAppsGatewaySupervisor(supervisor, event);
 }
 
-export async function revokePersistedAppsGatewaySupervisor(gatewayId: string, name: string, revokedAt: string): Promise<void> {
-  await configRepository.revokeAppsGatewaySupervisor(gatewayId, name, revokedAt);
+export async function revokePersistedAppsGatewaySupervisor(gatewayId: string, name: string, revokedAt: string, event?: AppsGatewayEventRow): Promise<void> {
+  await configRepository.revokeAppsGatewaySupervisor(gatewayId, name, revokedAt, event);
+}
+
+export async function loadPersistedAppsGatewaySupervisorByTokenDigest(tokenDigest: string): Promise<AppsGatewaySupervisorRow | undefined> {
+  return configRepository.readAppsGatewaySupervisorByTokenDigest(tokenDigest);
 }
 
 export async function loadPersistedAppsGatewaySupervisors(gatewayId: string): Promise<AppsGatewaySupervisorRow[]> {
