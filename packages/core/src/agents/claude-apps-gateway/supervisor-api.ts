@@ -4,7 +4,7 @@ import { appsGatewaySupervisorTokenDigest, knownAppsGatewaySupervisor, pollAppsG
 export type AppsGatewaySupervisorApi = { address: { host: string; port: number }; close: () => Promise<void> };
 
 export const appsGatewaySupervisorPollPath = "/apps-gateway/supervisor/v1/poll";
-const maxBodyBytes = 256 * 1024;
+export const maxBodyBytes = 256 * 1024;
 
 class BodyTooLarge extends Error {}
 class BodyCut extends Error {}

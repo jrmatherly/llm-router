@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createTcpServer } from "node:net";
 import path from "node:path";
 import test from "node:test";
 import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
@@ -98,7 +99,7 @@ test("unreachable with none, or an answer with no active version: wait", () => {
     kind: "log",
     message: "LLM Router cannot be reached: connect ECONNREFUSED"
   });
-  assert.equal(core.nextFollowerStep({ ...none, logged: "LLM Router cannot be reached: connect ECONNREFUSED" }, { kind: "unreachable", message: "connect ECONNREFUSED" }).kind, "wait");
+  assert.equal(core.nextFollowerStep({ ...none, logged: new Set(["LLM Router cannot be reached: connect ECONNREFUSED"]) }, { kind: "unreachable", message: "connect ECONNREFUSED" }).kind, "wait");
 });
 
 test("a turn whose hash the gateway runs: report only", () => {
@@ -190,7 +191,54 @@ test("a 401, a 409 and a 413 keep everything and are logged once", () => {
     const refusal = { kind: "refused", message: "Another supervisor is using this token.", status };
     const step = core.nextFollowerStep(local({ active: "b".repeat(64) }), refusal);
     assert.deepEqual(step, { kind: "log", message: `LLM Router answered ${status}: Another supervisor is using this token.` });
-    assert.equal(core.nextFollowerStep(local({ active: "b".repeat(64), logged: step.message }), refusal).kind, "wait");
+    assert.equal(core.nextFollowerStep(local({ active: "b".repeat(64), logged: new Set([step.message]) }), refusal).kind, "wait");
+  }
+});
+
+test("the first write takes the active version, never the turn's candidate", () => {
+  const v1 = wire(remoteDocument(8080), 1);
+  const turn = { ...wire(remoteDocument(8080, { extra: { tag: "two" } }), 2), kind: "canary", takenAt: "2026-12-04T10:00:00.000Z" };
+  assert.deepEqual(core.nextFollowerStep(local({ started: false, state: "stopped", stored: false }), answered({ active: v1, turn })), {
+    gatewayId,
+    gatewayName: "Remote",
+    kind: "write",
+    version: v1
+  });
+});
+
+test("a turn for a follower whose gateway could not start ends as an outage with the start's error, and the start is tried again after", () => {
+  const v1 = wire(remoteDocument(8080), 1);
+  const turn = { ...v1, kind: "follow", takenAt: "2026-12-04T10:00:00.000Z" };
+  const startError = "The gateway did not start: The port 8080 is in use by another process.";
+  const outage = { failed: { documentHash: v1.documentHash, lines: [startError], outcome: "outage", takenAt: turn.takenAt }, kind: "fail" };
+  for (const stored of [false, true]) {
+    const down = local({ active: stored ? v1.documentHash : undefined, started: false, startError, state: "crashed", stored });
+    assert.deepEqual(core.nextFollowerStep(down, answered({ active: v1, turn })), outage);
+    const reported = core.nextFollowerStep({ ...down, failed: outage.failed }, answered({ active: v1, turn }));
+    assert.equal(reported.kind, stored ? "start" : "write");
+  }
+  assert.equal(core.nextFollowerStep(local({ started: false, state: "stopped", stored: false }), answered({ active: v1, turn })).kind, "write", "a first boot reports no outage");
+});
+
+test("a failure is sent with this machine's values and the token hidden, cut to LLM Router's limits and within its body limit", () => {
+  const failure = { documentHash: "a".repeat(64), outcome: "failed", takenAt: "2026-12-04T10:00:00.000Z" };
+  const env = { GATEWAY_SECRET_T_OTHER: "a-value-no-document-names", OTHER: "not-a-gateway-secret" };
+  const sent = core.failureToSend({ ...failure, lines: ["token llmr-sup-xyz and a-value-no-document-names and not-a-gateway-secret"] }, "llmr-sup-xyz", env);
+  assert.deepEqual(sent, { ...failure, lines: ["token [hidden] and [hidden] and not-a-gateway-secret"] });
+
+  const many = core.failureToSend({ ...failure, lines: Array.from({ length: 150 }, (_, index) => `line ${index} ${"x".repeat(5000)}`) }, "t", {});
+  assert.equal(many.lines.length, 100);
+  assert.ok(many.lines[0].startsWith("line 50 "));
+  assert.ok(many.lines.every((line) => line.length === 2000));
+  // A secret cut in half by the cut would be sent in part, so the values are hidden first.
+  const edge = core.failureToSend({ ...failure, lines: [`${"x".repeat(1995)}a-value-no-document-names`] }, "t", env);
+  assert.equal(edge.lines[0], `${"x".repeat(1995)}[hidd`);
+
+  for (const char of ["€", "\u0001"]) {
+    const wide = core.failureToSend({ ...failure, lines: Array.from({ length: 100 }, (_, index) => `${index} ${char.repeat(1998)}`) }, "t", {});
+    const report = { failed: wide, instance: "i".repeat(128), protocol: 1, running: "b".repeat(64), state: "running" };
+    assert.ok(Buffer.byteLength(JSON.stringify(report)) < 256 * 1024, char);
+    assert.ok(wide.lines.at(-1).startsWith("99 "), "the last lines are kept");
   }
 });
 
@@ -487,6 +535,11 @@ test("the report carries signIns from the log since the running version went liv
   await waitFor(ranReport(llmr, v2.documentHash), "v2 running");
   const log = path.join(gateway.stateDir, "gateway.log");
 
+  // A failed sign-in from before the running version went live is not counted.
+  appendFileSync(log, `${JSON.stringify({ evt: "session.mint", result: "error", ts: new Date(Date.now() - 3_600_000).toISOString() })}\n`);
+  const seen = llmr.reports().length;
+  await waitFor(() => llmr.reports().length >= seen + 2, "two more polls");
+  assert.deepEqual(llmr.reports().at(-1).signIns, { failed: false, reachesBack: true, succeeded: false });
   appendFileSync(log, `${JSON.stringify({ evt: "session.mint", result: "error", ts: new Date(Date.now() + 1000).toISOString() })}\n`);
   const failing = await waitFor(() => llmr.reports().at(-1).signIns?.failed && llmr.reports().at(-1), "a failed sign-in reported");
   assert.deepEqual(failing.signIns, { failed: true, reachesBack: true, succeeded: false });
@@ -526,6 +579,8 @@ test("a poll LLM Router never answers is given up after its limit, no second sta
     hang ||= report.running === v1.documentHash;
     return hang ? "hang" : answer(gateway, v1);
   });
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
   follow(llmr, { pollLimitMs: 300, pollMs: 50 });
   await waitFor(ranReport(llmr, v1.documentHash), "v1 running");
   const [pid] = pids(gateway);
@@ -536,6 +591,7 @@ test("a poll LLM Router never answers is given up after its limit, no second sta
   const timed = llmr.timed().slice(seen - 1);
   for (let index = 1; index < timed.length; index += 1) assert.ok(timed[index].at - timed[index - 1].at >= 300, "each poll waited out the last");
   assert.deepEqual(pids(gateway), [pid]);
+  assert.deepEqual(warned, ["[apps-gateway-supervisor] LLM Router cannot be reached: LLM Router's poll timed out after 300ms."]);
 });
 
 test("a report never carries a hash the follower computed: it reports the hash it was sent", { skip }, async (t) => {
@@ -602,4 +658,105 @@ test("a store that lists another gateway exits 2 and deletes nothing", { skip },
   assert.ok((await core.loadAppConfig()).appsGateways.some(({ id }) => id === other.id));
   assert.equal(readFileSync(path.join(other.stateDir, "kept"), "utf8"), "kept");
   assert.equal(pids(gateway).length, 0);
+});
+
+test("a start refused because the port is taken is tried again until the port is free, its reason logged once, and a turn meanwhile ends as an outage", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const holder = createTcpServer();
+  await new Promise((resolve) => holder.listen(gateway.port, "127.0.0.1", resolve));
+  t.after(() => holder.close());
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
+  const takenAt = "2026-12-04T10:00:00.000Z";
+  const llmr = await fakeLlmr(t, (report) => answer(gateway, v1, report.running === v1.documentHash ? undefined : { ...v1, kind: "follow", takenAt }));
+  follow(llmr);
+
+  const { failed } = await waitFor(failedReport(llmr, takenAt), "the turn's outage");
+  assert.equal(failed.outcome, "outage");
+  assert.deepEqual(failed.lines, [`The gateway did not start: The port ${gateway.port} is in use by another process.`]);
+  const seen = llmr.reports().length;
+  await waitFor(() => llmr.reports().length >= seen + 3, "three more polls");
+  assert.deepEqual(warned.filter((line) => line.includes("in use")), [`[apps-gateway-supervisor] The gateway did not start: The port ${gateway.port} is in use by another process.`]);
+  await new Promise((resolve) => holder.close(resolve));
+  await waitFor(ranReport(llmr, v1.documentHash), "v1 running once the port is free");
+  assert.equal(pids(gateway).length, 1);
+});
+
+test("a follower whose record cannot be written answers a turn with an outage that names why, and logs it once", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const document = { ...remoteDocument(gateway.port), listen: { host: "192.0.2.10", port: gateway.port, publicUrl: "https://gateway.example.com" } };
+  const v1 = wire(document, 1);
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
+  const takenAt = "2026-12-04T10:00:00.000Z";
+  const llmr = await fakeLlmr(t, () => answer(gateway, v1, { ...v1, kind: "follow", takenAt }));
+  follow(llmr);
+
+  const { failed } = await waitFor(failedReport(llmr, takenAt), "the turn's outage");
+  assert.equal(failed.outcome, "outage");
+  assert.match(failed.lines[0], /https/);
+  const seen = llmr.reports().length;
+  await waitFor(() => llmr.reports().length >= seen + 3, "three more polls");
+  assert.equal(warned.length, 1, warned.join("\n"));
+  assert.match(warned[0], /https/);
+});
+
+test("an answer whose turn is malformed is logged once and nothing is applied or reported", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const v2 = gateway.at(2, { extra: { fake: { mode: "ready", tag: "two" } } });
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
+  let booted = false;
+  let polls = 0;
+  const llmr = await fakeLlmr(t, (report) => {
+    booted ||= report.running === v1.documentHash;
+    if (!booted) return answer(gateway, v1);
+    polls += 1;
+    return answer(gateway, v1, polls % 2 ? { ...v2, document: null, kind: "canary", takenAt: "2026-12-04T10:00:00.000Z" } : { ...v2, kind: "canary", takenAt: "not a time" });
+  });
+  follow(llmr);
+  await waitFor(ranReport(llmr, v1.documentHash), "v1 running");
+  await waitFor(() => polls >= 6, "six malformed answers");
+
+  assert.ok(llmr.reports().every((report) => report.failed === undefined && report.applying === undefined), "nothing was tried or failed");
+  assert.equal(signals(gateway).length, 0);
+  assert.deepEqual(warned, ["[apps-gateway-supervisor] LLM Router cannot be reached: its answer is not a supervisor's answer."]);
+});
+
+test("a start that throws at boot leaves the follower polling, and the start is tried again", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const llmr = await fakeLlmr(t, () => answer(gateway, v1));
+  const first = follow(llmr);
+  await waitFor(ranReport(llmr, v1.documentHash), "v1 running");
+  first.controller.abort();
+  assert.equal(await first.done, 0);
+  // A folder where the gateway's config file goes makes the next start throw.
+  rmSync(gateway.configFile, { force: true });
+  mkdirSync(gateway.configFile);
+
+  const seen = llmr.reports().length;
+  const second = follow(llmr);
+  await waitFor(() => llmr.reports().length >= seen + 3, "three polls after the failed start");
+  assert.equal(pids(gateway).length, 0);
+  rmSync(gateway.configFile, { force: true, recursive: true });
+  await waitFor(() => llmr.reports().slice(seen).find((report) => report.running === v1.documentHash), "v1 running once the start can make its folder");
+  second.controller.abort();
+  assert.equal(await second.done, 0);
+});
+
+test("a stop during a turn's work waits for it and sends the result in a last report", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1, { extra: { fake: { exitAfterMs: 1500, mode: "ready" } } });
+  const v2 = gateway.at(2, { extra: { fake: { mode: "ready", tag: "two" } } });
+  const llmr = await fakeLlmr(t, withTurn(gateway, v1, v2).respond);
+  const run = follow(llmr);
+  await waitFor(() => llmr.reports().some((report) => report.applying === v2.documentHash), "applying v2");
+
+  run.controller.abort();
+  assert.equal(await run.done, 0);
+  const last = llmr.reports().at(-1);
+  assert.equal(last.applying, undefined, JSON.stringify(last));
 });

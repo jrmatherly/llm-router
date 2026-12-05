@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -202,6 +202,79 @@ test("apps-gateway-supervisor passes on its supervisor's exit code and a SIGTERM
     assert.deepEqual(await exited, { code: 0, signal: null }, stderr);
   } finally {
     child?.kill("SIGKILL");
+    rmSync(home, { force: true, recursive: true });
+  }
+});
+
+// [pid, ppid, state] of each process, from /proc where there is one (a slim Linux image has no ps), else from ps.
+function processes() {
+  if (!existsSync("/proc/self/stat")) {
+    return execFileSync("ps", ["-axo", "pid=,ppid=,stat="], { encoding: "utf8" }).trim().split("\n").map((line) => line.trim().split(/\s+/)).map(([pid, ppid, state]) => [Number(pid), Number(ppid), state]);
+  }
+  return readdirSync("/proc").filter((name) => /^\d+$/.test(name)).flatMap((pid) => {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      return [[Number(pid), Number(ppid), state]];
+    } catch {
+      return [];
+    }
+  });
+}
+
+// A zombie counts as gone.
+const running = (pid) => processes().some(([each, , state]) => each === pid && !state.startsWith("Z"));
+
+async function until(read, what, limitMs = 20_000) {
+  const deadline = Date.now() + limitMs;
+  while (Date.now() < deadline) {
+    if (read()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+// A closed terminal's SIGHUP ends the command, as a kill does, and the supervisor stops when its channel closes. Under
+// nohup no output goes to a terminal, and the command ignores the SIGHUP, which Node does not leave ignored on its own.
+test("apps-gateway-supervisor stops its supervisor when the command is killed, and ignores SIGHUP with no terminal, as under nohup", { skip: process.platform === "win32" }, async () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-supervisor-hup-"));
+  const pids = [];
+  try {
+    for (const how of ["kill", "hup", "nohup"]) {
+      const args = [cliRuntime, "apps-gateway-supervisor", "--llmr-url", "http://127.0.0.1:9", "--state-dir", path.join(home, `state-${how}`)];
+      const cli = spawn(how === "nohup" ? "nohup" : process.execPath, how === "nohup" ? [process.execPath, ...args] : args, {
+        env: { ...process.env, ...isolateTestHome(home, {}), LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"), LLMR_SUPERVISOR_TOKEN: "llmr-sup-cli-test" },
+        stdio: ["ignore", "pipe", "pipe"]
+      });
+      pids.push(cli.pid);
+      const exited = new Promise((resolve) => cli.once("exit", (code, signal) => resolve({ code, signal })));
+      let stderr = "";
+      cli.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      await until(() => stderr.includes("cannot be reached"), `a poll\n${stderr}`);
+      const supervisor = processes().find(([, ppid]) => ppid === cli.pid)?.[0];
+      assert.ok(supervisor, "the supervisor runs as the command's child");
+      pids.push(supervisor);
+
+      if (how === "kill") {
+        cli.kill("SIGKILL");
+        await until(() => !running(supervisor), `the supervisor's end\n${stderr}`);
+        continue;
+      }
+      cli.kill("SIGHUP");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      assert.ok(running(cli.pid) && running(supervisor), `${how}: both run\n${stderr}`);
+      cli.kill("SIGTERM");
+      assert.deepEqual(await exited, { code: 0, signal: null }, stderr);
+      await until(() => !running(supervisor), "the supervisor's end");
+    }
+  } finally {
+    for (const pid of pids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
     rmSync(home, { force: true, recursive: true });
   }
 });

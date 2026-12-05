@@ -136,15 +136,17 @@ function parseTurn(value: unknown): AppsGatewayTurn | undefined {
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const isHash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+export const isHash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 const failureOutcomes: readonly unknown[] = ["failed", "outage", "refused"] satisfies NonNullable<AppsGatewaySupervisorReport["failed"]>["outcome"][];
 
 // Generous for real use: an instance is a UUID, a binary a version string, and a failure's lines the output of a
 // config check or a start, which the 256 KiB body cap bounds as a whole. The caps keep one report from filling the page. A
 // failure is cut to its last lines rather than refused, so a canary with long output still reports its verdict.
-const maxIdLength = 128;
+export const maxIdLength = 128;
 const maxLines = 100;
 const maxLineLength = 2000;
+// The last lines of a failure, each cut to its first characters. The supervisor sends what this keeps.
+export const cutFailureLines = (lines: string[]): string[] => lines.slice(-maxLines).map((line) => line.slice(0, maxLineLength));
 const isShortString = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
 
 function parseFailed(value: unknown): AppsGatewaySupervisorReport["failed"] | undefined {
@@ -154,7 +156,7 @@ function parseFailed(value: unknown): AppsGatewaySupervisorReport["failed"] | un
   if (!isHash(documentHash) || typeof takenAt !== "string" || !Number.isFinite(Date.parse(takenAt))) return undefined;
   return {
     documentHash,
-    lines: lines.slice(-maxLines).map((line: string) => line.slice(0, maxLineLength)),
+    lines: cutFailureLines(lines),
     outcome: outcome as "failed" | "outage" | "refused",
     // One spelling, so the turn's takenAt, an ISO string, compares to it as text.
     takenAt: new Date(takenAt).toISOString()
@@ -259,6 +261,8 @@ function pollIn(
     const failed = report.failed?.takenAt === turn.takenAt && report.failed.documentHash === turn.documentHash ? report.failed : undefined;
     if (turn.kind === "follow") {
       if (runs(turn.documentHash)) {
+        // A holder that still applies, a canary turned into this follow by a cancel mid-swap, has not settled it yet.
+        if (report.applying !== undefined) return false;
         record("verdict", turn, "published", `${name} runs version ${number}.`);
       } else if (failed?.outcome === "outage") {
         supervisor.outageAt = at;

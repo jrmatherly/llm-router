@@ -517,13 +517,16 @@ function requestedSupervisorApi(options: WebCliOptions): ServiceState["superviso
 
 // This bundle has read the store's paths by the time it parses a word, and the supervisor sets them to its state folder
 // first, so it runs as an entry of its own. In a process group of its own, so a terminal's Ctrl-C reaches it once, through
-// the forward below: a second signal stops it without its gateway's drain.
+// the forward below: a second signal stops it without its gateway's drain. When this process ends, a closed terminal's
+// SIGHUP or a kill, the supervisor sees its channel close and stops.
 function runAppsGatewaySupervisor(args: string[]): Promise<number> {
   const child = spawn(process.execPath, [path.join(path.dirname(currentCliScript()), "apps-gateway-supervisor.js"), ...args], {
     detached: true,
-    stdio: ["ignore", "inherit", "inherit"]
+    stdio: ["ignore", "inherit", "inherit", "ipc"]
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => child.kill(signal));
+  // Node undoes the SIGHUP that nohup ignores, so it is ignored here while no output goes to a terminal, as under nohup.
+  if (!process.stdout.isTTY && !process.stderr.isTTY) process.on("SIGHUP", () => {});
   return waitForChild(child);
 }
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import os from "node:os";
 import path from "node:path";
 
 // No module of LLM Router's core is imported statically. The store's paths are read once, when its modules load, and a
@@ -81,6 +82,10 @@ async function main(): Promise<number> {
   if (!token || !options.llmrUrl || !options.stateDir) throw new UsageError(`Missing ${missing.join(", ")}.`);
 
   const stateDir = path.resolve(options.stateDir);
+  // The store would take the config of the home's own LLM Router as its first config, and remove it.
+  if (stateDir === path.resolve(os.homedir())) {
+    throw new UsageError(`--state-dir is the home folder, which holds LLM Router's own config. Give a folder of its own, such as ${path.join(stateDir, "apps-gateway-supervisor")}.`);
+  }
   process.env.LLMR_INTERNAL_HOME_DIR = stateDir;
   process.env.LLMR_INTERNAL_APP_DATA_DIR = stateDir;
   process.env.LLMR_INTERNAL_USER_DATA_DIR = stateDir;
@@ -95,9 +100,16 @@ async function main(): Promise<number> {
   }
 
   const { runAppsGatewayFollower } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/follower.ts");
-  // For tests only: the poll's interval.
-  const pollMs = Number(process.env.LLMR_TEST_SUPERVISOR_POLL_MS) || undefined;
-  return runAppsGatewayFollower({ claude: options.claude, llmrUrl: options.llmrUrl, pollMs, token });
+  // For tests only: the poll's interval, at least 50 ms.
+  const testPollMs = Number(process.env.LLMR_TEST_SUPERVISOR_POLL_MS || Number.NaN);
+  const pollMs = Number.isFinite(testPollMs) ? Math.max(50, testPollMs) : undefined;
+  // Started by `llmr apps-gateway-supervisor`: that command's end, a closed terminal's SIGHUP or a kill, stops this one
+  // as a SIGTERM does. The command itself ignores SIGHUP under nohup, so this one runs on.
+  if (process.channel) {
+    process.channel.unref();
+    process.once("disconnect", () => process.kill(process.pid, "SIGTERM"));
+  }
+  return runAppsGatewayFollower({ claude: options.claude && path.resolve(options.claude), llmrUrl: options.llmrUrl, pollMs, token });
 }
 
 main().then(

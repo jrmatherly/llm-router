@@ -389,6 +389,25 @@ test("a cancel returns the candidate to the draft, turns the held canary turn in
   await assert.rejects(cancelAppsGatewayPublish(following.id, person), /^Error: No version is being published\.$/);
 });
 
+test("a cancel during the canary's swap keeps the turn with its holder until the swap ends, though it still runs the active version", async () => {
+  const { base, id, poll } = await fleet(["a", "b"]);
+  const candidate = await publish(id, ["two"]);
+  await poll("a", { running: activeHash }, 0);
+  await poll("a", { applying: candidate.hash, running: activeHash }, 0.5);
+  await cancelAppsGatewayPublish(id, person, at(base, 1));
+
+  const during = (await poll("a", { applying: candidate.hash, running: activeHash }, 2)).answer;
+  assert.deepEqual({ kind: during.turn?.kind, number: during.turn?.number }, { kind: "follow", number: 1 });
+  assert.equal((await turnOf(id))?.supervisor, "a");
+  assert.equal((await poll("b", { running: hashOf(["old"]) }, 2)).answer.turn, undefined, "no one else restarts while the holder swaps");
+  assert.equal((await turnEvents(id)).filter(({ action }) => action === "verdict").length, 0);
+
+  assert.equal((await poll("a", { running: candidate.hash }, 3)).answer.turn?.kind, "follow");
+  await poll("a", { running: activeHash }, 4);
+  assert.equal(await turnOf(id), undefined);
+  assert.deepEqual((await turnEvents(id)).at(-1), { action: "verdict", actor: "a", outcome: "a runs version 1.", turn: "follow", version: 1 });
+});
+
 test("a cancel with a held canary turn and no active version keeps the turn as it is, so no one else is given a republish while the holder may be mid-start", async () => {
   const { base, id, poll } = await fleet(["a", "b"], { active: false });
   const draft = await versions.replaceAppsGatewayDraft(id, remoteDocument(["one"]));
