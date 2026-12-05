@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { appsGatewayDocumentHash } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import type { AppsGatewayRemotePublisherResolver } from "@llmr/core/agents/claude-apps-gateway/supervisor/publish";
 import { appsGatewaySecretPrefix, toAppsGatewayVersion } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
-import { appConfigLoadError, listedAppsGateway, loadAppConfig } from "@llmr/core/config/config";
+import { appConfigLoadError, enqueueAppConfigWrite, listedAppsGateway, loadAppConfig } from "@llmr/core/config/config";
 import {
   type AppsGatewaySupervision,
   type AppsGatewaySupervisorRow,
@@ -56,23 +57,57 @@ function toSupervisor(row: AppsGatewaySupervisorRow, now: Date): AppsGatewaySupe
   };
 }
 
-// The token is answered here once. Only its digest is stored.
-export async function addAppsGatewaySupervisor(gatewayId: string, name: unknown, now = new Date()): Promise<{ supervisor: AppsGatewaySupervisor; token: string }> {
+// The token is answered here once. Only its digest is stored. The insert is queued with the config's writes, so it never
+// lands between the steps of its gateway's remove and outlives the record.
+export async function addAppsGatewaySupervisor(
+  gatewayId: string,
+  name: unknown,
+  resolvePublisher: AppsGatewayRemotePublisherResolver,
+  now = new Date()
+): Promise<{ supervisor: AppsGatewaySupervisor; token: string }> {
   if (typeof name !== "string" || !supervisorName.test(name)) throw new Error("A supervisor's name is 1 to 40 of a to z, 0 to 9 and -.");
   const gateway = await listedAppsGateway(gatewayId);
   if (gateway.mode !== "remote") throw new Error("LLM Router runs this gateway, so it takes no supervisor.");
+  const publisher = await resolvePublisher("add");
   const bearer = `${tokenPrefix}${randomBytes(32).toString("base64url")}`;
   const row = { createdAt: now.toISOString(), gatewayId: gateway.id, name };
-  await insertPersistedAppsGatewaySupervisor({ ...row, tokenSha256: appsGatewaySupervisorTokenDigest(bearer) });
+  await enqueueAppConfigWrite(async () => {
+    await listedAppsGateway(gateway.id);
+    // Two adds with no one signed in may both have read an empty list.
+    if (publisher.basis === "first-supervisor" && (await loadPersistedAppsGatewaySupervisors(gateway.id)).length > 0) {
+      throw new Error("Sign in to this gateway as an admin to add a supervisor.");
+    }
+    await insertPersistedAppsGatewaySupervisor({ ...row, tokenSha256: appsGatewaySupervisorTokenDigest(bearer) }, {
+      action: "supervisor-add",
+      actorJson: JSON.stringify(publisher.actor),
+      at: row.createdAt,
+      basis: publisher.basis,
+      outcome: `Added the supervisor ${name}.`
+    });
+  });
   return { supervisor: toSupervisor(row, now), token: bearer };
 }
 
-export async function revokeAppsGatewaySupervisor(gatewayId: string, name: string, now = new Date()): Promise<void> {
-  await revokePersistedAppsGatewaySupervisor(gatewayId, name, now.toISOString());
+export async function revokeAppsGatewaySupervisor(gatewayId: string, name: string, resolvePublisher: AppsGatewayRemotePublisherResolver, now = new Date()): Promise<void> {
+  const publisher = await resolvePublisher("revoke");
+  const because = publisher.supervisor === undefined ? "" : ` The supervisor ${publisher.supervisor} reports that sign-in fails.`;
+  await revokePersistedAppsGatewaySupervisor(gatewayId, name, now.toISOString(), {
+    action: "supervisor-revoke",
+    actorJson: JSON.stringify(publisher.actor),
+    at: now.toISOString(),
+    basis: publisher.basis,
+    outcome: `Revoked the supervisor ${name}.${because}`
+  });
 }
 
 export async function listAppsGatewaySupervisors(gatewayId: string, now = new Date()): Promise<AppsGatewaySupervisor[]> {
   return (await loadPersistedAppsGatewaySupervisors(gatewayId)).map((row) => toSupervisor(row, now));
+}
+
+// Those that asked in the last 2 minutes and are not revoked. Only they count for a publish and for P-5.
+export async function liveAppsGatewaySupervisors(gatewayId: string, now: Date): Promise<AppsGatewaySupervisor[]> {
+  return (await listAppsGatewaySupervisors(gatewayId, now))
+    .filter(({ revokedAt, seenAt }) => revokedAt === undefined && seenAt !== undefined && now.getTime() - Date.parse(seenAt) < liveMs);
 }
 
 const liveMs = 2 * 60_000;

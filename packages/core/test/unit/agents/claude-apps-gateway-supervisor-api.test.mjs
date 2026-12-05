@@ -36,6 +36,7 @@ before(async () => {
   activeHash = appsGatewayDocumentHash(remoteDocument());
 });
 
+const asOperator = async () => ({ actor: { kind: "operator" }, basis: "admin" });
 const pollPath = "/apps-gateway/supervisor/v1/poll";
 const webToken = "test-web-auth-token-0123456789abcdef";
 
@@ -57,7 +58,7 @@ async function gatewayWithSupervisor(t) {
   const gateway = (await addAppsGateway({ name: `Remote ${randomUUID()}`, url: `https://gw-${randomUUID()}.example.test` })).at(-1);
   t.after(() => removeAppsGateway(gateway.id));
   await writeAppsGatewayVersion(gateway.id, remoteDocument());
-  const { token } = await addAppsGatewaySupervisor(gateway.id, "edge-1");
+  const { token } = await addAppsGatewaySupervisor(gateway.id, "edge-1", asOperator);
   return { gateway, token };
 }
 
@@ -122,7 +123,7 @@ test("no token, a malformed one, an unknown one, a revoked one and the web token
     assert.equal(response.status, 401, JSON.stringify(headers));
     assert.ok(!(await response.text()).includes(token));
   }
-  await revokeAppsGatewaySupervisor(gateway.id, "edge-1");
+  await revokeAppsGatewaySupervisor(gateway.id, "edge-1", asOperator);
   assert.equal((await poll()).status, 401);
 });
 

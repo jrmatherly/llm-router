@@ -30,6 +30,7 @@ test.before(async () => {
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/publish.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/registry.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts")),
     ...(await import("@llmr/core/config/config.ts")),
     ...(await import("@llmr/core/config/config-repository.ts")),
@@ -1260,4 +1261,159 @@ test("a fault before the swap on a crashed gateway claims nothing about a runnin
 
   const [event] = await publishEvents(id);
   assert.deepEqual([event.basis, event.outcome], ["gateway-down", "Publishing version 2 failed with an error. The gateway's process was not touched."]);
+});
+
+// A gateway on another machine: the publish makes a candidate and waits for a supervisor's report.
+const noSupervisor = "No supervisor is asking for versions. Start one, or check its address and token.";
+const asPublisher = { actor: { email: "p@example.com", kind: "person", sub: "s-1" }, basis: "admin" };
+const remotePublisher = async () => asPublisher;
+const ownedResolverUnused = async () => {
+  throw new Error("The owned resolver was asked for a remote gateway.");
+};
+
+function remoteDocument(adminGroups = ["admins"]) {
+  return {
+    adminGroups,
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
+    store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
+    upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+  };
+}
+
+// A listed remote gateway with version 1 and, unless `supervisor` is false, a supervisor that last asked `seen` minutes ago.
+async function remoteGateway(t, { seen = 0, supervisor = true } = {}) {
+  const { id } = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url: `https://gw-${randomUUID()}.example.test` })).at(-1);
+  t.after(() => core.removeAppsGateway(id));
+  await core.writeAppsGatewayVersion(id, remoteDocument());
+  if (supervisor) {
+    const { token } = await core.addAppsGatewaySupervisor(id, "edge-1", async () => ({ actor: { kind: "operator" }, basis: "admin" }));
+    const now = new Date(Date.now() - seen * 60_000);
+    const polled = await core.pollAppsGatewaySupervisor(core.appsGatewaySupervisorTokenDigest(token), { instance: "i-1", protocol: 1, state: "stopped" }, { now, processStartedAt: now });
+    assert.equal(polled.outcome, "answered");
+  }
+  return id;
+}
+
+async function remoteDraft(id, adminGroups = ["first"]) {
+  return core.replaceAppsGatewayDraft(id, remoteDocument(adminGroups));
+}
+
+const publishRemote = (id, draft, resolve = remotePublisher) => core.publishAppsGatewayVersion(id, { number: draft.number, updatedAt: draft.updatedAt }, ownedResolverUnused, resolve);
+
+test("a remote publish with no supervisor seen in 2 minutes is refused and changes nothing", async (t) => {
+  for (const options of [{ supervisor: false }, { seen: 3 }]) {
+    const id = await remoteGateway(t, options);
+    const draft = await remoteDraft(id);
+    assert.deepEqual(await publishRemote(id, draft), { outcome: "refused", problems: [noSupervisor] });
+    assert.equal((await core.readAppsGatewayVersion(id, draft.number)).state, "draft");
+    assert.deepEqual(await publishEvents(id), []);
+  }
+});
+
+test("a remote publish with a live supervisor waits: the version is the candidate, with one publish event", async (t) => {
+  const id = await remoteGateway(t);
+  const draft = await remoteDraft(id);
+  assert.deepEqual(await publishRemote(id, draft), { outcome: "waiting", version: draft.number });
+  assert.equal((await core.readAppsGatewayVersion(id, draft.number)).state, "candidate");
+  assert.equal((await core.readAppsGatewayVersion(id, 1)).state, "active");
+  const [event] = await publishEvents(id);
+  assert.deepEqual(event, {
+    action: "publish",
+    actor: asPublisher.actor,
+    at: event.at,
+    basis: "admin",
+    detail: JSON.stringify({ document: core.appsGatewayDocumentHash(draft.document), result: "waiting" }),
+    outcome: `Version ${draft.number} is waiting for a supervisor to try it.`,
+    version: draft.number
+  });
+  assert.equal((await publishEvents(id)).length, 1);
+});
+
+test("a remote publish whose basis rested on a supervisor's report names it in the event", async (t) => {
+  const id = await remoteGateway(t);
+  const draft = await remoteDraft(id);
+  await publishRemote(id, draft, async () => ({ actor: { kind: "operator" }, basis: "sign-in-failing", supervisor: "edge-1" }));
+  const [event] = await publishEvents(id);
+  assert.equal(event.basis, "sign-in-failing");
+  assert.deepEqual(JSON.parse(event.detail), { document: core.appsGatewayDocumentHash(draft.document), result: "waiting", supervisor: "edge-1" });
+});
+
+test("a remote publish runs no binary: with no claude on PATH it still waits", async (t) => {
+  const id = await remoteGateway(t);
+  const draft = await remoteDraft(id);
+  const empty = mkdtempSync(path.join(home, "no-claude-"));
+  const previous = process.env.PATH;
+  process.env.PATH = empty;
+  t.after(() => {
+    process.env.PATH = previous;
+  });
+  assert.deepEqual(await publishRemote(id, draft), { outcome: "waiting", version: draft.number });
+});
+
+test("a remote draft with the active document's hash is published with no restart and is never a candidate", async (t) => {
+  const id = await remoteGateway(t);
+  const draft = await core.replaceAppsGatewayDraft(id, remoteDocument());
+  assert.deepEqual(await publishRemote(id, draft), { checks: [], outcome: "published", restarted: false, version: draft.number });
+  assert.equal((await core.readAppsGatewayVersion(id, draft.number)).state, "active");
+  assert.equal((await core.readAppsGatewayVersion(id, 1)).state, "superseded");
+  assert.equal(JSON.parse((await publishEvents(id))[0].detail).result, "published");
+});
+
+test("a remote rollback copies the version, then waits the same way, with a rollback event", async (t) => {
+  const id = await remoteGateway(t);
+  const draft = await remoteDraft(id);
+  await publishRemote(id, draft);
+  await core.promoteAppsGatewayVersion(id, draft.number);
+  const answer = await core.rollbackAppsGatewayVersion(id, { number: 1 }, ownedResolverUnused, remotePublisher);
+  const copy = draft.number + 1;
+  assert.deepEqual(answer, { outcome: "waiting", version: copy });
+  assert.equal((await core.readAppsGatewayVersion(id, copy)).state, "candidate");
+  const [event] = await publishEvents(id);
+  assert.equal(event.action, "rollback");
+  assert.equal(event.version, copy);
+  assert.equal(JSON.parse(event.detail).result, "waiting");
+});
+
+test("a remote rollback that may not be published, or has no supervisor to wait for, leaves the draft as it was", async (t) => {
+  const id = await remoteGateway(t);
+  const draft = await remoteDraft(id);
+  await publishRemote(id, draft);
+  await core.promoteAppsGatewayVersion(id, draft.number);
+  const refuse = async () => {
+    throw new Error("Sign in to this gateway as an admin to publish.");
+  };
+  assert.deepEqual(await core.rollbackAppsGatewayVersion(id, { number: 1 }, ownedResolverUnused, refuse), { outcome: "refused", problems: ["Sign in to this gateway as an admin to publish."] });
+  assert.equal(await core.readAppsGatewayDraft(id), undefined);
+  const [row] = await core.loadPersistedAppsGatewaySupervisors(id);
+  await core.runPersistedAppsGatewaySupervision((store) => store.writeSupervisor({ ...row, seenAt: new Date(Date.now() - 3 * 60_000).toISOString() }));
+  assert.deepEqual(await core.rollbackAppsGatewayVersion(id, { number: 1 }, ownedResolverUnused, remotePublisher), { outcome: "refused", problems: [noSupervisor] });
+  assert.equal(await core.readAppsGatewayDraft(id), undefined);
+});
+
+test("a remote publish keeps phase 5's refusals: not the draft, a stale draft, a candidate already waiting, a publisher refused", async (t) => {
+  const id = await remoteGateway(t);
+  const active = await core.readAppsGatewayVersion(id, 1);
+  assert.deepEqual(await publishRemote(id, active), { outcome: "refused", problems: ["Version 1 is active, and only the draft is published. Copy it into the draft to publish it again."] });
+  const draft = await remoteDraft(id);
+  assert.deepEqual(await publishRemote(id, { ...draft, updatedAt: active.updatedAt }), { outcome: "refused", problems: ["The draft changed since you opened it."] });
+  const refuse = async () => {
+    throw new Error("Sign in to this gateway as an admin to publish.");
+  };
+  assert.deepEqual(await publishRemote(id, draft, refuse), { outcome: "refused", problems: ["Sign in to this gateway as an admin to publish."] });
+  assert.equal((await core.readAppsGatewayVersion(id, draft.number)).state, "draft");
+  assert.deepEqual(await publishEvents(id), []);
+  await publishRemote(id, draft);
+  assert.deepEqual(await publishRemote(id, draft), { outcome: "refused", problems: [`Version ${draft.number} is candidate, and only the draft is published. Copy it into the draft to publish it again.`] });
+});
+
+test("a remote publish refuses a document a remote gateway cannot run, before anything changes", async (t) => {
+  const id = await remoteGateway(t);
+  const draft = await core.replaceAppsGatewayDraft(id, { ...remoteDocument(["first"]), oidc: { ...remoteDocument().oidc, issuer: "http://idp.example.com" } });
+  assert.deepEqual(await publishRemote(id, draft), { outcome: "refused", problems: ["the gateway's oidc.issuer must be an https address, or http on a loopback address"] });
+  assert.equal((await core.readAppsGatewayVersion(id, draft.number)).state, "draft");
 });

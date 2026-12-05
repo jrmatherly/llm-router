@@ -764,7 +764,8 @@ function normalizeAppThemePreference(theme: unknown): AppConfig["theme"] {
   throw new Error("Invalid theme preference.");
 }
 
-function enqueueAppConfigWrite<T>(operation: () => Promise<T>): Promise<T> {
+// Exported for the writes of other stores that must not land between the steps of a remove.
+export function enqueueAppConfigWrite<T>(operation: () => Promise<T>): Promise<T> {
   const result = appConfigWriteQueue.then(operation, operation);
   appConfigWriteQueue = result.then(
     () => undefined,

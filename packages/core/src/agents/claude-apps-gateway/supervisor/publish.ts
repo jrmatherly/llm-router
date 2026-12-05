@@ -15,9 +15,12 @@ import {
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { recordAppsGatewayVersionNumber } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
 import { publishThroughAppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
+import { remoteAppsGatewayDocumentProblems } from "@llmr/core/agents/claude-apps-gateway/supervisor/remote-config";
 import { type AppsGatewayPublishHandle, readAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
+import { liveAppsGatewaySupervisors } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
 import {
   activateAppsGatewayDraft,
+  appsGatewaySecretPrefix,
   copyAppsGatewayVersionToDraft,
   failAppsGatewayVersion,
   markAppsGatewayCandidate,
@@ -30,7 +33,8 @@ import {
   recordAppsGatewayEvent,
   returnAppsGatewayDraft
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
-import { loadAppConfig } from "@llmr/core/config/config";
+import { listedAppsGateway, loadAppConfig } from "@llmr/core/config/config";
+import { runPersistedAppsGatewaySupervision } from "@llmr/core/config/config-repository";
 import type {
   AppsGatewayActor,
   AppsGatewayDocument,
@@ -39,12 +43,18 @@ import type {
   AppsGatewayPublishBasis,
   AppsGatewayPublishCheck,
   AppsGatewayPublishDetail,
-  AppsGatewayPublishResult
+  AppsGatewayPublishResult,
+  ManagedAppsGateway
 } from "@llmr/core/contracts/app";
 import { publicGatewayEndpoint } from "@llmr/core/gateway/existing-gateway-probe";
 
-// `session` is the publisher's own, which the checks after a promotion ask with.
-export type AppsGatewayPublisher = { actor: AppsGatewayActor; basis: AppsGatewayPublishBasis; session?: ClaudeAppsGatewayAdminSession };
+// `session` is the publisher's own, which the checks after a promotion ask with. `supervisor` names the remote supervisor
+// whose report the basis rested on.
+export type AppsGatewayPublisher = { actor: AppsGatewayActor; basis: AppsGatewayPublishBasis; session?: ClaudeAppsGatewayAdminSession; supervisor?: string };
+// What a person does to a gateway on another machine. An add has a rule of its own (P-8).
+export type AppsGatewayRemoteAct = "add" | "publish" | "revoke";
+export type AppsGatewayRemotePublisherResolver = (act: AppsGatewayRemoteAct) => Promise<AppsGatewayPublisher>;
+type AppsGatewayPublisherResolver = (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>;
 export type AppsGatewayPublishRequest = { number: number; rollbackOf?: number; updatedAt: string };
 
 const commandLimitMs = 10_000;
@@ -94,29 +104,39 @@ export async function preflightAppsGatewayVersion(
   }
 }
 
-// One queued act of the gateway's supervisor, so no start or stop runs between the trial and the swap.
-export function publishAppsGatewayVersion(
+// An owned gateway's publish is one queued act of its supervisor, so no start or stop runs between the trial and the swap.
+// A remote gateway's waits as a candidate for a supervisor on its own machine.
+export async function publishAppsGatewayVersion(
   gatewayId: string,
   request: AppsGatewayPublishRequest,
-  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>
+  resolvePublisher: AppsGatewayPublisherResolver,
+  resolveRemotePublisher?: AppsGatewayRemotePublisherResolver
 ): Promise<AppsGatewayPublishResult> {
+  const remote = await remoteRecord(gatewayId);
+  if (remote) return runRemotePublish(remote, request, () => remotePublisher(remote, resolveRemotePublisher));
   return publishThroughAppsGatewaySupervisor(gatewayId, (gateway, handle) => runPublish(gateway, request, resolvePublisher, handle));
 }
 
 // The copy and its publish are one act, and the publisher is resolved before the copy, so a caller who may not publish,
 // or who saw another draft, leaves the draft as it was.
-export function rollbackAppsGatewayVersion(
+export async function rollbackAppsGatewayVersion(
   gatewayId: string,
   { draftUpdatedAt, number }: { draftUpdatedAt?: string; number: number },
-  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>
+  resolvePublisher: AppsGatewayPublisherResolver,
+  resolveRemotePublisher?: AppsGatewayRemotePublisherResolver
 ): Promise<AppsGatewayPublishResult> {
+  const remote = await remoteRecord(gatewayId);
+  if (remote) {
+    const refusal = await rollbackRefusal(remote.id, number, draftUpdatedAt);
+    if (refusal) return refusal;
+    const resolved = await remotePublisher(remote, resolveRemotePublisher);
+    if ("outcome" in resolved) return resolved;
+    const copy = await copyAppsGatewayVersionToDraft(remote.id, number, `Rollback to version ${number}`, resolved.actor);
+    return runRemotePublish(remote, { number: copy.number, rollbackOf: number, updatedAt: copy.updatedAt }, async () => resolved);
+  }
   return publishThroughAppsGatewaySupervisor(gatewayId, async (gateway, handle) => {
-    const source = await readAppsGatewayVersion(gateway.id, number);
-    if (!source) return refused(`The gateway has no version ${number}.`);
-    if (source.state !== "superseded") return refused(`Version ${number} is ${source.state}, and only a superseded version is rolled back to.`);
-    const draft = await readAppsGatewayDraft(gateway.id);
-    const sawDraft = draft === undefined ? draftUpdatedAt === undefined : draftUpdatedAt !== undefined && Date.parse(draft.updatedAt) === Date.parse(draftUpdatedAt);
-    if (!sawDraft) return refused("The draft changed since you opened it.");
+    const refusal = await rollbackRefusal(gateway.id, number, draftUpdatedAt);
+    if (refusal) return refusal;
     const resolved = await publisherIn(handle.process(), resolvePublisher);
     if ("outcome" in resolved) return resolved;
     const copy = await copyAppsGatewayVersionToDraft(gateway.id, number, `Rollback to version ${number}`, resolved.actor);
@@ -124,10 +144,87 @@ export function rollbackAppsGatewayVersion(
   });
 }
 
+async function rollbackRefusal(gatewayId: string, number: number, draftUpdatedAt: string | undefined): Promise<AppsGatewayPublishResult | undefined> {
+  const source = await readAppsGatewayVersion(gatewayId, number);
+  if (!source) return refused(`The gateway has no version ${number}.`);
+  if (source.state !== "superseded") return refused(`Version ${number} is ${source.state}, and only a superseded version is rolled back to.`);
+  const draft = await readAppsGatewayDraft(gatewayId);
+  const sawDraft = draft === undefined ? draftUpdatedAt === undefined : draftUpdatedAt !== undefined && Date.parse(draft.updatedAt) === Date.parse(draftUpdatedAt);
+  return sawDraft ? undefined : refused("The draft changed since you opened it.");
+}
+
+type RemoteAppsGateway = Extract<ManagedAppsGateway, { mode: "remote" }>;
+
+async function remoteRecord(gatewayId: string): Promise<RemoteAppsGateway | undefined> {
+  const gateway = await listedAppsGateway(gatewayId);
+  return gateway.mode === "remote" ? gateway : undefined;
+}
+
+// A supervisor must be asking before anyone is asked who publishes, so a publish no machine would take changes nothing.
+async function remotePublisher(
+  gateway: RemoteAppsGateway,
+  resolveRemotePublisher: AppsGatewayRemotePublisherResolver | undefined
+): Promise<AppsGatewayPublisher | AppsGatewayPublishResult> {
+  if (!resolveRemotePublisher) throw new Error("A publish to a gateway on another machine needs its own resolver of the publisher.");
+  if ((await liveAppsGatewaySupervisors(gateway.id, new Date())).length === 0) return refused(noSupervisorAsking);
+  try {
+    return await resolveRemotePublisher("publish");
+  } catch (error) {
+    return refused(formatError(error));
+  }
+}
+
+const noSupervisorAsking = "No supervisor is asking for versions. Start one, or check its address and token.";
+
+// The draft becomes the candidate, or with the active document the active version, in the transaction that writes its
+// event. No binary is asked: the canary's trial on the gateway's own machine is the judge.
+async function runRemotePublish(
+  gateway: RemoteAppsGateway,
+  { number, rollbackOf, updatedAt }: AppsGatewayPublishRequest,
+  resolvePublisher: () => Promise<AppsGatewayPublisher | AppsGatewayPublishResult>
+): Promise<AppsGatewayPublishResult> {
+  const version = await readAppsGatewayVersion(gateway.id, number);
+  if (!version) return refused(`The gateway has no version ${number}.`);
+  if (version.state !== "draft") return refused(`Version ${number} is ${version.state}, and only the draft is published. Copy it into the draft to publish it again.`);
+  if (Date.parse(version.updatedAt) !== Date.parse(updatedAt)) return refused("The draft changed since you opened it.");
+  const publisher = await resolvePublisher();
+  if ("outcome" in publisher) return publisher;
+  const problems = remoteAppsGatewayDocumentProblems(version.document);
+  if (problems.length > 0) return refused(...problems);
+  const active = await readActiveAppsGatewayVersion(gateway.id);
+  if (!active) return refused("This gateway has no active version.");
+  const hash = appsGatewayDocumentHash(version.document);
+  const same = hash === appsGatewayDocumentHash(active.document);
+  const now = new Date();
+  try {
+    await runPersistedAppsGatewaySupervision((store) => {
+      store.changeVersionState(gateway.id, number, { from: "draft", to: same ? "active" : "candidate", updatedAt }, appsGatewaySecretPrefix(gateway.id), now);
+      store.insertEvent(gateway.id, {
+        action: rollbackOf === undefined ? "publish" : "rollback",
+        actorJson: JSON.stringify(publisher.actor),
+        at: now.toISOString(),
+        basis: publisher.basis,
+        detail: JSON.stringify({
+          document: hash,
+          result: same ? "published" : "waiting",
+          ...(publisher.supervisor === undefined ? {} : { supervisor: publisher.supervisor })
+        } satisfies AppsGatewayPublishDetail),
+        outcome: same
+          ? `Published version ${number} with no restart: its supervisors already run its document.`
+          : `Version ${number} is waiting for a supervisor to try it.`,
+        version: number
+      });
+    });
+  } catch (error) {
+    return refused(formatError(error));
+  }
+  return same ? { checks: [], outcome: "published", restarted: false, version: number } : { outcome: "waiting", version: number };
+}
+
 // The refusals by the gateway's state come first, so the resolver judges a gateway a publish can reach.
 async function publisherIn(
   current: AppsGatewayProcess,
-  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>
+  resolvePublisher: AppsGatewayPublisherResolver
 ): Promise<AppsGatewayPublisher | AppsGatewayPublishResult> {
   if (current.state === "owned-elsewhere") return refused(`Another LLM Router, pid ${current.ownerPid}, runs this gateway.`);
   if (current.state === "unsupported") return refused("LLM Router does not run a gateway on Windows.");
@@ -142,7 +239,7 @@ async function publisherIn(
 async function runPublish(
   gateway: OwnedAppsGateway,
   { number, rollbackOf, updatedAt }: AppsGatewayPublishRequest,
-  resolvePublisher: (process: AppsGatewayProcess) => Promise<AppsGatewayPublisher>,
+  resolvePublisher: AppsGatewayPublisherResolver,
   handle: AppsGatewayPublishHandle
 ): Promise<AppsGatewayPublishResult> {
   const version = await readAppsGatewayVersion(gateway.id, number);

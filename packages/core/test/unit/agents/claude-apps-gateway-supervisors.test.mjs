@@ -21,13 +21,15 @@ async function remoteGateway() {
   return listed.at(-1);
 }
 
+// A publisher every act accepts, for tests of what an add or a revoke does once it is allowed.
+const asOperator = async () => ({ actor: { kind: "operator" }, basis: "admin" });
 const minute = 60_000;
 const at = (base, minutes) => new Date(base.getTime() + minutes * minute);
 
 test("adding a supervisor returns its token once and stores only the token's SHA-256", async () => {
   const { id } = await remoteGateway();
   const now = new Date("2026-12-04T10:00:00.000Z");
-  const { supervisor, token } = await addAppsGatewaySupervisor(id, "replica-1", now);
+  const { supervisor, token } = await addAppsGatewaySupervisor(id, "replica-1", asOperator, now);
   assert.match(token, /^llmr-sup-[A-Za-z0-9_-]{43}$/);
   assert.equal(Buffer.from(token.slice("llmr-sup-".length), "base64url").length, 32);
   assert.deepEqual(supervisor, { createdAt: now.toISOString(), name: "replica-1", stale: false });
@@ -44,37 +46,37 @@ test("adding a supervisor returns its token once and stores only the token's SHA
   }
   assert.ok(!JSON.stringify(await listAppsGatewaySupervisors(id, now)).includes(token));
 
-  const second = await addAppsGatewaySupervisor(id, "replica-2", now);
+  const second = await addAppsGatewaySupervisor(id, "replica-2", asOperator, now);
   assert.notEqual(second.token, token);
 });
 
 test("a supervisor's name is 1 to 40 of a to z, 0 to 9 and -, unique for its gateway, and a revoked name is not given again", async () => {
   const { id } = await remoteGateway();
   for (const name of ["", "Replica", "a_b", "a b", "é", "a".repeat(41), 7]) {
-    await assert.rejects(addAppsGatewaySupervisor(id, name), /1 to 40 of a to z, 0 to 9 and -/, String(name));
+    await assert.rejects(addAppsGatewaySupervisor(id, name, asOperator), /1 to 40 of a to z, 0 to 9 and -/, String(name));
   }
-  await addAppsGatewaySupervisor(id, "a".repeat(40));
-  await addAppsGatewaySupervisor(id, "edge-1");
-  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: This gateway already has a supervisor named edge-1\.$/);
-  await revokeAppsGatewaySupervisor(id, "edge-1");
-  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: This gateway's supervisor edge-1 was revoked, and a revoked name is not used again\.$/);
+  await addAppsGatewaySupervisor(id, "a".repeat(40), asOperator);
+  await addAppsGatewaySupervisor(id, "edge-1", asOperator);
+  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1", asOperator), /^Error: This gateway already has a supervisor named edge-1\.$/);
+  await revokeAppsGatewaySupervisor(id, "edge-1", asOperator);
+  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1", asOperator), /^Error: This gateway's supervisor edge-1 was revoked, and a revoked name is not used again\.$/);
 
   const other = await remoteGateway();
-  await addAppsGatewaySupervisor(other.id, "edge-1");
+  await addAppsGatewaySupervisor(other.id, "edge-1", asOperator);
 });
 
 test("a supervisor is added only to a listed remote gateway", async () => {
-  await assert.rejects(addAppsGatewaySupervisor(randomUUID(), "edge-1"), /not listed/);
+  await assert.rejects(addAppsGatewaySupervisor(randomUUID(), "edge-1", asOperator), /not listed/);
 });
 
 test("the list gives each supervisor by when it was added, a revoke stays on its row, and one not seen for 10 minutes reads stale", async () => {
   const { id } = await remoteGateway();
   const base = new Date("2026-12-04T10:00:00.000Z");
-  await addAppsGatewaySupervisor(id, "first", base);
-  await addAppsGatewaySupervisor(id, "second", at(base, 1));
-  await revokeAppsGatewaySupervisor(id, "first", at(base, 2));
-  await revokeAppsGatewaySupervisor(id, "first", at(base, 3));
-  await assert.rejects(revokeAppsGatewaySupervisor(id, "nobody"), /^Error: This gateway has no supervisor named nobody\.$/);
+  await addAppsGatewaySupervisor(id, "first", asOperator, base);
+  await addAppsGatewaySupervisor(id, "second", asOperator, at(base, 1));
+  await revokeAppsGatewaySupervisor(id, "first", asOperator, at(base, 2));
+  await revokeAppsGatewaySupervisor(id, "first", asOperator, at(base, 3));
+  await assert.rejects(revokeAppsGatewaySupervisor(id, "nobody", asOperator), /^Error: This gateway has no supervisor named nobody\.$/);
 
   assert.deepEqual(await listAppsGatewaySupervisors(id, at(base, 10)), [
     { createdAt: base.toISOString(), name: "first", revokedAt: at(base, 2).toISOString(), stale: true },
@@ -105,7 +107,7 @@ async function fleet(names, { active = true } = {}) {
   const base = new Date(Date.now() + minute);
   if (active) await versions.writeAppsGatewayVersion(gateway.id, remoteDocument());
   const digests = {};
-  for (const name of names) digests[name] = appsGatewaySupervisorTokenDigest((await addAppsGatewaySupervisor(gateway.id, name, base)).token);
+  for (const name of names) digests[name] = appsGatewaySupervisorTokenDigest((await addAppsGatewaySupervisor(gateway.id, name, asOperator, base)).token);
   const startedAt = at(base, -60);
   const poll = (name, report, minutes, processStartedAt = startedAt) =>
     pollAppsGatewaySupervisor(digests[name], { instance: `instance-${name}`, protocol: 1, state: report.running === undefined ? "stopped" : "running", ...report }, { now: at(base, minutes), processStartedAt });
@@ -141,7 +143,7 @@ test("a poll with an unknown or revoked token is unauthorized, another protocol 
   assert.equal((await listAppsGatewaySupervisors(id, at(base, 2)))[0].report.instance, "other");
   assert.deepEqual(await poll("a", { running: activeHash }, 3), { outcome: "in-use" });
 
-  await revokeAppsGatewaySupervisor(id, "b");
+  await revokeAppsGatewaySupervisor(id, "b", asOperator);
   assert.deepEqual(await poll("b", { running: activeHash }, 3), { outcome: "unauthorized" });
 });
 
@@ -339,7 +341,7 @@ test("a turn is held for 8 minutes from its holder's last poll or this process's
   const revoked = await fleet(["a", "b"]);
   await publish(revoked.id, ["two"]);
   await revoked.poll("a", { running: activeHash }, 0);
-  await revokeAppsGatewaySupervisor(revoked.id, "a");
+  await revokeAppsGatewaySupervisor(revoked.id, "a", asOperator);
   assert.equal((await revoked.poll("b", { running: activeHash }, 7.9)).answer.turn, undefined);
   assert.equal((await revoked.poll("b", { running: activeHash }, 8)).answer.turn.kind, "canary");
 });
@@ -403,7 +405,7 @@ test("a canary turn whose candidate was moved outside the poll is kept while its
 test("an owned gateway takes no supervisor, and its publish is not cancelled here", async () => {
   const id = randomUUID();
   await addOwnedAppsGateway({ id, mode: "owned", name: "Owned", stateDir: appsGatewayStateDir(id), url: `http://127.0.0.1:${20000 + Math.floor(Math.random() * 20000)}` });
-  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1"), /^Error: LLM Router runs this gateway, so it takes no supervisor\.$/);
+  await assert.rejects(addAppsGatewaySupervisor(id, "edge-1", asOperator), /^Error: LLM Router runs this gateway, so it takes no supervisor\.$/);
   const ref = (name) => versions.appsGatewaySecretRef(id, name);
   const owned = {
     ...remoteDocument(),
@@ -579,7 +581,7 @@ test("a poll refused as in use settles and claims nothing", async () => {
 
 test("a revoked token is unauthorized whatever protocol its report names", async () => {
   const { id, poll } = await fleet(["a"]);
-  await revokeAppsGatewaySupervisor(id, "a");
+  await revokeAppsGatewaySupervisor(id, "a", asOperator);
   assert.deepEqual(await poll("a", { protocol: 2, running: activeHash }, 0), { outcome: "unauthorized" });
 });
 
@@ -624,4 +626,18 @@ test("a remote supervisor's events name it with an actor kind of its own", async
   await poll("a", { running: activeHash }, 0);
   const [claim] = await versions.readAppsGatewayEvents(id, 1);
   assert.deepEqual({ action: claim.action, actor: claim.actor }, { action: "claim", actor: { kind: "remote-supervisor", name: "a" } });
+});
+
+test("a supervisor's add and its gateway's remove go one after the other, so no supervisor outlives the record", async () => {
+  for (let round = 0; round < 20; round += 1) {
+    const { id } = await remoteGateway();
+    let removal;
+    const added = addAppsGatewaySupervisor(id, "edge-1", async () => {
+      removal = removeAppsGateway(id);
+      return { actor: { kind: "operator" }, basis: "admin" };
+    });
+    await assert.rejects(added, /^Error: This gateway is not listed\.$/);
+    await removal;
+    assert.deepEqual(await loadPersistedAppsGatewaySupervisors(id), [], `round ${round}`);
+  }
 });

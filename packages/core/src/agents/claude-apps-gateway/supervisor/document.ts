@@ -165,7 +165,7 @@ function llmrAtBaseUrl(value: string): string {
   return rendered;
 }
 
-function isHttpsOrLoopbackHttp(value: string): boolean {
+export function isHttpsOrLoopbackHttp(value: string): boolean {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
   return url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHostname(url.hostname));

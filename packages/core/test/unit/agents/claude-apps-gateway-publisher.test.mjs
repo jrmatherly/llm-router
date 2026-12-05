@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -24,6 +24,8 @@ test.before(async () => {
   core = {
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/publisher.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts")),
+    ...(await import("@llmr/core/config/config.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts")),
     ...(await import("@llmr/core/config/config-repository.ts")),
     ...(await import("@llmr/core/config/constants.ts"))
@@ -286,4 +288,157 @@ test("the publisher carries the unexpired session it was resolved with, for the 
   const expired = sessionFor(down, { expiresAt: Math.floor(Date.now() / 1000) - 10 });
   assert.equal("session" in await core.resolveAppsGatewayPublisher(downTarget(expired), down, crashed), false);
   assert.equal("session" in await core.resolveAppsGatewayPublisher(downTarget(undefined), down, crashed), false);
+});
+
+// A gateway on another machine: P-5 for a publish and a revoke, P-8 for an add, read from the supervisors' reports.
+const minute = 60_000;
+const runningHash = "a".repeat(64);
+
+function remoteDocument(adminGroups) {
+  return {
+    adminGroups,
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
+    store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
+    upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+  };
+}
+
+// A listed remote gateway at a loopback address with version 1, and a row for each supervisor given, seen `seen` minutes
+// ago with its report. `serve` starts the fake there; with none, nothing answers.
+async function remoteWith(t, { adminGroups = ["admins"], answers, serve, supervisors = [] } = {}) {
+  const port = await reserveLoopbackPort();
+  const url = `http://127.0.0.1:${port}`;
+  const gateway = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url })).find((listed) => listed.url === url);
+  t.after(() => core.removeAppsGateway(gateway.id));
+  await core.writeAppsGatewayVersion(gateway.id, remoteDocument(adminGroups));
+  for (const supervisor of supervisors) await supervisorRow(gateway.id, supervisor);
+  if (serve) {
+    const dir = mkdtempSync(path.join(home, "remote-"));
+    const configFile = path.join(dir, "gateway.yaml");
+    writeFileSync(configFile, `listen:\n  port: ${port}\n`);
+    if (answers) writeFileSync(path.join(dir, "fake-answers"), JSON.stringify(answers));
+    const child = spawn(fakeBinary, ["gateway", "--config", configFile], { stdio: "ignore" });
+    t.after(() => child.kill("SIGKILL"));
+    await waitForAnswer(url);
+  }
+  return gateway;
+}
+
+async function supervisorRow(gatewayId, { name, report = { state: "stopped" }, revoked, seen }) {
+  const createdAt = new Date(Date.now() - 120 * minute).toISOString();
+  await core.insertPersistedAppsGatewaySupervisor({ createdAt, gatewayId, name, tokenSha256: createHash("sha256").update(randomUUID()).digest("hex") });
+  if (seen !== undefined) {
+    const seenAt = new Date(Date.now() - seen * minute).toISOString();
+    const reportJson = JSON.stringify({ instance: `instance-${name}`, protocol: 1, ...report });
+    await core.runPersistedAppsGatewaySupervision((store) => store.writeSupervisor({ createdAt, gatewayId, instance: `instance-${name}`, name, reportJson, seenAt }));
+  }
+  if (revoked) await core.revokePersistedAppsGatewaySupervisor(gatewayId, name, new Date().toISOString());
+}
+
+const resolverFor = (gateway, session) => (act) => core.resolveAppsGatewayRemotePublisher(async () => ({ gateway, session }), gateway, act);
+
+async function resolveRemote(gateway, act, session) {
+  const { session: _held, ...publisher } = await resolverFor(gateway, session)(act);
+  return publisher;
+}
+
+const reportsRunning = { running: runningHash, state: "running" };
+const failingSignIns = { signIns: { failed: true, reachesBack: true, succeeded: false } };
+const newestEvent = async (id) => (await core.readAppsGatewayEvents(id, 1))[0];
+
+test("a remote gateway: a session the gateway answers 200 to on the admin read publishes as the person, an admin", { skip }, async (t) => {
+  const gateway = await remoteWith(t, { answers: { [adminRoute]: 200 }, serve: "ready" });
+  assert.deepEqual(await resolveRemote(gateway, "publish", sessionFor(gateway)), { actor: person, basis: "admin" });
+});
+
+test("a remote gateway whose active version names no admin group publishes with no admin", { skip }, async (t) => {
+  const gateway = await remoteWith(t, { adminGroups: [], serve: "ready" });
+  assert.deepEqual(await resolveRemote(gateway, "publish"), { actor: operator, basis: "no-admin-group" });
+});
+
+test("a remote gateway is down only when its address is not ready and no live supervisor reports a running gateway", { skip }, async (t) => {
+  assert.deepEqual(await resolveRemote(await remoteWith(t), "publish"), { actor: operator, basis: "gateway-down" });
+  const stopped = await remoteWith(t, { supervisors: [{ name: "a", seen: 0 }] });
+  assert.deepEqual(await resolveRemote(stopped, "publish"), { actor: operator, basis: "gateway-down" });
+  const runs = await remoteWith(t, { supervisors: [{ name: "a", report: reportsRunning, seen: 1 }] });
+  await assert.rejects(resolveRemote(runs, "publish"), { message: refusal });
+  const quiet = await remoteWith(t, { supervisors: [{ name: "a", report: reportsRunning, seen: 3 }] });
+  assert.deepEqual(await resolveRemote(quiet, "publish"), { actor: operator, basis: "gateway-down" });
+  const ready = await remoteWith(t, { serve: "ready" });
+  await assert.rejects(resolveRemote(ready, "publish"), { message: refusal });
+});
+
+test("a remote gateway's sign-in fails when a live supervisor whose log reaches back reports a failure and none a success, and the record names it", { skip }, async (t) => {
+  const failing = await remoteWith(t, { serve: "ready", supervisors: [{ name: "a", report: { ...reportsRunning, ...failingSignIns }, seen: 1 }, { name: "b", report: reportsRunning, seen: 0 }] });
+  assert.deepEqual(await resolveRemote(failing, "publish"), { actor: operator, basis: "sign-in-failing", supervisor: "a" });
+  const succeeded = { signIns: { failed: false, reachesBack: true, succeeded: true } };
+  const other = await remoteWith(t, { serve: "ready", supervisors: [{ name: "a", report: { ...reportsRunning, ...failingSignIns }, seen: 1 }, { name: "b", report: { ...reportsRunning, ...succeeded }, seen: 0 }] });
+  await assert.rejects(resolveRemote(other, "publish"), { message: refusal });
+  const short = await remoteWith(t, { serve: "ready", supervisors: [{ name: "a", report: { ...reportsRunning, signIns: { failed: true, reachesBack: false, succeeded: false } }, seen: 1 }] });
+  await assert.rejects(resolveRemote(short, "publish"), { message: refusal });
+  const quiet = await remoteWith(t, { serve: "ready", supervisors: [{ name: "a", report: { ...reportsRunning, ...failingSignIns }, seen: 3 }] });
+  await assert.rejects(resolveRemote(quiet, "publish"), { message: refusal });
+  const revoked = await remoteWith(t, { serve: "ready", supervisors: [{ name: "a", report: { ...reportsRunning, ...failingSignIns }, revoked: true, seen: 1 }] });
+  await assert.rejects(resolveRemote(revoked, "publish"), { message: refusal });
+});
+
+test("an admin adds a supervisor, and the event names them", { skip }, async (t) => {
+  const gateway = await remoteWith(t, { answers: { [adminRoute]: 200 }, serve: "ready", supervisors: [{ name: "a", seen: 0 }] });
+  await core.addAppsGatewaySupervisor(gateway.id, "edge-2", resolverFor(gateway, sessionFor(gateway)));
+  assert.deepEqual(await newestEvent(gateway.id), { action: "supervisor-add", actor: person, at: (await newestEvent(gateway.id)).at, basis: "admin", outcome: "Added the supervisor edge-2." });
+});
+
+test("a signed-in person who is no admin adds no supervisor to a gateway that has had one", { skip }, async (t) => {
+  const gateway = await remoteWith(t, { answers: { [adminRoute]: 403 }, serve: "ready", supervisors: [{ name: "a", seen: 0 }] });
+  await assert.rejects(core.addAppsGatewaySupervisor(gateway.id, "edge-2", resolverFor(gateway, sessionFor(gateway))), { message: "Sign in to this gateway as an admin to add a supervisor." });
+  assert.equal((await core.listAppsGatewaySupervisors(gateway.id)).length, 1);
+});
+
+test("with no one signed in, only a gateway's first supervisor is added: never a second, not when the first is quiet or revoked", { skip }, async (t) => {
+  const gateway = await remoteWith(t);
+  await core.addAppsGatewaySupervisor(gateway.id, "edge-1", resolverFor(gateway));
+  const added = await newestEvent(gateway.id);
+  assert.deepEqual(added, { action: "supervisor-add", actor: operator, at: added.at, basis: "first-supervisor", outcome: "Added the supervisor edge-1." });
+  const refusedAdd = "Sign in to this gateway as an admin to add a supervisor.";
+  await core.runPersistedAppsGatewaySupervision((store) => store.writeSupervisor({ createdAt: added.at, gatewayId: gateway.id, instance: "i", name: "edge-1", reportJson: JSON.stringify({ instance: "i", protocol: 1, state: "stopped" }), seenAt: new Date(Date.now() - 60 * minute).toISOString() }));
+  await assert.rejects(core.addAppsGatewaySupervisor(gateway.id, "edge-2", resolverFor(gateway)), { message: refusedAdd });
+  await core.revokePersistedAppsGatewaySupervisor(gateway.id, "edge-1", new Date().toISOString());
+  await assert.rejects(core.addAppsGatewaySupervisor(gateway.id, "edge-2", resolverFor(gateway)), { message: refusedAdd });
+});
+
+test("two adds with no one signed in to a gateway with no supervisor add one, and refuse the other", { skip }, async (t) => {
+  const gateway = await remoteWith(t);
+  const results = await Promise.allSettled(["edge-1", "edge-2"].map((name) => core.addAppsGatewaySupervisor(gateway.id, name, resolverFor(gateway))));
+  assert.deepEqual(results.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+  assert.equal((await core.listAppsGatewaySupervisors(gateway.id)).length, 1);
+});
+
+test("with no admin group in the active version an add needs no one", { skip }, async (t) => {
+  const gateway = await remoteWith(t, { adminGroups: [], serve: "ready", supervisors: [{ name: "a", seen: 0 }] });
+  await core.addAppsGatewaySupervisor(gateway.id, "edge-2", resolverFor(gateway));
+  assert.equal((await newestEvent(gateway.id)).basis, "no-admin-group");
+});
+
+test("a revoke with no one signed in is allowed in each case of P-5 and refused otherwise, and its event says why", { skip }, async (t) => {
+  const revokeOn = async (gateway) => {
+    await core.revokeAppsGatewaySupervisor(gateway.id, "b", resolverFor(gateway));
+    const event = await newestEvent(gateway.id);
+    assert.equal(event.action, "supervisor-revoke");
+    assert.deepEqual(event.actor, operator);
+    return event;
+  };
+  const b = { name: "b", seen: 0 };
+  assert.equal((await revokeOn(await remoteWith(t, { supervisors: [b] }))).basis, "gateway-down");
+  assert.equal((await revokeOn(await remoteWith(t, { adminGroups: [], serve: "ready", supervisors: [b] }))).basis, "no-admin-group");
+  const failing = await revokeOn(await remoteWith(t, { serve: "ready", supervisors: [{ name: "a", report: { ...reportsRunning, ...failingSignIns }, seen: 0 }, b] }));
+  assert.equal(failing.basis, "sign-in-failing");
+  assert.equal(failing.outcome, "Revoked the supervisor b. The supervisor a reports that sign-in fails.");
+  const ready = await remoteWith(t, { serve: "ready", supervisors: [b] });
+  await assert.rejects(core.revokeAppsGatewaySupervisor(ready.id, "b", resolverFor(ready)), { message: "Sign in to this gateway as an admin to revoke a supervisor." });
+  assert.equal((await core.listAppsGatewaySupervisors(ready.id))[0].revokedAt, undefined);
 });
