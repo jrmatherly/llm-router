@@ -3,8 +3,8 @@ import { appsGatewaySupervisorTokenDigest, knownAppsGatewaySupervisor, pollAppsG
 
 export type AppsGatewaySupervisorApi = { address: { host: string; port: number }; close: () => Promise<void> };
 
-const pollPath = "/apps-gateway/supervisor/v1/poll";
-const maxBodyBytes = 256 * 1024;
+export const appsGatewaySupervisorPollPath = "/apps-gateway/supervisor/v1/poll";
+export const maxBodyBytes = 256 * 1024;
 
 class BodyTooLarge extends Error {}
 class BodyCut extends Error {}
@@ -42,7 +42,7 @@ function parseJson(text: string): unknown {
 }
 
 async function answer(request: IncomingMessage, response: ServerResponse, processStartedAt: Date): Promise<void> {
-  if (URL.parse(request.url ?? "/", "http://supervisor-api")?.pathname !== pollPath) return send(response, 404, { error: "Not found." });
+  if (URL.parse(request.url ?? "/", "http://supervisor-api")?.pathname !== appsGatewaySupervisorPollPath) return send(response, 404, { error: "Not found." });
   if (request.method !== "POST") return send(response, 405, { error: "Only POST is answered here." });
   const bearer = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
   if (!bearer) return send(response, 401, { error: "A supervisor's token is missing." });

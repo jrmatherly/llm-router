@@ -74,15 +74,15 @@ test("the TOML parser is a root dev dependency and no workspace declares it", ()
   }
 });
 
+const entryPointsOf = (name) =>
+  readFileSync(path.join(projectRoot, "build", "esbuild.config.mjs"), "utf8")
+    .split("\nexport function ")
+    .find((chunk) => chunk.startsWith(`${name}(`))
+    ?.match(/entryPoints:\s*\[([^\]]*)\]/)?.[1] ?? "";
+
 test("npm and Docker builds carry the plugin-capable gateway runtime", () => {
-  const buildConfig = readFileSync(path.join(projectRoot, "build", "esbuild.config.mjs"), "utf8");
   const manifest = JSON.parse(readFileSync(path.join(projectRoot, "package.json"), "utf8"));
 
-  const entryPointsOf = (name) =>
-    buildConfig
-      .split("\nexport function ")
-      .find((chunk) => chunk.startsWith(`${name}(`))
-      ?.match(/entryPoints:\s*\[([^\]]*)\]/)?.[1] ?? "";
   for (const name of ["createCliBuildOptions", "createCoreServerBuildOptions"]) {
     assert.match(entryPointsOf(name), /\bgatewayRuntimeInput\b/, name);
     assert.match(entryPointsOf(name), /\belectronUndiciProxyAgentInput\b/, name);
@@ -91,6 +91,15 @@ test("npm and Docker builds carry the plugin-capable gateway runtime", () => {
   assert.equal(manifest.scripts["docker:build"], "node build/docker-image.mjs");
   assert.equal(manifest.scripts["docker:compose:build"], "node build/docker-compose.mjs build");
   assert.equal(manifest.scripts["docker:compose:up"], "node build/docker-compose.mjs up -d --build");
+});
+
+// `llmr apps-gateway-supervisor` runs the file beside the CLI's script, which the desktop app copies from its main build.
+test("every build that ships the CLI carries the apps-gateway supervisor, and the desktop CLI copies it", () => {
+  for (const name of ["createCliBuildOptions", "createCoreServerBuildOptions", "createMainBuildOptions"]) {
+    assert.match(entryPointsOf(name), /"entrypoints", "apps-gateway-supervisor\.ts"/, name);
+  }
+  const launchService = readFileSync(path.join(projectRoot, "packages", "core", "src", "profiles", "launch-service.ts"), "utf8");
+  assert.match(/LLMR_CLI_COMPANION_RUNTIME_FILE_NAMES = \[([^\]]*)\]/.exec(launchService)?.[1] ?? "", /"apps-gateway-supervisor\.js"/);
 });
 
 const runtimeSourceFile = "packages/core/src/agents/codex/cli-middleware-runtime-source.runtime.cjs";

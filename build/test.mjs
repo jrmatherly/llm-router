@@ -25,12 +25,14 @@ const testProjects = {
   },
   cli: {
     runtimeEntryPoints: {
+      "runtime/apps-gateway-supervisor": path.join(packageRoots.core, "entrypoints", "apps-gateway-supervisor.ts"),
       "runtime/cli": path.join(packageRoots.cli, "cli.ts")
     },
     testDir: path.join(projectRoot, "packages", "cli", "test")
   },
   core: {
     runtimeEntryPoints: {
+      "runtime/apps-gateway-supervisor": path.join(packageRoots.core, "entrypoints", "apps-gateway-supervisor.ts"),
       "runtime/fusion-vision-mcp": path.join(packageRoots.core, "mcp", "fusion-vision-mcp.ts"),
       "runtime/gateway-bootstrap": path.join(packageRoots.core, "gateway", "core-runtime", "gateway-bootstrap.ts"),
       "runtime/local-agent-auth-provider-hook": path.join(packageRoots.core, "gateway", "core-runtime", "local-agent-auth-provider-hook.ts"),

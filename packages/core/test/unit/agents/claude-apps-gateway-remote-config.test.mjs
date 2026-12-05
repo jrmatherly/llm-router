@@ -19,7 +19,9 @@ let core;
 
 test.before(async () => {
   core = {
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/publish.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/remote-config.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/registry.ts")),
     ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts")),
     ...(await import("@llmr/core/config/config.ts")),
@@ -195,8 +197,9 @@ test("the RPC's create refuses a request of the wrong shape by its field, and wr
     ["admin groups that are a string", (r) => { r.fields.adminGroups = "admins"; }, /The gateway's adminGroups must be a list of strings\.$/],
     ["no allowed groups", (r) => { delete r.fields.oidc.allowedGroups; }, /The gateway's oidc\.allowedGroups must be a list of strings\.$/],
     ["extra that is null", (r) => { r.fields.extra = null; }, /The gateway's extra must be a JSON object\.$/],
-    ["a listen host with a line break", (r) => { r.fields.listen.host = "0.0.0.0\nadmin: true"; }, /listen\.host must be a host name or an IP address/],
-    ["a listen host with a space", (r) => { r.fields.listen.host = "gw internal"; }, /listen\.host must be a host name or an IP address/],
+    ["a listen host with a line break", (r) => { r.fields.listen.host = "0.0.0.0\nadmin: true"; }, listenHostRefusal],
+    ["a listen host with a space", (r) => { r.fields.listen.host = "gw internal"; }, listenHostRefusal],
+    ["a listen host that is a number", (r) => { r.fields.listen.host = 0; }, listenHostRefusal],
     ["an LLM Router address with credentials", (r) => { r.upstream = { baseUrl: "https://user:pass@llmr.example.com", kind: "llmr-at" }; }, /upstream\.baseUrl must not carry a user name or password/],
     ["LLM Router at its own address", (r) => { r.upstream = { kind: "llmr" }; }, /A remote gateway's upstream is Anthropic's API, or LLM Router at an address/]
   ];
@@ -209,7 +212,45 @@ test("the RPC's create refuses a request of the wrong shape by its field, and wr
   }
   const { gateway, target } = await remoteRecord(t);
   const named = configRequest(gateway.id);
-  named.fields.listen.host = "gateway.internal";
   named.upstream = { baseUrl: "https://llmr.example.com", kind: "llmr-at" };
   assert.equal((await core.createAppsGatewayRemoteConfigRecord(named, target)).number, 1);
+});
+
+const listenHostRefusal = {
+  message: "the gateway's listen.host must be 0.0.0.0, ::, 127.0.0.1, ::1 or localhost: to limit who reaches it, use 0.0.0.0 with a firewall or access_control.allow_cidrs"
+};
+
+// The gateway listens on its listen host alone, and its supervisor asks it on loopback whether it is ready.
+test("the RPC's create takes a listen host that its supervisor reaches on loopback, and refuses one IP or a host name with the way to limit it", async (t) => {
+  for (const host of ["0.0.0.0", "::", "127.0.0.1", "::1", "localhost"]) {
+    const { gateway, target } = await remoteRecord(t);
+    const request = configRequest(gateway.id);
+    request.fields.listen.host = host;
+    assert.equal((await core.createAppsGatewayRemoteConfigRecord(request, target)).document.listen.host, host, host);
+  }
+  for (const host of ["10.0.0.5", "127.0.0.2", "gateway.internal", "0.0.0.0 "]) {
+    const { gateway, target } = await remoteRecord(t);
+    const request = configRequest(gateway.id);
+    request.fields.listen.host = host;
+    await assert.rejects(core.createAppsGatewayRemoteConfigRecord(request, target), listenHostRefusal, host);
+    assert.deepEqual(await core.listAppsGatewayVersions(gateway.id), [], host);
+  }
+});
+
+test("a remote draft's check and its publish refuse the listen host of a config made before the rule", async (t) => {
+  const { gateway } = await remoteRecord(t);
+  // Written past the create, as a config of an older build would be.
+  await core.writeAppsGatewayVersion(gateway.id, remoteDocument({ listen: { host: "10.0.0.5", port: 8080, publicUrl: "https://gw.example.test" } }));
+  const draft = await core.replaceAppsGatewayDraft(gateway.id, remoteDocument({ listen: { host: "10.0.0.5", port: 8080, publicUrl: "https://gw.example.test" }, extra: { tag: "two" } }));
+  assert.deepEqual(await core.checkAppsGatewayDraftRecord({ gatewayId: gateway.id }), { problems: [listenHostRefusal.message] });
+  // A supervisor that asked just now, so the publish gets as far as the document.
+  const { token } = await core.addAppsGatewaySupervisor(gateway.id, "edge-1", async () => publisher);
+  const now = new Date();
+  const asked = await core.pollAppsGatewaySupervisor(core.appsGatewaySupervisorTokenDigest(token), { instance: randomUUID(), protocol: 1, state: "stopped" }, { now, processStartedAt: now });
+  assert.equal(asked.outcome, "answered");
+  const owned = () => Promise.reject(new Error("The owned resolver was asked for a remote gateway."));
+  assert.deepEqual(await core.publishAppsGatewayVersion(gateway.id, { number: draft.number, updatedAt: draft.updatedAt }, owned, async () => publisher), {
+    outcome: "refused",
+    problems: [listenHostRefusal.message]
+  });
 });

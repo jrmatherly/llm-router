@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -165,5 +165,123 @@ test("a non-loopback host without --allow-remote exits at once and names the fla
     const result = runCli([command, "--host", "0.0.0.0", "--no-open", "--no-gateway"], { timeout: 20_000 });
     assert.equal(result.status, 1, command);
     assert.match(result.stderr, /--allow-remote/, command);
+  }
+});
+
+test("apps-gateway-supervisor is a command, not a profile: its help names its options, and the main help names it", () => {
+  const result = runCli(["apps-gateway-supervisor", "--help"]);
+  assert.equal(result.status, 0, result.stderr);
+  for (const name of ["llmr apps-gateway-supervisor", "--llmr-url <url>", "--state-dir <dir>", "--claude <path>", "--allow-http", "--token-file <path>", "LLMR_SUPERVISOR_TOKEN", "LLMR_SUPERVISOR_TOKEN_FILE", "LLMR_SUPERVISOR_URL", "LLMR_SUPERVISOR_STATE_DIR", "LLMR_SUPERVISOR_CLAUDE", "LLMR_SUPERVISOR_ALLOW_HTTP"]) {
+    assert.ok(result.stdout.includes(name), name);
+  }
+  assert.doesNotMatch(`${result.stdout}${result.stderr}`, /not found/i);
+  assert.match(runCli(["--help"]).stdout, /llmr apps-gateway-supervisor .*\[--token-file <path>\]/);
+});
+
+test("apps-gateway-supervisor passes on its supervisor's exit code", () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-supervisor-"));
+  try {
+    const missing = runCli(["apps-gateway-supervisor", "--llmr-url", "http://127.0.0.1:9", "--state-dir", path.join(home, "state")], { env: isolateTestHome(home, {}) });
+    assert.equal(missing.status, 2, missing.stderr);
+    assert.match(missing.stderr, /LLMR_SUPERVISOR_TOKEN/);
+  } finally {
+    rmSync(home, { force: true, recursive: true });
+  }
+});
+
+test("apps-gateway-supervisor passes on a SIGTERM", { skip: process.platform === "win32" && "the supervisor runs on Linux and macOS, and a signal on Windows ends a process at once" }, async () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-supervisor-"));
+  let child;
+  try {
+    child = spawn(process.execPath, [cliRuntime, "apps-gateway-supervisor", "--llmr-url", "http://127.0.0.1:9", "--state-dir", path.join(home, "state")], {
+      env: { ...process.env, ...isolateTestHome(home, {}), LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"), LLMR_SUPERVISOR_TOKEN: "llmr-sup-cli-test" },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const deadline = Date.now() + 20_000;
+    while (!stderr.includes("cannot be reached") && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.match(stderr, /cannot be reached/);
+    child.kill("SIGTERM");
+    assert.deepEqual(await exited, { code: 0, signal: null }, stderr);
+  } finally {
+    child?.kill("SIGKILL");
+    rmSync(home, { force: true, recursive: true });
+  }
+});
+
+// [pid, ppid, state] of each process, from /proc where there is one (a slim Linux image has no ps), else from ps.
+function processes() {
+  if (!existsSync("/proc/self/stat")) {
+    return execFileSync("ps", ["-axo", "pid=,ppid=,stat="], { encoding: "utf8" }).trim().split("\n").map((line) => line.trim().split(/\s+/)).map(([pid, ppid, state]) => [Number(pid), Number(ppid), state]);
+  }
+  return readdirSync("/proc").filter((name) => /^\d+$/.test(name)).flatMap((pid) => {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      return [[Number(pid), Number(ppid), state]];
+    } catch {
+      return [];
+    }
+  });
+}
+
+// A zombie counts as gone.
+const running = (pid) => processes().some(([each, , state]) => each === pid && !state.startsWith("Z"));
+
+async function until(read, what, limitMs = 20_000) {
+  const deadline = Date.now() + limitMs;
+  while (Date.now() < deadline) {
+    if (read()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+// A closed terminal's SIGHUP ends the command, as a kill does, and the supervisor stops when its channel closes. Under
+// nohup no output goes to a terminal, and the command ignores the SIGHUP, which Node does not leave ignored on its own.
+test("apps-gateway-supervisor stops its supervisor when the command is killed, and ignores SIGHUP with no terminal, as under nohup", { skip: process.platform === "win32" }, async () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-supervisor-hup-"));
+  const pids = [];
+  try {
+    for (const how of ["kill", "hup", "nohup"]) {
+      const args = [cliRuntime, "apps-gateway-supervisor", "--llmr-url", "http://127.0.0.1:9", "--state-dir", path.join(home, `state-${how}`)];
+      const cli = spawn(how === "nohup" ? "nohup" : process.execPath, how === "nohup" ? [process.execPath, ...args] : args, {
+        env: { ...process.env, ...isolateTestHome(home, {}), LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"), LLMR_SUPERVISOR_TOKEN: "llmr-sup-cli-test" },
+        stdio: ["ignore", "pipe", "pipe"]
+      });
+      pids.push(cli.pid);
+      const exited = new Promise((resolve) => cli.once("exit", (code, signal) => resolve({ code, signal })));
+      let stderr = "";
+      cli.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      await until(() => stderr.includes("cannot be reached"), `a poll\n${stderr}`);
+      const supervisor = processes().find(([, ppid]) => ppid === cli.pid)?.[0];
+      assert.ok(supervisor, "the supervisor runs as the command's child");
+      pids.push(supervisor);
+
+      if (how === "kill") {
+        cli.kill("SIGKILL");
+        await until(() => !running(supervisor), `the supervisor's end\n${stderr}`);
+        continue;
+      }
+      cli.kill("SIGHUP");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      assert.ok(running(cli.pid) && running(supervisor), `${how}: both run\n${stderr}`);
+      cli.kill("SIGTERM");
+      assert.deepEqual(await exited, { code: 0, signal: null }, stderr);
+      await until(() => !running(supervisor), "the supervisor's end");
+    }
+  } finally {
+    for (const pid of pids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+    rmSync(home, { force: true, recursive: true });
   }
 });

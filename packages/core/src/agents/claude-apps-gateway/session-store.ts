@@ -25,6 +25,8 @@ export type ClaudeAppsGatewayAdminSession = Omit<ClaudeAppsGatewaySession, "sour
 
 export type GatewayRequestOptions = {
   maxBytes?: number;
+  // Who is asked, in a timeout's message.
+  peer?: string;
   redirect?: RequestRedirect;
   timeoutMs?: number;
 };
@@ -240,7 +242,7 @@ export async function gatewayRequest(
     return { payload: parseJsonRecord(text), response, text };
   } catch (error) {
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-      throw new Error(`Claude apps gateway ${label} timed out after ${timeoutMs}ms.`);
+      throw new Error(`${options.peer ?? "Claude apps gateway"} ${label} timed out after ${timeoutMs}ms.`);
     }
     throw error;
   }
