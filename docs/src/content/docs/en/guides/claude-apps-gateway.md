@@ -127,7 +127,7 @@ A gateway that LLM Router does not run has no Activity section.
 
 ## Change a gateway's config
 
-For a gateway LLM Router runs, the page has a **Config** section after **Process**. A gateway that LLM Router does not run has no Config section.
+For a gateway LLM Router runs, the page has a **Config** section after **Process**. A gateway on another machine has one too, after **Supervisors**: see [Manage a gateway on another machine](#manage-a-gateway-on-another-machine), which says where its config differs from what follows.
 
 ### Versions and the draft
 
@@ -190,7 +190,7 @@ Every publish and every rollback needs you to be signed in to the gateway, under
 
 A publish goes through without an admin in three other cases, so that a gateway nobody can sign in to can still be repaired:
 
-- The gateway is down: it crashed, or it runs and is not ready or not reachable. A gateway you stopped does not count.
+- The gateway is down: it crashed, or it runs and is not ready or not reachable. A gateway you stopped does not count. A start that fails leaves the gateway crashed, so anyone who can make its start fail on its machine, for example by holding its port, can then publish without an admin.
 - The active version names no admin group, so the gateway has no admin to ask. The confirmation of a publish that removes the last admin group says "After this, the gateway names no admin group, and a publish will need no admin."
 - Sign-in is failing: the gateway's log holds a failed sign-in after the active version went live, and no successful sign-in or renewed sign-in since the active version went live.
 
@@ -222,6 +222,153 @@ Every version but a discarded or replaced draft is kept, and a secret's value is
 - **The port and the host.** The gateway's listed address, its stored sign-ins and the redirect address at your identity provider all hold the port, and the trial runs on another port, so it cannot test a change of port. The gateway listens on `127.0.0.1` only. To move a gateway, remove it and create it again.
 - **The kind of upstream.** A gateway created with **This LLM Router** or **An Anthropic API key** keeps that upstream, because the key a gateway forwards to LLM Router with is made only by **Create**. The Anthropic API key's value can be changed. The gateway's other kinds of upstream have no fields.
 - **Admin keys.** The `admin` block holds the admin groups and nothing else. An admin key is a secret, and the raw block may not hold one.
+
+## Manage a gateway on another machine
+
+LLM Router can also keep the config of a gateway that runs on another machine, or on several machines as replicas. On each of those machines a supervisor, `llmr apps-gateway-supervisor`, runs the gateway. It asks LLM Router for the active version, tries each new one beside the running gateway on its own machine as [What a publish does](#what-a-publish-does) describes, and reports the result. When LLM Router cannot be reached, the supervisor keeps running the last version that ran there, and restarts the gateway when it dies.
+
+The gateway's secrets live on its own machine, as variables of the supervisor's environment. LLM Router stores only their names, so it never sees a secret's value, and neither does anyone who reads its page or its config database.
+
+This needs `llmr serve` or the Docker image. The desktop app runs no server that a supervisor could reach.
+
+### Turn the supervisor API on
+
+Supervisors ask LLM Router on a port of its own, the supervisor API, which is off until you give it a port. Start LLM Router with `--supervisor-api-port <port>`, or set `LLMR_SUPERVISOR_API_PORT`. Its host is `127.0.0.1` unless you give `--supervisor-api-host <host>` or set `LLMR_SUPERVISOR_API_HOST`. Nothing about it is stored: it is on for as long as LLM Router runs with it.
+
+At start, beside the address of the web interface, LLM Router prints:
+
+```text
+The supervisor API is running at http://0.0.0.0:3460/
+```
+
+A supervisor on another machine or in another container cannot reach `127.0.0.1`, so there the host is `0.0.0.0` or an address of the machine. The supervisor API needs no `--allow-remote`, because its token is not the web token: a supervisor's token reads a version and reports on it, and nothing else. When the host is not loopback, LLM Router warns on every start:
+
+```text
+Warning: the supervisor API listens on 0.0.0.0, which is not loopback. Supervisors poll it in plain http, which carries their token in the clear, and it checks nothing but a supervisor's token. Keep it on a network you trust.
+```
+
+### Add the gateway and write its config
+
+Add the gateway as for any other: **Add gateway**, then **One that is already running** under **Which gateway**, with its name and the address people reach it at. Open it. Its **Config** section says "This gateway has no config in LLM Router yet." and offers a form.
+
+The form has the fields of [Change a gateway's config](#change-a-gateways-config), with these differences:
+
+- **Listen host** is one of `0.0.0.0`, `::`, `127.0.0.1`, `::1` or `localhost`, and starts as `0.0.0.0`. The gateway answers only on its listen host, and its supervisor asks it on loopback whether it is ready, so no other host could ever read as ready. To limit who reaches a gateway that listens on `0.0.0.0`, put a firewall in front of it, or set `access_control.allow_cidrs` in the raw block.
+- **Listen port** is the port on the gateway's machine.
+- **Public address** is where people reach the gateway, and starts as the address you added it with. It is the gateway's `public_url`, so register `<public address>/oauth/callback` at your identity provider. It must be `https`, or `http` on a loopback address.
+- Each secret is a variable name, not a value: **Client secret variable**, **Postgres address variable**, **Signing secret variable**, and **API key variable** for the upstream's key. Every name begins with `GATEWAY_SECRET_`, followed by 1 to 48 of `A` to `Z`, `0` to `9` and `_`. The prefix is the operator's consent: without it, whoever can publish could name any variable of that machine, a cloud credential say, as the upstream's key, and have the gateway send it to an address of their choosing. The gateway itself gets only the variables its version names, with `PATH` and the proxy variables.
+- The upstream is Anthropic's API with a key, or, with **The upstream is LLM Router at an address** ticked, an LLM Router at the **LLM Router address** the gateway's machine reaches it at. For the second, make a key under **API Keys**, mark it as a trusted forwarder, and set it on the gateway's machine as the variable you name. LLM Router cannot tell when that address is its own, so a gateway whose upstream is this LLM Router must not also be imported as one of this LLM Router's providers: each request would go round between the two.
+
+**Create config** writes the config as version 1, active at once, since no supervisor has run anything yet. The listen host and port, and the public address, cannot be changed afterwards, as for a gateway LLM Router runs.
+
+Creating the config follows [Who may publish](#who-may-publish), read from the supervisors (see [Publish, cancel and roll back](#publish-cancel-and-roll-back)). A gateway that does not run yet does not answer at its address and has no supervisor, so it counts as down and needs no sign-in. A gateway that already runs, by hand, and answers ready needs a gateway admin. If its sign-in is broken, no one can be that admin, so stop it on its own machine first. LLM Router can then give it a config and a supervisor.
+
+### Add a supervisor and start it
+
+Add one supervisor for each machine that runs the gateway. Under **Supervisors**, type a name of 1 to 40 lower-case letters, digits and `-`, and click **Add supervisor**. A name is never given twice for a gateway, not even after a revoke. Adding a supervisor needs a signed-in gateway admin, except for the first supervisor a gateway ever has, revoked ones counted, and except when the active version names no admin group. Without that rule, whoever holds the web token could add a supervisor of their own and have it report a version as running that no gateway ever tried.
+
+The page then shows the supervisor's token once, with the environment and the command to start it with. Copy them before you click **Done**: LLM Router keeps only a hash of the token. On the gateway's machine:
+
+```bash
+export LLMR_SUPERVISOR_TOKEN_FILE=/etc/llmr/edge-1.token  # a file that holds the token
+export GATEWAY_SECRET_CLIENT_SECRET=...                    # each variable the config names
+llmr apps-gateway-supervisor --llmr-url http://10.0.0.5:3460 --state-dir /var/lib/llmr-supervisor --allow-http
+```
+
+- **The token** comes from the file named by `--token-file` or `LLMR_SUPERVISOR_TOKEN_FILE`, else from `LLMR_SUPERVISOR_TOKEN`, and never from the command line. The supervisor removes both variables from its environment before it starts anything, so the gateway never inherits them. A file that cannot be read, or is empty, stops it with the file's path.
+- **`--llmr-url`** (`LLMR_SUPERVISOR_URL`) is the supervisor API's address as this machine reaches it. It must be `https`, or `http` on loopback.
+- **`--allow-http`** (`LLMR_SUPERVISOR_ALLOW_HTTP=1`) accepts plain `http` to another host, and the supervisor warns about it on every start. See [What crosses the network](#what-crosses-the-network).
+- **`--state-dir`** (`LLMR_SUPERVISOR_STATE_DIR`) is a folder of the supervisor's own, which holds its store, the versions it ran and the gateway's files. It is refused when it is the home folder, so that it never touches the config of an LLM Router on the same machine.
+- **`--claude`** (`LLMR_SUPERVISOR_CLAUDE`) is the `claude` binary that runs the gateway, else `claude` on `PATH`. LLM Router ships no `claude` binary, so you install it on each machine.
+
+Once the supervisor asks, its row shows which version its gateway runs, what it is applying, and the last version that failed there with the gateway's own lines. A row says when another machine was refused on the same token: one token runs one machine. A supervisor not seen for 10 minutes reads as not seen since then.
+
+### What a supervisor's token can do
+
+A token asks for the gateway's active version and the version it is to try, and reports what its gateway runs, whether a version failed there, and whether sign-ins there succeed or fail. A version holds variable names and no secret's value, so a token reads no secret. It cannot open the page, call the web interface or reach another gateway.
+
+Its reports count, though. A supervisor's report settles a publish, so a stolen token can report a version as running that never ran, or a failed sign-in that makes a publish need no admin. Revoke a token you think is stolen.
+
+### What crosses the network
+
+With `http`, the token crosses the network in the clear, in each poll, and so do the versions, which hold no secret's value. Anyone who can read that traffic can take the token and send false reports. Use `--allow-http` only on a network you trust, such as a private container network, and `https` everywhere else, for example with a proxy in front of the supervisor API.
+
+### Publish, cancel and roll back
+
+Edit, **Save draft**, **Check** and **Publish** work as for a gateway LLM Router runs, with these differences:
+
+- **Check** only renders the draft. The gateway that would judge it is on another machine.
+- **Publish** is refused when no supervisor has asked in the last 2 minutes, with "No supervisor is asking for versions. Start one, or check its address and token."
+- The version becomes **Publishing**, and the page waits. At its next poll one supervisor takes it, tries it beside its gateway and restarts its gateway on it only if the trial passes. Then the version is **Active**, and the other supervisors follow one at a time, so at most one replica restarts at once. A supervisor asks every 30 seconds, and every 5 seconds for 2 minutes after a version settles, so a publish can wait up to 30 seconds before it starts. The checks from outside run when the page sees the version become active.
+- When the trial fails there, the version is **Failed** with the gateway's lines, and every gateway keeps the version it ran. When the fault is on that machine and not in the config, such as a database that is down, the version is the draft again, and the supervisor's row says so.
+- **Cancel the publish** puts the version back to the draft. A supervisor in the middle of trying it finishes, then returns to the active version.
+- A supervisor that holds a version and stops answering keeps it for 8 minutes, which is longer than the longest publish. After that the next supervisor to ask takes it over, and the page says when.
+- **Roll back** works the same way, through the supervisors.
+- To rotate the signing secret, set the new secret on every machine first, then type its variable's name in **Add a signing secret**, which puts it first, and publish. Drop the old one in a later publish, as in [Rotate the signing secret](#rotate-the-signing-secret).
+
+Without a signed-in admin, a publish to a gateway on another machine goes through in the three cases of [Who may publish](#who-may-publish), read from the supervisors: the gateway is down when no supervisor that asked in the last 2 minutes reports its gateway running and LLM Router's own read of the address is not ready, and sign-in is failing when a supervisor reports a failed sign-in since the active version went live and none reports a successful one. The record then names the supervisor whose report it rested on.
+
+### Revoke a supervisor or remove the gateway
+
+**Revoke** on a supervisor's row refuses its token from its next poll. Its gateway keeps running as it is, so stop it on its own machine. A revoke needs a signed-in admin, except in the three cases of a publish.
+
+**Remove** deletes the gateway's versions, its record, its supervisors and its history of events. Each supervisor then keeps its gateway running as it is, and LLM Router refuses it from then on. Stop each on its own machine.
+
+### When a supervisor stops
+
+A supervisor told to stop (SIGTERM or SIGINT) stops its gateway, with the version's drain time for open requests, and exits. Told twice, it exits at once. A stop that arrives during a publish waits for the publish to end first, and a publish can take a little over 5 minutes. So give a supervisor a grace period of the longest publish plus the drain, about 8 minutes, and not the drain alone: anything shorter can kill the gateway in the middle of a swap.
+
+### In containers
+
+In Compose, set the supervisor API's host to `0.0.0.0` in LLM Router's container, since its default of loopback cannot be reached from another container. The supervisor reaches it at the service's name, which is plain `http`, so it needs `--allow-http`.
+
+The image that runs the supervisor is yours to build, because LLM Router publishes no image with a `claude` binary in it. One way is LLM Router's own image plus the binary from Anthropic's installer, with a user of its own:
+
+```dockerfile
+FROM node:24-bookworm-slim AS fetch
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+ARG CLAUDE_VERSION=2.1.337
+RUN curl -fsSL https://claude.ai/install.sh | bash -s ${CLAUDE_VERSION} && cp -L /root/.local/bin/claude /claude && /claude --version
+
+FROM ghcr.io/jrmatherly/llm-router:<version>
+USER root
+RUN groupadd --gid 10002 supervisor \
+  && useradd --uid 10002 --gid 10002 --home-dir /home/supervisor --no-create-home --shell /usr/sbin/nologin supervisor \
+  && mkdir -p /state && chown supervisor:supervisor /state
+COPY --from=fetch /claude /usr/local/bin/claude
+USER supervisor
+ENTRYPOINT ["node", "/app/packages/core/dist/main/apps-gateway-supervisor.js"]
+```
+
+The entrypoint replaces the image's own, which would set up and start an LLM Router. Run the supervisor as a user of its own, as here, so that no other process of the container's user can read its token file or its environment.
+
+```yaml
+services:
+  llmr:
+    image: ghcr.io/jrmatherly/llm-router:<version>
+    environment:
+      LLMR_SUPERVISOR_API_PORT: "3460"
+      LLMR_SUPERVISOR_API_HOST: 0.0.0.0
+  gateway-a:
+    build: ./supervisor
+    stop_grace_period: 8m
+    ports: ["8080:8080"]
+    environment:
+      LLMR_SUPERVISOR_URL: http://llmr:3460
+      LLMR_SUPERVISOR_ALLOW_HTTP: "1"
+      LLMR_SUPERVISOR_STATE_DIR: /state
+      LLMR_SUPERVISOR_TOKEN_FILE: /run/secrets/gateway_a_token
+    env_file: gateway-secrets.env
+    secrets: [gateway_a_token]
+    volumes: ["gateway-a-state:/state"]
+secrets:
+  gateway_a_token:
+    file: ./gateway-a.token
+volumes:
+  gateway-a-state:
+```
+
+`gateway-secrets.env` holds the `GATEWAY_SECRET_` variables. Compose mounts `gateway-a.token` at `/run/secrets/gateway_a_token`, so the file must be readable by the supervisor's uid, 10002 here, and kept out of version control. A second replica is a second service with its own supervisor, token and state volume. In a container the gateway ends with the supervisor whatever happens, so the grace period above is what lets it drain.
 
 ## Claude Code profiles on a gateway-pinned machine
 
