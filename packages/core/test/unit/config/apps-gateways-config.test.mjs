@@ -200,7 +200,7 @@ test("removing a remote gateway deletes its versions, events, supervisors and tu
     const id = (await addAppsGateway({ name, url: `https://${name.toLowerCase()}-${Date.now()}.example.test` })).at(-1).id;
     ids.push(id);
     await writeAppsGatewayVersion(id, document);
-    await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
+    await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "remote-supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
     await addAppsGatewaySupervisor(id, "edge");
     await replacePersistedRuntimeState(appsGatewayTurnKey(id), { supervisor: "edge" });
   }
@@ -240,7 +240,7 @@ test("removing a stored remote entry the loader skips deletes its versions, even
   await updatePersistedAppConfig((current) => ({ ...current, appsGateways: [...(current?.appsGateways ?? []), { id, url: "https://nameless-remote.example.test" }] }));
   assert.equal((await loadAppConfig()).appsGateways.some((gateway) => gateway.id === id), false);
   await writeAppsGatewayVersion(id, remoteDocument);
-  await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
+  await recordAppsGatewayEvent(id, { action: "claim", actor: { kind: "remote-supervisor", name: "edge" }, at: new Date().toISOString(), outcome: "took a turn", version: 1 });
   await insertPersistedAppsGatewaySupervisor({ createdAt: new Date().toISOString(), gatewayId: id, name: "edge", tokenSha256: "f".repeat(64) });
   await replacePersistedRuntimeState(appsGatewayTurnKey(id), { supervisor: "edge" });
 

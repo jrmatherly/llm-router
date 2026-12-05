@@ -108,7 +108,7 @@ async function fleet(names, { active = true } = {}) {
   for (const name of names) digests[name] = appsGatewaySupervisorTokenDigest((await addAppsGatewaySupervisor(gateway.id, name, base)).token);
   const startedAt = at(base, -60);
   const poll = (name, report, minutes, processStartedAt = startedAt) =>
-    pollAppsGatewaySupervisor(digests[name], { instance: `instance-${name}`, protocol: 1, state: "running", ...report }, { now: at(base, minutes), processStartedAt });
+    pollAppsGatewaySupervisor(digests[name], { instance: `instance-${name}`, protocol: 1, state: report.running === undefined ? "stopped" : "running", ...report }, { now: at(base, minutes), processStartedAt });
   return { base, digests, gateway, id: gateway.id, poll };
 }
 
@@ -199,7 +199,7 @@ test("a canary's failure fails the candidate with its lines, its refusal with it
     const { base, id, poll } = await fleet(["a"]);
     await publish(id, ["two"]);
     const { takenAt, documentHash } = (await poll("a", { running: activeHash }, 0)).answer.turn;
-    const failed = { documentHash, lines: [`${outcome} line`], outcome, turn: takenAt };
+    const failed = { documentHash, lines: [`${outcome} line`], outcome, takenAt: takenAt };
     assert.equal((await poll("a", { failed, running: activeHash }, 1)).answer.turn, undefined, outcome);
     const version = await versions.readAppsGatewayVersion(id, 2);
     assert.equal(version.state, state, outcome);
@@ -215,7 +215,7 @@ test("a failure that names an earlier turn, or a crashed report of the candidate
   const { id, poll } = await fleet(["a"]);
   const candidate = await publish(id, ["two"]);
   const { takenAt } = (await poll("a", { running: activeHash }, 0)).answer.turn;
-  const stale = { documentHash: candidate.hash, lines: ["old"], outcome: "failed", turn: at(new Date(takenAt), -5).toISOString() };
+  const stale = { documentHash: candidate.hash, lines: ["old"], outcome: "failed", takenAt: at(new Date(takenAt), -5).toISOString() };
   assert.equal((await poll("a", { failed: stale, running: activeHash }, 1)).answer.turn.takenAt, takenAt);
   assert.equal((await poll("a", { running: candidate.hash, state: "crashed" }, 2)).answer.turn.takenAt, takenAt);
   assert.equal(await stateOf(id, 2), "candidate");
@@ -262,7 +262,7 @@ test("after a promotion three followers take one turn at a time in the order the
   reports.c = { running: candidate.hash };
   await poll("c", reports.c, 4);
   assert.deepEqual(await ask(5), { b: "follow", c: undefined, d: undefined });
-  reports.b = { failed: { documentHash: candidate.hash, lines: ["no"], outcome: "failed", turn: (await turnOf(id)).takenAt }, running: activeHash };
+  reports.b = { failed: { documentHash: candidate.hash, lines: ["no"], outcome: "failed", takenAt: (await turnOf(id)).takenAt }, running: activeHash };
   await poll("b", reports.b, 6);
   assert.deepEqual(await ask(7), { b: undefined, c: undefined, d: "follow" });
   assert.equal(await stateOf(id, 2), "active");
@@ -280,7 +280,7 @@ test("a follower that failed the active document after it went live gets no turn
   const old = hashOf(["old"]);
   assert.equal((await poll("b", { running: activeHash }, 0)).answer.turn, undefined);
   const { takenAt } = (await poll("a", { running: old }, 0)).answer.turn;
-  const failed = { documentHash: activeHash, lines: ["no"], outcome: "refused", turn: takenAt };
+  const failed = { documentHash: activeHash, lines: ["no"], outcome: "refused", takenAt: takenAt };
   assert.equal((await poll("a", { failed, running: old }, 1)).answer.turn, undefined);
   assert.equal((await poll("a", { failed, running: old }, 2)).answer.turn, undefined);
 
@@ -294,7 +294,7 @@ test("a supervisor whose outage was settled less than 2 minutes ago is given no 
   const { id, poll } = await fleet(["a", "b"]);
   const old = hashOf(["old"]);
   const first = (await poll("a", { running: old }, 0)).answer.turn;
-  await poll("a", { failed: { documentHash: activeHash, lines: ["db down"], outcome: "outage", turn: first.takenAt }, running: old }, 1);
+  await poll("a", { failed: { documentHash: activeHash, lines: ["db down"], outcome: "outage", takenAt: first.takenAt }, running: old }, 1);
   assert.equal(await turnOf(id), undefined);
   assert.equal((await poll("a", { running: old }, 2)).answer.turn, undefined);
   assert.equal((await poll("b", { running: old }, 2)).answer.turn.kind, "follow");
@@ -427,7 +427,7 @@ test("a follower is given its turn again once its outage is more than 2 minutes 
   const { poll } = await fleet(["a"]);
   const old = hashOf(["old"]);
   const first = (await poll("a", { running: old }, 0)).answer.turn;
-  const failed = { documentHash: activeHash, lines: ["db down"], outcome: "outage", turn: first.takenAt };
+  const failed = { documentHash: activeHash, lines: ["db down"], outcome: "outage", takenAt: first.takenAt };
   await poll("a", { failed, running: old }, 1);
   assert.equal((await poll("a", { failed, running: old }, 3)).answer.turn, undefined);
   const second = (await poll("a", { failed, running: old }, 3.01)).answer.turn;
@@ -438,8 +438,8 @@ test("a follower is given its turn again once its outage is more than 2 minutes 
 test("a follower is given its turn when the failure in its report is of another document, or is an outage", async () => {
   const later = at(new Date(), 60).toISOString();
   for (const failed of [
-    { documentHash: hashOf(["cancelled"]), lines: ["no"], outcome: "failed", turn: later },
-    { documentHash: activeHash, lines: ["db down"], outcome: "outage", turn: later }
+    { documentHash: hashOf(["cancelled"]), lines: ["no"], outcome: "failed", takenAt: later },
+    { documentHash: activeHash, lines: ["db down"], outcome: "outage", takenAt: later }
   ]) {
     const { poll } = await fleet(["a"]);
     assert.equal((await poll("a", { failed, running: hashOf(["old"]) }, 0)).answer.turn?.kind, "follow", failed.outcome);
@@ -461,7 +461,7 @@ test("a turn taken over after 8 minutes has a takenAt of its own, so the first h
   const first = (await poll("a", { running: activeHash }, 0)).answer.turn;
   const second = (await poll("b", { running: activeHash }, 9)).answer.turn;
   assert.notEqual(second.takenAt, first.takenAt);
-  await poll("b", { failed: { documentHash: candidate.hash, lines: ["a's"], outcome: "failed", turn: first.takenAt }, running: activeHash }, 9.5);
+  await poll("b", { failed: { documentHash: candidate.hash, lines: ["a's"], outcome: "failed", takenAt: first.takenAt }, running: activeHash }, 9.5);
   assert.equal(await stateOf(id, 2), "candidate");
 });
 
@@ -471,7 +471,7 @@ test("a follower whose gateway is not running is given a turn, and its outage fr
   const turn = (await poll("down", { state: "crashed" }, 0)).answer.turn;
   assert.equal(turn.kind, "follow");
   assert.equal((await poll("b", { running: old }, 0.1)).answer.turn, undefined);
-  await poll("down", { failed: { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", turn: turn.takenAt }, state: "crashed" }, 0.5);
+  await poll("down", { failed: { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", takenAt: turn.takenAt }, state: "crashed" }, 0.5);
   const [verdict] = await versions.readAppsGatewayEvents(id, 1);
   assert.deepEqual({ action: verdict.action, result: JSON.parse(verdict.detail).result }, { action: "verdict", result: "outage" });
   assert.equal((await poll("down", { state: "crashed" }, 0.6)).answer.turn, undefined);
@@ -504,7 +504,7 @@ test("a canary turn whose candidate went back to the draft and was then edited i
 test("a follower whose report runs its turn's document while it names an outage for that turn is not barred from the next turn", async () => {
   const { id, poll } = await fleet(["a"]);
   const turn = (await poll("a", { running: hashOf(["old"]) }, 0)).answer.turn;
-  const failed = { documentHash: turn.documentHash, lines: ["blip"], outcome: "outage", turn: turn.takenAt };
+  const failed = { documentHash: turn.documentHash, lines: ["blip"], outcome: "outage", takenAt: turn.takenAt };
   await poll("a", { failed, running: activeHash }, 1);
   assert.equal(JSON.parse((await versions.readAppsGatewayEvents(id, 1))[0].detail).result, "published");
   await publish(id, ["two"]);
@@ -550,7 +550,7 @@ test("an outage on a canary turn bars that supervisor from the next canary turn 
   const { id, poll } = await fleet(["a", "b"]);
   await publish(id, ["two"]);
   const turn = (await poll("a", { running: activeHash }, 0)).answer.turn;
-  const failed = { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", turn: turn.takenAt };
+  const failed = { documentHash: turn.documentHash, lines: ["db down"], outcome: "outage", takenAt: turn.takenAt };
   await poll("a", { failed, running: activeHash }, 1);
   assert.equal(await stateOf(id, 2), "draft");
   await publish(id, ["three"]);
@@ -581,4 +581,47 @@ test("a revoked token is unauthorized whatever protocol its report names", async
   const { id, poll } = await fleet(["a"]);
   await revokeAppsGatewaySupervisor(id, "a");
   assert.deepEqual(await poll("a", { protocol: 2, running: activeHash }, 0), { outcome: "unauthorized" });
+});
+
+test("a report that is not the protocol's shape is invalid after the token and protocol checks, and the poll writes nothing", async () => {
+  const { base, digests, id, poll } = await fleet(["a"]);
+  const good = { instance: "instance-a", protocol: 1, running: activeHash, state: "running" };
+  const failed = { documentHash: activeHash, lines: ["no"], outcome: "failed", takenAt: base.toISOString() };
+  const cases = [
+    null, "report", [], { protocol: 1, state: "stopped" },
+    { ...good, instance: 7 }, { ...good, instance: "" }, { ...good, instance: null },
+    { ...good, running: undefined }, { ...good, running: "not a hash" }, { ...good, running: 7 },
+    { ...good, state: "unsupported" }, { ...good, state: "owned-elsewhere" }, { ...good, state: "bogus" },
+    { ...good, applying: null }, { ...good, applying: "not a hash" }, { ...good, binary: 7 },
+    { ...good, failed: { ...failed, takenAt: undefined, turn: failed.takenAt } }, { ...good, failed: { ...failed, takenAt: "yesterday" } },
+    { ...good, failed: { ...failed, outcome: "maybe" } }, { ...good, failed: { ...failed, lines: [7] } }, { ...good, failed: { ...failed, documentHash: 7 } },
+    { ...good, failed: null }, { ...good, signIns: { failed: "yes", reachesBack: true, succeeded: false } }, { ...good, signIns: null }
+  ];
+  for (const report of cases) {
+    const outcome = await pollAppsGatewaySupervisor(digests.a, report, { now: base, processStartedAt: at(base, -60) });
+    assert.deepEqual(outcome, { outcome: "invalid" }, JSON.stringify(report));
+  }
+  assert.deepEqual(await pollAppsGatewaySupervisor("0".repeat(64), null, { now: base, processStartedAt: base }), { outcome: "unauthorized" });
+  assert.deepEqual(await pollAppsGatewaySupervisor(digests.a, { ...good, protocol: 2, state: "bogus" }, { now: base, processStartedAt: base }), { outcome: "protocol" });
+  const [row] = await listAppsGatewaySupervisors(id, base);
+  assert.equal(row.seenAt, undefined);
+  assert.equal(row.report, undefined);
+  assert.equal((await poll("a", { running: activeHash }, 0)).outcome, "answered");
+});
+
+test("the poll stores a fresh report of the known fields only, and drops running unless the state is running", async () => {
+  const { base, id, poll } = await fleet(["a"]);
+  const signIns = { failed: false, reachesBack: true, succeeded: true };
+  await poll("a", { binary: "2.1.336", extra: "dropped", running: activeHash, signIns: { ...signIns, more: 1 }, state: "crashed" }, 0);
+  assert.deepEqual((await listAppsGatewaySupervisors(id, base))[0].report, { binary: "2.1.336", instance: "instance-a", protocol: 1, signIns, state: "crashed" });
+  await poll("a", { running: activeHash }, 1);
+  assert.deepEqual((await listAppsGatewaySupervisors(id, at(base, 1)))[0].report, { instance: "instance-a", protocol: 1, running: activeHash, state: "running" });
+});
+
+test("a remote supervisor's events name it with an actor kind of its own", async () => {
+  const { id, poll } = await fleet(["a"]);
+  await publish(id, ["two"]);
+  await poll("a", { running: activeHash }, 0);
+  const [claim] = await versions.readAppsGatewayEvents(id, 1);
+  assert.deepEqual({ action: claim.action, actor: claim.actor }, { action: "claim", actor: { kind: "remote-supervisor", name: "a" } });
 });

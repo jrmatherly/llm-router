@@ -19,6 +19,7 @@ import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readA
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
 import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
+import { type AppsGatewaySupervisorApi, startAppsGatewaySupervisorApi } from "@llmr/core/agents/claude-apps-gateway/supervisor-api";
 import { checkOwnedAppsGatewayDraft, createOwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import {
   checkAppsGatewayDraftRecord,
@@ -141,6 +142,8 @@ export type WebManagementServerOptions = {
   open?: boolean;
   port?: number;
   startGateway?: boolean;
+  supervisorApiHost?: string;
+  supervisorApiPort?: number;
 };
 
 export type WebManagementServerRuntime = {
@@ -148,6 +151,7 @@ export type WebManagementServerRuntime = {
   close: () => Promise<void>;
   openUrl: string;
   server: Server;
+  supervisorApi: AppsGatewaySupervisorApi["address"] | null;
   tokenGenerated: boolean;
   url: string;
 };
@@ -194,6 +198,8 @@ export async function startWebManagementServer(options: WebManagementServerOptio
   markAppsGatewayHostRunning();
   const host = webManagementHost(options);
   const requestedPort = options.port ?? readEnvPort("LLMR_WEB_PORT") ?? defaultWebPort;
+  const supervisorApiPort = options.supervisorApiPort ?? readSupervisorApiPortEnv();
+  const supervisorApiHost = options.supervisorApiHost?.trim() || readEnvString("LLMR_SUPERVISOR_API_HOST") || defaultWebHost;
   const suppliedToken = options.authToken?.trim() || readEnvString("LLMR_WEB_AUTH_TOKEN");
   // Processes started from here on must not inherit the token.
   delete process.env.LLMR_WEB_AUTH_TOKEN;
@@ -211,6 +217,16 @@ export async function startWebManagementServer(options: WebManagementServerOptio
   });
 
   const listenedPort = await listenWithFallback(server, requestedPort, host);
+  let supervisorApi: AppsGatewaySupervisorApi | undefined;
+  if (supervisorApiPort !== undefined) {
+    try {
+      supervisorApi = await startAppsGatewaySupervisorApi({ host: supervisorApiHost, port: supervisorApiPort });
+    } catch (error) {
+      await closeServer(server);
+      throw error;
+    }
+    runningSupervisorApi = supervisorApi;
+  }
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : listenedPort;
   const url = `http://${formatListenHost(host)}:${port}/`;
@@ -237,6 +253,11 @@ export async function startWebManagementServer(options: WebManagementServerOptio
   return {
     authToken,
     close: async () => {
+      // First, so no poll is answered while the services stop.
+      if (supervisorApi) {
+        if (runningSupervisorApi === supervisorApi) runningSupervisorApi = undefined;
+        await supervisorApi.close();
+      }
       await closeServer(server);
       servedWebPorts.delete(port);
       await stopConfiguredServices();
@@ -244,9 +265,25 @@ export async function startWebManagementServer(options: WebManagementServerOptio
     },
     openUrl,
     server,
+    supervisorApi: supervisorApi?.address ?? null,
     tokenGenerated,
     url
   };
+}
+
+let runningSupervisorApi: AppsGatewaySupervisorApi | undefined;
+
+// Where this LLM Router's supervisor API listens, or null when it is off.
+export function appsGatewaySupervisorApiAddress(): AppsGatewaySupervisorApi["address"] | null {
+  return runningSupervisorApi?.address ?? null;
+}
+
+function readSupervisorApiPortEnv(): number | undefined {
+  const value = readEnvString("LLMR_SUPERVISOR_API_PORT");
+  if (value === undefined) return undefined;
+  const port = readEnvPort("LLMR_SUPERVISOR_API_PORT");
+  if (port === undefined) throw new Error(`LLMR_SUPERVISOR_API_PORT must be a port from 1 to 65535, not ${value}.`);
+  return port;
 }
 
 function webManagementHost(options: Pick<WebManagementServerOptions, "host">): string {

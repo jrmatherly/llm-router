@@ -9,6 +9,7 @@ export type ServiceState = {
   serviceToken?: string;
   startedAt: string;
   startGateway: boolean;
+  supervisorApi?: { host: string; port: number };
   tokenGenerated: boolean;
   url: string;
 };
@@ -25,6 +26,8 @@ export function readServiceState(file: string): ServiceState | undefined {
       return undefined;
     }
     const serviceToken = typeof parsed.serviceToken === "string" ? parsed.serviceToken.trim() : "";
+    const { supervisorApi } = parsed;
+    const supervisorApiKnown = typeof supervisorApi?.host === "string" && Number.isInteger(supervisorApi.port);
     return {
       authToken,
       ...(typeof parsed.host === "string" ? { host: parsed.host } : {}),
@@ -33,6 +36,7 @@ export function readServiceState(file: string): ServiceState | undefined {
       ...(serviceToken ? { serviceToken } : {}),
       startedAt: parsed.startedAt || "",
       startGateway: parsed.startGateway !== false,
+      ...(supervisorApiKnown ? { supervisorApi: { host: supervisorApi.host, port: supervisorApi.port } } : {}),
       tokenGenerated: parsed.tokenGenerated === true,
       url: parsed.url
     };

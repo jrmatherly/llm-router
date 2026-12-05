@@ -41,7 +41,7 @@ async function contend({ activeHash, digest, home, id, name, startAt }) {
     const { turn } = (await poll()).answer;
     if (!turn) continue;
     held += 1;
-    await poll({ failed: { documentHash: turn.documentHash, lines: ["no"], outcome: "failed", turn: turn.takenAt } });
+    await poll({ failed: { documentHash: turn.documentHash, lines: ["no"], outcome: "failed", takenAt: turn.takenAt } });
     try {
       const draft = await replaceAppsGatewayDraft(id, documentWith([`${name}-${round}`]));
       await markAppsGatewayCandidate(id, draft.number, draft.updatedAt);

@@ -734,8 +734,8 @@ test("a reference of neither kind is refused by its field, an env: one outside t
 
 test("replacing the draft replaces one that exists in its number, takes the next number when none does, and is refused while a version is a candidate", async () => {
   const { document, gatewayId } = await gatewayWithVersion1();
-  const first = await replaceAppsGatewayDraft(gatewayId, { ...document, adminGroups: ["first"] }, { kind: "supervisor", name: "edge-1" });
-  assert.deepEqual({ number: first.number, state: first.state, author: first.author }, { author: { kind: "supervisor", name: "edge-1" }, number: 2, state: "draft" });
+  const first = await replaceAppsGatewayDraft(gatewayId, { ...document, adminGroups: ["first"] }, { kind: "remote-supervisor", name: "edge-1" });
+  assert.deepEqual({ number: first.number, state: first.state, author: first.author }, { author: { kind: "remote-supervisor", name: "edge-1" }, number: 2, state: "draft" });
   const second = await replaceAppsGatewayDraft(gatewayId, { ...document, adminGroups: ["second"] });
   assert.equal(second.number, 2);
   assert.deepEqual(second.document.adminGroups, ["second"]);
@@ -749,7 +749,7 @@ test("replacing the draft replaces one that exists in its number, takes the next
 
 test("an event of a supervisor's claim reads back with its name and the basis llmr, and each new action reads back", async () => {
   const gatewayId = randomUUID();
-  const supervisor = { kind: "supervisor", name: "a" };
+  const supervisor = { kind: "remote-supervisor", name: "a" };
   await recordAppsGatewayEvent(gatewayId, event("claim", "2026-12-04T00:00:00.000Z", { actor: supervisor, basis: "llmr", detail: "{\"document\":\"x\",\"result\":\"waiting\",\"turn\":\"canary\"}", version: 2 }));
   for (const [index, action] of ["verdict", "cancel", "supervisor-add", "supervisor-revoke"].entries()) {
     await recordAppsGatewayEvent(gatewayId, event(action, `2026-12-04T00:00:0${index + 1}.000Z`, { actor: supervisor }));

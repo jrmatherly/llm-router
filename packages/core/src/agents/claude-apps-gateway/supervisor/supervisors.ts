@@ -10,15 +10,16 @@ import {
   revokePersistedAppsGatewaySupervisor,
   runPersistedAppsGatewaySupervision
 } from "@llmr/core/config/config-repository";
-import type {
-  AppsGatewayActor,
-  AppsGatewayPublishDetail,
-  AppsGatewaySupervisor,
-  AppsGatewaySupervisorAnswer,
-  AppsGatewaySupervisorReport,
-  AppsGatewayTurn,
-  AppsGatewayVersion,
-  AppsGatewayWireVersion
+import {
+  type AppsGatewayActor,
+  type AppsGatewayPublishDetail,
+  type AppsGatewaySupervisor,
+  type AppsGatewaySupervisorAnswer,
+  type AppsGatewaySupervisorReport,
+  type AppsGatewayTurn,
+  type AppsGatewayVersion,
+  type AppsGatewayWireVersion,
+  appsGatewaySupervisorStates
 } from "@llmr/core/contracts/app";
 
 const tokenPrefix = "llmr-sup-";
@@ -78,8 +79,9 @@ const liveMs = 2 * 60_000;
 // Longer than a holder goes between polls while it swaps versions.
 const turnHoldMs = 8 * 60_000;
 
+type Refusal = { outcome: "in-use" | "invalid" | "protocol" | "unauthorized" };
 export type AppsGatewaySupervisorPoll =
-  | { outcome: "in-use" | "protocol" | "unauthorized" }
+  | Refusal
   | { answer: AppsGatewaySupervisorAnswer; outcome: "answered" };
 
 function parseTurn(value: unknown): AppsGatewayTurn | undefined {
@@ -88,6 +90,38 @@ function parseTurn(value: unknown): AppsGatewayTurn | undefined {
   const strings = ["documentHash", "seenAt", "supervisor", "takenAt"].every((field) => typeof turn[field] === "string");
   const times = strings && ["seenAt", "takenAt"].every((field) => Number.isFinite(Date.parse(turn[field] as string)));
   return times && (turn.kind === "canary" || turn.kind === "follow") && Number.isInteger(turn.number) ? turn as AppsGatewayTurn : undefined;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isHash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+const failureOutcomes: readonly unknown[] = ["failed", "outage", "refused"] satisfies NonNullable<AppsGatewaySupervisorReport["failed"]>["outcome"][];
+
+function parseFailed(value: unknown): AppsGatewaySupervisorReport["failed"] | false {
+  if (!isRecord(value)) return false;
+  const { documentHash, lines, outcome, takenAt } = value;
+  const known = Array.isArray(lines) && lines.every((line) => typeof line === "string") && failureOutcomes.includes(outcome);
+  if (!known || !isHash(documentHash) || typeof takenAt !== "string" || !Number.isFinite(Date.parse(takenAt))) return false;
+  return { documentHash, lines, outcome: outcome as "failed" | "outage" | "refused", takenAt };
+}
+
+// The report crosses the wire, so it is rebuilt from the known fields alone, and `running` is kept for a running gateway only.
+function parseReport(value: Record<string, unknown>): AppsGatewaySupervisorReport | undefined {
+  const { applying, binary, instance, running, signIns } = value;
+  const state = appsGatewaySupervisorStates.find((known) => known === value.state);
+  const failed = value.failed === undefined ? undefined : parseFailed(value.failed);
+  const signInsKnown = isRecord(signIns) && [signIns.failed, signIns.reachesBack, signIns.succeeded].every((flag) => typeof flag === "boolean");
+  if (typeof instance !== "string" || instance === "" || state === undefined || failed === false) return undefined;
+  if ((applying !== undefined && !isHash(applying)) || (binary !== undefined && typeof binary !== "string") || (signIns !== undefined && !signInsKnown)) return undefined;
+  const base = {
+    ...(applying === undefined ? {} : { applying }),
+    ...(binary === undefined ? {} : { binary }),
+    ...(failed === undefined ? {} : { failed }),
+    instance,
+    protocol: 1 as const,
+    ...(signInsKnown ? { signIns: { failed: signIns.failed as boolean, reachesBack: signIns.reachesBack as boolean, succeeded: signIns.succeeded as boolean } } : {})
+  };
+  if (state !== "running") return { ...base, state };
+  return isHash(running) ? { ...base, running, state } : undefined;
 }
 
 function wireVersion(version: AppsGatewayVersion): AppsGatewayWireVersion {
@@ -104,7 +138,7 @@ function readVersion(store: AppsGatewaySupervision, gatewayId: string, state: "a
 // `now` and `processStartedAt`.
 export async function pollAppsGatewaySupervisor(
   tokenDigest: string,
-  report: AppsGatewaySupervisorReport,
+  body: unknown,
   { now, processStartedAt }: { now: Date; processStartedAt: Date }
 ): Promise<AppsGatewaySupervisorPoll> {
   const found = await runPersistedAppsGatewaySupervision((store) => store.supervisorByTokenDigest(tokenDigest));
@@ -114,7 +148,7 @@ export async function pollAppsGatewaySupervisor(
   if (loadError) throw new Error(`The configuration could not be read: ${loadError}`);
   const gateway = config.appsGateways.find(({ id }) => id === found.gatewayId);
   if (!gateway) return { outcome: "unauthorized" };
-  const polled = await runPersistedAppsGatewaySupervision((store) => pollIn(store, tokenDigest, report, now, processStartedAt));
+  const polled = await runPersistedAppsGatewaySupervision((store) => pollIn(store, tokenDigest, body, now, processStartedAt));
   if (polled.outcome !== "answered") return polled;
   return { answer: { ...polled.answer, gatewayName: gateway.name }, outcome: "answered" };
 }
@@ -122,13 +156,16 @@ export async function pollAppsGatewaySupervisor(
 function pollIn(
   store: AppsGatewaySupervision,
   tokenDigest: string,
-  report: AppsGatewaySupervisorReport,
+  body: unknown,
   now: Date,
   processStartedAt: Date
-): { outcome: "in-use" | "protocol" | "unauthorized" } | { answer: Omit<AppsGatewaySupervisorAnswer, "gatewayName">; outcome: "answered" } {
+): Refusal | { answer: Omit<AppsGatewaySupervisorAnswer, "gatewayName">; outcome: "answered" } {
   const row = store.supervisorByTokenDigest(tokenDigest);
   if (!row || row.revokedAt !== undefined) return { outcome: "unauthorized" };
-  if (report.protocol !== 1) return { outcome: "protocol" };
+  if (!isRecord(body)) return { outcome: "invalid" };
+  if (body.protocol !== 1) return { outcome: "protocol" };
+  const report = parseReport(body);
+  if (!report) return { outcome: "invalid" };
   const at = now.toISOString();
   if (row.instance !== undefined && row.instance !== report.instance && row.seenAt !== undefined && now.getTime() - Date.parse(row.seenAt) < liveMs) {
     store.writeSupervisor({ ...row, refusedInstanceAt: at });
@@ -140,7 +177,7 @@ function pollIn(
   const runs = (hash: string) => report.state === "running" && report.running === hash;
   const record = (action: "claim" | "verdict", turn: AppsGatewayTurn, result: AppsGatewayPublishDetail["result"], outcome: string) => store.insertEvent(gatewayId, {
     action,
-    actorJson: JSON.stringify({ kind: "supervisor", name } satisfies AppsGatewayActor),
+    actorJson: JSON.stringify({ kind: "remote-supervisor", name } satisfies AppsGatewayActor),
     at,
     detail: JSON.stringify({ document: turn.documentHash, result, turn: turn.kind } satisfies AppsGatewayPublishDetail),
     outcome,
@@ -150,7 +187,7 @@ function pollIn(
   // True when the turn is free: the report settled it, or a follow turn gives way to a candidate.
   const settle = (turn: AppsGatewayTurn, alreadyRan: boolean): boolean => {
     const { number } = turn;
-    const failed = report.failed?.turn === turn.takenAt && report.failed.documentHash === turn.documentHash ? report.failed : undefined;
+    const failed = report.failed?.takenAt === turn.takenAt && report.failed.documentHash === turn.documentHash ? report.failed : undefined;
     if (turn.kind === "follow") {
       if (runs(turn.documentHash)) {
         record("verdict", turn, "published", `${name} runs version ${number}.`);
@@ -203,7 +240,7 @@ function pollIn(
     } else if (active) {
       const hash = appsGatewayDocumentHash(active.document);
       const { failed } = report;
-      const failedLive = failed !== undefined && failed.documentHash === hash && failed.outcome !== "outage" && Date.parse(failed.turn) >= Date.parse(active.updatedAt);
+      const failedLive = failed !== undefined && failed.documentHash === hash && failed.outcome !== "outage" && Date.parse(failed.takenAt) >= Date.parse(active.updatedAt);
       if (!runs(hash) && !failedLive) {
         turn = take(active, "follow");
         record("claim", turn, "waiting", `${name} took a turn to follow version ${active.number}.`);

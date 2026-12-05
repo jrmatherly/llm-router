@@ -1998,7 +1998,12 @@ export type AppsGatewayPublishVersionRequest = AppsGatewayVersionRequest & { upd
 export type AppsGatewayRollbackRequest = AppsGatewayVersionRequest & { draftUpdatedAt?: string };
 export type AppsGatewayExport = { envNames: string[]; filename: string; yaml: string };
 
-export type AppsGatewayActor = { email?: string; kind: "person"; sub?: string } | { kind: "operator" } | { kind: "supervisor"; name?: string };
+// `supervisor` is LLM Router's own; `remote-supervisor` runs a remote gateway on its own machine and is named.
+export type AppsGatewayActor =
+  | { email?: string; kind: "person"; sub?: string }
+  | { kind: "operator" }
+  | { kind: "supervisor" }
+  | { kind: "remote-supervisor"; name: string };
 
 export const appsGatewayEventActions = [
   "create", "start", "stop", "restart", "adopt", "remove", "publish", "rollback", "claim", "verdict", "cancel", "supervisor-add", "supervisor-revoke"
@@ -2036,18 +2041,19 @@ export type AppsGatewaySupervisors = {
   turn?: Pick<AppsGatewayTurn, "kind" | "number" | "seenAt" | "supervisor">;
 };
 export type AppsGatewayTurn = { documentHash: string; kind: "canary" | "follow"; number: number; seenAt: string; supervisor: string; takenAt: string };
-// `applying`, `running` and `failed.documentHash` are a version's `documentHash` as LLM Router sent it; `running` is
-// absent unless `state` is "running"; `failed.turn` is the `takenAt` of the turn that failed.
+// What a remote supervisor's gateway can be doing. It runs only where a gateway runs, and its state folder is its own.
+export const appsGatewaySupervisorStates = ["starting", "running", "stopped", "crashed"] as const;
+export type AppsGatewaySupervisorState = (typeof appsGatewaySupervisorStates)[number];
+// `applying`, `running` and `failed.documentHash` are a version's `documentHash` as LLM Router sent it; `failed.takenAt`
+// is the `takenAt` of the turn that failed.
 export type AppsGatewaySupervisorReport = {
   applying?: string;
   binary?: string;
-  failed?: { documentHash: string; lines: string[]; outcome: "failed" | "outage" | "refused"; turn: string };
+  failed?: { documentHash: string; lines: string[]; outcome: "failed" | "outage" | "refused"; takenAt: string };
   instance: string;
   protocol: 1;
-  running?: string;
   signIns?: { failed: boolean; reachesBack: boolean; succeeded: boolean };
-  state: AppsGatewayProcess["state"];
-};
+} & ({ running: string; state: "running" } | { running?: never; state: Exclude<AppsGatewaySupervisorState, "running"> });
 export type AppsGatewayWireVersion = { document: AppsGatewayDocument; documentHash: string; number: number; sha256: string };
 export type AppsGatewaySupervisorAnswer = {
   active: null | AppsGatewayWireVersion;

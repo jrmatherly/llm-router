@@ -132,12 +132,13 @@ test("the restart count is labelled as counted since LLM Router started", () => 
   assert.equal(appsGatewayRestartsLine({ state: "unsupported" }), undefined);
 });
 
-test("an event names who acted: the person, the operator or LLM Router", () => {
+test("an event names who acted: the person, the operator, LLM Router or a remote supervisor by its name", () => {
   assert.equal(appsGatewayActorLabel({ email: "kilgore@kilgore.trout", kind: "person", sub: "sub-1" }), "kilgore@kilgore.trout");
   assert.equal(appsGatewayActorLabel({ kind: "person", sub: "sub-1" }), "sub-1");
   assert.equal(appsGatewayActorLabel({ kind: "person" }), "A signed-in person");
   assert.equal(appsGatewayActorLabel({ kind: "operator" }), "Operator");
   assert.equal(appsGatewayActorLabel({ kind: "supervisor" }), "LLM Router");
+  assert.equal(appsGatewayActorLabel({ kind: "remote-supervisor", name: "edge-1" }), "edge-1");
 });
 
 test("the badge reads Starting, Stopped or Crashed for an owned gateway's states", () => {

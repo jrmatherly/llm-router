@@ -43,6 +43,8 @@ type WebCliOptions = {
   port?: number;
   profileManaged: boolean;
   startGateway: boolean;
+  supervisorApiHost?: string;
+  supervisorApiPort?: number;
 };
 
 type StopCliOptions = {
@@ -395,6 +397,16 @@ function parseWebArgs(args: string[], command: WebCliOptions["command"], default
       options.port = parsePort(requiredArg(arg.slice("--port=".length), "--port"));
       continue;
     }
+    if (arg === "--supervisor-api-host" || arg.startsWith("--supervisor-api-host=")) {
+      const value = arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : args[++index];
+      options.supervisorApiHost = requiredArg(value, "--supervisor-api-host");
+      continue;
+    }
+    if (arg === "--supervisor-api-port" || arg.startsWith("--supervisor-api-port=")) {
+      const value = requiredArg(arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : args[++index], "--supervisor-api-port");
+      options.supervisorApiPort = parseFlagPort(value, "--supervisor-api-port");
+      continue;
+    }
     throw new Error(`Unknown web option: ${arg}`);
   }
   return options;
@@ -423,6 +435,8 @@ async function startService(options: WebCliOptions): Promise<ServiceState> {
       ...(options.allowRemote ? ["--allow-remote"] : []),
       ...(options.host ? ["--host", options.host] : []),
       ...(options.port ? ["--port", String(options.port)] : []),
+      ...(options.supervisorApiHost ? ["--supervisor-api-host", options.supervisorApiHost] : []),
+      ...(options.supervisorApiPort ? ["--supervisor-api-port", String(options.supervisorApiPort)] : []),
       "--no-open",
       ...(options.startGateway ? [] : ["--no-gateway"])
     ];
@@ -453,6 +467,10 @@ async function startService(options: WebCliOptions): Promise<ServiceState> {
 }
 
 async function reuseRunningService(current: ServiceState, options: WebCliOptions): Promise<ServiceState> {
+  const supervisorApi = requestedSupervisorApi(options);
+  if (supervisorApi && (current.supervisorApi?.host !== supervisorApi.host || current.supervisorApi.port !== supervisorApi.port)) {
+    throw new Error("The running service was started without this supervisor API. Stop it and start again.");
+  }
   let state = current;
   if (options.startGateway && (!state.startGateway || options.ensureGatewayRunning)) {
     const gatewayStatus = await callServiceRpc<GatewayStatus>(state, "startGateway");
@@ -472,6 +490,14 @@ async function reuseRunningService(current: ServiceState, options: WebCliOptions
     await openManagementUrl(state);
   }
   return state;
+}
+
+// What the server would start from these options and its environment, or undefined when it would start none.
+function requestedSupervisorApi(options: WebCliOptions): ServiceState["supervisorApi"] {
+  const envPort = process.env.LLMR_SUPERVISOR_API_PORT?.trim();
+  const port = options.supervisorApiPort ?? (envPort ? parseFlagPort(envPort, "LLMR_SUPERVISOR_API_PORT") : undefined);
+  if (port === undefined) return undefined;
+  return { host: options.supervisorApiHost ?? (process.env.LLMR_SUPERVISOR_API_HOST?.trim() || "127.0.0.1"), port };
 }
 
 async function openManagementUi(options: WebCliOptions): Promise<void> {
@@ -516,7 +542,9 @@ async function runWebServer(options: WebCliOptions): Promise<void> {
     host: options.host,
     open: options.open,
     port: options.port,
-    startGateway: options.startGateway
+    startGateway: options.startGateway,
+    supervisorApiHost: options.supervisorApiHost,
+    supervisorApiPort: options.supervisorApiPort
   });
   if (options.daemonChild) {
     const serviceToken = process.env[serviceInstanceTokenEnv]?.trim() || undefined;
@@ -528,6 +556,7 @@ async function runWebServer(options: WebCliOptions): Promise<void> {
       ...(serviceToken ? { serviceToken } : {}),
       startedAt: new Date().toISOString(),
       startGateway: options.startGateway,
+      ...(runtime.supervisorApi ? { supervisorApi: runtime.supervisorApi } : {}),
       tokenGenerated: runtime.tokenGenerated,
       url: runtime.url
     });
@@ -608,7 +637,7 @@ function printHelp(exitCode: number): void {
     "Usage:",
     `  ${command} start [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway]`,
     `  ${command} ui [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway]`,
-    `  ${command} serve [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway]`,
+    `  ${command} serve [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway] [--supervisor-api-port <port>] [--supervisor-api-host <host>]`,
     `  ${command} stop`,
     `  ${command} <profile-name-or-id> [cli|app] [-- <agent args>]`,
     `  ${command} --version`,
@@ -703,7 +732,7 @@ function printWebHelp(exitCode: number): void {
   const command = cliCommandName();
   const output = [
     "Usage:",
-    `  ${command} serve [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway]`,
+    `  ${command} serve [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway] [--supervisor-api-port <port>] [--supervisor-api-host <host>]`,
     "",
     `Runs in the foreground by default. ${command} web is an alias.`,
     "",
@@ -716,11 +745,16 @@ function printWebHelp(exitCode: number): void {
     "  --no-open        Do not open the management page (default).",
     "  --gateway        Start the configured model gateway (default).",
     "  --no-gateway     Start only the web management server.",
+    "  --supervisor-api-port <port>  Open the supervisor API, which supervisors of remote gateways poll, on this port.",
+    "                                Off unless given. Defaults to LLMR_SUPERVISOR_API_PORT.",
+    "  --supervisor-api-host <host>  The supervisor API's host. Defaults to LLMR_SUPERVISOR_API_HOST or 127.0.0.1.",
     "",
     "Environment:",
     "  LLMR_WEB_HOST        Default management server host.",
     "  LLMR_WEB_PORT        Default management server port.",
-    "  LLMR_WEB_AUTH_TOKEN  Use this token for management UI and RPC authentication. At least 32 characters."
+    "  LLMR_WEB_AUTH_TOKEN  Use this token for management UI and RPC authentication. At least 32 characters.",
+    "  LLMR_SUPERVISOR_API_PORT  Default supervisor API port. Unset, the supervisor API is off.",
+    "  LLMR_SUPERVISOR_API_HOST  Default supervisor API host."
   ].join("\n");
   const stream = exitCode === 0 ? process.stdout : process.stderr;
   stream.write(`${output}\n`);
@@ -1024,6 +1058,14 @@ function parsePort(value: string): number {
   const port = Number(value);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
     throw new Error(`Invalid port: ${value}`);
+  }
+  return port;
+}
+
+function parseFlagPort(value: string, flag: string): number {
+  const port = Number(value);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+    throw new Error(`${flag} must be a port from 1 to 65535, not ${value}.`);
   }
   return port;
 }

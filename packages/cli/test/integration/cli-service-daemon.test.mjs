@@ -80,6 +80,55 @@ test("--allow-remote reaches the background service", async (t) => {
   assert.equal(run(["stop"]).status, 0);
 });
 
+test("serve --daemon passes the supervisor API to its child, and a reused service without that API changes nothing", async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-daemon-"));
+  const env = isolateTestHome(home, {
+    ...process.env,
+    LLMR_CLI_COMMAND_NAME: "",
+    LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"),
+    LLMR_WEB_AUTH_TOKEN: token
+  });
+  delete env.LLMR_SUPERVISOR_API_HOST;
+  delete env.LLMR_SUPERVISOR_API_PORT;
+  const run = (args) => spawnSync(process.execPath, [cliRuntime, ...args], { encoding: "utf8", env, timeout: 60_000 });
+  const stateFile = serviceStateFile(home);
+  t.after(() => {
+    run(["stop"]);
+    try {
+      process.kill(JSON.parse(readFileSync(stateFile, "utf8")).pid);
+    } catch {
+      // Already stopped.
+    }
+    rmSync(home, { force: true, recursive: true });
+  });
+  const refusal = /The running service was started without this supervisor API\. Stop it and start again\./;
+  const [webPort, supervisorPort, otherPort] = [await freePort(), await freePort(), await freePort()];
+
+  assert.equal(run(["serve", "--daemon", "--port", String(webPort), "--no-open", "--no-gateway"]).status, 0);
+  const without = readFileSync(stateFile, "utf8");
+  const refused = run(["serve", "--daemon", "--supervisor-api-port", String(supervisorPort), "--no-open", "--no-gateway"]);
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.match(refused.stderr, refusal);
+  assert.equal(readFileSync(stateFile, "utf8"), without);
+  await assert.rejects(fetch(`http://127.0.0.1:${supervisorPort}/apps-gateway/supervisor/v1/poll`, { body: "{}", method: "POST" }));
+  assert.equal(run(["stop"]).status, 0);
+
+  const started = run(["serve", "--daemon", "--port", String(webPort), "--supervisor-api-port", String(supervisorPort), "--supervisor-api-host", "127.0.0.1", "--no-open", "--no-gateway"]);
+  assert.equal(started.status, 0, started.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, "utf8")).supervisorApi, { host: "127.0.0.1", port: supervisorPort });
+  const unauthorized = await fetch(`http://127.0.0.1:${supervisorPort}/apps-gateway/supervisor/v1/poll`, { body: "{}", method: "POST" });
+  assert.equal(unauthorized.status, 401);
+  const reused = run(["serve", "--daemon", "--supervisor-api-port", String(supervisorPort), "--no-open", "--no-gateway"]);
+  assert.equal(reused.status, 0, reused.stderr);
+  assert.match(reused.stdout, /already running/);
+  const elsewhere = run(["serve", "--daemon", "--supervisor-api-port", String(otherPort), "--no-open", "--no-gateway"]);
+  assert.equal(elsewhere.status, 1, elsewhere.stderr);
+  assert.match(elsewhere.stderr, refusal);
+  const otherHost = run(["serve", "--daemon", "--supervisor-api-port", String(supervisorPort), "--supervisor-api-host", "0.0.0.0", "--no-open", "--no-gateway"]);
+  assert.equal(otherHost.status, 1, otherHost.stderr);
+  assert.match(otherHost.stderr, refusal);
+});
+
 // On Windows the config folder is under the app data folder, not a dot folder in the home.
 function serviceStateFile(home) {
   return process.platform === "win32"
