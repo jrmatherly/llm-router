@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import path from "node:path";
 import test, { after, before } from "node:test";
 import { removeTestDir, testTempRoot } from "../../support/test-temp-dir.mjs";
@@ -62,15 +62,46 @@ async function gatewayWithSupervisor(t) {
   return { gateway, token };
 }
 
+// Each start is closed when its test ends, so a failed assertion does not leave a listener that holds the file open. A
+// runtime the test closed itself refuses a second close, which is no fault here.
+function opened(t, starting) {
+  t.after(() => starting.then((runtime) => runtime.close()).catch(() => {}));
+  return starting;
+}
+
+const startedApi = (t, options) => opened(t, startAppsGatewaySupervisorApi(options));
+const startedWeb = (t, options) => opened(t, startWebManagementServer({ authToken: webToken, host: "127.0.0.1", port: 0, startGateway: false, ...options }));
+
 async function served(t) {
   const { gateway, token } = await gatewayWithSupervisor(t);
-  const api = await startAppsGatewaySupervisorApi({ host: "127.0.0.1", port: 0 });
-  t.after(() => api.close());
+  const api = await startedApi(t, { host: "127.0.0.1", port: 0 });
   const base = `http://127.0.0.1:${api.address.port}`;
   const report = { instance: "instance-1", protocol: 1, running: activeHash, state: "running" };
   const poll = (body = report, { headers = { authorization: `Bearer ${token}` }, method = "POST", pathname = pollPath } = {}) =>
     fetch(`${base}${pathname}`, { body: method === "GET" ? undefined : typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json", ...headers }, method });
   return { api, base, gateway, poll, report, token };
+}
+
+// Sends `text` on a raw socket and gives what came back once the server answers, closes, or `waitMs` passes.
+function raw(t, port, text, { waitMs = 1500 } = {}) {
+  return new Promise((resolve) => {
+    const socket = connect(port, "127.0.0.1");
+    t.after(() => socket.destroy());
+    let data = "";
+    const done = () => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(data);
+    };
+    const timer = setTimeout(done, waitMs);
+    socket.on("data", (chunk) => {
+      data += chunk.toString("latin1");
+      if (data.includes("\r\n\r\n")) done();
+    });
+    socket.on("close", done);
+    socket.on("error", () => {});
+    socket.on("connect", () => socket.write(text));
+  });
 }
 
 function heldPort() {
@@ -99,11 +130,10 @@ test("it listens on exactly the port given, and a held port is an error that nam
   const holder = await heldPort();
   t.after(() => holder.close());
   const { port } = holder.address();
-  await assert.rejects(startAppsGatewaySupervisorApi({ host: "127.0.0.1", port }), (error) => error.message.includes(String(port)));
+  await assert.rejects(startedApi(t, { host: "127.0.0.1", port }), (error) => error.message.includes(String(port)));
   holder.close();
   await new Promise((resolve) => holder.once("close", resolve));
-  const api = await startAppsGatewaySupervisorApi({ host: "127.0.0.1", port });
-  t.after(() => api.close());
+  const api = await startedApi(t, { host: "127.0.0.1", port });
   assert.deepEqual(api.address, { host: "127.0.0.1", port });
 });
 
@@ -169,21 +199,18 @@ test("a store that cannot be read is 503", async (t) => {
   assert.equal((await poll()).status, 200);
 });
 
-test("close() ends the listener", async () => {
-  const api = await startAppsGatewaySupervisorApi({ host: "127.0.0.1", port: 0 });
+test("close() ends the listener", async (t) => {
+  const api = await startedApi(t, { host: "127.0.0.1", port: 0 });
   await api.close();
   await assert.rejects(fetch(`http://127.0.0.1:${api.address.port}${pollPath}`, { body: "{}", method: "POST" }));
 });
 
 test("the web server starts no supervisor API unless asked, starts it on the port asked, and closes it when it closes", async (t) => {
   const { token } = await gatewayWithSupervisor(t);
-  const plain = await startWebManagementServer({ authToken: webToken, host: "127.0.0.1", port: 0, startGateway: false });
-  try {
-    assert.equal(appsGatewaySupervisorApiAddress(), null);
-    assert.equal(plain.supervisorApi, null);
-  } finally {
-    await plain.close();
-  }
+  const plain = await startedWeb(t, {});
+  assert.equal(appsGatewaySupervisorApiAddress(), null);
+  assert.equal(plain.supervisorApi, null);
+  await plain.close();
 
   const runtime = await startWebManagementServer({ authToken: webToken, host: "127.0.0.1", port: 0, startGateway: false, supervisorApiHost: "127.0.0.1", supervisorApiPort: 0 });
   let closed = false;
@@ -221,14 +248,126 @@ test("LLMR_SUPERVISOR_API_PORT and LLMR_SUPERVISOR_API_HOST start it, and a port
   await new Promise((resolve) => holder.close(resolve));
   process.env.LLMR_SUPERVISOR_API_HOST = "127.0.0.1";
   process.env.LLMR_SUPERVISOR_API_PORT = String(port);
-  const runtime = await startWebManagementServer({ authToken: webToken, host: "127.0.0.1", port: 0, startGateway: false });
-  try {
-    assert.deepEqual(runtime.supervisorApi, { host: "127.0.0.1", port });
-  } finally {
-    await runtime.close();
-  }
+  const runtime = await startedWeb(t, {});
+  assert.deepEqual(runtime.supervisorApi, { host: "127.0.0.1", port });
+  await runtime.close();
   for (const value of ["0", "x", "65536"]) {
     process.env.LLMR_SUPERVISOR_API_PORT = value;
-    await assert.rejects(startWebManagementServer({ authToken: webToken, host: "127.0.0.1", port: 0, startGateway: false }), /LLMR_SUPERVISOR_API_PORT/, value);
+    await assert.rejects(startedWeb(t, {}), /LLMR_SUPERVISOR_API_PORT/, value);
   }
+});
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const head = (token, extra) => `POST ${pollPath} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${token}\r\nContent-Type: application/json\r\n${extra}\r\n`;
+
+test("a request target that is not a path answers 404 with no token, and logs nothing", async (t) => {
+  const lines = [];
+  for (const method of ["warn", "error"]) t.mock.method(console, method, (...args) => lines.push(args.join(" ")));
+  const { api } = await served(t);
+  for (const target of ["//", "http://["]) {
+    assert.match(await raw(t, api.address.port, `POST ${target} HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n`), /^HTTP\/1\.1 404 /, target);
+  }
+  assert.deepEqual(lines, []);
+});
+
+test("a poll whose body its client cuts off logs no failure of the store", async (t) => {
+  const lines = [];
+  for (const method of ["warn", "error"]) t.mock.method(console, method, (...args) => lines.push(args.join(" ")));
+  const { api, token } = await served(t);
+  const socket = connect(api.address.port, "127.0.0.1");
+  t.after(() => socket.destroy());
+  socket.on("error", () => {});
+  await new Promise((resolve) => socket.once("connect", resolve));
+  socket.write(`${head(token, "Content-Length: 100\r\n")}{`);
+  await delay(100);
+  socket.destroy();
+  await delay(200);
+  assert.deepEqual(lines, []);
+});
+
+test("an unknown token is refused before its body is read, and waits on no lock of the store", async (t) => {
+  const { api } = await served(t);
+  assert.match(await raw(t, api.address.port, head("llmr-sup-nope", "Content-Length: 1000\r\n"), { waitMs: 1000 }), /^HTTP\/1\.1 401 /);
+  const database = createBetterSqliteDatabase(APP_CONFIG_DB_FILE);
+  t.after(() => database.close());
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const started = performance.now();
+    const response = await fetch(`http://127.0.0.1:${api.address.port}${pollPath}`, { body: "{}", headers: { authorization: "Bearer llmr-sup-nope" }, method: "POST" });
+    assert.equal(response.status, 401);
+    assert.ok(performance.now() - started < 1000, `answered after ${performance.now() - started} ms`);
+  } finally {
+    database.exec("COMMIT");
+  }
+});
+
+test("a streamed body over 256 KiB is 413", async (t) => {
+  const { api, token } = await served(t);
+  const big = "x".repeat(300 * 1024);
+  const answer = await raw(t, api.address.port, `${head(token, "Transfer-Encoding: chunked\r\n")}${big.length.toString(16)}\r\n${big}\r\n0\r\n\r\n`);
+  assert.match(answer, /^HTTP\/1\.1 413 /);
+});
+
+test("close() ends a connection whose request is still arriving", async (t) => {
+  const { api, token } = await served(t);
+  const socket = connect(api.address.port, "127.0.0.1");
+  t.after(() => socket.destroy());
+  socket.on("error", () => {});
+  await new Promise((resolve) => socket.once("connect", resolve));
+  socket.write(`${head(token, "Content-Length: 100\r\n")}{`);
+  await delay(100);
+  const closed = await Promise.race([api.close().then(() => "closed"), delay(1000).then(() => "held")]);
+  socket.destroy();
+  assert.equal(closed, "closed");
+});
+
+test("a report's instance, binary and failure lines are capped", async (t) => {
+  const { poll, report } = await served(t);
+  const instance = "i".repeat(128);
+  const failed = (lines) => ({ documentHash: activeHash, lines, outcome: "failed", takenAt: new Date(0).toISOString() });
+  assert.equal((await poll({ ...report, binary: "b".repeat(128), failed: failed(Array(100).fill("l".repeat(2000))), instance })).status, 200);
+  for (const [label, body] of [
+    ["instance", { ...report, instance: `${instance}i` }],
+    ["binary", { ...report, binary: "b".repeat(129), instance }],
+    ["a line", { ...report, failed: failed(["l".repeat(2001)]), instance }],
+    ["the lines", { ...report, failed: failed(Array(101).fill("l")), instance }]
+  ]) {
+    assert.equal((await poll(body)).status, 400, label);
+  }
+});
+
+test("a supervisor API host in brackets listens on that address", async (t) => {
+  const { token } = await gatewayWithSupervisor(t);
+  const runtime = await startedWeb(t, { supervisorApiHost: "[::1]", supervisorApiPort: 0 });
+  assert.equal(runtime.supervisorApi.host, "::1");
+  const body = JSON.stringify({ instance: "instance-1", protocol: 1, running: activeHash, state: "running" });
+  assert.equal((await fetch(`http://[::1]:${runtime.supervisorApi.port}${pollPath}`, { body, headers: { authorization: `Bearer ${token}` }, method: "POST" })).status, 200);
+});
+
+test("a supervisor API that cannot listen leaves no web server listening", async (t) => {
+  const holder = await heldPort();
+  t.after(() => holder.close());
+  const free = await heldPort();
+  const webPort = free.address().port;
+  await new Promise((resolve) => free.close(resolve));
+  await assert.rejects(startedWeb(t, { port: webPort, supervisorApiPort: holder.address().port }), new RegExp(String(holder.address().port)));
+  await assert.rejects(fetch(`http://127.0.0.1:${webPort}/`));
+});
+
+test("the web server's close closes the supervisor API before anything else", async (t) => {
+  const { token } = await gatewayWithSupervisor(t);
+  const runtime = await startedWeb(t, { supervisorApiPort: 0 });
+  const socket = connect(new URL(runtime.url).port, "127.0.0.1");
+  t.after(() => socket.destroy());
+  socket.on("error", () => {});
+  await new Promise((resolve) => socket.once("connect", resolve));
+  socket.write(`POST /api/llmr/rpc HTTP/1.1\r\nHost: ${new URL(runtime.url).host}\r\nContent-Length: 100\r\n\r\n{`);
+  await delay(100);
+  const closing = runtime.close();
+  await delay(100);
+  const body = JSON.stringify({ instance: "instance-1", protocol: 1, running: activeHash, state: "running" });
+  const polled = await fetch(`http://127.0.0.1:${runtime.supervisorApi.port}${pollPath}`, { body, headers: { authorization: `Bearer ${token}` }, method: "POST" }).then((response) => response.status, () => "refused");
+  socket.destroy();
+  await closing;
+  assert.equal(polled, "refused");
 });

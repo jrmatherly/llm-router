@@ -7,6 +7,7 @@ import {
   type AppsGatewaySupervision,
   type AppsGatewaySupervisorRow,
   insertPersistedAppsGatewaySupervisor,
+  loadPersistedAppsGatewaySupervisorByTokenDigest,
   loadPersistedAppsGatewaySupervisors,
   revokePersistedAppsGatewaySupervisor,
   runPersistedAppsGatewaySupervision
@@ -131,12 +132,20 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isHash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 const failureOutcomes: readonly unknown[] = ["failed", "outage", "refused"] satisfies NonNullable<AppsGatewaySupervisorReport["failed"]>["outcome"][];
 
+// Generous for real use: an instance is a UUID, a binary a version string, and a failure's lines the output of a
+// config check or a start, which the 256 KiB body cap bounds as a whole. The caps keep one report from filling the page.
+const maxIdLength = 128;
+const maxLines = 100;
+const maxLineLength = 2000;
+const isShortString = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
+
 function parseFailed(value: unknown): AppsGatewaySupervisorReport["failed"] | false {
   if (!isRecord(value)) return false;
   const { documentHash, lines, outcome, takenAt } = value;
-  const known = Array.isArray(lines) && lines.every((line) => typeof line === "string") && failureOutcomes.includes(outcome);
+  const known = Array.isArray(lines) && lines.length <= maxLines && lines.every((line) => isShortString(line, maxLineLength)) && failureOutcomes.includes(outcome);
   if (!known || !isHash(documentHash) || typeof takenAt !== "string" || !Number.isFinite(Date.parse(takenAt))) return false;
-  return { documentHash, lines, outcome: outcome as "failed" | "outage" | "refused", takenAt };
+  // One spelling, so the turn's takenAt, an ISO string, compares to it as text.
+  return { documentHash, lines, outcome: outcome as "failed" | "outage" | "refused", takenAt: new Date(takenAt).toISOString() };
 }
 
 // The report crosses the wire, so it is rebuilt from the known fields alone, and `running` is kept for a running gateway only.
@@ -145,8 +154,8 @@ function parseReport(value: Record<string, unknown>): AppsGatewaySupervisorRepor
   const state = appsGatewaySupervisorStates.find((known) => known === value.state);
   const failed = value.failed === undefined ? undefined : parseFailed(value.failed);
   const signInsKnown = isRecord(signIns) && [signIns.failed, signIns.reachesBack, signIns.succeeded].every((flag) => typeof flag === "boolean");
-  if (typeof instance !== "string" || instance === "" || state === undefined || failed === false) return undefined;
-  if ((applying !== undefined && !isHash(applying)) || (binary !== undefined && typeof binary !== "string") || (signIns !== undefined && !signInsKnown)) return undefined;
+  if (!isShortString(instance, maxIdLength) || instance === "" || state === undefined || failed === false) return undefined;
+  if ((applying !== undefined && !isHash(applying)) || (binary !== undefined && !isShortString(binary, maxIdLength)) || (signIns !== undefined && !signInsKnown)) return undefined;
   const base = {
     ...(applying === undefined ? {} : { applying }),
     ...(binary === undefined ? {} : { binary }),
@@ -168,6 +177,12 @@ function readVersion(store: AppsGatewaySupervision, gatewayId: string, state: "a
   return row && toAppsGatewayVersion(gatewayId, row);
 }
 
+// A read that takes no write lock, so a bad token never waits on another writer of the store.
+export async function knownAppsGatewaySupervisor(tokenDigest: string): Promise<boolean> {
+  const found = await loadPersistedAppsGatewaySupervisorByTokenDigest(tokenDigest);
+  return found !== undefined && found.revokedAt === undefined;
+}
+
 // The supervisor API's call without the HTTP: a read of the supervisor's row and its listed gateway, then one transaction
 // over the supervisor's row, the versions, the events and the turn, with no clock read, so every time rule is decided by
 // `now` and `processStartedAt`.
@@ -176,7 +191,7 @@ export async function pollAppsGatewaySupervisor(
   body: unknown,
   { now, processStartedAt }: { now: Date; processStartedAt: Date }
 ): Promise<AppsGatewaySupervisorPoll> {
-  const found = await runPersistedAppsGatewaySupervision((store) => store.supervisorByTokenDigest(tokenDigest));
+  const found = await loadPersistedAppsGatewaySupervisorByTokenDigest(tokenDigest);
   if (!found || found.revokedAt !== undefined) return { outcome: "unauthorized" };
   const config = await loadAppConfig();
   const loadError = appConfigLoadError(config);

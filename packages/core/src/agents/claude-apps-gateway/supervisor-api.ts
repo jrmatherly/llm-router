@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { appsGatewaySupervisorTokenDigest, pollAppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
+import { appsGatewaySupervisorTokenDigest, knownAppsGatewaySupervisor, pollAppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
 
 export type AppsGatewaySupervisorApi = { address: { host: string; port: number }; close: () => Promise<void> };
 
@@ -7,6 +7,7 @@ const pollPath = "/apps-gateway/supervisor/v1/poll";
 const maxBodyBytes = 256 * 1024;
 
 class BodyTooLarge extends Error {}
+class BodyCut extends Error {}
 
 function send(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { "cache-control": "no-store", "content-type": "application/json; charset=utf-8" });
@@ -28,7 +29,7 @@ function readBody(request: IncomingMessage): Promise<string> {
       chunks.push(chunk);
     });
     request.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    request.once("error", reject);
+    request.once("error", () => reject(new BodyCut()));
   });
 }
 
@@ -41,19 +42,22 @@ function parseJson(text: string): unknown {
 }
 
 async function answer(request: IncomingMessage, response: ServerResponse, processStartedAt: Date): Promise<void> {
-  if (new URL(request.url ?? "/", "http://supervisor-api").pathname !== pollPath) return send(response, 404, { error: "Not found." });
+  if (URL.parse(request.url ?? "/", "http://supervisor-api")?.pathname !== pollPath) return send(response, 404, { error: "Not found." });
   if (request.method !== "POST") return send(response, 405, { error: "Only POST is answered here." });
   const bearer = /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
   if (!bearer) return send(response, 401, { error: "A supervisor's token is missing." });
+  const tokenDigest = appsGatewaySupervisorTokenDigest(bearer);
+  if (!(await knownAppsGatewaySupervisor(tokenDigest))) return send(response, 401, { error: "This token is unknown or revoked." });
   let text: string;
   try {
     text = await readBody(request);
   } catch (error) {
+    if (error instanceof BodyCut) return;
     if (!(error instanceof BodyTooLarge)) throw error;
     response.setHeader("connection", "close");
     return send(response, 413, { error: `A report is at most ${maxBodyBytes} bytes.` });
   }
-  const polled = await pollAppsGatewaySupervisor(appsGatewaySupervisorTokenDigest(bearer), parseJson(text), { now: new Date(), processStartedAt });
+  const polled = await pollAppsGatewaySupervisor(tokenDigest, parseJson(text), { now: new Date(), processStartedAt });
   switch (polled.outcome) {
     case "answered": return send(response, 200, polled.answer);
     case "unauthorized": return send(response, 401, { error: "This token is unknown or revoked." });

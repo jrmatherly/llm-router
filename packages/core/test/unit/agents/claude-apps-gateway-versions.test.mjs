@@ -829,3 +829,17 @@ test("a remote gateway's draft takes variable names, an added signing name first
   const base = await readAppsGatewayVersion(anthropic, 1);
   await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(base.document), gatewayId: anthropic, updatedAt: base.updatedAt, upstreamBaseUrl: "https://x.example.test" }, undefined, "remote"), { message: "The gateway's upstream is Anthropic's API, which takes no address." });
 });
+
+test("a remote draft's added signing name that the kept list already holds is refused, and one moved to the front is not", async () => {
+  const gatewayId = randomUUID();
+  await writeAppsGatewayVersion(gatewayId, envDocument());
+  const active = await readAppsGatewayVersion(gatewayId, 1);
+  const request = { fields: fieldsOf(active.document), gatewayId, updatedAt: active.updatedAt };
+  for (const name of ["GATEWAY_SECRET_JWT_A", "GATEWAY_SECRET_JWT_B"]) {
+    await assert.rejects(saveAppsGatewayDraft({ ...request, signing: { add: name } }, undefined, "remote"), { message: `The draft already has the signing secret env:${name}.` });
+  }
+  assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ state }) => state), ["active"]);
+  const moved = await saveAppsGatewayDraft({ ...request, signing: { add: "GATEWAY_SECRET_JWT_B", drop: [1] } }, undefined, "remote");
+  assert.deepEqual(moved.document.session.jwtSecretRefs, ["env:GATEWAY_SECRET_JWT_B", "env:GATEWAY_SECRET_JWT_A"]);
+  await deleteAppsGatewayData(gatewayId);
+});

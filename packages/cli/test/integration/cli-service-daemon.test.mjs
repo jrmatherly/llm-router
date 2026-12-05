@@ -129,6 +129,77 @@ test("serve --daemon passes the supervisor API to its child, and a reused servic
   assert.match(otherHost.stderr, refusal);
 });
 
+test("serve --daemon refuses a supervisor API that cannot listen, and a bad LLMR_SUPERVISOR_API_PORT, before it starts a child", async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-daemon-"));
+  const env = isolateTestHome(home, {
+    ...process.env,
+    LLMR_CLI_COMMAND_NAME: "",
+    LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"),
+    LLMR_WEB_AUTH_TOKEN: token
+  });
+  delete env.LLMR_SUPERVISOR_API_HOST;
+  delete env.LLMR_SUPERVISOR_API_PORT;
+  const run = (args, extra = {}) => spawnSync(process.execPath, [cliRuntime, ...args], { encoding: "utf8", env: { ...env, ...extra }, timeout: 60_000 });
+  const stateFile = serviceStateFile(home);
+  const holder = createServer();
+  t.after(() => {
+    holder.close();
+    run(["stop"]);
+    try {
+      process.kill(JSON.parse(readFileSync(stateFile, "utf8")).pid);
+    } catch {
+      // Already stopped.
+    }
+    rmSync(home, { force: true, recursive: true });
+  });
+  await new Promise((resolve) => holder.listen(0, "127.0.0.1", resolve));
+  const held = holder.address().port;
+
+  const started = Date.now();
+  const refused = run(["serve", "--daemon", "--port", String(await freePort()), "--supervisor-api-port", String(held), "--no-open", "--no-gateway"]);
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.match(refused.stderr, new RegExp(`The supervisor API could not listen on 127\\.0\\.0\\.1 port ${held}`));
+  assert.ok(Date.now() - started < 10_000, `refused after ${Date.now() - started} ms`);
+  assert.throws(() => readFileSync(stateFile, "utf8"), { code: "ENOENT" });
+
+  const badEnv = run(["serve", "--daemon", "--port", String(await freePort()), "--no-open", "--no-gateway"], { LLMR_SUPERVISOR_API_PORT: "x" });
+  assert.equal(badEnv.status, 1, badEnv.stderr);
+  assert.match(badEnv.stderr, /LLMR_SUPERVISOR_API_PORT must be a port from 1 to 65535, not x\./);
+  assert.throws(() => readFileSync(stateFile, "utf8"), { code: "ENOENT" });
+});
+
+test("serve --daemon takes a supervisor API host in brackets, and a reuse spelled the same way is the same API", async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-daemon-"));
+  const env = isolateTestHome(home, {
+    ...process.env,
+    LLMR_CLI_COMMAND_NAME: "",
+    LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"),
+    LLMR_WEB_AUTH_TOKEN: token
+  });
+  delete env.LLMR_SUPERVISOR_API_HOST;
+  delete env.LLMR_SUPERVISOR_API_PORT;
+  const run = (args) => spawnSync(process.execPath, [cliRuntime, ...args], { encoding: "utf8", env, timeout: 60_000 });
+  const stateFile = serviceStateFile(home);
+  t.after(() => {
+    run(["stop"]);
+    try {
+      process.kill(JSON.parse(readFileSync(stateFile, "utf8")).pid);
+    } catch {
+      // Already stopped.
+    }
+    rmSync(home, { force: true, recursive: true });
+  });
+  const supervisorPort = await freePort();
+  const flags = ["--supervisor-api-port", String(supervisorPort), "--supervisor-api-host", "[::1]", "--no-open", "--no-gateway"];
+  const started = run(["serve", "--daemon", "--port", String(await freePort()), ...flags]);
+  assert.equal(started.status, 0, started.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(stateFile, "utf8")).supervisorApi, { host: "::1", port: supervisorPort });
+  assert.equal((await fetch(`http://[::1]:${supervisorPort}/apps-gateway/supervisor/v1/poll`, { body: "{}", method: "POST" })).status, 401);
+  const reused = run(["serve", "--daemon", ...flags]);
+  assert.equal(reused.status, 0, reused.stderr);
+  assert.match(reused.stdout, /already running/);
+});
+
 // On Windows the config folder is under the app data folder, not a dot folder in the home.
 function serviceStateFile(home) {
   return process.platform === "win32"

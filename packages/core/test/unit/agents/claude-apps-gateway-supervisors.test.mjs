@@ -213,6 +213,19 @@ test("a canary's failure fails the candidate with its lines, its refusal with it
   }
 });
 
+test("a failure whose takenAt is the turn's instant in another spelling settles the turn", async () => {
+  const plusOne = (time) => new Date(Date.parse(time) + 60 * minute).toISOString().replace("Z", "+01:00");
+  for (const spell of [(time) => time.replace("Z", "+00:00"), plusOne]) {
+    const { id, poll } = await fleet(["a"]);
+    await publish(id, ["two"]);
+    const { takenAt, documentHash } = (await poll("a", { running: activeHash }, 0)).answer.turn;
+    const failed = { documentHash, lines: ["no"], outcome: "failed", takenAt: spell(takenAt) };
+    assert.equal((await poll("a", { failed, running: activeHash }, 1)).answer.turn, undefined, failed.takenAt);
+    assert.equal(await stateOf(id, 2), "failed");
+    assert.equal(await turnOf(id), undefined);
+  }
+});
+
 test("a failure that names an earlier turn, or a crashed report of the candidate's hash, changes nothing", async () => {
   const { id, poll } = await fleet(["a"]);
   const candidate = await publish(id, ["two"]);

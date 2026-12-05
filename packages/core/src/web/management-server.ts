@@ -205,7 +205,7 @@ export async function startWebManagementServer(options: WebManagementServerOptio
   const host = webManagementHost(options);
   const requestedPort = options.port ?? readEnvPort("LLMR_WEB_PORT") ?? defaultWebPort;
   const supervisorApiPort = options.supervisorApiPort ?? readSupervisorApiPortEnv();
-  const supervisorApiHost = options.supervisorApiHost?.trim() || readEnvString("LLMR_SUPERVISOR_API_HOST") || defaultWebHost;
+  const supervisorApiHost = appsGatewaySupervisorApiHost(options.supervisorApiHost);
   const suppliedToken = options.authToken?.trim() || readEnvString("LLMR_WEB_AUTH_TOKEN");
   // Processes started from here on must not inherit the token.
   delete process.env.LLMR_WEB_AUTH_TOKEN;
@@ -292,9 +292,15 @@ function readSupervisorApiPortEnv(): number | undefined {
   return port;
 }
 
+const unbracketed = (host: string) => host.replace(/^\[(.*)\]$/, "$1");
+
 function webManagementHost(options: Pick<WebManagementServerOptions, "host">): string {
-  const host = options.host?.trim() || readEnvString("LLMR_WEB_HOST") || defaultWebHost;
-  return host.replace(/^\[(.*)\]$/, "$1");
+  return unbracketed(options.host?.trim() || readEnvString("LLMR_WEB_HOST") || defaultWebHost);
+}
+
+// The host the supervisor API listens on for this flag value and the environment, as the web host is read.
+export function appsGatewaySupervisorApiHost(host?: string): string {
+  return unbracketed(host?.trim() || readEnvString("LLMR_SUPERVISOR_API_HOST") || defaultWebHost);
 }
 
 export function assertWebManagementStartAllowed(options: Pick<WebManagementServerOptions, "allowRemote" | "host"> = {}): void {

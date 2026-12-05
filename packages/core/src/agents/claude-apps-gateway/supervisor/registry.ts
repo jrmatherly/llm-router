@@ -32,6 +32,7 @@ import {
   revokeAppsGatewaySupervisor
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
 import {
+  appsGatewayEnvRef,
   copyAppsGatewayVersionToDraft,
   deleteAppsGatewayData,
   discardAppsGatewayDraft,
@@ -512,17 +513,21 @@ function remoteConfigDocument(request: unknown): AppsGatewayDocument {
   if (upstream.kind !== "anthropic" && upstream.kind !== "llmr-at") {
     throw new Error("A remote gateway's upstream is Anthropic's API, or LLM Router at an address the gateway's machine reaches.");
   }
+  for (const [field, list] of [["adminGroups", fields.adminGroups], ["oidc.allowedEmailDomains", fields.oidc.allowedEmailDomains], ["oidc.allowedGroups", fields.oidc.allowedGroups]] as const) {
+    if (!Array.isArray(list) || !list.every((item) => typeof item === "string")) throw new Error(`The gateway's ${field} must be a list of strings.`);
+  }
+  if (!isObject(fields.extra)) throw new Error("The gateway's extra must be a JSON object.");
   const { allowedEmailDomains, allowedGroups, clientId, groupsClaim, issuer } = fields.oidc;
-  const keyRef = `env:${names.upstreamApiKey}`;
+  const keyRef = appsGatewayEnvRef(names.upstreamApiKey);
   return {
     adminGroups: fields.adminGroups,
     autoIncludeBuiltinModels: fields.autoIncludeBuiltinModels,
     drainSeconds: fields.drainSeconds,
     extra: fields.extra,
     listen: { host: fields.listen.host, port: fields.listen.port, publicUrl: fields.publicUrl },
-    oidc: { allowedEmailDomains, allowedGroups, clientId, clientSecretRef: `env:${names.clientSecret}`, ...(groupsClaim === undefined ? {} : { groupsClaim }), issuer },
-    session: { jwtSecretRefs: [`env:${names.jwtSecret}`], ttlHours: fields.ttlHours },
-    store: { postgresUrlRef: `env:${names.postgresUrl}` },
+    oidc: { allowedEmailDomains, allowedGroups, clientId, clientSecretRef: appsGatewayEnvRef(names.clientSecret), ...(groupsClaim === undefined ? {} : { groupsClaim }), issuer },
+    session: { jwtSecretRefs: [appsGatewayEnvRef(names.jwtSecret)], ttlHours: fields.ttlHours },
+    store: { postgresUrlRef: appsGatewayEnvRef(names.postgresUrl) },
     upstream: upstream.kind === "llmr-at" ? { baseUrl: upstream.baseUrl, keyRef, kind: "llmr-at" } : { keyRef, kind: "anthropic" }
   };
 }

@@ -451,6 +451,11 @@ export class ConfigRepository {
     secureDatabaseFilePermissions(this.dbFile);
   }
 
+  async readAppsGatewaySupervisorByTokenDigest(tokenDigest: string): Promise<AppsGatewaySupervisorRow | undefined> {
+    const database = await this.getDatabase();
+    return supervisorRows(database, "token_sha256 = ?", [tokenDigest])[0];
+  }
+
   async listAppsGatewaySupervisors(gatewayId: string): Promise<AppsGatewaySupervisorRow[]> {
     const database = await this.getDatabase();
     return supervisorRows(database, "gateway_id = ? ORDER BY created_at, name", [gatewayId]);
@@ -656,6 +661,10 @@ export async function insertPersistedAppsGatewaySupervisor(supervisor: AppsGatew
 
 export async function revokePersistedAppsGatewaySupervisor(gatewayId: string, name: string, revokedAt: string, event?: AppsGatewayEventRow): Promise<void> {
   await configRepository.revokeAppsGatewaySupervisor(gatewayId, name, revokedAt, event);
+}
+
+export async function loadPersistedAppsGatewaySupervisorByTokenDigest(tokenDigest: string): Promise<AppsGatewaySupervisorRow | undefined> {
+  return configRepository.readAppsGatewaySupervisorByTokenDigest(tokenDigest);
 }
 
 export async function loadPersistedAppsGatewaySupervisors(gatewayId: string): Promise<AppsGatewaySupervisorRow[]> {

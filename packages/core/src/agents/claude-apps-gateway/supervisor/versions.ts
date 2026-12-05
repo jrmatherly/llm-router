@@ -171,16 +171,19 @@ function signingRefs(refs: string[], signing: AppsGatewayDraftRequest["signing"]
   }
   const kept = refs.filter((_, index) => !drop.includes(index));
   const added = first();
+  if (added !== undefined && kept.includes(added)) throw new Error(`The draft already has the signing secret ${added}.`);
   return added === undefined ? kept : [added, ...kept];
 }
 
-const envRef = (name: string) => `env:${name}`;
+// A name arrives over RPC untyped: one that is not a string stays as it is, and the remote document's check refuses it
+// by its field, where a template would turn a list of one name into that name.
+export const appsGatewayEnvRef = (name: string): string => (typeof name === "string" ? `env:${name}` : name);
 
 // A remote gateway's secrets are variables on its own machine, so its draft names them, and an owned one's takes values.
 function remoteUpstream(upstream: AppsGatewayDocument["upstream"], keyName: string | undefined, baseUrl: string | undefined): AppsGatewayDocument["upstream"] {
   if (baseUrl !== undefined && upstream.kind !== "llmr-at") throw new Error("The gateway's upstream is Anthropic's API, which takes no address.");
   if (upstream.kind === "llmr") return upstream;
-  const keyRef = keyName === undefined ? upstream.keyRef : envRef(keyName);
+  const keyRef = keyName === undefined ? upstream.keyRef : appsGatewayEnvRef(keyName);
   return upstream.kind === "anthropic" ? { keyRef, kind: "anthropic" } : { baseUrl: baseUrl ?? upstream.baseUrl, keyRef, kind: "llmr-at" };
 }
 
@@ -217,18 +220,18 @@ export async function saveAppsGatewayDraft(request: AppsGatewayDraftRequest, aut
       allowedEmailDomains: oidc.allowedEmailDomains,
       allowedGroups: oidc.allowedGroups,
       clientId: oidc.clientId,
-      clientSecretRef: given.clientSecret ? fresh("oidc-client-secret", given.clientSecret) : names.clientSecret === undefined ? base.document.oidc.clientSecretRef : envRef(names.clientSecret),
+      clientSecretRef: given.clientSecret ? fresh("oidc-client-secret", given.clientSecret) : names.clientSecret === undefined ? base.document.oidc.clientSecretRef : appsGatewayEnvRef(names.clientSecret),
       ...(oidc.groupsClaim === undefined ? {} : { groupsClaim: oidc.groupsClaim }),
       issuer: oidc.issuer
     },
     session: {
       jwtSecretRefs: signingRefs(base.document.session.jwtSecretRefs, request.signing, () => {
         if (request.signing?.rotate) return fresh("jwt-secret", randomBytes(32).toString("base64url"));
-        return remote && request.signing?.add !== undefined ? envRef(request.signing.add) : undefined;
+        return remote && request.signing?.add !== undefined ? appsGatewayEnvRef(request.signing.add) : undefined;
       }),
       ttlHours: fields.ttlHours
     },
-    store: { postgresUrlRef: given.postgresUrl ? fresh("postgres-url", given.postgresUrl) : names.postgresUrl === undefined ? base.document.store.postgresUrlRef : envRef(names.postgresUrl) },
+    store: { postgresUrlRef: given.postgresUrl ? fresh("postgres-url", given.postgresUrl) : names.postgresUrl === undefined ? base.document.store.postgresUrlRef : appsGatewayEnvRef(names.postgresUrl) },
     upstream: remote
       ? remoteUpstream(upstream, names.upstreamApiKey, request.upstreamBaseUrl)
       : upstream.kind === "anthropic" && given.upstreamApiKey ? { keyRef: fresh("upstream-api-key", given.upstreamApiKey), kind: "anthropic" } : upstream

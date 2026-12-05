@@ -16,7 +16,8 @@ import { gatewayStopKillMs } from "@llmr/core/gateway/core-runtime/stop-grace";
 import { applyProfileConfig, applyProfileRuntimeConfig, warnProfileApplyFailures } from "@llmr/core/profiles/service";
 import { ensureProfileGateway, ProfileGatewayUnavailableError } from "@llmr/core/profiles/launch-service";
 import { buildProfileLaunchPlan, defaultProfileOpenSurface, findProfileForOpen, profileLaunchSpawnCommand, resolveProfileOpenSurface, shouldAutoStartProfileGateway } from "@llmr/core/profiles/launch-core";
-import { assertWebManagementStartAllowed, describeWebManagementUrl, openSystemExternal, startWebManagementServer, webManagementOpenUrl } from "@llmr/core/web/management-server";
+import { startAppsGatewaySupervisorApi } from "@llmr/core/agents/claude-apps-gateway/supervisor-api";
+import { appsGatewaySupervisorApiHost, assertWebManagementStartAllowed, describeWebManagementUrl, openSystemExternal, startWebManagementServer, webManagementOpenUrl } from "@llmr/core/web/management-server";
 import { assertAvailableGatewayModels, type AppConfig, type GatewayStatus, type ProfileConfig, type ProfileOpenResult, type ProfileOpenSurface } from "@llmr/core/contracts/app";
 import { readServiceState as readServiceStateFile, serviceAuthToken, type ServiceState, writeServiceState as writeServiceStateFile } from "@llmr/cli/service-state";
 import { staleDesktopRuntimeWarning } from "@llmr/cli/stale-runtime";
@@ -424,8 +425,10 @@ async function startService(options: WebCliOptions): Promise<ServiceState> {
       clearServiceState(current.pid);
     }
 
-    // The detached child cannot report a refusal, so refuse here first.
+    // The detached child cannot report a refusal, so refuse here first. Its port is tried here too, as the child would.
     assertWebManagementStartAllowed(options);
+    const supervisorApi = requestedSupervisorApi(options);
+    if (supervisorApi) await (await startAppsGatewaySupervisorApi(supervisorApi)).close();
     const serviceToken = generateServiceToken();
     const childArgs = [
       currentCliScript(),
@@ -497,7 +500,7 @@ function requestedSupervisorApi(options: WebCliOptions): ServiceState["superviso
   const envPort = process.env.LLMR_SUPERVISOR_API_PORT?.trim();
   const port = options.supervisorApiPort ?? (envPort ? parseFlagPort(envPort, "LLMR_SUPERVISOR_API_PORT") : undefined);
   if (port === undefined) return undefined;
-  return { host: options.supervisorApiHost ?? (process.env.LLMR_SUPERVISOR_API_HOST?.trim() || "127.0.0.1"), port };
+  return { host: appsGatewaySupervisorApiHost(options.supervisorApiHost), port };
 }
 
 async function openManagementUi(options: WebCliOptions): Promise<void> {
