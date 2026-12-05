@@ -449,11 +449,15 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
     void read();
   }, [gateway.id, reads]);
 
+  // The timer outlives renders, so it calls this render's read, whose checks from outside carry the current admin handle.
+  const latestRead = useRef(read);
+  latestRead.current = read;
+
   // A candidate waits for a supervisor's report, which a poll brings within seconds of the supervisor's own. Otherwise a slow
   // poll keeps the supervisors' rows within their 2 minutes of being live, which the publish hint reads.
   useEffect(() => {
     if (!remote) return;
-    const timer = setInterval(() => void read(), publishing ? 5000 : 30_000);
+    const timer = setInterval(() => void latestRead.current(), publishing ? 5000 : 30_000);
     return () => clearInterval(timer);
   }, [gateway.id, publishing]);
 
