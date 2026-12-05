@@ -366,7 +366,7 @@ For PR 4:
 - The words for the result `waiting` and for the bases `llmr` and `first-supervisor` were written with no path that shows them, so nobody has read them on the page.
 - At 41 events an hour, one down follower fills the page's newest 20 events in half an hour.
 
-The owner's to decide, and not built: three changes to the wire's shape that a review of the types suggested, and one pin. They are in F-GATEWAY-116.
+Decided by the owner on 2026-12-04 UTC ("Yes, start PR 2"), and built in Task 2.1: the report's `failed.turn` becomes `failed.takenAt`; a remote supervisor gets an actor kind of its own with `name` required; the report is a union so `running` is present exactly when `state` is `running`; the report's `state` is the protocol's own union, not `AppsGatewayProcess["state"]`.
 
 ## PR 2: the supervisor API on its own port, and a publish that waits
 
