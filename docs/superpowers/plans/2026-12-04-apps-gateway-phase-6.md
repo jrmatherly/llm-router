@@ -357,7 +357,7 @@ For PR 2:
 - **The store accepts either kind of reference for any record.** The RPC keeps store references out of a remote record's document, and `env:` references, `publicUrl` and `llmr-at` out of an owned one. One test of PR 1 pins that the owned draft save of today cannot place them.
 - **No `supervisor-add` or `supervisor-revoke` event is written yet.** Task 2.2 writes them.
 - **The poll's first read takes the write lock.** PR 2's perf box is the place to see whether that costs anything under two real supervisors.
-- **Code scanning.** New code that hashes a value keeps names like `apiKey` off the way to the hash, as the rename did. The query cannot be excluded in this repository's default setup (F-GATEWAY-116).
+- **Code scanning.** New code that hashes a value keeps names like `apiKey` off the way to the hash, as the rename did. The query cannot be excluded in this repository's default setup (F-GATEWAY-116). As read on 2026-12-05 UTC, GitHub's default setup can take a CodeQL config file through the `github-codeql-config-file` repository property, but that property is not available to this repository, a fork owned by a user account (`gh api .../properties/values` answers 404), so the limit is the repository's and not default setup's.
 
 For PR 3:
 
@@ -647,7 +647,7 @@ What differs from the text above:
 
 Of the points "For PR 3" above, these are done: the follower's actor is `{ kind: "remote-supervisor", name }`; `binary` is cut to 128 characters; the failure lines are cut by the follower with the function the report's parser uses; a local process that reads `unsupported` is reported as `stopped`, and one that reads `owned-elsewhere` at a start exits 2; a 4xx is logged with LLM Router's words, the 400's field among them; a 5xx is LLM Router out of reach; a turn for a gateway that is not running always ends; and the write lock is measured. Two stay in F-GATEWAY-116, untouched by this PR: a follower that is down costs about 41 events an hour, and `portAccepts` connects to the listen host as written.
 
-The owner's to decide, and not built: the point of F-GATEWAY-117, whether `--supervisor-api-host 0.0.0.0` needs `--allow-remote` and a start line that names the API. PR 3 did not touch it.
+The owner's to decide, and not built: the point of F-GATEWAY-117, whether `--supervisor-api-host 0.0.0.0` needs `--allow-remote` and a start line that names the API. PR 3 did not touch it. Researched on 2026-12-05 UTC (read, `781c6748`): `appsGatewaySupervisorApiHost` (`web/management-server.ts:300`) has no check, on purpose, where the web host's refusal (`:305-313`) rests on its token being full access to the machine; a supervisor token reads documents that hold no secret values and reports verdicts. `--allow-remote` would make a container user also set `LLMR_WEB_ALLOW_REMOTE=1`, which drops the web port's guard to guard the narrower one, and the image's `entrypoint.sh` would need the same refusal or pm2 restarts in a loop. Recommended, for his word: no `--allow-remote`; the start line names the supervisor API and its address, and warns on every start when the host is not loopback, as P-2's `--allow-http` warns. If he agrees it is a few lines in `management-server.ts` and the two entry points, with two tests, and fits PR 4. Under `serve --daemon` the start line is discarded, as the web URL's is.
 
 For PR 4, or later:
 
