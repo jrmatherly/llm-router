@@ -83,10 +83,16 @@ test("no local version and an active answer: write version 1 and start", () => {
   });
 });
 
-test("a local active version at boot is started, whatever the answer", () => {
-  const boot = local({ active: "a".repeat(64), started: false, state: "stopped" });
+test("a local active version at boot is started whatever LLM Router says of this gateway, and when it cannot be reached or refuses", () => {
+  const boot = local({ active: "a".repeat(64), listed: gatewayId, started: false, state: "stopped" });
   const other = wire(remoteDocument(8081), 4);
-  for (const answer of [undefined, answered({ active: other }), answered(), { kind: "unreachable", message: "refused" }, { kind: "refused", message: "no", status: 401 }]) {
+  for (const answer of [
+    undefined,
+    answered({ active: other }),
+    answered(),
+    { kind: "unreachable", message: "refused" },
+    ...[401, 409, 413, 400].map((status) => ({ kind: "refused", message: "no", status }))
+  ]) {
     assert.deepEqual(core.nextFollowerStep(boot, answer), { kind: "start" });
   }
 });
@@ -242,13 +248,16 @@ test("a failure is sent with this machine's values and the token hidden, cut to 
   }
 });
 
-test("a store that lists a gateway of another id exits 2 and names both", () => {
+test("a store that lists a gateway of another id exits 2 and names both, before its stored version is started", () => {
   const v1 = wire(remoteDocument(8080), 1);
   const other = "5f0c8a52-9a2e-4b8e-8d6d-3c4f5e6a7b8c";
-  assert.deepEqual(core.nextFollowerStep(local({ listed: other, started: false, state: "stopped", stored: false }), answered({ active: v1 })), {
+  const exit = {
     kind: "exit",
     message: `This state folder holds the gateway ${other}, and this token is for the gateway ${gatewayId}. Give each supervisor a state folder of its own.`
-  });
+  };
+  for (const stored of [false, true]) {
+    assert.deepEqual(core.nextFollowerStep(local({ active: stored ? "a".repeat(64) : undefined, listed: other, started: false, state: "stopped", stored }), answered({ active: v1 })), exit);
+  }
 });
 
 test("each outcome of a turn's work maps to its report", () => {
@@ -658,6 +667,54 @@ test("a store that lists another gateway exits 2 and deletes nothing", { skip },
   assert.ok((await core.loadAppConfig()).appsGateways.some(({ id }) => id === other.id));
   assert.equal(readFileSync(path.join(other.stateDir, "kept"), "utf8"), "kept");
   assert.equal(pids(gateway).length, 0);
+});
+
+test("a follower whose store holds another gateway's stopped version polls before it boots, exits 2 and never starts it", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const own = await fakeLlmr(t, () => answer(gateway, v1));
+  const first = follow(own);
+  await waitFor(ranReport(own, v1.documentHash), "v1 running");
+  first.controller.abort();
+  assert.equal(await first.done, 0);
+  const stoppedOnce = signals(gateway);
+  const events = (await core.readAppsGatewayEvents(gateway.id, 100)).length;
+
+  const other = await remoteGateway(t);
+  const wrong = await fakeLlmr(t, () => answer(other, other.at(1)));
+  const errors = [];
+  t.mock.method(console, "error", (message) => errors.push(message));
+  assert.equal(await follow(wrong).done, 2);
+  assert.deepEqual(errors, [`[apps-gateway-supervisor] This state folder holds the gateway ${gateway.id}, and this token is for the gateway ${other.id}. Give each supervisor a state folder of its own.`]);
+  assert.equal(wrong.reports().length, 1, "one poll, before the boot");
+  assert.equal(wrong.reports()[0].state, "stopped");
+  assert.deepEqual(signals(gateway), stoppedOnce, "the stored version was not started, so nothing was stopped");
+  assert.deepEqual(pids(gateway), []);
+  assert.equal((await core.readAppsGatewayEvents(gateway.id, 100)).length, events, "no start was written");
+});
+
+test("a follower with a stored version reports it stopped at the poll before it boots, boots it, and applies a turn that answer gave with no poll between", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const v2 = gateway.at(2, { extra: { fake: { mode: "ready", tag: "two" } } });
+  const own = await fakeLlmr(t, () => answer(gateway, v1));
+  const first = follow(own);
+  await waitFor(ranReport(own, v1.documentHash), "v1 running");
+  first.controller.abort();
+  assert.equal(await first.done, 0);
+
+  // The turn is in the first answer only.
+  let polls = 0;
+  const llmr = await fakeLlmr(t, () => {
+    polls += 1;
+    return answer(gateway, v1, polls === 1 ? { ...v2, kind: "canary", takenAt: "2026-12-04T10:00:00.000Z" } : undefined);
+  });
+  follow(llmr);
+  await waitFor(ranReport(llmr, v2.documentHash), "v2 running");
+  const [before, after] = llmr.reports();
+  assert.equal(before.state, "stopped");
+  assert.equal(before.running, undefined);
+  assert.equal(after.applying, v2.documentHash, "the turn was applied before the second poll");
 });
 
 test("a start refused because the port is taken is tried again until the port is free, its reason logged once, and a turn meanwhile ends as an outage", { skip }, async (t) => {

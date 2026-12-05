@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -6,11 +7,11 @@ import path from "node:path";
 // fresh store loads a config.json from the home's legacy folder and removes it, so they load only after the three
 // variables below point at the state folder. Else this supervisor would read an LLM Router's config on the same machine.
 
-type SupervisorOptions = { allowHttp: boolean; claude?: string; help: boolean; llmrUrl?: string; stateDir?: string };
+type SupervisorOptions = { allowHttp: boolean; claude?: string; help: boolean; llmrUrl?: string; stateDir?: string; tokenFile?: string };
 
 class UsageError extends Error {}
 
-const usage = "llmr apps-gateway-supervisor --llmr-url <url> --state-dir <dir> [--claude <path>] [--allow-http]";
+const usage = "llmr apps-gateway-supervisor --llmr-url <url> --state-dir <dir> [--token-file <path>] [--claude <path>] [--allow-http]";
 
 function printHelp(): void {
   process.stdout.write([
@@ -21,14 +22,18 @@ function printHelp(): void {
     "supervisor API, tries each version it is given, and keeps running the last version that ran when LLM Router is down.",
     "",
     "Options:",
-    "  --llmr-url <url>   LLM Router's supervisor API. https, or http on loopback. Defaults to LLMR_SUPERVISOR_URL.",
-    "  --state-dir <dir>  This supervisor's own store and its gateway's files. Defaults to LLMR_SUPERVISOR_STATE_DIR.",
-    "  --claude <path>    The claude binary that runs the gateway. Defaults to LLMR_SUPERVISOR_CLAUDE, else claude on PATH.",
-    "  --allow-http       Accept http to a host that is not loopback, which sends the token in the clear. Defaults to",
-    "                     LLMR_SUPERVISOR_ALLOW_HTTP=1.",
+    "  --llmr-url <url>     LLM Router's supervisor API. https, or http on loopback. Defaults to LLMR_SUPERVISOR_URL.",
+    "  --state-dir <dir>    This supervisor's own store and its gateway's files. Defaults to LLMR_SUPERVISOR_STATE_DIR.",
+    "  --token-file <path>  A file that holds this supervisor's token, such as a container's secret. Defaults to",
+    "                       LLMR_SUPERVISOR_TOKEN_FILE. It wins over LLMR_SUPERVISOR_TOKEN.",
+    "  --claude <path>      The claude binary that runs the gateway. Defaults to LLMR_SUPERVISOR_CLAUDE, else claude on PATH.",
+    "  --allow-http         Accept http to a host that is not loopback, which sends the token in the clear. Defaults to",
+    "                       LLMR_SUPERVISOR_ALLOW_HTTP=1.",
     "",
     "Environment:",
-    "  LLMR_SUPERVISOR_TOKEN       This supervisor's token, from the Apps gateway page. Required. Never on the command line.",
+    "  LLMR_SUPERVISOR_TOKEN       This supervisor's token, from the Apps gateway page, when no token file is given.",
+    "                              Never on the command line.",
+    "  LLMR_SUPERVISOR_TOKEN_FILE  Default --token-file.",
     "  LLMR_SUPERVISOR_URL         Default --llmr-url.",
     "  LLMR_SUPERVISOR_STATE_DIR   Default --state-dir.",
     "  LLMR_SUPERVISOR_CLAUDE      Default --claude.",
@@ -43,7 +48,8 @@ function parseArgs(args: string[], env: NodeJS.ProcessEnv): SupervisorOptions {
     claude: env.LLMR_SUPERVISOR_CLAUDE || undefined,
     help: false,
     llmrUrl: env.LLMR_SUPERVISOR_URL || undefined,
-    stateDir: env.LLMR_SUPERVISOR_STATE_DIR || undefined
+    stateDir: env.LLMR_SUPERVISOR_STATE_DIR || undefined,
+    tokenFile: env.LLMR_SUPERVISOR_TOKEN_FILE || undefined
   };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -59,10 +65,24 @@ function parseArgs(args: string[], env: NodeJS.ProcessEnv): SupervisorOptions {
     else if (flag === "--llmr-url") options.llmrUrl = value();
     else if (flag === "--state-dir") options.stateDir = value();
     else if (flag === "--claude") options.claude = value();
-    else if (flag === "--token") throw new UsageError("The token is read from LLMR_SUPERVISOR_TOKEN, never from the command line.");
+    else if (flag === "--token-file") options.tokenFile = value();
+    else if (flag === "--token") throw new UsageError("The token is read from --token-file, LLMR_SUPERVISOR_TOKEN_FILE or LLMR_SUPERVISOR_TOKEN, never from the command line.");
     else throw new UsageError(`Unknown option: ${arg}`);
   }
   return options;
+}
+
+// The error names the path and never the contents.
+function readTokenFile(file: string): string {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    throw new UsageError(`The token file ${file} cannot be read: ${(error as NodeJS.ErrnoException).code ?? "unknown error"}.`);
+  }
+  const token = text.trim();
+  if (!token) throw new UsageError(`The token file ${file} is empty.`);
+  return token;
 }
 
 async function main(): Promise<number> {
@@ -71,11 +91,13 @@ async function main(): Promise<number> {
     printHelp();
     return 0;
   }
-  const token = process.env.LLMR_SUPERVISOR_TOKEN?.trim();
-  // Processes started from here on must not inherit the token.
+  const variable = process.env.LLMR_SUPERVISOR_TOKEN;
+  // Processes started from here on must not inherit the token, or where to read it.
   delete process.env.LLMR_SUPERVISOR_TOKEN;
+  delete process.env.LLMR_SUPERVISOR_TOKEN_FILE;
+  const token = options.tokenFile === undefined ? variable?.trim() : readTokenFile(options.tokenFile);
   const missing = [
-    ...(token ? [] : ["the token in LLMR_SUPERVISOR_TOKEN"]),
+    ...(token ? [] : ["the token, --token-file, LLMR_SUPERVISOR_TOKEN_FILE or LLMR_SUPERVISOR_TOKEN"]),
     ...(options.llmrUrl ? [] : ["LLM Router's address, --llmr-url or LLMR_SUPERVISOR_URL"]),
     ...(options.stateDir ? [] : ["a state folder, --state-dir or LLMR_SUPERVISOR_STATE_DIR"])
   ];

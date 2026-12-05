@@ -92,11 +92,18 @@ const failedAlready = (failed: Failure | undefined, turn: FollowerTurn): boolean
 
 // What a poll's answer means, or with no answer, what the follower does at boot.
 export function nextFollowerStep(local: FollowerLocal, answer?: FollowerAnswer): FollowerStep {
+  // Before anything starts: a token for another gateway must not boot this one's version.
+  if (answer?.kind === "answered" && local.listed !== undefined && local.listed !== answer.answer.gatewayId) {
+    return {
+      kind: "exit",
+      message: `This state folder holds the gateway ${local.listed}, and this token is for the gateway ${answer.answer.gatewayId}. Give each supervisor a state folder of its own.`
+    };
+  }
   const turn = answer?.kind === "answered" ? answer.answer.turn : undefined;
   // A gateway that could not start runs no turn's document, and LLM Router holds the turn until a report ends it. The
   // start is tried again once the outage is reported.
   if (!local.started && local.startError !== undefined && turn && !failedAlready(local.failed, turn)) return failTurn(turn, "outage", local.startError);
-  // The version this machine ran last starts first, whatever LLM Router says and when it cannot be reached.
+  // The version this machine ran last starts first, whatever LLM Router says of this gateway and when it cannot be reached.
   if (!local.started && local.stored) return { kind: "start" };
   if (answer === undefined) return wait;
   if (answer.kind !== "answered") {
@@ -104,12 +111,6 @@ export function nextFollowerStep(local: FollowerLocal, answer?: FollowerAnswer):
     return local.logged?.has(message) ? wait : { kind: "log", message };
   }
   const { active, gatewayId, gatewayName } = answer.answer;
-  if (local.listed !== undefined && local.listed !== gatewayId) {
-    return {
-      kind: "exit",
-      message: `This state folder holds the gateway ${local.listed}, and this token is for the gateway ${gatewayId}. Give each supervisor a state folder of its own.`
-    };
-  }
   if (!local.started) return active ? { gatewayId, gatewayName, kind: "write", version: active } : wait;
   if (!turn || local.working || failedAlready(local.failed, turn)) return wait;
   // A gateway that is down cannot run the turn's document, and LLM Router holds the turn until a report ends it. One
@@ -429,6 +430,12 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
     if (options.claude !== undefined && booted.owned && booted.owned.binaryPath !== options.claude) {
       warn(`This state folder's gateway runs ${booted.owned.binaryPath ?? "the claude on PATH"}. --claude ${options.claude} is used only for a new state folder.`);
     }
+    // One poll before the boot, so a token for another gateway starts, adopts and stops nothing. Its answer is the loop's
+    // first, judged once the boot is done.
+    let first: FollowerAnswer | undefined = await poll(report(booted));
+    if (first.kind === "answered") name = first.answer.supervisor;
+    const refusal = nextFollowerStep(local(booted), first);
+    if (refusal.kind === "exit") throw new FollowerExit(refusal.message);
     await act(nextFollowerStep(local(booted)), booted).catch((error: unknown) => {
       if (error instanceof FollowerExit) throw error;
       logOnce(`The boot failed: ${errorMessage(error)}`);
@@ -437,7 +444,8 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
       try {
         const before = await observe();
         const busy = work !== undefined;
-        const answer = await poll(report(before));
+        const answer = first ?? await poll(report(before));
+        first = undefined;
         if (answer.kind === "answered") name = answer.answer.supervisor;
         // Read again when a turn's work ran: it may have ended during the poll.
         const observed = busy ? await observe() : before;

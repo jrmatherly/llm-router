@@ -171,11 +171,11 @@ test("a non-loopback host without --allow-remote exits at once and names the fla
 test("apps-gateway-supervisor is a command, not a profile: its help names its options, and the main help names it", () => {
   const result = runCli(["apps-gateway-supervisor", "--help"]);
   assert.equal(result.status, 0, result.stderr);
-  for (const name of ["llmr apps-gateway-supervisor", "--llmr-url <url>", "--state-dir <dir>", "--claude <path>", "--allow-http", "LLMR_SUPERVISOR_TOKEN", "LLMR_SUPERVISOR_URL", "LLMR_SUPERVISOR_STATE_DIR", "LLMR_SUPERVISOR_CLAUDE", "LLMR_SUPERVISOR_ALLOW_HTTP"]) {
+  for (const name of ["llmr apps-gateway-supervisor", "--llmr-url <url>", "--state-dir <dir>", "--claude <path>", "--allow-http", "--token-file <path>", "LLMR_SUPERVISOR_TOKEN", "LLMR_SUPERVISOR_TOKEN_FILE", "LLMR_SUPERVISOR_URL", "LLMR_SUPERVISOR_STATE_DIR", "LLMR_SUPERVISOR_CLAUDE", "LLMR_SUPERVISOR_ALLOW_HTTP"]) {
     assert.ok(result.stdout.includes(name), name);
   }
   assert.doesNotMatch(`${result.stdout}${result.stderr}`, /not found/i);
-  assert.match(runCli(["--help"]).stdout, /llmr apps-gateway-supervisor/);
+  assert.match(runCli(["--help"]).stdout, /llmr apps-gateway-supervisor .*\[--token-file <path>\]/);
 });
 
 test("apps-gateway-supervisor passes on its supervisor's exit code and a SIGTERM", async () => {

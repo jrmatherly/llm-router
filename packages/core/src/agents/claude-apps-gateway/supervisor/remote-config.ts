@@ -7,7 +7,8 @@ import type { AppsGatewayDocument, AppsGatewayVersion } from "@llmr/core/contrac
 // The supervisor's own store makes an owned record of this id, which must be a lower-case UUID there.
 const lowerCaseUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const plainHost = /^[A-Za-z0-9.:-]{1,253}$/;
+// The gateway answers on its listen host alone, and its supervisor asks it on loopback whether it is ready.
+const listenHosts = new Set(["0.0.0.0", "::", "127.0.0.1", "::1", "localhost"]);
 
 // What keeps a document from running on another machine, found with no binary. Its secrets live on that machine, so each
 // is named by a variable, and LLM Router's own address and key mean nothing there.
@@ -26,7 +27,9 @@ export function remoteAppsGatewayDocumentProblems(document: AppsGatewayDocument)
       problems.push(`the gateway's ${field} must name a variable as env:GATEWAY_SECRET_<NAME>: a remote gateway's secrets live on its own machine`);
     }
   }
-  if (typeof document.listen.host !== "string" || !plainHost.test(document.listen.host)) problems.push("the gateway's listen.host must be a host name or an IP address");
+  if (!listenHosts.has(document.listen.host)) {
+    problems.push("the gateway's listen.host must be 0.0.0.0, ::, 127.0.0.1, ::1 or localhost: to limit who reaches it, use 0.0.0.0 with a firewall or access_control.allow_cidrs");
+  }
   if (upstream.kind === "llmr-at" && typeof upstream.baseUrl === "string" && URL.canParse(upstream.baseUrl)) {
     const { password, username } = new URL(upstream.baseUrl);
     if (username || password) problems.push("the gateway's upstream.baseUrl must not carry a user name or password: its key is named by a variable");

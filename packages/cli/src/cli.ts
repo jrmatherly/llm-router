@@ -669,7 +669,7 @@ function printHelp(exitCode: number): void {
     `  ${command} ui [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway]`,
     `  ${command} serve [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway] [--supervisor-api-port <port>] [--supervisor-api-host <host>]`,
     `  ${command} stop`,
-    `  ${command} apps-gateway-supervisor --llmr-url <url> --state-dir <dir> [--claude <path>] [--allow-http]`,
+    `  ${command} apps-gateway-supervisor --llmr-url <url> --state-dir <dir> [--token-file <path>] [--claude <path>] [--allow-http]`,
     `  ${command} <profile-name-or-id> [cli|app] [-- <agent args>]`,
     `  ${command} --version`,
     "",

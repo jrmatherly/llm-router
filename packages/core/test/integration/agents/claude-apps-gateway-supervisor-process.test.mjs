@@ -325,6 +325,25 @@ test("a second supervisor on the same state folder exits 2 and names why, and th
   assert.equal(existsSync(path.join(path.dirname(first.configFile), "fake-signals")), false, "nothing was stopped");
 });
 
+test("a supervisor given another gateway's token on a state folder whose gateway still serves exits 2 at its first poll and leaves that gateway serving", { skip }, async (t) => {
+  const gateway = await served(t);
+  const first = supervise(t, gateway, gateway.tokens["edge-1"]);
+  await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.running === gateway.v1, `edge-1 running v1\n${first.output()}`);
+  const [pid] = first.pids();
+  // A supervisor killed outright leaves its gateway serving with no supervisor.
+  first.child.kill("SIGKILL");
+  await first.exited;
+  assert.deepEqual(first.pids(), [pid]);
+
+  const other = await served(t);
+  const wrong = supervise(t, other, other.tokens["edge-1"], { stateDir: first.stateDir });
+  assert.deepEqual(await within(wrong.exited, 20_000, `the wrong supervisor's exit\n${wrong.output()}`), { code: 2, signal: null }, wrong.output());
+  assert.ok(wrong.output().includes(`This state folder holds the gateway ${gateway.id}, and this token is for the gateway ${other.id}.`), wrong.output());
+  assert.deepEqual(first.pids(), [pid]);
+  assert.equal(existsSync(path.join(path.dirname(first.configFile), "fake-signals")), false, "the serving gateway got no signal");
+  assert.equal((await fetch(`http://127.0.0.1:${gateway.port}/readyz`)).status, 200);
+});
+
 test("SIGINT stops a supervisor with its gateway's drain, and a second signal ends it at once", { skip }, async (t) => {
   const gateway = await served(t, ["edge-1"], { exitAfterMs: 5000, mode: "ready" });
   const sup = supervise(t, gateway, gateway.tokens["edge-1"]);
@@ -339,29 +358,91 @@ test("SIGINT stops a supervisor with its gateway's drain, and a second signal en
   assert.deepEqual(await within(sup.exited, 2000, "an exit at once"), { code: null, signal: "SIGTERM" });
 });
 
-test("the entry deletes the token from its environment and points the store's three folders at the state folder", async (t) => {
-  const port = await reserveLoopbackPort();
+// The built entry's environment as it exits, once `polled` sees it poll and it is told to stop.
+async function dumpedEnv(t, llmrUrl, polled, { args = [], env = {} } = {}) {
   const { home } = plantedHome();
   const stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-"));
   const dump = path.join(stateDir, "..", `env-${randomUUID()}.json`);
   const hook = path.join(testTempRoot, `dump-env-${randomUUID()}.mjs`);
   writeFileSync(hook, `import { writeFileSync } from "node:fs";\nprocess.on("exit", () => writeFileSync(${JSON.stringify(dump)}, JSON.stringify(process.env)));\n`);
-  const child = spawn(process.execPath, ["--import", pathToFileURL(hook).href, entry, "--llmr-url", `http://127.0.0.1:${port}`, "--state-dir", stateDir], {
-    env: childEnv(home, { LLMR_SUPERVISOR_TOKEN: "llmr-sup-env-test" }),
+  const child = spawn(process.execPath, ["--import", pathToFileURL(hook).href, entry, "--llmr-url", llmrUrl, "--state-dir", stateDir, ...args], {
+    env: childEnv(home, env),
     stdio: ["ignore", "pipe", "pipe"]
   });
   t.after(() => child.kill("SIGKILL"));
   const exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
-  let stderr = "";
-  child.stderr.on("data", (chunk) => {
-    stderr += chunk;
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk;
   });
-  await waitFor(() => stderr.includes("cannot be reached"), "a poll");
+  child.stderr.on("data", (chunk) => {
+    output += chunk;
+  });
+  await waitFor(() => polled(output), `a poll\n${output}`);
   child.kill("SIGTERM");
-  assert.equal(await exited, 0, stderr);
-  const env = JSON.parse(readFileSync(dump, "utf8"));
+  assert.equal(await exited, 0, output);
+  return { env: JSON.parse(readFileSync(dump, "utf8")), output, stateDir };
+}
+
+test("the entry deletes the token from its environment and points the store's three folders at the state folder", async (t) => {
+  const port = await reserveLoopbackPort();
+  const { env, stateDir } = await dumpedEnv(t, `http://127.0.0.1:${port}`, (output) => output.includes("cannot be reached"), { env: { LLMR_SUPERVISOR_TOKEN: "llmr-sup-env-test" } });
   assert.equal(env.LLMR_SUPERVISOR_TOKEN, undefined);
   for (const name of ["LLMR_INTERNAL_APP_DATA_DIR", "LLMR_INTERNAL_HOME_DIR", "LLMR_INTERNAL_USER_DATA_DIR"]) assert.equal(env[name], stateDir, name);
+});
+
+// A server that refuses every poll, and keeps each poll's time and Authorization header.
+async function refusingLlmr(t) {
+  const seen = [];
+  const server = createServer((request, response) => {
+    seen.push({ at: Date.now(), authorization: request.headers.authorization });
+    request.resume();
+    response.writeHead(401, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: "no" }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return { seen, url: `http://127.0.0.1:${server.address().port}` };
+}
+
+test("a token file wins over LLMR_SUPERVISOR_TOKEN, its contents trimmed, and neither variable nor token reaches the environment or the output", async (t) => {
+  const llmr = await refusingLlmr(t);
+  const tokenFile = path.join(mkdtempSync(path.join(testTempRoot, "supervisor-token-")), "token");
+  writeFileSync(tokenFile, "  llmr-sup-from-file\n");
+  for (const [flag, env] of [
+    [["--token-file", tokenFile], {}],
+    [[`--token-file=${tokenFile}`], {}],
+    [[], { LLMR_SUPERVISOR_TOKEN_FILE: tokenFile }]
+  ]) {
+    const before = llmr.seen.length;
+    const { env: dumped, output } = await dumpedEnv(t, llmr.url, () => llmr.seen.length > before, { args: flag, env: { LLMR_SUPERVISOR_TOKEN: "llmr-sup-from-variable", ...env } });
+    assert.equal(llmr.seen[before].authorization, "Bearer llmr-sup-from-file", JSON.stringify(flag));
+    assert.equal(dumped.LLMR_SUPERVISOR_TOKEN, undefined);
+    assert.equal(dumped.LLMR_SUPERVISOR_TOKEN_FILE, undefined);
+    assert.ok(!output.includes("llmr-sup-from"), output);
+  }
+});
+
+test("a token file that cannot be read or is empty exits 2 and names its path, never its contents", () => {
+  const folder = mkdtempSync(path.join(testTempRoot, "supervisor-token-"));
+  const stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-"));
+  const empty = path.join(folder, "empty");
+  writeFileSync(empty, " \n\t\n");
+  for (const [file, said] of [[path.join(folder, "missing"), /cannot be read/], [folder, /cannot be read/], [empty, /is empty/]]) {
+    for (const [flag, env] of [[["--token-file", file], {}], [[], { LLMR_SUPERVISOR_TOKEN_FILE: file }]]) {
+      const result = run(["--llmr-url", "http://127.0.0.1:9", "--state-dir", stateDir, ...flag], { ...env, LLMR_SUPERVISOR_TOKEN: "llmr-sup-from-variable" });
+      assert.equal(result.status, 2, `${file}: ${result.stderr}`);
+      assert.ok(result.stderr.includes(file), result.stderr);
+      assert.match(result.stderr, said);
+      assert.ok(!`${result.stdout}${result.stderr}`.includes("llmr-sup-from-variable"), result.stderr);
+    }
+  }
+  const noValue = run(["--llmr-url", "http://127.0.0.1:9", "--state-dir", stateDir, "--token-file"], {});
+  assert.equal(noValue.status, 2, noValue.stderr);
+  assert.match(noValue.stderr, /Missing value for --token-file/);
 });
 
 test("a relative --claude is kept as an absolute path, and a later --claude that differs from the record is named in a warning", { skip }, async (t) => {
@@ -381,23 +462,14 @@ test("a relative --claude is kept as an absolute path, and a later --claude that
 
 test("the test poll interval has a floor of 50 ms and a value that is not a number is ignored", async (t) => {
   for (const value of ["1", "-5"]) {
-    const seen = [];
-    const server = createServer((request, response) => {
-      seen.push(Date.now());
-      request.resume();
-      response.writeHead(401, { "content-type": "application/json" });
-      response.end(JSON.stringify({ error: "no" }));
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    t.after(() => server.close());
-    const sup = supervise(t, { id: randomUUID(), url: `http://127.0.0.1:${server.address().port}` }, "llmr-sup-floor", { env: { LLMR_TEST_SUPERVISOR_POLL_MS: value } });
+    const { seen, url } = await refusingLlmr(t);
+    const sup = supervise(t, { id: randomUUID(), url }, "llmr-sup-floor", { env: { LLMR_TEST_SUPERVISOR_POLL_MS: value } });
     await waitFor(() => seen.length > 0, "a first poll");
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    const polls = seen.filter((at) => at - seen[0] <= 1000).length;
+    const polls = seen.filter(({ at }) => at - seen[0].at <= 1000).length;
     sup.child.kill("SIGTERM");
     assert.deepEqual(await sup.exited, { code: 0, signal: null }, sup.output());
     assert.ok(polls <= 25, `${value}: ${polls} polls in a second`);
-    server.closeAllConnections();
   }
 });
 
