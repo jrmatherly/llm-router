@@ -24,16 +24,16 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
 | B12: Tests: hangs, clocks, Windows | 17 | 14 | 3 | 0 |
 | B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
-| B14: Harness and CI | 14 | 12 | 2 | 0 |
+| B14: Harness and CI | 13 | 11 | 2 | 0 |
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
 | PARK-ZCODE: Parked: ZCode | 8 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 38 | 13 | 4 | 0 |
-| CLOSE: Close | 41 | 30 | 1 | 0 |
+| CLOSE: Close | 42 | 31 | 1 | 0 |
 | Total | 310 | | | |
 
-Rows that are work to build: 197. Rows that are not: 113.
+Rows that are work to build: 196. Rows that are not: 114.
 
 ## S0: Before the VM pass
 
@@ -358,7 +358,6 @@ The runner, the commit gate, workflows, Docker smoke, tidy-ups.
 | F-TEST-79 | `npm install-scripts ls` exits 0 with an unreviewed script, so a dependency bump can merge green with its install script skipped. | open | A CI step | ci-workflows | S |
 | F-TEST-110 | Parts of PR 244 no test or run reaches, and what its background test start does not hold back. | open | As the row says | e2e-focus | S |
 | F-TEST-117 | The five wire tests that start the real gateway skip every test unless `LLMR_TEST_GATEWAY_ENTRY` is set, and only the workflows set it, so a local `npm run test:core` passes without running them. | open | Have `build/run-tests.mjs` set it to the installed gateway's entry when it is unset | harness-paths | S |
-| F-TEST-126 | `.github/dependabot.yml` holds `updates: []` since PR 187 (`07b165ef`), and whether GitHub accepts an empty list is not settled. | open | Delete the file and make the test fail if it returns, decided by the owner on 2026-12-05 UTC ("yes" to the recommendations as written), in a small PR of its own; the reason: delete it and make the test fail if it returns, since nothing reads it and GitHub's docs give a missing file as no version updates | ci-workflows | S |
 
 ## FK: The fork's next release
 
@@ -505,6 +504,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-TEST-6 | `npm run test:e2e` brings the real Electron window to the front on the developer's Mac. | fixed | Nothing. Remainder is F-TEST-110 | e2e-focus | - |
 | F-TEST-86 | `claude-apps-gateway-admin-sessions.test.mjs` shares the module's map across its tests and relies on each test moving the clock a day, and its refresh test gives the fresh token a year because the refresh counts from... | fixed | Closed by PR 258. Not released | apps-gateway-tests | S |
 | F-TEST-107 | The `workflow_call` redesign of the Docker release, an option not taken: the Release workflow would call the Docker workflow in place of the Docker workflow following a finished Release run. | moot | Keep as a decision record, not a row | - | - |
+| F-TEST-126 | `.github/dependabot.yml` holds `updates: []` since PR 187 (`07b165ef`), and whether GitHub accepts an empty list is not settled. | fixed | Closed by PR 277. Not released | ci-workflows | S |
 
 ## Text in the old register the audits found stale or wrong
 

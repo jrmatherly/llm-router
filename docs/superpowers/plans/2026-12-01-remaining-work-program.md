@@ -339,7 +339,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B14: Harness and CI
 
-The runner, the commit gate, workflows, Docker smoke, tidy-ups. 14 rows: 12 small, 2 medium, 0 large.
+The runner, the commit gate, workflows, Docker smoke, tidy-ups. 13 rows: 11 small, 2 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -347,7 +347,7 @@ The runner, the commit gate, workflows, Docker smoke, tidy-ups. 14 rows: 12 smal
 | tidy | TEST-24, TEST-26, TEST-52, TEST-56 |
 | harness-home | TEST-31 |
 | docker-smoke | TEST-60 |
-| ci-workflows | TEST-63, TEST-78, TEST-79, TEST-126 |
+| ci-workflows | TEST-63, TEST-78, TEST-79 |
 | harness-paths | TEST-70, TEST-117 |
 | e2e-focus | TEST-110 |
 
@@ -357,7 +357,6 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-TEST-63: Not decided
 - F-TEST-70: Pass the worker path in tests, or resolve from the package
 - F-TEST-78: Delete or protect it (owner)
-- F-TEST-126: Delete the file and make the test fail if it returns, decided by the owner on 2026-12-05 UTC ("yes" to the recommendations as written), in a small PR of its own; the reason: delete it and make the test fail if it returns, since nothing reads it and GitHub's docs give a missing file as no version updates
 
 ### FK: The fork's next release
 
