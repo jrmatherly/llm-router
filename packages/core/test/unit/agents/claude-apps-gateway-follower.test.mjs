@@ -580,6 +580,33 @@ test("the result of a turn is reported when its work ends, not at the next inter
   await waitFor(ranReport(llmr, v2.documentHash), "v2 running, with an interval of ten minutes");
 });
 
+test("after a turn's verdict it polls at the brisk interval for the window, claims a candidate published inside it at the next brisk poll, then polls at pollMs again", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const v2 = gateway.at(2, { extra: { fake: { mode: "ready", tag: "two" } } });
+  const missing = gateway.at(3, { clientSecret: "GATEWAY_SECRET_T_NOPE" });
+  const pollMs = 2000;
+  const takenAt = "2026-12-04T10:00:00.000Z";
+  let candidate;
+  const script = withTurn(gateway, v1, v2);
+  const llmr = await fakeLlmr(t, (report) => candidate ? answer(gateway, v1, { ...missing, kind: "canary", takenAt }) : script.respond(report));
+  follow(llmr, { briskMs: 100, briskWindowMs: 1000, pollMs });
+
+  await waitFor(() => llmr.reports().some((report) => report.running === v2.documentHash && report.applying === undefined), "the first turn's verdict", 30_000);
+  await sleep(300);
+  candidate = Date.now();
+  const claimed = await waitFor(() => llmr.timed().find(({ at, report }) => at >= candidate && report.failed?.takenAt === takenAt), "the candidate's verdict");
+  assert.ok(claimed.at - candidate < pollMs / 2, `claimed ${claimed.at - candidate} ms after it was published`);
+
+  // Its verdict restarts the window, then the pace goes back to pollMs.
+  await waitFor(() => llmr.timed().filter(({ at }) => at > claimed.at + 1000).length >= 2, "two polls after the window", 10_000);
+  const times = llmr.timed().filter(({ at }) => at >= claimed.at).map(({ at }) => at);
+  const gaps = times.slice(1).map((at, index) => at - times[index]);
+  const inside = gaps.filter((_gap, index) => times[index + 1] <= claimed.at + 900);
+  assert.ok(inside.length >= 5 && inside.every((gap) => gap < pollMs / 2), `brisk gaps ${inside.join(", ")}`);
+  assert.ok(gaps.at(-1) >= pollMs - 100, `the last gap ${gaps.at(-1)} is pollMs`);
+});
+
 test("a poll LLM Router never answers is given up after its limit, no second starts beside it, and the gateway keeps running", { skip }, async (t) => {
   const gateway = await remoteGateway(t);
   const v1 = gateway.at(1);

@@ -37,6 +37,8 @@ import {
 } from "@llmr/core/contracts/app";
 
 export type AppsGatewayFollowerOptions = {
+  briskMs?: number;
+  briskWindowMs?: number;
   // The gateway binary. Without it, the claude on PATH.
   claude?: string;
   llmrUrl: string;
@@ -230,6 +232,10 @@ function warn(message: string): void {
 export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions): Promise<number> {
   const pollMs = options.pollMs ?? 30_000;
   const pollLimitMs = options.pollLimitMs ?? 10_000;
+  // After a turn's verdict, so a fix published next is claimed in seconds.
+  const briskMs = Math.min(pollMs, options.briskMs ?? 5_000);
+  const briskWindowMs = options.briskWindowMs ?? 120_000;
+  let briskUntil = 0;
   const pollUrl = `${options.llmrUrl.replace(/\/+$/, "")}${appsGatewaySupervisorPollPath}`;
   markAppsGatewayHostRunning();
   const { instance } = await updateRow((hashes) => hashes);
@@ -248,7 +254,7 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
   let nudge = Promise.withResolvers<void>();
   const pollNow = () => nudge.resolve();
   const pause = async () => {
-    const timer = setTimeout(nudge.resolve, pollMs);
+    const timer = setTimeout(nudge.resolve, Date.now() < briskUntil ? briskMs : pollMs);
     await nudge.promise;
     clearTimeout(timer);
     nudge = Promise.withResolvers();
@@ -283,6 +289,11 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
   const actor = (): AppsGatewayActor | undefined => name === undefined ? undefined : { kind: "remote-supervisor", name };
   const fail = (failure: Failure) => {
     failed = failureToSend(failure, options.token, process.env);
+  };
+  const verdict = () => {
+    briskUntil = Date.now() + briskWindowMs;
+    unreported = true;
+    pollNow();
   };
 
   const local = ({ active, hash, listed, process: gateway }: Observed): FollowerLocal => ({
@@ -409,8 +420,7 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
       })
       .finally(() => {
         work = undefined;
-        unreported = true;
-        pollNow();
+        verdict();
       });
     work = { applying: turn.documentHash, done };
   }
@@ -422,8 +432,7 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
         return apply(observed.owned, step.turn);
       case "fail":
         fail(step.failed);
-        unreported = true;
-        return pollNow();
+        return verdict();
       case "log":
         return logOnce(step.message);
       case "start":
