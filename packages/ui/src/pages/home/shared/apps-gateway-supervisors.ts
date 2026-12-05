@@ -103,6 +103,15 @@ function live(supervisor: AppsGatewaySupervisor, now: number): boolean {
   return !supervisor.revokedAt && supervisor.seenAt !== undefined && now - Date.parse(supervisor.seenAt) < liveMs;
 }
 
+// The ones a publish counts: a confirmation says whether the replicas restart one at a time.
+export function appsGatewayLiveSupervisorCount(supervisors: AppsGatewaySupervisor[], now: number): number {
+  return supervisors.filter((supervisor) => live(supervisor, now)).length;
+}
+
+export function appsGatewayTurnLine({ kind, number, supervisor }: NonNullable<AppsGatewaySupervisors["turn"]>): string {
+  return kind === "canary" ? `${supervisor} is trying version ${number}.` : `${supervisor} is following to version ${number}.`;
+}
+
 // A remote gateway's publish is refused with no live supervisor, where an owned gateway's hint reads the process. One whose
 // reports are refused asks, but settles no turn, so it is named and not counted, as the publish's own refusal does.
 export function appsGatewayRemotePublishHint(supervisors: AppsGatewaySupervisor[], now: number): string | undefined {

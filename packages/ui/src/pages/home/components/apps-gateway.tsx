@@ -370,7 +370,16 @@ export function AppsGatewayView({
                   />
                   <AppsGatewayActivityPanel gateway={selected} key={selected.id} reads={activityReads} />
                 </>
-              ) : null}
+              ) : (
+                <AppsGatewayConfigPanel
+                  adminHandle={adminHandle}
+                  gateway={selected}
+                  gatewayVersion={status?.state === "ready" ? status.version : undefined}
+                  key={`config-${selected.id}`}
+                  onPublished={readAll}
+                  reads={configReads}
+                />
+              )}
               {viewReady || identityError ? (
                 <div className="space-y-2 text-[12px]">
                   <SectionTitle>Signed in</SectionTitle>

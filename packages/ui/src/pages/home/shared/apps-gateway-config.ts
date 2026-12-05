@@ -451,6 +451,13 @@ export function appsGatewayConfirmRequest({ act, number, seen }: AppsGatewayConf
   }
 }
 
+const noConfig = "This gateway has no config in LLM Router yet.";
+
+// The versions read refuses a remote gateway with no version by this sentence alone, and the page then offers the create.
+export function appsGatewayHasNoConfig(message: string): boolean {
+  return message === noConfig;
+}
+
 const staleDraft = "The draft changed since you opened it.";
 
 // The server tells a stale draft from its other refusals only by this sentence.

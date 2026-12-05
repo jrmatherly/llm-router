@@ -1,25 +1,36 @@
 import { useId } from "react";
-import type { AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayPublishResult, AppsGatewayVersion, AppsGatewayVersions, ManagedAppsGateway } from "@llmr/core/contracts/app";
+import type {
+  AppsGatewayExport, AppsGatewayPreflight, AppsGatewayProcess, AppsGatewayPublishResult, AppsGatewaySupervisors, AppsGatewayVersion, AppsGatewayVersions, ManagedAppsGateway
+} from "@llmr/core/contracts/app";
 import { type AppsGatewayLoad, loadAppsGatewaySection } from "../shared/apps-gateway-admin";
 import {
   type AppsGatewayConfigAct, appsGatewayConfigChanged, type AppsGatewayConfigAction, appsGatewayConfigFormAfterRead, type AppsGatewayConfigList, appsGatewayConfigReducer, type AppsGatewayConfigState, type AppsGatewayConfigText,
-  type AppsGatewayConfirm, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayExportLine, appsGatewayPublishHint, appsGatewayPublishResultLines,
-  appsGatewayPublishUnasked, appsGatewayRollbackAfterChecks, type AppsGatewayValueSecret, appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, parseAppsGatewayExtra
+  type AppsGatewayConfirm, appsGatewayConfirmation, appsGatewayConfirmRequest, appsGatewayDraftRequest, appsGatewayDraftStale, appsGatewayExportLine, appsGatewayHasNoConfig, appsGatewayPublishHint,
+  appsGatewayPublishResultLines, appsGatewayPublishUnasked, appsGatewayRemoteConfigRequest, type AppsGatewayRemoteName, appsGatewayRollbackAfterChecks, type AppsGatewayValueSecret,
+  appsGatewayVersionStateLabel, appsGatewayVersionWarning, loadAppsGatewayConfig, newAppsGatewayRemoteConfig, parseAppsGatewayExtra
 } from "../shared/apps-gateway-config";
+import { appsGatewayCandidateLine, appsGatewayLiveSupervisorCount, appsGatewayRemotePublishHint } from "../shared/apps-gateway-supervisors";
 import { appsGatewayActorLabel } from "../shared/apps-gateway-process";
 import { Badge, Button, Checkbox, Copy, copyTextToClipboard, Field, formatAppError, Input, LoaderCircle, Textarea, useEffect, useRef, useState, X } from "../shared/index";
 import { AppsGatewayTextField } from "./apps-gateway-first-run";
 import { AppsGatewayLoadBody, AppsGatewayMuted, ErrorBox, SectionTitle } from "./apps-gateway-parts";
 import { rowListClass } from "./apps-gateway-process";
+import { AppsGatewaySupervisorsPanel } from "./apps-gateway-supervisors";
 
-export type AppsGatewayConfigLoaded = { process: AppsGatewayProcess; versions: AppsGatewayVersions };
+// A gateway on another machine reads its supervisors where an owned one reads its process, and has no versions until its
+// config is created.
+export type AppsGatewayRemoteLoaded = { desktop: boolean; supervisors: AppsGatewaySupervisors };
+export type AppsGatewayRemoteConfigLoaded = { remote: AppsGatewayRemoteLoaded; versions?: AppsGatewayVersions };
+export type AppsGatewayConfigLoaded = { process: AppsGatewayProcess; versions: AppsGatewayVersions } | AppsGatewayRemoteConfigLoaded;
 type ConfigHandlers = {
   ask: (act: AppsGatewayConfigAct, number: number) => void;
   cancel: () => void;
+  cancelPublish: () => void;
   check: () => void;
   close: () => void;
   confirm: () => void;
   copyText: () => void;
+  create: () => void;
   edit: () => void;
   export: (number: number) => void;
   form: (action: AppsGatewayConfigAction) => void;
@@ -31,6 +42,8 @@ const confirmLabels: Record<AppsGatewayConfigAct, string> = { copy: "Yes, copy",
 const confirmNames: Record<AppsGatewayConfigAct, string> = { copy: "Confirm the copy", discard: "Confirm the discard", publish: "Confirm the publish", rollback: "Confirm the rollback" };
 const listLabels: Record<AppsGatewayConfigList, string> = { adminGroups: "Admin groups", allowedEmailDomains: "Allowed email domains", allowedGroups: "Allowed groups" };
 const secretLabels: Record<AppsGatewayValueSecret, string> = { clientSecret: "Client secret", postgresUrl: "Postgres address", upstreamApiKey: "Anthropic API key" };
+const nameLabels: Record<AppsGatewayRemoteName, string> = { clientSecret: "Client secret variable", postgresUrl: "Postgres address variable", upstreamApiKey: "API key variable" };
+const namePlaceholder = "GATEWAY_SECRET_NAME";
 const actsClass = "flex min-w-0 flex-wrap items-center gap-2";
 const regionClass = "max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-muted/30 p-2 font-mono text-[11px]";
 
@@ -82,9 +95,53 @@ function CheckLine({ checked, disabled, label, onChange }: { checked: boolean; d
   );
 }
 
-function DraftForm({ busy, form, hasDraft, hint, locked, on }: { busy: boolean; form: AppsGatewayConfigState; hasDraft: boolean; hint: string | undefined; locked: boolean; on: ConfigHandlers }) {
+function RemoteFields({ form: { current }, locked, on }: { form: AppsGatewayConfigState; locked: boolean; on: ConfigHandlers }) {
+  const { remote } = current;
+  if (!remote) return null;
+  const field = (label: string, value: string, onChange: (value: string) => void, placeholder?: string) => (
+    <AppsGatewayTextField disabled={locked} label={label} onChange={onChange} placeholder={placeholder} value={value} />
+  );
+  return (
+    <>
+      {remote.create ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {field("Listen host", remote.create.host, (value) => on.form({ field: "host", type: "remote-listen", value }))}
+          {field("Listen port", remote.create.port, (value) => on.form({ field: "port", type: "remote-listen", value }), "8080")}
+          {field("Public address", remote.create.publicUrl, (value) => on.form({ field: "publicUrl", type: "remote-listen", value }))}
+        </div>
+      ) : null}
+      <AppsGatewayMuted>Each secret is a variable on the gateway's machine, named GATEWAY_SECRET_ and up to 48 of A to Z, 0 to 9 and _. LLM Router never sees its value.</AppsGatewayMuted>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {(Object.keys(nameLabels) as AppsGatewayRemoteName[]).map((name) => (
+          <AppsGatewayTextField disabled={locked} key={name} label={nameLabels[name]} onChange={(value) => on.form({ name, type: "remote-name", value })} placeholder={namePlaceholder} value={remote.names[name]} />
+        ))}
+        {remote.create ? field("Signing secret variable", current.signing.add ?? "", (value) => on.form({ type: "signing-add", value }), namePlaceholder) : null}
+      </div>
+      {remote.create ? (
+        <CheckLine
+          checked={remote.baseUrl !== undefined}
+          disabled={locked}
+          label="The upstream is LLM Router at an address"
+          onChange={(llmr) => on.form({ kind: llmr ? "llmr-at" : "anthropic", type: "remote-upstream" })}
+        />
+      ) : null}
+      {remote.baseUrl === undefined ? null : field("LLM Router address", remote.baseUrl, (value) => on.form({ type: "remote-base-url", value }), "https://llmr.example.com")}
+    </>
+  );
+}
+
+function DraftForm({ busy, create, form, hasDraft, hint, locked, on }: {
+  busy: boolean;
+  create?: boolean;
+  form: AppsGatewayConfigState;
+  hasDraft: boolean;
+  hint: string | undefined;
+  locked: boolean;
+  on: ConfigHandlers;
+}) {
   const extraProblemId = useId();
   const { current } = form;
+  const { remote } = current;
   const changed = appsGatewayConfigChanged(form);
   const extraProblem = parseAppsGatewayExtra(current.extra);
   const text = (label: string, key: AppsGatewayConfigText, optional?: boolean) => (
@@ -92,11 +149,12 @@ function DraftForm({ busy, form, hasDraft, hint, locked, on }: { busy: boolean; 
   );
   return (
     <div className="space-y-3 rounded-lg border border-border bg-background p-3">
-      <div className="font-semibold">{hasDraft ? `Draft, version ${current.number}` : `New draft from version ${current.number}`}</div>
+      <div className="font-semibold">{create ? "Its config, version 1" : hasDraft ? `Draft, version ${current.number}` : `New draft from version ${current.number}`}</div>
+      <RemoteFields form={form} locked={locked} on={on} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {text("Issuer", "issuer")}
         {text("Client ID", "clientId")}
-        {(Object.keys(secretLabels) as AppsGatewayValueSecret[]).map((name) => {
+        {remote ? null : (Object.keys(secretLabels) as AppsGatewayValueSecret[]).map((name) => {
           const secret = current.secrets[name];
           return secret ? (
             <AppsGatewayTextField
@@ -118,9 +176,11 @@ function DraftForm({ busy, form, hasDraft, hint, locked, on }: { busy: boolean; 
       <ListField busy={locked} list="allowedEmailDomains" onForm={on.form} values={current.allowedEmailDomains} />
       <ListField busy={locked} list="allowedGroups" onForm={on.form} values={current.allowedGroups} />
       <CheckLine checked={current.autoIncludeBuiltinModels} disabled={locked} label="Include the built-in models" onChange={(value) => on.form({ type: "auto-include", value })} />
+      {create ? null : (
       <div className="space-y-1">
         <div className="text-[12px] font-medium text-muted-foreground">Signing secrets</div>
         <AppsGatewayMuted>{`${current.signing.secrets.length === 1 ? "One secret is saved" : `${current.signing.secrets.length} secrets are saved`}. The first signs new tokens, and every one is accepted.`}</AppsGatewayMuted>
+        {remote ? <AppsGatewayMuted>{remote.signingNames.map((name, position) => `${position + 1}. ${name}`).join(" ")}</AppsGatewayMuted> : null}
         {current.signing.secrets.map((kept, position) => (position === 0 ? null : (
           <CheckLine
             checked={kept === "dropped"}
@@ -130,8 +190,13 @@ function DraftForm({ busy, form, hasDraft, hint, locked, on }: { busy: boolean; 
             onChange={(dropped) => on.form({ dropped, position, type: "signing-drop" })}
           />
         )))}
-        <CheckLine checked={current.signing.rotate} disabled={locked} label="Put a new signing secret first" onChange={(rotate) => on.form({ rotate, type: "rotate" })} />
+        {remote ? (
+          <AppsGatewayTextField disabled={locked} label="Add a signing secret" onChange={(value) => on.form({ type: "signing-add", value })} optional placeholder={namePlaceholder} value={current.signing.add ?? ""} />
+        ) : (
+          <CheckLine checked={current.signing.rotate} disabled={locked} label="Put a new signing secret first" onChange={(rotate) => on.form({ rotate, type: "rotate" })} />
+        )}
       </div>
+      )}
       <Field label="Raw block">
         <Textarea
           aria-describedby={"problem" in extraProblem ? extraProblemId : undefined}
@@ -148,6 +213,14 @@ function DraftForm({ busy, form, hasDraft, hint, locked, on }: { busy: boolean; 
       {/* Not an alert, which would be read out again on every keystroke. */}
       {"problem" in extraProblem ? <div className="break-words text-destructive" id={extraProblemId}>{extraProblem.problem}</div> : null}
       {text("Note", "note", true)}
+      {create ? (
+        <div className={actsClass}>
+          <Button disabled={locked} onClick={on.create} size="sm" type="button">
+            {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
+            Create config
+          </Button>
+        </div>
+      ) : (
       <div className={actsClass}>
         {hasDraft ? <Button disabled={locked || changed} onClick={on.check} size="sm" type="button" variant="outline">Check</Button> : null}
         <Button disabled={locked || !changed} onClick={on.save} size="sm" type="button" variant="outline">
@@ -163,6 +236,7 @@ function DraftForm({ busy, form, hasDraft, hint, locked, on }: { busy: boolean; 
           <Button disabled={locked} onClick={on.close} size="sm" type="button" variant="outline">Close</Button>
         )}
       </div>
+      )}
       {hasDraft && changed ? <AppsGatewayMuted>Save the draft to check or publish it.</AppsGatewayMuted> : null}
       {hasDraft && hint ? <AppsGatewayMuted>{hint}</AppsGatewayMuted> : null}
     </div>
@@ -207,7 +281,7 @@ function VersionRow({ busy, on, version }: { busy: boolean; on: ConfigHandlers; 
   );
 }
 
-export function ConfigSection({ busy, check, confirm, copied, error, exported, form, gatewayVersion, load, on, problems, result }: {
+export function ConfigSection({ busy, check, confirm, copied, error, exported, form, gatewayVersion, load, now = Date.now(), on, problems, result }: {
   busy: boolean;
   check?: AppsGatewayPreflight;
   confirm?: AppsGatewayConfirm;
@@ -217,23 +291,43 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
   form?: AppsGatewayConfigState;
   gatewayVersion?: string;
   load: AppsGatewayLoad<AppsGatewayConfigLoaded>;
+  now?: number;
   on: ConfigHandlers;
   problems: string[];
   result?: AppsGatewayPublishResult;
 }) {
   const stale = appsGatewayDraftStale(problems) || (result?.outcome === "refused" && appsGatewayDraftStale(result.problems));
-  const before = load.state === "loaded" ? appsGatewayRollbackAfterChecks(result, load.result.versions.versions) : undefined;
+  const listed = load.state === "loaded" ? load.result.versions?.versions : undefined;
+  const before = listed ? appsGatewayRollbackAfterChecks(result, listed) : undefined;
+  const locked = busy || confirm !== undefined;
   return (
     <div className="space-y-2 text-[12px]">
       <SectionTitle>Config</SectionTitle>
       <AppsGatewayLoadBody load={load}>
-        {({ process, versions }) => {
+        {(loaded) => {
+          const { versions } = loaded;
+          if (!versions) {
+            return (
+              <>
+                <AppsGatewayMuted>This gateway has no config in LLM Router yet. Write it here, then add a supervisor on each machine that runs it.</AppsGatewayMuted>
+                {form ? <DraftForm busy={busy} create form={form} hasDraft={false} hint={undefined} locked={locked} on={on} /> : null}
+              </>
+            );
+          }
           const warning = appsGatewayVersionWarning(gatewayVersion, versions.editorsVersion);
           const hasDraft = versions.versions.some((version) => version.state === "draft");
+          const candidate = versions.versions.find((version) => version.state === "candidate");
+          const hint = "process" in loaded ? appsGatewayPublishHint(loaded.process) : appsGatewayRemotePublishHint(loaded.remote.supervisors.supervisors, now);
           return (
             <>
               {warning ? <AppsGatewayMuted>{warning}</AppsGatewayMuted> : null}
-              {form ? <DraftForm busy={busy} form={form} hasDraft={hasDraft} hint={appsGatewayPublishHint(process)} locked={busy || confirm !== undefined} on={on} /> : hasDraft ? null : (
+              {candidate && "remote" in loaded ? (
+                <div className="space-y-2 rounded-lg border border-border p-3" role="status">
+                  <div className="break-words">{`Publishing version ${candidate.number}. ${appsGatewayCandidateLine({ candidate, now, ...(loaded.remote.supervisors.turn ? { turn: loaded.remote.supervisors.turn } : {}) })}`}</div>
+                  <Button disabled={busy} onClick={on.cancelPublish} size="sm" type="button" variant="outline">Cancel the publish</Button>
+                </div>
+              ) : null}
+              {form ? <DraftForm busy={busy} form={form} hasDraft={hasDraft} hint={hint} locked={locked} on={on} /> : hasDraft ? null : (
                 <Button disabled={busy} onClick={on.edit} size="sm" type="button" variant="outline">Edit</Button>
               )}
             </>
@@ -243,7 +337,9 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
       {/* Beside the form whose buttons asked for them, not below a long version list. */}
       {confirm ? <Confirmation busy={busy} confirm={confirm} on={on} /> : null}
       {/* A binary with no --check answers as one whose check passed, so the line claims no more than that. */}
-      {check ? (check.problems ? check.problems.map((problem) => <ErrorBox key={problem} message={problem} />) : "binaryVersion" in check ? <div className="break-words" role="status">{`The check found no problem with claude ${check.binaryVersion}.`}</div> : null) : null}
+      {check ? (check.problems ? check.problems.map((problem) => <ErrorBox key={problem} message={problem} />) : (
+        <div className="break-words" role="status">{"binaryVersion" in check ? `The check found no problem with claude ${check.binaryVersion}.` : "The check found no problem. Each supervisor tries it on its own machine."}</div>
+      )) : null}
       {problems.map((problem) => <ErrorBox key={problem} message={problem} />)}
       {result ? (
         <div className="space-y-1 rounded-lg border border-border p-3" role="status">
@@ -253,9 +349,9 @@ export function ConfigSection({ busy, check, confirm, copied, error, exported, f
       ) : null}
       {stale ? <Button disabled={busy} onClick={on.reload} size="sm" type="button" variant="outline">Load the draft again</Button> : null}
       {error ? <ErrorBox message={error} /> : null}
-      {load.state === "loaded" ? (
+      {listed ? (
         <ul aria-label="Versions" className={rowListClass}>
-          {load.result.versions.versions.map((version) => <VersionRow busy={busy} key={version.number} on={on} version={version} />)}
+          {listed.map((version) => <VersionRow busy={busy} key={version.number} on={on} version={version} />)}
         </ul>
       ) : null}
       {exported ? (
@@ -296,25 +392,68 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
   const [preflight, setPreflight] = useState<Extract<AppsGatewayPreflight, { binaryVersion: string }> | undefined>();
   const readRequest = useRef(0);
   const acting = useRef(false);
+  // A remote gateway's candidate, until a read finds it settled. Found active, LLM Router checks the gateway from outside.
+  const watched = useRef<number | undefined>(undefined);
   const request = { adminHandle, gatewayId: gateway.id };
+  const remote = gateway.mode === "remote";
   const versions = load.state === "loaded" ? load.result.versions : undefined;
+  const publishing = versions?.versions.some((version) => version.state === "candidate") ?? false;
+
+  async function readRemote(api: NonNullable<Window["llmr"]>): Promise<AppsGatewayRemoteConfigLoaded> {
+    const [supervisors, list, info] = await Promise.all([
+      api.getAppsGatewaySupervisors({ gatewayId: gateway.id }),
+      api.getAppsGatewayVersions({ gatewayId: gateway.id }).catch((caught: unknown) => {
+        if (appsGatewayHasNoConfig(formatAppError(caught))) return undefined;
+        throw caught;
+      }),
+      api.getAppInfo()
+    ]);
+    return { remote: { desktop: Boolean(info.desktop), supervisors }, ...(list ? { versions: list } : {}) };
+  }
+
+  function promoted(api: NonNullable<Window["llmr"]>, list: AppsGatewayVersion[]) {
+    const candidate = list.find((version) => version.state === "candidate");
+    const number = watched.current;
+    watched.current = candidate?.number;
+    if (candidate || number === undefined) return;
+    // The candidate settled, so "waits for a supervisor" no longer holds. The version's row says how it ended.
+    setResult((current) => (current?.outcome === "waiting" ? undefined : current));
+    if (!list.some((version) => version.number === number && version.state === "active")) return;
+    void api.checkAppsGatewayFromOutside(request).then((checks) => setResult({ checks, outcome: "published", restarted: true, version: number }), (caught) => setError(formatAppError(caught)));
+  }
 
   async function read(reloadDraft = false) {
     const api = window.llmr;
     if (!api) return;
     const started = ++readRequest.current;
-    const next = await loadAppsGatewaySection(async () => {
+    const next = await loadAppsGatewaySection(async (): Promise<AppsGatewayConfigLoaded> => {
+      if (remote) return readRemote(api);
       const [process, list] = await Promise.all([api.getAppsGatewayProcess({ gatewayId: gateway.id }), api.getAppsGatewayVersions({ gatewayId: gateway.id })]);
       return { process: process.process, versions: list };
     });
     if (started !== readRequest.current) return;
     setLoad(next);
-    if (next.state === "loaded") setForm((current) => appsGatewayConfigFormAfterRead(reloadDraft ? undefined : current, next.result.versions.versions));
+    if (next.state !== "loaded") return;
+    const list = next.result.versions?.versions;
+    if (!list) {
+      // The create form stays open across reads, with what was typed in it.
+      setForm((current) => current ?? newAppsGatewayRemoteConfig(gateway.url));
+      return;
+    }
+    setForm((current) => appsGatewayConfigFormAfterRead(reloadDraft || current?.current.remote?.create ? undefined : current, list));
+    if (remote) promoted(api, list);
   }
 
   useEffect(() => {
     void read();
   }, [gateway.id, reads]);
+
+  // A candidate waits for a supervisor's report, which a poll brings within seconds of the supervisor's own.
+  useEffect(() => {
+    if (!remote || !publishing) return;
+    const timer = setInterval(() => void read(), 5000);
+    return () => clearInterval(timer);
+  }, [gateway.id, publishing]);
 
   async function act(run: (api: NonNullable<Window["llmr"]>) => Promise<void>) {
     const api = window.llmr;
@@ -347,14 +486,16 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
   function ask(which: AppsGatewayConfigAct, number: number) {
     if (!versions) return;
     clearAnswers();
+    // The live ones as the last read saw them: with one, the confirmation says its gateway is the whole gateway.
+    const supervisors = load.state === "loaded" && "remote" in load.result ? { supervisors: appsGatewayLiveSupervisorCount(load.result.remote.supervisors.supervisors, Date.now()) } : {};
     if (which !== "publish") {
-      setConfirm(appsGatewayConfirmation({ act: which, form, number, preflight, versions }));
+      setConfirm(appsGatewayConfirmation({ act: which, form, number, preflight, versions, ...supervisors }));
       return;
     }
     void act(async (api) => {
       const answer = await runCheck(api);
       if (answer.problems) setCheck(answer);
-      const asked = appsGatewayConfirmation({ act: which, form, number, preflight: answer, versions });
+      const asked = appsGatewayConfirmation({ act: which, form, number, preflight: answer, versions, ...supervisors });
       if (!answer.problems && !asked) setProblems([appsGatewayPublishUnasked(number, versions.versions)]);
       setConfirm(asked);
     });
@@ -387,6 +528,14 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
   const on: ConfigHandlers = {
     ask,
     cancel: () => setConfirm(undefined),
+    cancelPublish: () => {
+      clearAnswers();
+      void act(async (api) => {
+        await api.cancelAppsGatewayPublish(request);
+        watched.current = undefined;
+        await read();
+      });
+    },
     check: () => {
       clearAnswers();
       void act(async (api) => setCheck(await runCheck(api)));
@@ -395,6 +544,24 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
     confirm: confirmAct,
     copyText: () => {
       if (exported) void copyTextToClipboard(exported.yaml).then(setCopied, () => setCopied(false));
+    },
+    create: () => {
+      if (!form) return;
+      clearAnswers();
+      const built = appsGatewayRemoteConfigRequest(form, gateway.id);
+      if ("problems" in built) {
+        setProblems(built.problems);
+        return;
+      }
+      void act(async (api) => {
+        const created = await api.createAppsGatewayRemoteConfig({ ...built.request, adminHandle });
+        if (created.problems) {
+          setProblems(created.problems);
+          return;
+        }
+        setForm(undefined);
+        onPublished();
+      });
     },
     edit: () => {
       const active = versions?.versions.find((version) => version.state === "active");
@@ -429,5 +596,13 @@ export function AppsGatewayConfigPanel({ adminHandle, gateway, gatewayVersion, o
     }
   };
 
-  return <ConfigSection busy={busy} check={check} confirm={confirm} copied={copied} error={error} exported={exported} form={form} gatewayVersion={gatewayVersion} load={load} on={on} problems={problems} result={result} />;
+  const config = <ConfigSection busy={busy} check={check} confirm={confirm} copied={copied} error={error} exported={exported} form={form} gatewayVersion={gatewayVersion} load={load} on={on} problems={problems} result={result} />;
+  if (!remote) return config;
+  const supervisorsLoad: AppsGatewayLoad<AppsGatewayRemoteConfigLoaded> = load.state !== "loaded" ? load : "remote" in load.result ? { result: load.result, state: "loaded" } : { state: "loading" };
+  return (
+    <>
+      <AppsGatewaySupervisorsPanel adminHandle={adminHandle} gateway={gateway} load={supervisorsLoad} onChanged={() => void read()} />
+      {config}
+    </>
+  );
 }
