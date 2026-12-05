@@ -4,7 +4,7 @@ import type { AppsGatewayAdminTarget } from "@llmr/core/agents/claude-apps-gatew
 import { dropAppsGatewayAdminSessionsFor } from "@llmr/core/agents/claude-apps-gateway/admin-sessions";
 import { claudeAppsGatewaySessionExpired, claudeAppsGatewayTokenClaims, normalizeClaudeAppsGatewayUrl, removeClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { ownedAppsGatewayStatus, readAppsGatewayStatus } from "@llmr/core/agents/claude-apps-gateway/status";
-import { appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
+import { appsGatewayDocumentHash, appsGatewayDocumentNeedsLoopback, renderAppsGatewayConfig } from "@llmr/core/agents/claude-apps-gateway/supervisor/document";
 import { appsGatewayFiles, readAppsGatewayLogEvents, readAppsGatewayLogTail, type OwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process";
 import { claimAppsGateway, releaseAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/ownership";
 import {
@@ -58,6 +58,7 @@ import {
   type AppsGatewayProcessView,
   type AppsGatewayPublishCheck,
   type AppsGatewayPublishResult,
+  type AppsGatewayRemoteConfigCreated,
   type AppsGatewayRemoteConfigRequest,
   type AppsGatewayRemoval,
   type AppsGatewayStatus,
@@ -393,7 +394,11 @@ export async function readAppsGatewayVersionList(request: unknown): Promise<Apps
   const versions = await listAppsGatewayVersions(gateway.id);
   const draft = versions.find(({ state }) => state === "draft");
   const active = versions.find(({ state }) => state === "active");
-  return { editorsVersion: appsGatewayEditorsVersion, newSecrets: draft && active ? newDraftSecrets(draft.document, active.document) : [], versions };
+  return {
+    editorsVersion: appsGatewayEditorsVersion,
+    newSecrets: draft && active ? newDraftSecrets(draft.document, active.document) : [],
+    versions: versions.map((version) => ({ ...version, documentHash: appsGatewayDocumentHash(version.document) }))
+  };
 }
 
 // Any error of the save, a stale updatedAt among them, is the draft's problem, for the editor to show beside it.
@@ -532,10 +537,19 @@ function remoteConfigDocument(request: unknown): AppsGatewayDocument {
   };
 }
 
-export async function createAppsGatewayRemoteConfigRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayVersion> {
+// The request's problems are answered one by one, for the form to show beside it. Any other refusal is thrown.
+export async function createAppsGatewayRemoteConfigRecord(request: unknown, target: AdminTarget): Promise<AppsGatewayRemoteConfigCreated> {
   const gateway = await remoteRecord(requestedGatewayId(request), "LLM Router runs this gateway, so its config is made when it is created.");
   const { remote } = publisherResolvers(target, gateway);
-  return createAppsGatewayRemoteConfig(gateway.id, remoteConfigDocument(request), remote);
+  let document: AppsGatewayDocument;
+  try {
+    document = remoteConfigDocument(request);
+  } catch (error) {
+    return { problems: [formatError(error)] };
+  }
+  const problems = remoteAppsGatewayDocumentProblems(document);
+  if (problems.length > 0) return { problems };
+  return { version: await createAppsGatewayRemoteConfig(gateway.id, document, remote) };
 }
 
 // No admin: it only takes a publish back.

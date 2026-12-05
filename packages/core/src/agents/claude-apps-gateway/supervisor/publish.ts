@@ -17,7 +17,7 @@ import { recordAppsGatewayVersionNumber } from "@llmr/core/agents/claude-apps-ga
 import { publishThroughAppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/registry";
 import { remoteAppsGatewayDocumentProblems } from "@llmr/core/agents/claude-apps-gateway/supervisor/remote-config";
 import { type AppsGatewayPublishHandle, readAppsGatewaySecrets } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisor";
-import { liveAppsGatewaySupervisors } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
+import { appsGatewayNoSupervisorAsking, liveAppsGatewaySupervisors } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
 import {
   activateAppsGatewayDraft,
   appsGatewaySecretPrefix,
@@ -168,15 +168,14 @@ async function remotePublisher(
   gateway: RemoteAppsGateway,
   resolveRemotePublisher: AppsGatewayRemotePublisherResolver
 ): Promise<AppsGatewayPublisher | AppsGatewayPublishResult> {
-  if ((await liveAppsGatewaySupervisors(gateway.id, new Date())).length === 0) return refused(noSupervisorAsking);
+  const now = new Date();
+  if ((await liveAppsGatewaySupervisors(gateway.id, now)).length === 0) return refused(await appsGatewayNoSupervisorAsking(gateway.id, now));
   try {
     return await resolveRemotePublisher("publish");
   } catch (error) {
     return refused(formatError(error));
   }
 }
-
-const noSupervisorAsking = "No supervisor is asking for versions. Start one, or check its address and token.";
 
 // The draft becomes the candidate, or the active version when its document equals the active one's, in the transaction
 // that writes its event. No binary is asked: the canary's trial on the gateway's own machine is the judge.

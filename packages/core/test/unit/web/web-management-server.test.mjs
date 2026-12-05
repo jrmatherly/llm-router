@@ -1081,7 +1081,19 @@ test("a remote gateway gets its config and a supervisor over the web: the token 
   const gatewayId = await listAppsGateway(t, runtime.url, authToken, gatewayUrl);
   assert.deepEqual(await call("getAppsGatewaySupervisors", { gatewayId }), { api: null, events: [], supervisors: [] });
 
-  const version = await call("createAppsGatewayRemoteConfig", remoteConfigRequest(gatewayId, { adminGroups: [] }));
+  const refused = remoteConfigRequest(gatewayId, { adminGroups: [] });
+  refused.fields.listen.host = "10.0.0.5";
+  refused.fields.oidc.issuer = "http://idp.example.com";
+  assert.deepEqual(await call("createAppsGatewayRemoteConfig", refused), {
+    problems: [
+      "the gateway's listen.host must be 0.0.0.0, ::, 127.0.0.1, ::1 or localhost: to limit who reaches it, use 0.0.0.0 with a firewall or access_control.allow_cidrs",
+      "the gateway's oidc.issuer must be an https address, or http on a loopback address"
+    ]
+  });
+  assert.deepEqual(await call("createAppsGatewayRemoteConfig", { ...remoteConfigRequest(gatewayId), upstream: { kind: "llmr" } }), {
+    problems: ["A remote gateway's upstream is Anthropic's API, or LLM Router at an address the gateway's machine reaches."]
+  });
+  const { version } = await call("createAppsGatewayRemoteConfig", remoteConfigRequest(gatewayId, { adminGroups: [] }));
   assert.deepEqual({ number: version.number, state: version.state }, { number: 1, state: "active" });
   assert.deepEqual(version.document, {
     adminGroups: [],
@@ -1105,9 +1117,20 @@ test("a remote gateway gets its config and a supervisor over the web: the token 
     { name: "edge-1", report: { instance: "instance-1", protocol: 1, running: activeHash, state: "running" }, stale: true }
   ]);
   assert.equal(typeof stale.supervisors[0].seenAt, "string");
+  assert.equal(stale.supervisors[0].refusedReport, undefined);
+
+  // A report LLM Router refuses leaves its time and reason on the row, and the next good one clears them.
+  const refusedAt = new Date(Date.now() - 10 * 60_000);
+  assert.deepEqual(await supervisorPoll(added.token, { running: "not a hash", state: "running" }, refusedAt), { field: "running", outcome: "invalid" });
+  const refusedRow = (await call("getAppsGatewaySupervisors", { gatewayId })).supervisors[0];
+  assert.deepEqual(refusedRow.refusedReport, { at: refusedAt.toISOString(), reason: "The body is not a supervisor's report: its running is not valid." });
+  assert.equal(refusedRow.seenAt, stale.supervisors[0].seenAt);
 
   await supervisorPoll(added.token, { running: activeHash, state: "running" });
+  assert.equal((await call("getAppsGatewaySupervisors", { gatewayId })).supervisors[0].refusedReport, undefined);
   const [active] = (await call("getAppsGatewayVersions", { gatewayId })).versions;
+  // A report names a version by this hash, so the page reads it from the list.
+  assert.equal(active.documentHash, activeHash);
   const draft = (await call("saveAppsGatewayDraft", { fields: draftFields(active.document, { ttlHours: 4 }), gatewayId, updatedAt: active.updatedAt })).draft;
   assert.deepEqual(await call("publishAppsGatewayVersion", { gatewayId, number: draft.number, updatedAt: draft.updatedAt }), { outcome: "waiting", version: 2 });
   assert.equal((await supervisorPoll(added.token, { running: activeHash, state: "running" })).answer.turn.kind, "canary");

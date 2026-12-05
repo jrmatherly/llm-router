@@ -1320,6 +1320,25 @@ test("a remote publish with no supervisor seen in 2 minutes is refused and chang
   }
 });
 
+// A supervisor whose reports are refused asks, but is not live: it would never settle a turn.
+test("a remote publish whose only asking supervisor has its reports refused is refused with that supervisor's reason", async (t) => {
+  const id = await remoteGateway(t, { seen: 3 });
+  const draft = await remoteDraft(id);
+  const { token } = await core.addAppsGatewaySupervisor(id, "edge-2", async () => ({ actor: { kind: "operator" }, basis: "admin" }));
+  const refuse = (now) => core.pollAppsGatewaySupervisor(core.appsGatewaySupervisorTokenDigest(token), { instance: "i-2", protocol: 1, state: "bogus" }, { now, processStartedAt: now });
+  assert.equal((await refuse(new Date())).outcome, "invalid");
+  assert.deepEqual(await publishRemote(id, draft), {
+    outcome: "refused",
+    problems: ["The supervisor edge-2 asks for versions, but LLM Router refuses its reports: The body is not a supervisor's report: its state is not valid."]
+  });
+  assert.equal((await core.readAppsGatewayVersion(id, draft.number)).state, "draft");
+  assert.deepEqual(await publishEvents(id), []);
+
+  // A refusal 3 minutes old is no longer asking.
+  await refuse(new Date(Date.now() - 3 * 60_000));
+  assert.deepEqual(await publishRemote(id, draft), { outcome: "refused", problems: [noSupervisor] });
+});
+
 test("a remote publish with a live supervisor waits: the version is the candidate, with one publish event", async (t) => {
   const id = await remoteGateway(t);
   const draft = await remoteDraft(id);

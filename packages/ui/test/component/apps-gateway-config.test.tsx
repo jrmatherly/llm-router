@@ -32,9 +32,13 @@ const active = version(3, "active", { author: { email: "ana@example.test", kind:
 const history = [active, version(2, "failed", { failure: ["error: unknown key frobnicate", "error: the gateway did not start"] }), version(1, "superseded", { author: { kind: "operator" } })];
 const draft = version(4, "draft", { note: "try 9 hours", updatedAt: "2026-12-04T10:00:00.000Z" });
 
+// A version's document hash, as the list answers it, made from its number.
+const hashOf = (number: number) => number.toString(16).padStart(64, "0");
+const withHash = (version: AppsGatewayVersion) => ({ ...version, documentHash: hashOf(version.number) });
+
 function loaded(versions: AppsGatewayVersion[], state: "running" | "stopped" = "running"): AppsGatewayLoad<AppsGatewayConfigLoaded> {
   const process = state === "running" ? { pid: 4242, restarts: 0, since: Date.parse(at), state } as const : { restarts: 0, since: Date.parse(at), state } as const;
-  return { result: { process, versions: { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions } }, state: "loaded" };
+  return { result: { process, versions: { editorsVersion: appsGatewayEditorsVersion, newSecrets: [], versions: versions.map(withHash) } }, state: "loaded" };
 }
 
 function render(props: Partial<Parameters<typeof ConfigSection>[0]> = {}) {

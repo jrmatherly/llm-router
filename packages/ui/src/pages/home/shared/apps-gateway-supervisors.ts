@@ -9,21 +9,25 @@ const turnHoldMs = 8 * 60_000;
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 const when = (at: string | number) => new Date(at).toLocaleString();
 
-// A report names a version by its document hash, which the versions list does not carry, so the page passes the map.
 const notRunningWords: Record<Exclude<AppsGatewaySupervisorState, "running">, string> = {
   crashed: "Its gateway crashed.",
   starting: "Its gateway is starting.",
   stopped: "Its gateway is stopped."
 };
 
+// A report names a version by its document hash, so the page passes the map from each listed version's hash to its number.
 export type AppsGatewaySupervisorContext = { activeNumber?: number; numbers: ReadonlyMap<string, number> };
 
 export function appsGatewaySupervisorLines(supervisor: AppsGatewaySupervisor, { activeNumber, numbers }: AppsGatewaySupervisorContext): string[] {
   if (supervisor.revokedAt) return [`Revoked at ${when(supervisor.revokedAt)}. Its token is refused, and its gateway keeps running as it is.`];
-  const refused = supervisor.refusedInstanceAt
-    ? [`Another instance was refused on this token at ${when(supervisor.refusedInstanceAt)}. One token runs one machine: add a supervisor for each replica.`]
-    : [];
-  if (!supervisor.seenAt) return ["Has not asked for versions yet.", ...refused];
+  const refused = [
+    ...(supervisor.refusedReport ? [appsGatewaySupervisorRefusedReportLine(supervisor.refusedReport)] : []),
+    ...(supervisor.refusedInstanceAt
+      ? [`Another instance was refused on this token at ${when(supervisor.refusedInstanceAt)}. One token runs one machine: add a supervisor for each replica.`]
+      : [])
+  ];
+  // One whose every report was refused has asked all the same.
+  if (!supervisor.seenAt) return supervisor.refusedReport ? refused : ["Has not asked for versions yet.", ...refused];
   if (supervisor.stale) return [`Not seen since ${when(supervisor.seenAt)}.`, ...refused];
   const { report } = supervisor;
   // The server leaves out a stored report it cannot read.
@@ -52,8 +56,7 @@ export function appsGatewaySupervisorLines(supervisor: AppsGatewaySupervisor, { 
   return [state, failed, ...lines, ...refused];
 }
 
-// The wire does not carry a refused report yet: `at` and `reason` are for when the supervisor's row does.
-export function appsGatewaySupervisorRefusedReportLine({ at, reason }: { at: string; reason: string }): string {
+export function appsGatewaySupervisorRefusedReportLine({ at, reason }: NonNullable<AppsGatewaySupervisor["refusedReport"]>): string {
   return `LLM Router refused its report at ${when(at)}: ${reason}`;
 }
 
@@ -100,9 +103,14 @@ function live(supervisor: AppsGatewaySupervisor, now: number): boolean {
   return !supervisor.revokedAt && supervisor.seenAt !== undefined && now - Date.parse(supervisor.seenAt) < liveMs;
 }
 
-// A remote gateway's publish is refused with no live supervisor, where an owned gateway's hint reads the process.
+// A remote gateway's publish is refused with no live supervisor, where an owned gateway's hint reads the process. One whose
+// reports are refused asks, but settles no turn, so it is named and not counted, as the publish's own refusal does.
 export function appsGatewayRemotePublishHint(supervisors: AppsGatewaySupervisor[], now: number): string | undefined {
-  return supervisors.some((supervisor) => live(supervisor, now)) ? undefined : "No supervisor is asking for versions.";
+  if (supervisors.some((supervisor) => live(supervisor, now))) return undefined;
+  const refused = supervisors.find(({ refusedReport, revokedAt }) => !revokedAt && refusedReport && now - Date.parse(refusedReport.at) < liveMs);
+  return refused?.refusedReport
+    ? `The supervisor ${refused.name} asks for versions, but LLM Router refuses its reports: ${refused.refusedReport.reason}`
+    : "No supervisor is asking for versions.";
 }
 
 // A candidate's `updatedAt` is when it became the candidate. A follow turn held beside a candidate is one whose holder is

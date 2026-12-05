@@ -414,7 +414,7 @@ test("a rollback publishes a copy that takes the number after every version but 
 });
 
 function listed(versions: AppsGatewayVersion[], newSecrets: AppsGatewayVersions["newSecrets"] = []): AppsGatewayVersions {
-  return { editorsVersion: appsGatewayEditorsVersion, newSecrets, versions };
+  return { editorsVersion: appsGatewayEditorsVersion, newSecrets, versions: versions.map((version) => ({ ...version, documentHash: "0".repeat(64) })) };
 }
 
 const binary = { binaryPath: "/usr/bin/claude", binaryVersion: "2.1.336 (Claude Code)" };

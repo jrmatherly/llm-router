@@ -98,6 +98,15 @@ test("a refused report shows its time and reason", () => {
   assert.equal(appsGatewaySupervisorRefusedReportLine({ at, reason: "failed.takenAt" }), `LLM Router refused its report at ${when(at)}: failed.takenAt`);
 });
 
+test("a supervisor's row shows a refused report: one that never got a report through asks, and is not taken for one that never asked", () => {
+  const refusedReport = { at: ago(0.5), reason: "The body is not a supervisor's report: its state is not valid." };
+  const line = `LLM Router refused its report at ${when(refusedReport.at)}: The body is not a supervisor's report: its state is not valid.`;
+  assert.deepEqual(appsGatewaySupervisorLines(supervisor({ refusedReport, report: undefined, seenAt: undefined }), context), [line]);
+  const seenAt = ago(11);
+  assert.deepEqual(appsGatewaySupervisorLines(supervisor({ refusedReport, seenAt, stale: true }), context), [`Not seen since ${when(seenAt)}.`, line]);
+  assert.deepEqual(appsGatewaySupervisorLines(supervisor({ refusedReport, revokedAt: ago(0.2) }), context), [`Revoked at ${when(ago(0.2))}. Its token is refused, and its gateway keeps running as it is.`]);
+});
+
 test("the version warning names the supervisor, with an unknown version until its first check", () => {
   assert.equal(
     appsGatewaySupervisorVersionWarning(supervisor({ report: report({ binary: "2.1.300 (Claude Code)" }) }), "2.1.336"),
@@ -153,6 +162,17 @@ test("the publish hint for a remote gateway reads the rows", () => {
   assert.equal(appsGatewayRemotePublishHint([], now), "No supervisor is asking for versions.");
   assert.equal(appsGatewayRemotePublishHint([supervisor({ seenAt: ago(3) }), supervisor({ revokedAt: ago(1) }), supervisor({ seenAt: undefined })], now), "No supervisor is asking for versions.");
   assert.equal(appsGatewayRemotePublishHint([supervisor({ seenAt: ago(3) }), supervisor({ seenAt: ago(1) })], now), undefined);
+});
+
+// As the publish's own refusal: it asks, but is not live, since a report LLM Router refuses settles no turn.
+test("the publish hint names a supervisor whose reports are refused, while it asks", () => {
+  const refusedReport = { at: ago(0.5), reason: "The body is not a supervisor's report: its state is not valid." };
+  assert.equal(
+    appsGatewayRemotePublishHint([supervisor({ seenAt: ago(3) }), supervisor({ name: "edge-2", refusedReport, report: undefined, seenAt: undefined })], now),
+    "The supervisor edge-2 asks for versions, but LLM Router refuses its reports: The body is not a supervisor's report: its state is not valid."
+  );
+  assert.equal(appsGatewayRemotePublishHint([supervisor({ refusedReport: { ...refusedReport, at: ago(3) }, seenAt: ago(3) })], now), "No supervisor is asking for versions.");
+  assert.equal(appsGatewayRemotePublishHint([supervisor({ refusedReport, revokedAt: ago(0.2), seenAt: ago(3) })], now), "No supervisor is asking for versions.");
 });
 
 function candidate(minutes: number): AppsGatewayVersion {

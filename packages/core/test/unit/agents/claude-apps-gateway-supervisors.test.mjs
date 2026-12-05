@@ -617,7 +617,7 @@ test("a revoked token is unauthorized whatever protocol its report names", async
   assert.deepEqual(await poll("a", { protocol: 2, running: activeHash }, 0), { outcome: "unauthorized" });
 });
 
-test("a report that is not the protocol's shape is invalid after the token and protocol checks, and the poll writes nothing", async () => {
+test("a report that is not the protocol's shape is invalid after the token and protocol checks, and the poll writes only the refusal's time and reason", async () => {
   const { base, digests, id, poll } = await fleet(["a"]);
   const good = { instance: "instance-a", protocol: 1, running: activeHash, state: "running" };
   const failed = { documentHash: activeHash, lines: ["no"], outcome: "failed", takenAt: base.toISOString() };
@@ -640,7 +640,13 @@ test("a report that is not the protocol's shape is invalid after the token and p
   const [row] = await listAppsGatewaySupervisors(id, base);
   assert.equal(row.seenAt, undefined);
   assert.equal(row.report, undefined);
-  assert.equal((await poll("a", { running: activeHash }, 0)).outcome, "answered");
+  assert.deepEqual(row.refusedReport, { at: base.toISOString(), reason: "The body is not a supervisor's report: its signIns is not valid." });
+  await pollAppsGatewaySupervisor(digests.a, null, { now: at(base, 1), processStartedAt: at(base, -60) });
+  assert.deepEqual((await listAppsGatewaySupervisors(id, at(base, 1)))[0].refusedReport, { at: at(base, 1).toISOString(), reason: "The body is not a supervisor's report." });
+  assert.equal(await turnOf(id), undefined);
+  assert.deepEqual(await turnEvents(id), []);
+  assert.equal((await poll("a", { running: activeHash }, 2)).outcome, "answered");
+  assert.equal((await listAppsGatewaySupervisors(id, at(base, 2)))[0].refusedReport, undefined);
 });
 
 test("the poll stores a fresh report of the known fields only, and drops running unless the state is running", async () => {

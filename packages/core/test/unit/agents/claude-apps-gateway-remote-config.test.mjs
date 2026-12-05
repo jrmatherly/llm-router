@@ -184,11 +184,11 @@ function configRequest(gatewayId) {
 
 test("the RPC's create keeps the groups claim", async (t) => {
   const { gateway, target } = await remoteRecord(t);
-  const version = await core.createAppsGatewayRemoteConfigRecord(configRequest(gateway.id), target);
+  const { version } = await core.createAppsGatewayRemoteConfigRecord(configRequest(gateway.id), target);
   assert.equal(version.document.oidc.groupsClaim, "roles");
 });
 
-test("the RPC's create refuses a request of the wrong shape by its field, and writes nothing", async (t) => {
+test("the RPC's create answers a request of the wrong shape with its problems, one by one, and writes nothing", async (t) => {
   const cases = [
     ["a name that is a number", (r) => { r.names.clientSecret = 5; }, /oidc\.clientSecretRef must name a variable/],
     ["a name that is a list of one name", (r) => { r.names.postgresUrl = ["GATEWAY_SECRET_POSTGRES"]; }, /store\.postgresUrlRef must name a variable/],
@@ -207,13 +207,15 @@ test("the RPC's create refuses a request of the wrong shape by its field, and wr
     const { gateway, target } = await remoteRecord(t);
     const request = configRequest(gateway.id);
     change(request);
-    await assert.rejects(core.createAppsGatewayRemoteConfigRecord(request, target), refusal, label);
+    const { problems } = await core.createAppsGatewayRemoteConfigRecord(request, target);
+    assert.equal(problems.length, 1, label);
+    assert.match(problems[0], refusal instanceof RegExp ? refusal : new RegExp(`^${RegExp.escape(refusal.message)}$`), label);
     assert.deepEqual(await core.listAppsGatewayVersions(gateway.id), [], label);
   }
   const { gateway, target } = await remoteRecord(t);
   const named = configRequest(gateway.id);
   named.upstream = { baseUrl: "https://llmr.example.com", kind: "llmr-at" };
-  assert.equal((await core.createAppsGatewayRemoteConfigRecord(named, target)).number, 1);
+  assert.equal((await core.createAppsGatewayRemoteConfigRecord(named, target)).version.number, 1);
 });
 
 const listenHostRefusal = {
@@ -226,13 +228,13 @@ test("the RPC's create takes a listen host that its supervisor reaches on loopba
     const { gateway, target } = await remoteRecord(t);
     const request = configRequest(gateway.id);
     request.fields.listen.host = host;
-    assert.equal((await core.createAppsGatewayRemoteConfigRecord(request, target)).document.listen.host, host, host);
+    assert.equal((await core.createAppsGatewayRemoteConfigRecord(request, target)).version.document.listen.host, host, host);
   }
   for (const host of ["10.0.0.5", "127.0.0.2", "gateway.internal", "0.0.0.0 "]) {
     const { gateway, target } = await remoteRecord(t);
     const request = configRequest(gateway.id);
     request.fields.listen.host = host;
-    await assert.rejects(core.createAppsGatewayRemoteConfigRecord(request, target), listenHostRefusal, host);
+    assert.deepEqual(await core.createAppsGatewayRemoteConfigRecord(request, target), { problems: [listenHostRefusal.message] }, host);
     assert.deepEqual(await core.listAppsGatewayVersions(gateway.id), [], host);
   }
 });

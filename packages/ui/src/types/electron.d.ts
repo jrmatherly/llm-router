@@ -39,6 +39,7 @@ import type {
   AppsGatewaySupervisors,
   AppsGatewaySupervisorRequest,
   AppsGatewaySupervisorAdded,
+  AppsGatewayRemoteConfigCreated,
   AppsGatewayRemoteConfigRequest,
   AppsGatewayPublishCheck,
   AppsGatewayProcessView,
@@ -182,7 +183,7 @@ declare global {
       getAppsGatewaySupervisors: (request: AppsGatewayProcessRequest) => Promise<AppsGatewaySupervisors>;
       addAppsGatewaySupervisor: (request: AppsGatewaySupervisorRequest) => Promise<AppsGatewaySupervisorAdded>;
       revokeAppsGatewaySupervisor: (request: AppsGatewaySupervisorRequest) => Promise<void>;
-      createAppsGatewayRemoteConfig: (request: AppsGatewayRemoteConfigRequest) => Promise<AppsGatewayVersion>;
+      createAppsGatewayRemoteConfig: (request: AppsGatewayRemoteConfigRequest) => Promise<AppsGatewayRemoteConfigCreated>;
       cancelAppsGatewayPublish: (request: AppsGatewayAdminRequest) => Promise<void>;
       checkAppsGatewayFromOutside: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayPublishCheck[]>;
       getAppsGatewayServed: (request: AppsGatewayAdminRequest) => Promise<AppsGatewayServed>;
