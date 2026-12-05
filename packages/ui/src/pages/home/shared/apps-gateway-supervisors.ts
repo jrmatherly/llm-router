@@ -1,0 +1,126 @@
+import type { AppsGatewayDocument, AppsGatewaySupervisor, AppsGatewaySupervisorAdded, AppsGatewaySupervisors, AppsGatewaySupervisorState, AppsGatewayVersion } from "@llmr/core/contracts/app";
+import { appsGatewayVersionWarning } from "./apps-gateway-config";
+import { appsGatewayRemoveLines } from "./apps-gateway-process";
+
+// The same as the server's: a supervisor not seen for 2 minutes is not live, and a turn's holder keeps it for 8.
+const liveMs = 2 * 60_000;
+const turnHoldMs = 8 * 60_000;
+
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+const when = (at: string | number) => new Date(at).toLocaleString();
+
+// A report names a version by its document hash, which the versions list does not carry, so the page passes the map.
+const notRunningWords: Record<Exclude<AppsGatewaySupervisorState, "running">, string> = {
+  crashed: "Its gateway crashed.",
+  starting: "Its gateway is starting.",
+  stopped: "Its gateway is stopped."
+};
+
+export type AppsGatewaySupervisorContext = { activeNumber?: number; numbers: ReadonlyMap<string, number> };
+
+export function appsGatewaySupervisorLines(supervisor: AppsGatewaySupervisor, { activeNumber, numbers }: AppsGatewaySupervisorContext): string[] {
+  if (supervisor.revokedAt) return [`Revoked at ${when(supervisor.revokedAt)}. Its token is refused, and its gateway keeps running as it is.`];
+  const refused = supervisor.refusedInstanceAt
+    ? [`Another instance was refused on this token at ${when(supervisor.refusedInstanceAt)}. One token runs one machine: add a supervisor for each replica.`]
+    : [];
+  if (!supervisor.seenAt) return ["Has not asked for versions yet.", ...refused];
+  if (supervisor.stale) return [`Not seen since ${when(supervisor.seenAt)}.`, ...refused];
+  const { report } = supervisor;
+  // The server leaves out a stored report it cannot read.
+  if (!report) return ["Asks for versions. Its last report could not be read.", ...refused];
+  const version = (hash: string) => {
+    const number = numbers.get(hash);
+    return number === undefined ? "a version this page does not list" : `version ${number}`;
+  };
+  const state = (() => {
+    if (report.applying !== undefined) return `Applying ${version(report.applying)}.`;
+    if (report.state !== "running") return notRunningWords[report.state];
+    const number = numbers.get(report.running);
+    if (number === undefined) return "Runs a version this page does not list.";
+    return number === activeNumber ? `Runs version ${number}, the active version.` : `Runs version ${number}. Waiting for its turn.`;
+  })();
+  if (!report.failed) return [state, ...refused];
+  const { documentHash, lines, outcome, takenAt } = report.failed;
+  const failedNumber = numbers.get(documentHash);
+  const named = failedNumber === undefined ? "A version this page does not list" : `Version ${failedNumber}`;
+  const turn = `the turn taken at ${when(takenAt)}`;
+  const failed = outcome === "failed"
+    ? `${named} failed on its machine, in ${turn}. Its gateway kept the version it ran.`
+    : outcome === "refused"
+      ? `${named} cannot run on its machine, found in ${turn}. Its gateway was not restarted.`
+      : `${named} could not be tried in ${turn}: an outage on its machine, not a fault of the config.`;
+  return [state, failed, ...lines, ...refused];
+}
+
+// The wire does not carry a refused report yet: `at` and `reason` are for when the supervisor's row does.
+export function appsGatewaySupervisorRefusedReportLine({ at, reason }: { at: string; reason: string }): string {
+  return `LLM Router refused its report at ${when(at)}: ${reason}`;
+}
+
+// A report carries `binary` only once a preflight has run on that machine.
+export function appsGatewaySupervisorVersionWarning(supervisor: AppsGatewaySupervisor, editorsVersion: string): string | undefined {
+  if (supervisor.revokedAt) return undefined;
+  const binary = supervisor.report?.binary;
+  if (binary === undefined) return `${supervisor.name} has not said which claude it runs yet. It says so once it has checked a version.`;
+  return appsGatewayVersionWarning(binary, editorsVersion, `${supervisor.name}'s gateway`);
+}
+
+const loopbackHosts = new Set(["127.0.0.1", "::1", "localhost"]);
+const wildcardHosts = new Set(["0.0.0.0", "::"]);
+
+function envNames({ oidc, session, store, upstream }: AppsGatewayDocument): string[] {
+  const refs = [oidc.clientSecretRef, ...session.jwtSecretRefs, store.postgresUrlRef, ...(upstream.kind === "llmr" ? [] : [upstream.keyRef])];
+  return [...new Set(refs.filter((ref) => ref.startsWith("env:")).map((ref) => ref.slice("env:".length)))];
+}
+
+// Shown once, with the token. `document` is the active version's, whose variables the supervisor's environment needs.
+export function appsGatewaySupervisorTokenLines({ added, api, desktop, document }: {
+  added: AppsGatewaySupervisorAdded;
+  api: AppsGatewaySupervisors["api"];
+  desktop: boolean;
+  document?: AppsGatewayDocument;
+}): string[] {
+  const host = api && (wildcardHosts.has(api.host) ? "<this machine's address>" : api.host.includes(":") ? `[${api.host}]` : api.host);
+  // The supervisor refuses http to a host that is not loopback unless told it may.
+  const plainHttp = api !== null && !loopbackHosts.has(api.host);
+  const names = document ? envNames(document) : [];
+  return [
+    `The token of ${added.supervisor.name}. It is shown this once: copy it now.`,
+    added.token,
+    ...(api ? [] : [desktop ? "A supervisor needs an LLM Router it can reach. Run llmr serve or the Docker image." : "The supervisor API is off. Start LLM Router with --supervisor-api-port."]),
+    "Start the supervisor on the gateway's machine with this environment, and a folder of its own as --state-dir:",
+    `LLMR_SUPERVISOR_TOKEN=${added.token}`,
+    ...(names.length > 0 ? [`${list.format(names)}, set to the gateway's secrets`] : []),
+    `llmr apps-gateway-supervisor --llmr-url ${api ? `http://${host}:${api.port}` : "<address>"} --state-dir <folder>${plainHttp ? " --allow-http" : ""}`,
+    ...(plainHttp ? ["The supervisor API speaks plain http, which carries the token in the clear: --allow-http accepts that. Keep it on a network you trust."] : [])
+  ];
+}
+
+function live(supervisor: AppsGatewaySupervisor, now: number): boolean {
+  return !supervisor.revokedAt && supervisor.seenAt !== undefined && now - Date.parse(supervisor.seenAt) < liveMs;
+}
+
+// A remote gateway's publish is refused with no live supervisor, where an owned gateway's hint reads the process.
+export function appsGatewayRemotePublishHint(supervisors: AppsGatewaySupervisor[], now: number): string | undefined {
+  return supervisors.some((supervisor) => live(supervisor, now)) ? undefined : "No supervisor is asking for versions.";
+}
+
+// A candidate's `updatedAt` is when it became the candidate. A follow turn held beside a candidate is one whose holder is
+// still at work, since the server frees any other. The server counts the 8 minutes from the later of the holder's last
+// poll and its own start, so a takeover can come later than this says, never sooner.
+export function appsGatewayCandidateLine({ candidate, now, turn }: { candidate: AppsGatewayVersion; now: number; turn?: AppsGatewaySupervisors["turn"] }): string {
+  if (turn) {
+    const seenAt = Date.parse(turn.seenAt);
+    if (now - seenAt >= liveMs) return `${turn.supervisor} has not answered since ${when(seenAt)}. Another supervisor takes over at ${when(seenAt + turnHoldMs)}.`;
+    return turn.kind === "canary" && turn.number === candidate.number ? `${turn.supervisor} is trying it.` : `Waiting for ${turn.supervisor} to finish.`;
+  }
+  return now - Date.parse(candidate.updatedAt) >= liveMs ? "No supervisor has taken it. Cancel, or check the supervisors." : "Waiting for a supervisor.";
+}
+
+export function appsGatewayRemoteRemoveLines(providerNames: string[]): string[] {
+  return [
+    "Removing this gateway deletes its versions, its record, its supervisors and its history of events.",
+    "Each supervisor keeps its gateway running as it is, and LLM Router refuses it from then on. Stop each on its own machine.",
+    ...appsGatewayRemoveLines(providerNames).slice(1)
+  ];
+}
