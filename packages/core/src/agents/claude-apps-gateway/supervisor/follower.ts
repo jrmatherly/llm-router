@@ -317,8 +317,16 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
     return hash ? { ...base, running: hash, state } : { ...base, state: "starting" };
   }
 
+  // Cleared before the request, so a failure written while it is in flight is still owed, and owed again when no answer came.
   async function poll(sent: AppsGatewaySupervisorReport): Promise<FollowerAnswer> {
+    const owed = unreported;
     unreported = false;
+    const answer = await request(sent);
+    if (answer.kind !== "answered") unreported ||= owed;
+    return answer;
+  }
+
+  async function request(sent: AppsGatewaySupervisorReport): Promise<FollowerAnswer> {
     try {
       const { payload, response, text } = await gatewayRequest(pollUrl, {
         body: JSON.stringify(sent),
@@ -336,7 +344,8 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
 
   async function start(gatewayId: string): Promise<void> {
     const left = await superviseAppsGateway(gatewayId, actor());
-    started = true;
+    // Only a gateway the registry runs or restarts is its own. Any other start is owed again.
+    started = left.state === "running" || left.state === "crashed";
     if (left.state === "owned-elsewhere") {
       throw new FollowerExit(`Another process, pid ${left.ownerPid}, runs the gateway of this state folder. Give each supervisor a state folder of its own.`);
     }
@@ -436,10 +445,13 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
     if (first.kind === "answered") name = first.answer.supervisor;
     const refusal = nextFollowerStep(local(booted), first);
     if (refusal.kind === "exit") throw new FollowerExit(refusal.message);
-    await act(nextFollowerStep(local(booted)), booted).catch((error: unknown) => {
-      if (error instanceof FollowerExit) throw error;
-      logOnce(`The boot failed: ${errorMessage(error)}`);
-    });
+    // A stop during that poll leaves nothing to boot, and the registry refuses a start once it stops.
+    if (!stopped) {
+      await act(nextFollowerStep(local(booted)), booted).catch((error: unknown) => {
+        if (error instanceof FollowerExit) throw error;
+        if (!stopped) logOnce(`The boot failed: ${errorMessage(error)}`);
+      });
+    }
     while (!stopped) {
       try {
         const before = await observe();

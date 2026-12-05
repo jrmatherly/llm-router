@@ -817,3 +817,73 @@ test("a stop during a turn's work waits for it and sends the result in a last re
   const last = llmr.reports().at(-1);
   assert.equal(last.applying, undefined, JSON.stringify(last));
 });
+
+test("a start that leaves the gateway stopped is tried again at the next poll, and a turn meanwhile ends as an outage with the start's reason", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  // On Windows the registry's start leaves the gateway unsupported, which LLM Router hears as stopped.
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  const restore = () => Object.defineProperty(process, "platform", platform);
+  t.after(restore);
+  // The database's native module is chosen by platform when it first opens.
+  await core.loadAppConfig();
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  const takenAt = "2026-12-04T10:00:00.000Z";
+  const llmr = await fakeLlmr(t, (report) => answer(gateway, v1, report.running === v1.documentHash ? undefined : { ...v1, kind: "follow", takenAt }));
+  t.mock.method(console, "warn", () => {});
+  follow(llmr);
+
+  const { failed } = await waitFor(failedReport(llmr, takenAt), "the turn's outage");
+  assert.deepEqual(failed, { documentHash: v1.documentHash, lines: ["The gateway did not start: it is unsupported."], outcome: "outage", takenAt });
+  restore();
+  await waitFor(ranReport(llmr, v1.documentHash), "v1 running once a start can run it");
+  assert.equal(pids(gateway).length, 1);
+});
+
+test("a failure whose first poll is not answered is still sent by the stop's last report", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const missing = gateway.at(2, { clientSecret: "GATEWAY_SECRET_T_NOPE" });
+  const takenAt = "2026-12-04T10:00:00.000Z";
+  const turn = withTurn(gateway, v1, missing, takenAt);
+  let run;
+  let refused = false;
+  const llmr = await fakeLlmr(t, (report) => {
+    if (report.failed?.takenAt !== takenAt || refused) return turn.respond(report);
+    refused = true;
+    run.controller.abort();
+    return { body: { error: "unavailable" }, status: 503 };
+  });
+  t.mock.method(console, "warn", () => {});
+  run = follow(llmr);
+
+  assert.equal(await run.done, 0);
+  const sent = llmr.reports().filter((report) => report.failed?.takenAt === takenAt);
+  assert.equal(sent.length, 2, "sent again after the poll that was not answered");
+  assert.equal(sent[1], llmr.reports().at(-1));
+});
+
+test("a stop during the poll before the boot exits 0, starts nothing and logs no failed boot", { skip }, async (t) => {
+  const gateway = await remoteGateway(t);
+  const v1 = gateway.at(1);
+  const own = await fakeLlmr(t, () => answer(gateway, v1));
+  const first = follow(own);
+  await waitFor(ranReport(own, v1.documentHash), "v1 running");
+  first.controller.abort();
+  assert.equal(await first.done, 0);
+  const events = (await core.readAppsGatewayEvents(gateway.id, 100)).length;
+
+  // A signal is delivered on a later turn of the event loop, so the answer waits for it.
+  const llmr = await fakeLlmr(t, async () => {
+    process.kill(process.pid, "SIGTERM");
+    await sleep(200);
+    return answer(gateway, v1);
+  });
+  const warned = [];
+  t.mock.method(console, "warn", (message) => warned.push(message));
+  assert.equal(await follow(llmr).done, 0);
+  assert.equal(llmr.reports().length, 1);
+  assert.deepEqual(warned.filter((line) => line.includes("boot failed")), []);
+  assert.deepEqual(pids(gateway), []);
+  assert.equal((await core.readAppsGatewayEvents(gateway.id, 100)).length, events, "no start was written");
+});
