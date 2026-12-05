@@ -142,7 +142,7 @@ export async function readUnwatchedAppsGateway(gatewayId: string, configFile: st
 }
 
 // A gateway listening on every address is asked on loopback.
-function baseUrl(listen: AppsGatewayDocument["listen"]): string {
+export function appsGatewayLocalUrl(listen: AppsGatewayDocument["listen"]): string {
   const host = listen.host === "0.0.0.0" || listen.host === "::" ? "127.0.0.1" : listen.host;
   return `http://${host.includes(":") ? `[${host}]` : host}:${listen.port}`;
 }
@@ -212,7 +212,7 @@ export async function waitForAppsGatewayReady(
   deadline: number,
   timings: Pick<AppsGatewaySupervisorTimings, "pollMs" | "readinessLimitMs">
 ): Promise<void> {
-  const base = baseUrl(listen);
+  const base = appsGatewayLocalUrl(listen);
   for (const readinessPath of readinessPaths) {
     while (!(await answers(`${base}${readinessPath}`, Math.max(1, deadline - Date.now())))) {
       if (failed()) throw new StartRefused(failed());
