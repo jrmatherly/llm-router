@@ -24,6 +24,11 @@ import { staleDesktopRuntimeWarning } from "@llmr/cli/stale-runtime";
 
 installSocketTypeOfServiceCompat();
 
+type AppsGatewaySupervisorCliOptions = {
+  args: string[];
+  command: "apps-gateway-supervisor";
+};
+
 type ProfileCliOptions = {
   agentArgs: string[];
   command: "profile";
@@ -57,7 +62,7 @@ type VersionCliOptions = {
   command: "version";
 };
 
-type CliOptions = ProfileCliOptions | StopCliOptions | VersionCliOptions | WebCliOptions;
+type CliOptions = AppsGatewaySupervisorCliOptions | ProfileCliOptions | StopCliOptions | VersionCliOptions | WebCliOptions;
 
 const serviceStateFileName = "service.json";
 const serviceStartLockFileName = "service-start.lock";
@@ -85,6 +90,10 @@ async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   if (options.command === "version") {
     process.stdout.write(`llmr ${process.env.LLMR_VERSION ?? "dev"}\n`);
+    return;
+  }
+  if (options.command === "apps-gateway-supervisor") {
+    process.exitCode = await runAppsGatewaySupervisor(options.args);
     return;
   }
   if (options.command === "start") {
@@ -267,6 +276,9 @@ function parseArgs(args: string[]): CliOptions {
   }
   if (args[0] === "serve" || args[0] === "web") {
     return parseWebArgs(args.slice(1), "web");
+  }
+  if (args[0] === "apps-gateway-supervisor") {
+    return { args: args.slice(1), command: "apps-gateway-supervisor" };
   }
 
   const options: ProfileCliOptions = {
@@ -503,6 +515,18 @@ function requestedSupervisorApi(options: WebCliOptions): ServiceState["superviso
   return { host: appsGatewaySupervisorApiHost(options.supervisorApiHost), port };
 }
 
+// This bundle has read the store's paths by the time it parses a word, and the supervisor sets them to its state folder
+// first, so it runs as an entry of its own. In a process group of its own, so a terminal's Ctrl-C reaches it once, through
+// the forward below: a second signal stops it without its gateway's drain.
+function runAppsGatewaySupervisor(args: string[]): Promise<number> {
+  const child = spawn(process.execPath, [path.join(path.dirname(currentCliScript()), "apps-gateway-supervisor.js"), ...args], {
+    detached: true,
+    stdio: ["ignore", "inherit", "inherit"]
+  });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => child.kill(signal));
+  return waitForChild(child);
+}
+
 async function openManagementUi(options: WebCliOptions): Promise<void> {
   await startService({
     ...options,
@@ -642,6 +666,7 @@ function printHelp(exitCode: number): void {
     `  ${command} ui [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway]`,
     `  ${command} serve [--daemon] [--host <host>] [--allow-remote] [--port <port>] [--open|--no-open] [--gateway|--no-gateway] [--supervisor-api-port <port>] [--supervisor-api-host <host>]`,
     `  ${command} stop`,
+    `  ${command} apps-gateway-supervisor --llmr-url <url> --state-dir <dir> [--claude <path>] [--allow-http]`,
     `  ${command} <profile-name-or-id> [cli|app] [-- <agent args>]`,
     `  ${command} --version`,
     "",

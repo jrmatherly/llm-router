@@ -1,0 +1,304 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
+import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
+import { testTempRoot } from "../../support/test-temp-dir.mjs";
+
+// The supervisor as it ships: the built entry, a child with a home and a state folder of its own, polling the real
+// supervisor API of this process's store.
+const skip = process.platform === "win32";
+const entry = path.join(process.cwd(), ".test-dist", "core", "runtime", "apps-gateway-supervisor.js");
+const secrets = {
+  GATEWAY_SECRET_P_CLIENT: "client-secret-value-1234",
+  GATEWAY_SECRET_P_JWT: "jwt-secret-value-5678",
+  GATEWAY_SECRET_P_KEY: "upstream-key-value-9012",
+  GATEWAY_SECRET_P_POSTGRES: "postgres://gateway:pg-password-3456@db.invalid/gateway"
+};
+const fakeBinary = skip ? "" : writeFakeAppsGateway(path.join(testTempRoot, `apps-gateway-supervisor-process-${randomUUID()}`));
+const asOperator = async () => ({ actor: { kind: "operator" }, basis: "admin" });
+const ownedUnused = async () => {
+  throw new Error("The owned resolver was asked for a remote gateway.");
+};
+let core;
+
+test.before(async () => {
+  core = {
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor-api.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/document.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/process-identity.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/publish.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts")),
+    ...(await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts")),
+    ...(await import("@llmr/core/config/config.ts"))
+  };
+});
+
+function remoteDocument(port, fake = { mode: "ready" }) {
+  return {
+    adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: { fake },
+    listen: { host: "127.0.0.1", port, publicUrl: `http://127.0.0.1:${port}` },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_P_CLIENT", issuer: "https://idp.example.com" },
+    session: { jwtSecretRefs: ["env:GATEWAY_SECRET_P_JWT"], ttlHours: 8 },
+    store: { postgresUrlRef: "env:GATEWAY_SECRET_P_POSTGRES" },
+    upstream: { keyRef: "env:GATEWAY_SECRET_P_KEY", kind: "anthropic" }
+  };
+}
+
+async function waitFor(read, what, limitMs = 30_000) {
+  const deadline = Date.now() + limitMs;
+  while (Date.now() < deadline) {
+    const value = await read();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+// A remote gateway in this process's store with version 1 active, a supervisor per name, and the supervisor API.
+async function served(t, names = ["edge-1"], v1Fake = undefined) {
+  const port = await reserveLoopbackPort();
+  const { id } = (await core.addAppsGateway({ name: `Remote ${randomUUID()}`, url: `http://127.0.0.1:${port}` })).at(-1);
+  t.after(() => core.removeAppsGateway(id));
+  await core.writeAppsGatewayVersion(id, remoteDocument(port, v1Fake));
+  const tokens = {};
+  for (const name of names) tokens[name] = (await core.addAppsGatewaySupervisor(id, name, asOperator)).token;
+  const api = await core.startAppsGatewaySupervisorApi({ host: "127.0.0.1", port: 0 });
+  t.after(() => api.close());
+  const supervisor = async (name) => (await core.listAppsGatewaySupervisors(id)).find((row) => row.name === name);
+  const version = async (number) => (await core.listAppsGatewayVersions(id)).find((row) => row.number === number);
+  const publish = async (fake) => {
+    const draft = await core.replaceAppsGatewayDraft(id, remoteDocument(port, fake));
+    assert.deepEqual(await core.publishAppsGatewayVersion(id, { number: draft.number, updatedAt: draft.updatedAt }, ownedUnused, asOperator), { outcome: "waiting", version: draft.number });
+    return draft;
+  };
+  const v1 = core.appsGatewayDocumentHash((await version(1)).document);
+  return { id, port, publish, supervisor, tokens, url: `http://127.0.0.1:${api.address.port}`, v1, version };
+}
+
+// A home that holds an LLM Router of its own, whose two files the supervisor must not touch.
+function plantedHome() {
+  const home = mkdtempSync(path.join(testTempRoot, "supervisor-home-"));
+  mkdirSync(path.join(home, ".llm-router"));
+  const files = {
+    [path.join(home, ".llm-router", "config.json")]: `${JSON.stringify({ Providers: [], planted: randomUUID() })}\n`,
+    [path.join(home, ".llm-router", "config.sqlite")]: `not a database ${randomUUID()}\n`
+  };
+  for (const [file, text] of Object.entries(files)) writeFileSync(file, text);
+  return { files, home };
+}
+
+function childEnv(home, extra = {}) {
+  const env = {
+    ...process.env,
+    ...secrets,
+    HOME: home,
+    LLMR_MODEL_CATALOG_PATH: path.resolve("packages", "core", "models.json"),
+    LLMR_TEST_SUPERVISOR_POLL_MS: "100",
+    USERPROFILE: home,
+    ...extra
+  };
+  for (const name of ["LLMR_INTERNAL_APP_DATA_DIR", "LLMR_INTERNAL_HOME_DIR", "LLMR_INTERNAL_USER_DATA_DIR", "NODE_TEST_CONTEXT"]) delete env[name];
+  return env;
+}
+
+// One supervisor child, killed with what it started when the test ends.
+function supervise(t, gateway, token, { args = [] } = {}) {
+  const { files, home } = plantedHome();
+  const stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-"));
+  const configFile = path.join(stateDir, "apps-gateways", gateway.id, "gateway.yaml");
+  const child = spawn(process.execPath, [entry, "--llmr-url", gateway.url, "--state-dir", stateDir, "--claude", fakeBinary, ...args], {
+    env: childEnv(home, { LLMR_SUPERVISOR_TOKEN: token }),
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk;
+  });
+  const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+  const pids = () => [configFile, path.join(path.dirname(configFile), "trial", "gateway.yaml")].flatMap((file) => core.findGatewayProcesses(file).map(({ pid }) => pid));
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+      await exited;
+    }
+    for (const pid of pids()) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+  });
+  return { child, configFile, exited, files, output: () => output, pids, stateDir };
+}
+
+function run(args, env = {}) {
+  const { home } = plantedHome();
+  return spawnSync(process.execPath, [entry, ...args], { encoding: "utf8", env: childEnv(home, env), timeout: 20_000 });
+}
+
+test("with no token, no address or no state folder it exits 2 and names what is missing; a token on the command line is refused", () => {
+  const stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-"));
+  const token = { LLMR_SUPERVISOR_TOKEN: "llmr-sup-x" };
+  for (const [args, env, named] of [
+    [["--llmr-url", "http://127.0.0.1:9", "--state-dir", stateDir], {}, /LLMR_SUPERVISOR_TOKEN/],
+    [["--state-dir", stateDir], token, /--llmr-url/],
+    [["--llmr-url", "http://127.0.0.1:9"], token, /--state-dir/]
+  ]) {
+    const result = run(args, env);
+    assert.equal(result.status, 2, `${args.join(" ")}: ${result.stderr}`);
+    assert.match(result.stderr, named);
+  }
+  for (const flag of [["--token", "llmr-sup-x"], ["--token=llmr-sup-x"]]) {
+    const result = run(["--llmr-url", "http://127.0.0.1:9", "--state-dir", stateDir, ...flag], token);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /never from the command line/);
+  }
+  for (const [args, said] of [
+    [["--state-dir", "--allow-http", "--llmr-url", "http://127.0.0.1:9"], /Missing value for --state-dir/],
+    [["--llmr-url", "http://10.0.0.5:3460", "--state-dir", stateDir, "--allow-http=0"], /--allow-http takes no value/]
+  ]) {
+    const result = run(args, token);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, said);
+  }
+});
+
+test("an http address on a host that is not loopback is refused without --allow-http, and accepted with it after a warning", async (t) => {
+  const stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-"));
+  const token = { LLMR_SUPERVISOR_TOKEN: "llmr-sup-x" };
+  const refused = run(["--llmr-url", "http://llmr.example.test:3460", "--state-dir", stateDir], token);
+  assert.equal(refused.status, 2, refused.stderr);
+  assert.match(refused.stderr, /--allow-http/);
+  const notHttp = run(["--llmr-url", "ftp://127.0.0.1:3460", "--state-dir", stateDir], token);
+  assert.equal(notHttp.status, 2, notHttp.stderr);
+
+  // 0.0.0.0 is not a loopback name, and it reaches this machine, so the accepted supervisor polls nothing outside it.
+  const port = await reserveLoopbackPort();
+  for (const [args, env] of [
+    [["--llmr-url", `http://0.0.0.0:${port}`, "--state-dir", stateDir, "--allow-http"], token],
+    [["--llmr-url", `http://0.0.0.0:${port}`, "--state-dir", stateDir], { ...token, LLMR_SUPERVISOR_ALLOW_HTTP: "1" }]
+  ]) {
+    const { home } = plantedHome();
+    const child = spawn(process.execPath, [entry, ...args], { env: childEnv(home, env), stdio: ["ignore", "pipe", "pipe"] });
+    const exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
+    t.after(() => child.kill("SIGKILL"));
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    await waitFor(() => stderr.includes("cannot be reached"), "a poll of the accepted address");
+    assert.match(stderr, /in the clear/);
+    child.kill("SIGTERM");
+    assert.equal(await exited, 0, stderr);
+  }
+});
+
+test("the built entry runs the gateway from its own store, a publish ends active, the home's LLM Router is untouched, and SIGTERM drains the gateway and exits 0", { skip }, async (t) => {
+  const gateway = await served(t);
+  const sup = supervise(t, gateway, gateway.tokens["edge-1"]);
+
+  await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.running === gateway.v1, `edge-1 running v1\n${sup.output()}`);
+  assert.equal((await fetch(`http://127.0.0.1:${gateway.port}/readyz`)).status, 200);
+  assert.equal(sup.pids().length, 1);
+
+  const draft = await gateway.publish({ mode: "ready", tag: "two" });
+  await waitFor(async () => (await gateway.version(draft.number))?.state === "active", `version ${draft.number} active\n${sup.output()}`);
+  const v2 = core.appsGatewayDocumentHash(draft.document);
+  await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.running === v2, "edge-1 reporting v2 running");
+  assert.equal(sup.pids().length, 1);
+
+  for (const [file, text] of Object.entries(sup.files)) assert.equal(readFileSync(file, "utf8"), text, file);
+  assert.ok(existsSync(path.join(sup.stateDir, ".llm-router", "config.sqlite")), "the supervisor's store is in its state folder");
+  // Linux shows a process's environment; macOS shows another process's to no one but root.
+  if (existsSync("/proc")) {
+    const environ = readFileSync(`/proc/${sup.pids()[0]}/environ`, "utf8");
+    assert.ok(!environ.includes("LLMR_SUPERVISOR_TOKEN"));
+    assert.ok(!environ.includes(gateway.tokens["edge-1"]));
+  }
+  assert.ok(!sup.output().includes(gateway.tokens["edge-1"]), "the token is not logged");
+
+  const [pid] = sup.pids();
+  sup.child.kill("SIGTERM");
+  assert.deepEqual(await sup.exited, { code: 0, signal: null }, sup.output());
+  assert.deepEqual(sup.pids(), []);
+  assert.throws(() => process.kill(pid, 0));
+  const signals = readFileSync(path.join(path.dirname(sup.configFile), "fake-signals"), "utf8").split("\n").filter(Boolean);
+  assert.ok(signals.at(-1).startsWith("SIGTERM"), signals.join("\n"));
+});
+
+test("two supervisors of one gateway: one takes the canary, the other follows only after it, and never do both apply", { skip }, async (t) => {
+  // The first gateway takes 5 s to end, so the canary's swap lasts while the second supervisor starts and asks.
+  const gateway = await served(t, ["edge-1", "edge-2"], { exitAfterMs: 5000, mode: "ready" });
+  const first = supervise(t, gateway, gateway.tokens["edge-1"]);
+  await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.running === gateway.v1, `edge-1 running v1\n${first.output()}`);
+
+  let both = false;
+  let sampling = true;
+  const sampler = (async () => {
+    while (sampling) {
+      const rows = await core.listAppsGatewaySupervisors(gateway.id);
+      if (rows.filter((row) => row.report?.applying).length > 1) both = true;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  })();
+  t.after(() => {
+    sampling = false;
+    return sampler;
+  });
+
+  const draft = await gateway.publish({ mode: "ready", tag: "two" });
+  const v2 = core.appsGatewayDocumentHash(draft.document);
+  await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.applying === v2, "edge-1 applying v2");
+  // On one machine the second cannot run its gateway on the first one's port, and it still asks and takes its turn.
+  const second = supervise(t, gateway, gateway.tokens["edge-2"]);
+  await waitFor(async () => (await gateway.supervisor("edge-2"))?.seenAt, `edge-2 asking\n${second.output()}`);
+  const held = await core.readAppsGatewayTurn(gateway.id);
+  assert.equal(held?.supervisor, "edge-1", "edge-2 asked while edge-1 held the canary");
+  assert.equal(held?.kind, "canary");
+
+  await waitFor(async () => (await gateway.version(draft.number))?.state === "active", `version ${draft.number} active\n${first.output()}`);
+  const settled = async () => {
+    const events = (await core.readAppsGatewayEvents(gateway.id, 50)).reverse();
+    const since = events.findIndex((event) => event.action === "publish" && event.version === draft.number);
+    const turns = events.slice(since).filter((event) => event.action === "claim" || event.action === "verdict");
+    return turns.length >= 4 && turns;
+  };
+  const turns = await waitFor(settled, `edge-2's follow turn settled\n${second.output()}`);
+  assert.deepEqual(turns.slice(0, 4).map(({ action, actor, detail }) => [action, actor.name, JSON.parse(detail ?? "{}").turn]), [
+    ["claim", "edge-1", "canary"],
+    ["verdict", "edge-1", "canary"],
+    ["claim", "edge-2", "follow"],
+    ["verdict", "edge-2", "follow"]
+  ]);
+  sampling = false;
+  await sampler;
+  assert.equal(both, false, "both supervisors reported applying at once");
+});
+
+test("a supervisor with another one's token and a state folder of its own is refused, logs the 409 once, starts no gateway and goes on polling", { skip }, async (t) => {
+  const gateway = await served(t);
+  const first = supervise(t, gateway, gateway.tokens["edge-1"]);
+  await waitFor(async () => (await gateway.supervisor("edge-1"))?.report?.running === gateway.v1, `edge-1 running v1\n${first.output()}`);
+
+  const second = supervise(t, gateway, gateway.tokens["edge-1"]);
+  const refusedAt = await waitFor(async () => (await gateway.supervisor("edge-1"))?.refusedInstanceAt, `a refused instance\n${second.output()}`);
+  await waitFor(async () => {
+    const now = (await gateway.supervisor("edge-1"))?.refusedInstanceAt;
+    return now !== undefined && now !== refusedAt;
+  }, "a later refused poll");
+  const said = second.output().split("\n").filter((line) => line.includes("Another supervisor is using this token."));
+  assert.equal(said.length, 1, second.output());
+  assert.match(said[0], /409/);
+  assert.equal(existsSync(second.configFile), false);
+  assert.deepEqual(second.pids(), []);
+  assert.equal(second.child.exitCode, null);
+});

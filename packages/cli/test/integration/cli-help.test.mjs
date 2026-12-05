@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -165,5 +165,43 @@ test("a non-loopback host without --allow-remote exits at once and names the fla
     const result = runCli([command, "--host", "0.0.0.0", "--no-open", "--no-gateway"], { timeout: 20_000 });
     assert.equal(result.status, 1, command);
     assert.match(result.stderr, /--allow-remote/, command);
+  }
+});
+
+test("apps-gateway-supervisor is a command, not a profile: its help names its options, and the main help names it", () => {
+  const result = runCli(["apps-gateway-supervisor", "--help"]);
+  assert.equal(result.status, 0, result.stderr);
+  for (const name of ["llmr apps-gateway-supervisor", "--llmr-url <url>", "--state-dir <dir>", "--claude <path>", "--allow-http", "LLMR_SUPERVISOR_TOKEN", "LLMR_SUPERVISOR_URL", "LLMR_SUPERVISOR_STATE_DIR", "LLMR_SUPERVISOR_CLAUDE", "LLMR_SUPERVISOR_ALLOW_HTTP"]) {
+    assert.ok(result.stdout.includes(name), name);
+  }
+  assert.doesNotMatch(`${result.stdout}${result.stderr}`, /not found/i);
+  assert.match(runCli(["--help"]).stdout, /llmr apps-gateway-supervisor/);
+});
+
+test("apps-gateway-supervisor passes on its supervisor's exit code and a SIGTERM", async () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-supervisor-"));
+  let child;
+  try {
+    const missing = runCli(["apps-gateway-supervisor", "--llmr-url", "http://127.0.0.1:9", "--state-dir", path.join(home, "state")], { env: isolateTestHome(home, {}) });
+    assert.equal(missing.status, 2, missing.stderr);
+    assert.match(missing.stderr, /LLMR_SUPERVISOR_TOKEN/);
+
+    child = spawn(process.execPath, [cliRuntime, "apps-gateway-supervisor", "--llmr-url", "http://127.0.0.1:9", "--state-dir", path.join(home, "state")], {
+      env: { ...process.env, ...isolateTestHome(home, {}), LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"), LLMR_SUPERVISOR_TOKEN: "llmr-sup-cli-test" },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const deadline = Date.now() + 20_000;
+    while (!stderr.includes("cannot be reached") && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.match(stderr, /cannot be reached/);
+    child.kill("SIGTERM");
+    assert.deepEqual(await exited, { code: 0, signal: null }, stderr);
+  } finally {
+    child?.kill("SIGKILL");
+    rmSync(home, { force: true, recursive: true });
   }
 });
