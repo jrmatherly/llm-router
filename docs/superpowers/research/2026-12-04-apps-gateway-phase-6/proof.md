@@ -1,6 +1,6 @@
 # Phase 6: the proof of a gateway on another machine
 
-This is the proof Task 4.3 Steps 2 and 3 of [the phase 6 plan](../../plans/2026-12-04-apps-gateway-phase-6.md) ask for. It ran on 2026-12-05 from 19:36 to 20:36 UTC on macOS against the branch `feat/apps-gateway-supervisors-page` at `f85c4d6d`, with two supervisors in containers on the real `claude` binary. Every box passed, and no product code changed. One correction to the guide came out of it. The scripts and the logs are kept outside the repo.
+This is the proof Task 4.3 Steps 2 and 3 of [the phase 6 plan](../../plans/completed/2026-12-04-apps-gateway-phase-6.md) ask for. It ran on 2026-12-05 from 19:36 to 20:36 UTC on macOS against the branch `feat/apps-gateway-supervisors-page` at `f85c4d6d`, with two supervisors in containers on the real `claude` binary. Every box passed, and no product code changed. One correction to the guide came out of it. The scripts and the logs are kept outside the repo.
 
 ## Setup
 
