@@ -34,10 +34,10 @@ test("the key is pinned by its primary fingerprint, fetched at build, and no key
   assert.match(fetch, /curl -fsSL "\$key" -o key\.asc \|\| fail/);
   assert.match(fetch, /\$1 == "pub" \{ primary = 1; next \} \$1 == "fpr" && primary \{ print \$10 \}/);
   assert.match(fetch, /grep -qx "\$CLAUDE_KEY_FINGERPRINT" \|\| fail "the key at \$key is not \$CLAUDE_KEY_FINGERPRINT/);
-  assert.deepEqual(readdirSync(folder).filter((name) => /\.(asc|gpg|pgp|key|kbx)$/i.test(name)), []);
+  assert.deepEqual(readdirSync(folder).sort(), [".dockerignore", "Dockerfile"]);
 });
 
-test("the manifest's detached signature must verify as made by the pinned key", () => {
+test("the manifest's detached signature must verify as a good signature made by the pinned key", () => {
   const fetch = stages().fetch;
   const detached = fetch.indexOf("--list-packets manifest.json.sig");
   const verify = fetch.indexOf("--verify manifest.json.sig manifest.json");
@@ -46,6 +46,7 @@ test("the manifest's detached signature must verify as made by the pinned key", 
   assert.match(fetch, /grep '\^:' \| grep -qv '\^:signature packet:' && fail "manifest\.json\.sig is not a detached signature/);
   assert.match(fetch, /gpg --batch --status-fd 1 --verify manifest\.json\.sig manifest\.json > verify\.txt 2>\/dev\/null \|\| fail "the manifest of \$CLAUDE_VERSION is not signed by/);
   assert.match(fetch, /grep -q "\^\\\[GNUPG:\\\] VALIDSIG \$CLAUDE_KEY_FINGERPRINT " verify\.txt \|\| fail "the manifest of \$CLAUDE_VERSION is not signed by/);
+  assert.match(fetch, /grep -q "\^\\\[GNUPG:\\\] GOODSIG " verify\.txt \|\| fail "the signature on the manifest of \$CLAUDE_VERSION has expired, or its key is revoked"/);
 });
 
 test("the manifest's version must be the pin, and the binary must match its checksum and say the pin", () => {
@@ -68,7 +69,7 @@ test("every refusal and every download prints its own message", () => {
   assert.match(fetch, /^\s+fail\(\) \{ echo "claude: \$\*" >&2; exit 1; \}; \\$/m);
   const messages = [...fetch.matchAll(/fail "([^"]*)/g)].map((match) => match[1]);
   assert.equal(new Set(messages).size, messages.length);
-  for (const refusal of [/is not \$CLAUDE_KEY_FINGERPRINT/, /not a detached signature/, /is not signed by/, /the manifest is for/, /no claude build for the platform/, /has no build for/, /sha256/, /the binary says it is/]) {
+  for (const refusal of [/is not \$CLAUDE_KEY_FINGERPRINT/, /not a detached signature/, /is not signed by/, /expired, or its key is revoked/, /the manifest is for/, /no claude build for the platform/, /has no build for/, /sha256/, /the binary says it is/]) {
     assert.ok(messages.some((message) => refusal.test(message)), String(refusal));
   }
   const curls = fetch.split(/; \\\n/).filter((line) => line.includes("curl -fsSL"));
@@ -102,7 +103,7 @@ test("the last stage is LLM Router's image run as the supervisor's own user, wit
 
 test("the Dockerfile is the one its live box and attack review ran", () => {
   const sha256 = createHash("sha256").update(dockerfile).digest("hex");
-  assert.equal(sha256, "feec851113b32507aaa69bf7f60fab6502f230b78c37071c2ebe773e045b4a6c", "The Dockerfile changed. Fragment checks miss a weakened check, so rerun PR 1's live box in the phase 7 plan, then update this hash.");
+  assert.equal(sha256, "642ed4f8b80a7b07b363a35d611d9455966cbe9d957e47c6bfe2a47f85824b5c", "The Dockerfile changed. Fragment checks miss a weakened check, so rerun PR 1's live box in the phase 7 plan, then update this hash.");
 });
 
 test("the build sends nothing of the folder", () => {
@@ -116,7 +117,8 @@ test("the guide's one dockerfile block is the shipped Dockerfile, and it names n
 });
 
 test("the guide's Compose block passes LLMR_IMAGE and CLAUDE_VERSION to the gateway's build", () => {
-  assert.ok(/^ {4}build:\n {6}context: \S+\n {6}args:\n {8}CLAUDE_VERSION: \$\{CLAUDE_VERSION:\?\}\n {8}LLMR_IMAGE: \$\{LLMR_IMAGE:\?\}$/m.test(guide), "the gateway build passes no CLAUDE_VERSION and LLMR_IMAGE args");
+  const gateway = guide.match(/^ {2}gateway-a:\n(?: {4}.*\n)+/m)?.[0] ?? "";
+  assert.ok(/^ {4}build:\n {6}context: \S+\n {6}args:\n {8}CLAUDE_VERSION: \$\{CLAUDE_VERSION:\?\}\n {8}LLMR_IMAGE: \$\{LLMR_IMAGE:\?\}$/m.test(gateway), "the gateway build passes no CLAUDE_VERSION and LLMR_IMAGE args");
 });
 
 test("no workflow builds the gateway image or fetches claude", () => {

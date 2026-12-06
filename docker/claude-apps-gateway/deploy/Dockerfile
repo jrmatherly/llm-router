@@ -24,6 +24,7 @@ RUN set -eu; \
   gpg --batch --list-packets manifest.json.sig 2>/dev/null | grep '^:' | grep -qv '^:signature packet:' && fail "manifest.json.sig is not a detached signature"; \
   gpg --batch --status-fd 1 --verify manifest.json.sig manifest.json > verify.txt 2>/dev/null || fail "the manifest of $CLAUDE_VERSION is not signed by $CLAUDE_KEY_FINGERPRINT"; \
   grep -q "^\[GNUPG:\] VALIDSIG $CLAUDE_KEY_FINGERPRINT " verify.txt || fail "the manifest of $CLAUDE_VERSION is not signed by $CLAUDE_KEY_FINGERPRINT itself"; \
+  grep -q "^\[GNUPG:\] GOODSIG " verify.txt || fail "the signature on the manifest of $CLAUDE_VERSION has expired, or its key is revoked"; \
   version=$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync("manifest.json", "utf8")).version))') || fail "the manifest of $CLAUDE_VERSION is not JSON"; \
   [ "$version" = "$CLAUDE_VERSION" ] || fail "the manifest is for $version, not $CLAUDE_VERSION"; \
   checksum=$(node -e 'const c = JSON.parse(require("fs").readFileSync("manifest.json", "utf8")).platforms?.[process.argv[1]]?.checksum; if (typeof c !== "string" || !/^[0-9a-f]{64}$/.test(c)) process.exit(1); process.stdout.write(c)' "$platform") \
