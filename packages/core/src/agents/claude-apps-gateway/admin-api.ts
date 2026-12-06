@@ -292,8 +292,8 @@ function readAuditEvent(value: unknown): AppsGatewayAuditEvent {
 // The cost report's amount is a decimal string of cents, as the Admin API documents it.
 function readCostDay(value: unknown): { costUsd: number; day: string } {
   const row = record(value);
-  const cents = Number(text(record(row.cost).amount));
-  return { costUsd: Number.isFinite(cents) ? cents / 100 : malformed(), day: text(row.starting_at).slice(0, 10) };
+  const amount = Number(text(record(row.cost).amount));
+  return { costUsd: Number.isFinite(amount) ? amount / 100 : malformed(), day: text(row.starting_at).slice(0, 10) };
 }
 
 function cents(value: unknown): number {
