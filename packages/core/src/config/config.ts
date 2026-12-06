@@ -17,6 +17,7 @@ import {
   replacePersistedConfigSnapshot
 } from "@llmr/core/config/config-repository";
 import { DATADIR, LEGACY_ACTIVE_CONFIG_FILE, LEGACY_CONFIG_FILE } from "@llmr/core/config/constants";
+import { appsGatewayHttpHostsVariable, unlistedHttpHost } from "@llmr/core/agents/claude-apps-gateway/http-hosts";
 import { normalizeClaudeAppsGatewayUrl } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { normalizeCodexProviderAccountConfig } from "@llmr/core/agents/local-providers/codex";
 import { normalizeGrokProviderAccountConfig, normalizeGrokProviderMediaCapabilities } from "@llmr/core/agents/local-providers/grok";
@@ -274,7 +275,7 @@ export async function loadAppConfig(): Promise<AppConfig> {
     const rawValue = loadedRawConfig.value;
     const value = interpolateRawAppConfigEnvVars(rawValue, loadedRawConfig.source) as Partial<AppConfig>;
     const picked = pickConfig(value);
-    warnSkippedOwnedAppsGateways((value as Record<string, unknown>).appsGateways);
+    warnSkippedAppsGateways((value as Record<string, unknown>).appsGateways);
     const providers = picked.Providers ?? DEFAULT_CONFIG.Providers;
     const port = picked.PORT ?? endpointPort(picked.routerEndpoint) ?? DEFAULT_CONFIG.PORT;
     const host = picked.HOST ?? DEFAULT_CONFIG.HOST;
@@ -709,10 +710,19 @@ function parseOwnedAppsGateway(item: Record<string, unknown>, id: string): Owned
 }
 
 // parseAppsGateways also runs inside every write, so the skipped entries are reported here, once per load.
-function warnSkippedOwnedAppsGateways(value: unknown): void {
+function warnSkippedAppsGateways(value: unknown): void {
   for (const item of Array.isArray(value) ? value : []) {
-    if (!isObject(item) || item.mode !== "owned") continue;
+    if (!isObject(item)) continue;
     const id = typeof item.id === "string" ? item.id.trim() : "";
+    if (typeof item.url === "string" && storedUrl(item) === undefined) {
+      const name = typeof item.name === "string" && item.name.trim() ? item.name.trim() : id;
+      const parsed = URL.parse(item.url.trim());
+      const unlisted = parsed && unlistedHttpHost(parsed);
+      const why = unlisted ? `its address is plain http to ${unlisted}, which ${appsGatewayHttpHostsVariable} does not list` : "its address is not https, or http on a loopback host";
+      console.warn(`[config] The stored gateway ${JSON.stringify(name)} is skipped: ${why}.`);
+      continue;
+    }
+    if (item.mode !== "owned") continue;
     const owned = parseOwnedAppsGateway(item, id);
     if (typeof owned === "string") {
       console.warn(`[config] The stored gateway ${JSON.stringify(id)} is skipped: ${owned}.`);

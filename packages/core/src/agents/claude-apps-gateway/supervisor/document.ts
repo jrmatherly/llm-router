@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { appsGatewayHttpHostsVariable, isListedHttpHost, unlistedHttpHost } from "@llmr/core/agents/claude-apps-gateway/http-hosts";
 import type { AppsGatewayDocument } from "@llmr/core/contracts/app";
 import { isLoopbackAddress, isLoopbackHostname } from "@llmr/core/net/loopback";
 
@@ -161,8 +162,12 @@ function upstreamLines(upstream: AppsGatewayDocument["upstream"], options: AppsG
 
 function llmrAtBaseUrl(value: string): string {
   const rendered = scalar("upstream.baseUrl", value);
-  if (!isHttpsOrLoopbackHttp(value)) throw new Error("the gateway's upstream.baseUrl must be an https address, or http on a loopback address");
-  return rendered;
+  if (isHttpsOrLoopbackHttp(value)) return rendered;
+  const url = URL.parse(value);
+  if (url?.protocol === "http:" && isListedHttpHost(url.hostname)) return rendered;
+  // The host and not the address: the refusal never quotes the address.
+  const unlisted = url && unlistedHttpHost(url);
+  throw new Error(`the gateway's upstream.baseUrl must be an https address, or http on a loopback address${unlisted ? `, or http on a host ${appsGatewayHttpHostsVariable} lists, and it does not list ${unlisted}` : ""}`);
 }
 
 export function isHttpsOrLoopbackHttp(value: string): boolean {

@@ -71,8 +71,9 @@ export async function startClaudeAppsGatewayLogin(
     throw new Error(`Claude apps gateway device authorization returned HTTP ${device.response.status} without a device code.`);
   }
   const verificationUriComplete = readString(device.payload?.verification_uri_complete) || verificationUri;
-  normalizeClaudeAppsGatewayUrl(verificationUri);
-  normalizeClaudeAppsGatewayUrl(verificationUriComplete);
+  // A browser opens these, and a browser reaches no host of a private network's own names.
+  normalizeClaudeAppsGatewayUrl(verificationUri, { strict: true });
+  normalizeClaudeAppsGatewayUrl(verificationUriComplete, { strict: true });
   const expiresIn = nonNegativeNumber(device.payload?.expires_in) ?? 600;
   const intervalSeconds = Math.max(1, nonNegativeNumber(device.payload?.interval) ?? 5);
   const now = Date.now();

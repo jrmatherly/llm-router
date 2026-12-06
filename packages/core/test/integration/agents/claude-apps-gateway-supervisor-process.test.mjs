@@ -186,6 +186,9 @@ test("an http address on a host that is not loopback is refused without --allow-
   assert.match(refused.stderr, /LLMR_SUPERVISOR_ALLOW_HTTP=1/);
   const notHttp = run(["--llmr-url", "ftp://127.0.0.1:3460", "--state-dir", stateDir], token);
   assert.equal(notHttp.status, 2, notHttp.stderr);
+  const listed = run(["--llmr-url", "http://llmr:3460", "--state-dir", stateDir], { ...token, LLMR_APPS_GATEWAY_HTTP_HOSTS: "llmr" });
+  assert.equal(listed.status, 2, `LLMR_APPS_GATEWAY_HTTP_HOSTS does not open --llmr-url: ${listed.stderr}`);
+  assert.match(listed.stderr, /--allow-http/);
 });
 
 test("an http address on a host that is not loopback is accepted with --allow-http after a warning", { skip }, async (t) => {

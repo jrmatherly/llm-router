@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { appsGatewayHttpHostsVariable, unlistedHttpHost } from "@llmr/core/agents/claude-apps-gateway/http-hosts";
 import { gatewayRequest } from "@llmr/core/agents/claude-apps-gateway/session-store";
 import { errorMessage } from "@llmr/core/agents/claude-apps-gateway/status";
 import { appsGatewaySupervisorPollPath, maxBodyBytes } from "@llmr/core/agents/claude-apps-gateway/supervisor-api";
@@ -133,6 +134,11 @@ function unansweredMessage(answer: Exclude<FollowerAnswer, { kind: "answered" }>
 
 // Why this machine cannot run a version LLM Router sent, or nothing.
 function refusalOf(version: AppsGatewayWireVersion, env: NodeJS.ProcessEnv): string | undefined {
+  // Each side consents for itself, so this machine's list is checked before the render could read as a release apart.
+  const { upstream } = version.document;
+  const baseUrl = upstream.kind === "llmr-at" ? URL.parse(upstream.baseUrl) : null;
+  const unlisted = baseUrl && unlistedHttpHost(baseUrl, env);
+  if (baseUrl && unlisted) return `This machine does not list ${unlisted} in ${appsGatewayHttpHostsVariable}, so its gateway may not reach ${baseUrl.origin} in plain http.`;
   const missing = missingVariable(version, env);
   if (missing) return `The environment has no ${missing}.`;
   const differs = `This supervisor renders version ${version.number} differently from LLM Router. Their releases differ.`;
