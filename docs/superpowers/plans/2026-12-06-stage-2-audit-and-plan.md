@@ -61,8 +61,8 @@ Further points the audit raised, decided the same day:
 - **Six restore rows are documented as limits in the user guide** (F-RESTORE-19, 23, 24, 25, 29 and the first half of 20, `profiles.md:221-232`), but no decision of his made them limits. Decided: 23 and 24 are accepted as limits, which cuts B4 to small rows; the rest stay builds.
 - **F-TEST-68, a DOM library for UI tests**, blocks F-TEST-22 and the DOM halves of 56 and 57. Decided: add `happy-dom` to `packages/ui` dev dependencies in one PR, with `react-dom/client`'s `act`, then the DOM tests of F-TEST-22, 88 and the DOM halves of 56 and 57. Before that PR, F-TEST-15 can be pinned with one static regex, and F-TEST-88 only as an end-to-end spec.
 - **F-TEST-58, F-TEST-81, F-TEST-54**: decided. 58 and 81 are limits, 54 is closed as not reproduced in the last 200 Tests runs. F-TEST-81's premise is wrong: `node --test` exits with code 1 on SIGTERM, not with a signal (run, Node 24).
-- **F-GATEWAY-84**: decided, turn on Dependabot alerts for `jrmatherly/llmr-gateway`. That is a repository setting, done by the owner or on his word.
-- **Code scanning alert 53** is still open. He decided to dismiss it as "used in tests" (2026-12-05 per the project memory, confirmed 2026-12-06). The dismissal is a repository act, like deleting the `copilot` environment (F-TEST-78).
+- **F-GATEWAY-84**: decided, turn on Dependabot alerts for `jrmatherly/llmr-gateway`. That is a repository setting, done by the owner or on his word. Done on his word 2026-12-06 UTC: 33 alerts opened, closed by the fork's next lockfile update.
+- **Code scanning alert 53**: he decided to dismiss it as "used in tests" (2026-12-05 per the project memory, confirmed 2026-12-06). Dismissed on his word 2026-12-06 UTC, and the `copilot` environment (F-TEST-78) deleted the same day.
 
 ## Part B: before the release
 

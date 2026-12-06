@@ -24,16 +24,16 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
 | B12: Tests: hangs, clocks, Windows | 17 | 14 | 2 | 0 |
 | B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
-| B14: Harness and CI | 12 | 10 | 2 | 0 |
+| B14: Harness and CI | 11 | 9 | 2 | 0 |
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
 | PARK-ZCODE: Parked: ZCode | 8 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 6 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 48 | 17 | 5 | 2 |
-| CLOSE: Close | 53 | 37 | 1 | 0 |
+| CLOSE: Close | 54 | 38 | 1 | 0 |
 | Total | 320 | | | |
 
-Rows that are work to build: 186. Rows that are not: 134.
+Rows that are work to build: 185. Rows that are not: 135.
 
 ## S0: Before the VM pass
 
@@ -194,7 +194,7 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-110 | What the build, the proof and two review rounds of PR 268 (the first-run form and the create of an owned gateway) left open. | open | Build the decided row (names the gateway, no Remove, Edit locked) in the Apps gateway UI batch; the quit and update path go to the VM pass | config-load-write | M |
 | F-GATEWAY-111 | What the build, the proof and two review rounds of PR 269 (the Activity section and the read of the gateway's log) left open. | open | Accept the half-line read and the event-key hiding as limits; the growing log of an unwatched gateway waits for a supervisor to hold it; the light theme and Linux go to the VM pass | config-load-write | M |
 | F-GATEWAY-112 | What the build and two review rounds of PR 270 (the store that holds a gateway's config as numbered versions) left open. | partly | Two small checks in `saveAppsGatewayDraft` (keep the stored note when none is sent; refuse a missing `oidc` with a message); the rest are limits | config-load-write | S |
-| F-GATEWAY-113 | What the build and three review rounds of PR 271 (the publish of a config version: its trial, its swap and its restore) left open. | partly | Raise or stream the process list (one line: `maxBuffer`); the two-write window is a once-per-kill restart, accept; owner dismisses alert 53 | config-load-write | S |
+| F-GATEWAY-113 | What the build and three review rounds of PR 271 (the publish of a config version: its trial, its swap and its restore) left open. | partly | Raise or stream the process list (one line: `maxBuffer`); the two-write window is a once-per-kill restart, accept | config-load-write | S |
 | F-GATEWAY-114 | What the build and three review rounds of PR 272 (who may publish a config version, the checks from outside after a publish, the fault event and the eight RPC methods) left open. | partly | Rest are limits or page words; the Electron handler test joins the apps-gateway test PR | config-load-write | M |
 | F-GATEWAY-115 | What the build, the proof and two review rounds of PR 273 (the Config section of the Apps gateway page, its guide and the phase 5 proof) left open. | open | See the Config section's fixes in a browser on the real binary in the VM pass; the panel test is F-TEST-122's | config-load-write | M |
 | F-GATEWAY-116 | What the build and three review rounds of PR 274 (the store that holds a remote gateway's document, its supervisors and the turn) left open. | partly | Ask `appsGatewayLocalUrl`'s host in `portAccepts` (S); thin the down follower's verdicts (one per outage, not per turn) or accept | config-load-write | S |
@@ -344,7 +344,6 @@ The runner, the commit gate, workflows, Docker smoke, tidy-ups.
 | F-TEST-56 | What PRs 204 and 206 leave in their tests and script. | open | A test of a negative or NaN cost; the DOM half goes with F-TEST-68; the script limits stay limits | tidy | S |
 | F-TEST-60 | In the Docker image `pm2-runtime` is PID 1 and writes the server's stderr to `/data/.pm2/logs`, so `docker logs` does not hold the gateway child's `[gateway] ...` lines. | open | Read pm2 logs in the three places; surface a dead child on save | docker-smoke | S |
 | F-TEST-70 | Test runs print `[request-log] Failed to apply request log retention: Cannot find module '…/.test-dist/core/test/unit/web/request-log-worker.js'`, and the same line for `…/test/unit/models/`. | open | Set `workerFile` in those two files, or close: no test loses a retention it asserts | harness-paths | S |
-| F-TEST-78 | An environment named `copilot` exists on the repository with no protection rule, created 2026-10-28, and it is in no plan. | open | Decided 2026-12-06 UTC by the owner, as recommended: delete the empty `copilot` environment (a repository setting) | ci-workflows | S |
 | F-TEST-79 | `npm install-scripts ls` exits 0 with an unreviewed script, so a dependency bump can merge green with its install script skipped. | open | An architecture test that compares lockfile `hasInstallScript` entries with `allowScripts`: no npm call, and it runs in the commit gate | ci-workflows | S |
 | F-TEST-110 | Parts of PR 244 no test or run reaches, and what its background test start does not hold back. | open | As the row says: QR window hidden under the switch if a test opens it; resample at the next e2e run | e2e-focus | S |
 | F-TEST-117 | The five wire tests that start the real gateway skip every test unless `LLMR_TEST_GATEWAY_ENTRY` is set, and only the workflows set it, so a local `npm run test:core` passes without running them. | open | Default it in `run-tests.mjs` to that path when unset | harness-paths | S |
@@ -361,7 +360,7 @@ Work in jrmatherly/llmr-gateway, paired with LLM Router where the two must chang
 | F-GATEWAY-30 | The fork's failure bodies carry no `error.type` and no top-level `type: "error"`, and PR D2 puts its code at `error.details.code`. | open | See the private companion. | fork-error-body | S |
 | F-GATEWAY-33 | With PR D2's branch the fork's aggregate failure carries a summary of its attempts in `error.message`, and nothing redacts it: an API key a provider echoes in its error text, such as `sk-` and 40 characters, goes... | open | See the private companion. | fork-error-body | M |
 | F-GATEWAY-74 | A stop depends on a clock: the gateway child is given a fixed time to finish its trace writes, and a bundle with no manifest when the time runs out is lost (F-TEST-102). | open | Fork: write the manifest first, then drop the clock | stop-grace | M |
-| F-GATEWAY-84 | The gateway fork's own lockfile holds `ws` 8.21.0, `glob` 13.0.6 and `minimatch` 10.2.4, and Dependabot alerts are off on `jrmatherly/llmr-gateway`. | open | Decided 2026-12-06 UTC by the owner: turn on Dependabot alerts for the fork (a repository setting) | fork-release | S |
+| F-GATEWAY-84 | The gateway fork's own lockfile holds `ws` 8.21.0, `glob` 13.0.6 and `minimatch` 10.2.4, and Dependabot alerts are off on `jrmatherly/llmr-gateway`. | open | At the fork's next release, update its lockfile so its 33 alerts close | fork-release | S |
 | F-TEST-111 | What the tests of PRs 7 and 8 do not reach. | open | Export the formatter and add a parity test in LLM Router | gateway-fork | M |
 
 ## PARK-ZCODE: Parked: ZCode
@@ -511,6 +510,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-TEST-6 | `npm run test:e2e` brings the real Electron window to the front on the developer's Mac. | fixed | Nothing. Remainder is F-TEST-110 | e2e-focus | - |
 | F-TEST-54 | "Fusion vision MCP retries and falls back between configured vision models" (`packages/core/test/integration/mcp/fusion-vision-mcp.test.mjs`) failed once in a full local core run with four other agents' suites on the... | unknown | Decided 2026-12-06 UTC by the owner: closed as not reproduced in the last 200 Tests runs | flakes | - |
 | F-TEST-63 | Release builds restore caches that a `main` run wrote: `release.yml` uses `cache: npm` five times and `docker-release.yml` uses `cache-from: type=gha`, so a cache from an unsigned run feeds a signed release build. | open | Fixed in PR 282 (`b04302ed`), 2026-12-06 UTC, not released: the Docker release builds with no Actions cache, QEMU `cache-image: false`; the build time without it is not measured | ci-workflows | S |
+| F-TEST-78 | An environment named `copilot` exists on the repository with no protection rule, created 2026-10-28, and it is in no plan. | fixed | Closed: the environment is deleted | ci-workflows | S |
 | F-TEST-86 | `claude-apps-gateway-admin-sessions.test.mjs` shares the module's map across its tests and relies on each test moving the clock a day, and its refresh test gives the fresh token a year because the refresh counts from... | fixed | Closed by PR 258. Not released | apps-gateway-tests | S |
 | F-TEST-107 | The `workflow_call` redesign of the Docker release, an option not taken: the Release workflow would call the Docker workflow in place of the Docker workflow following a finished Release run. | moot | Keep as a decision record, not a row | - | - |
 | F-TEST-126 | `.github/dependabot.yml` holds `updates: []` since PR 187 (`07b165ef`), and whether GitHub accepts an empty list is not settled. | fixed | Closed by PR 277. Not released | ci-workflows | S |

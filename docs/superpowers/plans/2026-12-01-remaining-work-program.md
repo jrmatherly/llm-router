@@ -218,7 +218,6 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-GATEWAY-101: Add "a token was stripped" as a write-back reason, or accept as a limit
 - F-GATEWAY-105: Act on the first match only in all three, or refuse a duplicate id
 - F-GATEWAY-110: Build the decided row (names the gateway, no Remove, Edit locked) in the Apps gateway UI batch; the quit and update path go to the VM pass
-- F-GATEWAY-113: Raise or stream the process list (one line: `maxBuffer`); the two-write window is a once-per-kill restart, accept; owner dismisses alert 53
 - F-GATEWAY-116: Ask `appsGatewayLocalUrl`'s host in `portAccepts` (S); thin the down follower's verdicts (one per outage, not per turn) or accept
 - F-GATEWAY-118: The gateway id in the report was decided and built in PR 282 (`b04302ed`), 2026-12-06 UTC, not released. The row's other sub-items stay as the audit of 2026-12-06 lists them: small fixes in B7 PR 2, the rest limits or VM checks
 - F-GATEWAY-122: Pass the trimmed key to the gateway too, or refuse a key with spaces round it (S); the reboot rule and the platforms are documented limits or VM checks
@@ -332,7 +331,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B14: Harness and CI
 
-The runner, the commit gate, workflows, Docker smoke, tidy-ups. 12 rows: 10 small, 2 medium, 0 large.
+The runner, the commit gate, workflows, Docker smoke, tidy-ups. 11 rows: 9 small, 2 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -341,14 +340,13 @@ The runner, the commit gate, workflows, Docker smoke, tidy-ups. 12 rows: 10 smal
 | harness-home | TEST-31 |
 | docker-smoke | TEST-60 |
 | harness-paths | TEST-70, TEST-117 |
-| ci-workflows | TEST-78, TEST-79 |
+| ci-workflows | TEST-79 |
 | e2e-focus | TEST-110 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
 - F-TEST-10: State the limits in `AGENTS.md`, or resolve then check
 - F-TEST-70: Set `workerFile` in those two files, or close: no test loses a retention it asserts
-- F-TEST-78: Decided 2026-12-06 UTC by the owner, as recommended: delete the empty `copilot` environment (a repository setting)
 
 ### FK: The fork's next release
 
@@ -362,10 +360,6 @@ Work in jrmatherly/llmr-gateway, paired with LLM Router where the two must chang
 | stop-grace | GATEWAY-74 |
 | fork-release | GATEWAY-84 |
 | gateway-fork | TEST-111 |
-
-Picks to research before this batch's plan is written (research first, then one question with evidence):
-
-- F-GATEWAY-84: Decided 2026-12-06 UTC by the owner: turn on Dependabot alerts for the fork (a repository setting)
 
 ## Parked, with what starts each
 
