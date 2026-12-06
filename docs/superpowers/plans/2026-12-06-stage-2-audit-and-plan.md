@@ -33,9 +33,9 @@
 
 ## Part A: the owner's decisions
 
-None of these has a recorded decision. That was checked against his messages in every past session of this repository and against the project memory. Each line gives the recommendation first, then its main reason.
+**Decided by the owner on 2026-12-06 UTC: every recommendation below is accepted as written** ("update the plan with your recommendations as the decisions"), and Part B is accepted, F-GATEWAY-118 included ("yes to all"). Before that day none of these had a recorded decision; that was checked against his messages in every past session of this repository and against the project memory. The register's Left cell of each row now reads "Decided 2026-12-06 UTC".
 
-| Row | Question | Recommendation | Why |
+| Row | Question | Decision | Why |
 |---|---|---|---|
 | F-GATEWAY-118 | Should a remote supervisor's report name its gateway? | Yes, an optional `gatewayId`, refused before the poll writes anything. Build before the release (Task 4) | No supervisor is deployed, so the wire changes for free now. It also ends the case where a wrong token in live use keeps a gateway running that follows nothing |
 | F-PRICE-15 | Should a usage row for model `unknown` wait instead of reading `unpriced`? | Close as built | Nothing ever names the model later, so waiting would read "Not priced yet" until the 90-day prune (read, `usage/store.ts`) |
@@ -56,21 +56,21 @@ None of these has a recorded decision. That was checked against his messages in 
 | F-TEST-63 | Caches in the release jobs | No GitHub cache in the Docker release job, S. Keep `cache: npm` | The job restores the image layers and QEMU's binfmt image from the Actions cache with no check, and the image ships as `latest`. `npm ci` checks every tarball |
 | F-TEST-78 | The empty `copilot` environment | Delete it (his repository setting) | No rules, secrets, variables or deployments, and nothing uses it (`gh api`) |
 
-Further points the audit raised, also his:
+Further points the audit raised, decided the same day:
 
-- **Six restore rows are documented as limits in the user guide** (F-RESTORE-19, 23, 24, 25, 29 and the first half of 20, `profiles.md:221-232`), but no decision of his made them limits. Recommendation: accept 23 and 24 as limits, which cuts B4 to small rows, and keep the rest as builds.
-- **F-TEST-68, a DOM library for UI tests**, blocks F-TEST-22 and the DOM halves of 56 and 57. Recommendation: decide it before B13's `no-dom-ui` group. Without it, F-TEST-15 can be pinned with one static regex, and F-TEST-88 only as an end-to-end spec.
-- **F-TEST-58, F-TEST-81, F-TEST-54**: close as limits or as not reproduced. F-TEST-81's premise is wrong: `node --test` exits with code 1 on SIGTERM, not with a signal (run, Node 24).
-- **F-GATEWAY-84**: turn on Dependabot alerts for `jrmatherly/llmr-gateway`. That is a repository setting.
-- **Code scanning alert 53** is still open. He decided on 2026-12-05 to dismiss it as "used in tests", and the dismissal is his to do.
+- **Six restore rows are documented as limits in the user guide** (F-RESTORE-19, 23, 24, 25, 29 and the first half of 20, `profiles.md:221-232`), but no decision of his made them limits. Decided: 23 and 24 are accepted as limits, which cuts B4 to small rows; the rest stay builds.
+- **F-TEST-68, a DOM library for UI tests**, blocks F-TEST-22 and the DOM halves of 56 and 57. Decided: add `happy-dom` to `packages/ui` dev dependencies in one PR, with `react-dom/client`'s `act`, then the DOM tests of F-TEST-22, 88 and the DOM halves of 56 and 57. Before that PR, F-TEST-15 can be pinned with one static regex, and F-TEST-88 only as an end-to-end spec.
+- **F-TEST-58, F-TEST-81, F-TEST-54**: decided. 58 and 81 are limits, 54 is closed as not reproduced in the last 200 Tests runs. F-TEST-81's premise is wrong: `node --test` exits with code 1 on SIGTERM, not with a signal (run, Node 24).
+- **F-GATEWAY-84**: decided, turn on Dependabot alerts for `jrmatherly/llmr-gateway`. That is a repository setting, done by the owner or on his word.
+- **Code scanning alert 53** is still open. He decided to dismiss it as "used in tests" (2026-12-05 per the project memory, confirmed 2026-12-06). The dismissal is a repository act, like deleting the `copilot` environment (F-TEST-78).
 
 ## Part B: before the release
 
-The release waits on these four. Everything else waits for the VM pass, as the decision in force says. Each item either shipped wrong in a release already (Tasks 1 and 2) or is cheapest before the code it touches is released (Tasks 3 and 4). Task 4 is built only if the owner picks the recommendation.
+The release waits on these five tasks, built as **one PR with one commit per task**, by the owner's preference of 2026-12-06 UTC for fewer PRs. Everything else waits for the VM pass, as the decision in force says. Each item either shipped wrong in a release already (Tasks 1 and 2), is cheapest before the code it touches is released (Tasks 3 and 4), or makes the release itself cleaner (Task 5).
 
 ## Global Constraints
 
-- npm only. Code goes through a branch and a squash-merged PR, one PR per task below. A merge needs the owner's word.
+- npm only. Code goes through a branch and a squash-merged PR: one PR for Part B, one commit per task. A merge needs the owner's word.
 - Tests are `node:test` with `node:assert/strict`. Run one file: `node build/test.mjs core && node --test .test-dist/core/test/unit/<path>.test.js`. Architecture: `node build/test.mjs architecture && node --test .test-dist/architecture/test/<name>.test.js`.
 - Double quotes, semicolons, two-space indent. No comments except a non-obvious why.
 - The supervisor protocol stays `protocol: 1`. An added report field is optional, and today's server ignores fields it does not know (`parseReport`, `supervisors.ts:183-204`).
@@ -133,7 +133,7 @@ pm2's default kill timeout is 1.6 s and Docker's stop grace is 10 s, against a g
 - [ ] **Step 4: Run them.** Expect PASS. Then `npm run test:architecture`.
 - [ ] **Step 5: Commit.** `fix(docker): give the gateway child time to stop`.
 
-### Task 4: the supervisor's report names its gateway (F-GATEWAY-118, only on the owner's yes)
+### Task 4: the supervisor's report names its gateway (F-GATEWAY-118)
 
 **Files:**
 - Modify: `packages/core/src/contracts/app.ts:2069` (`AppsGatewaySupervisorReport`), `packages/core/src/agents/claude-apps-gateway/supervisor/supervisors.ts:140,183-204,224-239`, `packages/core/src/agents/claude-apps-gateway/supervisor-api.ts:62-68`, `packages/core/src/agents/claude-apps-gateway/supervisor/follower.ts:56-58,98-105,356-362`, the supervisor section of `docs/src/content/docs/en/guides/claude-apps-gateway.md`
@@ -157,31 +157,44 @@ pm2's default kill timeout is 1.6 s and Docker's stop grace is 10 s, against a g
 - [ ] **Step 4: Run them.** Then `npm run test:core`. Expect PASS.
 - [ ] **Step 5: Commit.** `feat(apps-gateway): a supervisor's report names its gateway`.
 
+### Task 5: no GitHub cache in the Docker release job (F-TEST-63)
+
+**Files:**
+- Modify: `.github/workflows/docker-release.yml:79-80` (QEMU), `:93` and `:119-120` (the two builds)
+- Test: `tests/architecture/workflow-permissions.test.mjs`
+
+The Docker release job restores image layers (`cache-from: type=gha`, twice) and QEMU's binfmt image (`docker/setup-qemu-action`'s `cache-image` input, default `true` at the pinned commit) from the Actions cache, and writes layers back (`cache-to`). The image it builds ships as `latest`. The npm cache of `release.yml` stays: `npm ci` checks every package against the lockfile.
+
+- [ ] **Step 1: Write the failing test.** `"the Docker release builds from no shared cache"`: reading `docker-release.yml`, assert no line matches `/cache-(from|to):/`, and the QEMU step has `cache-image: false`.
+- [ ] **Step 2: Run it.** Expect FAIL on `cache-from`.
+- [ ] **Step 3: Implement.** Delete the three cache lines. Add `with:` and `cache-image: false` to the QEMU step.
+- [ ] **Step 4: Run it, then `npm run test:architecture`.** Expect PASS.
+- [ ] **Step 5: Commit.** `ci(docker): build the release image from no shared cache`. The PR body says the build is slower by an amount not yet measured, against a 90-minute limit.
+
 After Part B: run the release per `AGENTS.md` (`gh workflow run test.yml --ref main` first, since HEAD will be docs-only), then the docs commit with the released tag and digest, then the VM checklist retargeted to the new release, then the pass.
 
 ## Part C: the batches after the pass
 
-The order is the program's, by what a user loses. The PR groups come from the audit. Sizes are reads, not prototypes. Each batch gets its own full plan from the code of its day, as the program says, except B1, which is drafted now.
+The order is the program's, by what a user loses. The owner asked on 2026-12-06 UTC for work combined into fewer PRs where it can be, so each batch is one PR where its rows share files or a test file, and at most three where they do not. That takes Stage 2 from about 55 PRs to 23. A PR holds one commit per group, so a review can still take one group at a time. Sizes are reads, not prototypes. Each batch gets its own full plan from the code of its day, as the program says, except B1, which is drafted now.
 
-| Batch | PRs, in order | Rows | Size |
+| Batch | PRs, in order (groups inside each, as commits) | Rows | Size |
 |---|---|---|---|
-| B1 | three PRs, named in the private plan | F-GATEWAY-81, 83 (LLM Router half), 85 | M, M, M |
-| B2 | provider-name strip; tier and cache matrix; tier parsing; late price | F-PRICE-59; 13, 27, 29, 30; 45, 46; 58 | M, M, S, S |
-| B3 | sweep refusals; small price faults | F-PRICE-43, 56, 57; 25, 32, 55 (with the unclosed store handle), 60 | M, S |
-| B4 | small restore rows | F-RESTORE-25, 29, 30, and 23 and 24 unless accepted as limits | S to M |
-| B5 | Pi; profile key ids; OpenCode JSON; backup names; catches; Codex message | F-RESTORE-11, 12; 14, 35; 16 to 19, 21; 20, 36, 45; 32, 38, 43, 44; 46 | S each, OpenCode M |
-| B6 | strip ownership; profile-file release; docs | F-CODEX-2, 5; 17, 19, 20; F-DOCS-2, 4 | M, S, docs |
-| B7 | admin reads; admin key and session; web admin sessions; config load and write; supervisor small fixes; page words and state; tests | F-GATEWAY-89, 90, 91, 103; 15, 87, 95, 96; 99 (on his yes), 100; 93, 97, 98, 101, 105, 106, 107; 108, 112, 113, 116, 117, 120, 121, 122; 102, 109, 110, 111, 114, 115, 119, F-UI-21, 22, 23, 24; F-TEST-119 to 123 | M, S, S, M, M, L, M |
-| B8 | multiprocess; stop grace rest; launch advice; provider form; Node floor; profile apply | F-GATEWAY-10, 29, 4 (docs); 77, 79, 80 (limit); 13, 27; 25; 26; 46 | S, S, M, S, M, S |
-| B9 | routing diagnostics | F-GATEWAY-34 to 44 | M |
-| B10 | retention sends; trace intake; open row; forwarded identity; client label; refusal text | F-LOGS-4, 19; 10, 12, 18, 21; 20, 26; F-LABEL-3, 9, F-LOGS-7; F-LABEL-6; F-LOGS-22 | S, M, S, M, S, S |
-| B11 | data export; UI; Windows files | F-UI-19, F-DOCS-10, 11; F-UI-7, 16; F-WIN-1, 2 | M, S, S |
-| B12 | wall-clock bounds; hang candidates; Windows env; Windows cleanup; port race and flakes | F-TEST-8, 69, 116, 118, 124; 74, 75, 76, 80, 81; 55, 59; 89, 104, 114; 97, 127 | S each |
-| B13 | mutation gaps; no-DOM UI (after his F-TEST-68 decision); single gaps | F-TEST-48, 57 (its Renovate half), 71, 106, 108; 15, 22, 88; 12, 20, 32, 47, 67, 73, 90 to 92, 115 | M, M, S |
-| B14 | tidy; CI workflows; harness paths | F-TEST-24, 26, 52; 31, 60, 63, 78, 79, 110; 10, 56, 70, 117 | S each |
+| B1 | 1: the private plan's PR 1 and PR 3 together; 2: its PR 2 | F-GATEWAY-81, 83 (LLM Router half), 85 | M, M |
+| B2 | 1: provider-name strip, tier and cache matrix, tier parsing, late price | F-PRICE-59, 13, 27, 29, 30, 45, 46, 58 | L |
+| B3 | 1: sweep refusals, small price faults | F-PRICE-43, 56, 57, 25, 32, 55 (with the unclosed store handle), 60 | M |
+| B4, B5 | 1: Claude Code rows, Pi, profile key ids, Codex message; 2: OpenCode JSON, backup names, catches | F-RESTORE-25, 29, 30, 11, 12, 14, 35, 46; 16 to 21, 36, 45, 32, 38, 43, 44 | M, M |
+| B6 | 1: strip ownership, profile-file release, F-CODEX-9's pin test, docs | F-CODEX-2, 5, 9, 17, 19, 20, F-DOCS-2, 4 | M |
+| B7 | 1: admin reads, admin key and session, web admin sessions, config load and write; 2: supervisor small fixes; 3: page words and state, tests | F-GATEWAY-89, 90, 91, 103, 15, 87, 95, 96, 99, 100, 93, 97, 98, 101, 105, 106, 107; 108, 112, 113, 116, 117, 120, 121, 122; 102, 109, 110, 111, 114, 115, 119, F-UI-21, 22, 23, 24, F-TEST-119 to 123 | M, M, L |
+| B8 | 1: multiprocess, stop grace rest, profile apply; 2: launch advice, provider form, Node floor | F-GATEWAY-10, 29, 4 (docs), 77, 79, 80 (limit), 46; 13, 27, 25, 26 | M, M |
+| B9 | 1: routing diagnostics | F-GATEWAY-34 to 44 | M |
+| B10 | 1: retention sends, trace intake, open row; 2: forwarded identity, client label, refusal text | F-LOGS-4, 19, 10, 12, 18, 21, 20, 26; F-LABEL-3, 9, F-LOGS-7, F-LABEL-6, F-LOGS-22 | M, M |
+| B11 | 1: data export; 2: UI and Windows files | F-UI-19, F-DOCS-10, 11; F-UI-7, 16, F-WIN-1, 2 | M, S |
+| B12 | 1: every group | F-TEST-8, 69, 116, 118, 124, 74, 75, 76, 80, 55, 59, 89, 104, 114, 97, 127 | M |
+| B13 | 1: `happy-dom` and the DOM tests; 2: mutation and single gaps | F-TEST-68, 15, 22, 88; 48, 57, 71, 106, 108, 12, 20, 32, 47, 67, 73, 90 to 92, 115 | M, M |
+| B14 | 1: every group | F-TEST-24, 26, 52, 31, 60, 78, 79, 110, 10, 56, 70, 117 | M |
 | FK | one fork release `llmr.7` and one LLM Router pin bump | F-LOGS-24, 25, 30, F-GATEWAY-30, 33, 74, 83 (fork half), 84, F-TEST-111 | M |
 
-- Left out of the table: the rows Part A decides (F-PRICE-15, F-RESTORE-28, F-CODEX-9, 18, 21, F-GATEWAY-20, F-LABEL-7, F-LOGS-29, F-TEST-58, 68, 81), the rows Part B builds (F-GATEWAY-78, 104, 118, 123), and F-TEST-129, which is a watch. The B9 PR builds F-GATEWAY-34 to 44 whatever is decided for 34, 37 and 43, since those choices only change what the PR's messages say.
+- Left out of the table: the rows Part A closed or made limits (F-PRICE-15, F-RESTORE-23, 24, 28, F-CODEX-18, 21, F-GATEWAY-20, F-LABEL-7, F-LOGS-29, F-TEST-54, 58, 81), the rows Part B builds (F-GATEWAY-78, 104, 118, 123, F-TEST-63), F-TEST-129, which is a watch, and the repository acts (F-TEST-78, F-GATEWAY-84's setting, alert 53). The B9 PR builds F-GATEWAY-34 to 44 as decided for 34, 37 and 43.
 - **Settle on this Mac before the pass**, which shrinks it: F-UI-2, 3, 4, 5 (layout), 10 and the first half of F-CODEX-8 in a browser on `llmr serve` in a temp home; F-LOGS-13 and F-GATEWAY-45 headless against a loopback stub; F-LOGS-11 (VoiceOver), F-GATEWAY-18 and F-GATEWAY-28 with a window. F-LOGS-13 and F-TEST-109's fallback half may be one small PR (`usage-backfill`) once that run confirms the cause.
 - **Stay for the VM:** F-GATEWAY-19's sign-in items, F-TEST-109's packaged half, F-TEST-18 (OFF-12).
 
