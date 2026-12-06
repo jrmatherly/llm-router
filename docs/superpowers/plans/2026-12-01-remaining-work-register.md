@@ -17,23 +17,23 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 3 | 3 | 0 | 0 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 17 | 14 | 3 | 0 |
 | B6: Codex config and profile files | 8 | 7 | 1 | 0 |
-| B7: Apps gateway admin | 43 | 31 | 12 | 0 |
-| B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
+| B7: Apps gateway admin | 42 | 30 | 12 | 0 |
+| B8: Gateway process: start, stop, launch | 11 | 8 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 13 | 11 | 0 | 0 |
 | B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
 | B12: Tests: hangs, clocks, Windows | 17 | 14 | 2 | 0 |
 | B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
-| B14: Harness and CI | 13 | 11 | 2 | 0 |
+| B14: Harness and CI | 12 | 10 | 2 | 0 |
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
 | PARK-ZCODE: Parked: ZCode | 8 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 6 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 47 | 17 | 5 | 2 |
-| CLOSE: Close | 48 | 32 | 1 | 0 |
+| CLOSE: Close | 52 | 36 | 1 | 0 |
 | Total | 318 | | | |
 
-Rows that are work to build: 190. Rows that are not: 128.
+Rows that are work to build: 186. Rows that are not: 132.
 
 ## S0: Before the VM pass
 
@@ -186,7 +186,6 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-101 | A login token that a config load strips stays in the stored row until the next save. | open | Add "a token was stripped" as a write-back reason, or accept as a limit | config-load-write | S |
 | F-GATEWAY-102 | What the People join leaves out or misreads, each by design or by a limit of the data. | open | Count unmatched usage under the table; let the people answer say the usage read failed | apps-gateway-page | M |
 | F-GATEWAY-103 | What a People read costs, and one figure nobody measured. | open | Share one effective read; size the answer on the harness | admin-api-reads | M |
-| F-GATEWAY-104 | Two things seen in the Spend section on the harness run of PR 260, both older than that PR. | open | Confirmed 2026-12-06: the cost report's `amount` is cents (Admin API reference, "fractional cents"), read as dollars since 9.3.0, so each day reads 100 times high; divide by 100 in `readCostDay` and fix the fixture (S), before the release | admin-api-reads | S |
 | F-GATEWAY-105 | Two stored gateway entries that share one id are both changed by a remove and by an admin-key change. | open | Act on the first match only in all three, or refuse a duplicate id | config-load-write | S |
 | F-GATEWAY-106 | Several processes that open a brand-new `config.sqlite` at one instant can fail at the switch to WAL mode with `SQLITE_BUSY`. | open | Bounded retry of the `journal_mode = WAL` pragma on `SQLITE_BUSY`, in one shared helper | config-load-write | S |
 | F-GATEWAY-107 | Small leftovers of PR 261's two review rounds, none reachable with what that PR writes. | partly | The four left items, one small PR | config-load-write | S |
@@ -200,7 +199,7 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-115 | What the build, the proof and two review rounds of PR 273 (the Config section of the Apps gateway page, its guide and the phase 5 proof) left open. | open | See the Config section's fixes in a browser on the real binary in the VM pass; the panel test is F-TEST-122's | config-load-write | M |
 | F-GATEWAY-116 | What the build and three review rounds of PR 274 (the store that holds a remote gateway's document, its supervisors and the turn) left open. | partly | Ask `appsGatewayLocalUrl`'s host in `portAccepts` (S); thin the down follower's verdicts (one per outage, not per turn) or accept | config-load-write | S |
 | F-GATEWAY-117 | What the build and two review rounds of PR 275 (the supervisor API on its own port, a publish to a remote gateway that waits, and the RPC methods) left open. | partly | Warn when a supervisor host is given with no port (S); the rest are limits | config-load-write | S |
-| F-GATEWAY-118 | What the build and two review rounds of PR 276 (`llmr apps-gateway-supervisor`, the supervisor beside a gateway on another machine) left open. | partly | Decided 2026-12-06 UTC by the owner, as recommended: an optional `gatewayId` in the supervisor's report, checked before the poll's transaction, 409 and exit 2 on a mismatch (M), before the release while no supervisor is deployed | config-load-write | M |
+| F-GATEWAY-118 | What the build and two review rounds of PR 276 (`llmr apps-gateway-supervisor`, the supervisor beside a gateway on another machine) left open. | partly | The gateway id in the report was decided and built in PR 282 (`b04302ed`), 2026-12-06 UTC, not released. The row's other sub-items stay as the audit of 2026-12-06 lists them: small fixes in B7 PR 2, the rest limits or VM checks | config-load-write | M |
 | F-GATEWAY-119 | What the build, the proof and the reviews of PR 278 (the Supervisors section and the Config section for a gateway on another machine, the supervisor API's start line, the guide) left open. | open | Page words and acts in the UI batch; the unproven items go to the VM pass | config-load-write | M |
 | F-GATEWAY-120 | What the build and the reviews of PR 279 (the gateway image that fetches `claude` and checks it against Anthropic's signed manifest) left open. | partly | Print gpg's status on failure and normalise the fingerprint (S); accept the subkey rule until Anthropic uses one; `linux/amd64` and non-OrbStack go to the VM pass | config-load-write | S |
 | F-GATEWAY-121 | What the build and the reviews of PR 280 (`LLMR_APPS_GATEWAY_HTTP_HOSTS`, plain http to the named hosts of a private network for a gateway's record and its LLM Router upstream) left open. | open | Render the parse's own spelling on the loopback branch too, as the listed-host branch does (`document.ts:167-168`) (S); the warning reach and repeats are limits | config-load-write | S |
@@ -224,10 +223,8 @@ The multi-process gateway, stop grace, launch advice, the Node floor.
 | F-GATEWAY-26 | What remediation Task 27 leaves, once F-GATEWAY-23 closed: when no candidate Node passes the probe, the first is still taken with no message, so a CLI started from source on Node 22 runs its gateway child on Node 22;... | open | A `console.warn` and a CLI start error below 24 | node-runtime | S |
 | F-GATEWAY-27 | What PR 210 leaves in Open. | open | Live check, then a refusal message and a profile id on the status | profile-apply-failures | M |
 | F-GATEWAY-29 | A `stop()` that runs while a `start()` has not yet spawned the child returns at once, and the start then ends `running`, so the gateway runs after a stop. | open | A stop cancels a start in progress | multiprocess-gateway | M |
-| F-GATEWAY-123 | undici published security releases on 2026-12-04 (6.29.2, 7.30.5, 8.14.1), and LLM Router's lockfile holds the versions before them, including the gateway package's own copy. | open | Move the lockfile to undici 6.29.2, 7.30.5 and 8.14.1, before the release | undici-preload | S |
 | F-GATEWAY-46 | Three smaller findings of round two. | partly | `rmSync` after `open` returns. The layout halves need a run (Not checked) | none | S |
 | F-GATEWAY-77 | The log lines that say a stop cut a trace reach no saved log from the desktop app or the CLI daemon. | open | Write the two lines where a user finds them | stop-grace | M |
-| F-GATEWAY-78 | In Docker the stop grace never applies. | open | Set `kill_timeout`, a Compose grace, a guide line | stop-grace | S |
 | F-GATEWAY-79 | A quit that drops the gateway child's IPC channel without sending the stop message skips the grace: the bootstrap exits at once on `disconnect`, with no log line, and open trace bundles are cut. | open | Run the stop's close on `disconnect` | stop-grace | S |
 | F-GATEWAY-80 | On Windows a previous gateway gets no grace from `stopPreviousManagedCoreGateway`. | open | A stop by another means, or a stated limit | stop-grace | S |
 
@@ -346,7 +343,6 @@ The runner, the commit gate, workflows, Docker smoke, tidy-ups.
 | F-TEST-52 | What PR 200's tests leave. | open | Delete the dead branches; the rest are limits | tidy | S |
 | F-TEST-56 | What PRs 204 and 206 leave in their tests and script. | open | A test of a negative or NaN cost; the DOM half goes with F-TEST-68; the script limits stay limits | tidy | S |
 | F-TEST-60 | In the Docker image `pm2-runtime` is PID 1 and writes the server's stderr to `/data/.pm2/logs`, so `docker logs` does not hold the gateway child's `[gateway] ...` lines. | open | Read pm2 logs in the three places; surface a dead child on save | docker-smoke | S |
-| F-TEST-63 | Release builds restore caches that a `main` run wrote: `release.yml` uses `cache: npm` five times and `docker-release.yml` uses `cache-from: type=gha`, so a cache from an unsigned run feeds a signed release build. | open | Decided 2026-12-06 UTC by the owner, as recommended: no GitHub cache in the Docker release job (S); keep `cache: npm` | ci-workflows | S |
 | F-TEST-70 | Test runs print `[request-log] Failed to apply request log retention: Cannot find module '…/.test-dist/core/test/unit/web/request-log-worker.js'`, and the same line for `…/test/unit/models/`. | open | Set `workerFile` in those two files, or close: no test loses a retention it asserts | harness-paths | S |
 | F-TEST-78 | An environment named `copilot` exists on the repository with no protection rule, created 2026-10-28, and it is in no plan. | open | Decided 2026-12-06 UTC by the owner, as recommended: delete the empty `copilot` environment (a repository setting) | ci-workflows | S |
 | F-TEST-79 | `npm install-scripts ls` exits 0 with an unreviewed script, so a dependency bump can merge green with its install script skipped. | open | An architecture test that compares lockfile `hasInstallScript` entries with `allowScripts`: no npm call, and it runs in the commit gate | ci-workflows | S |
@@ -483,6 +479,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-UI-17 | Accessible names in the new sections. | fixed | Closed by PR 259. Not released | apps-gateway-a11y-layout | S |
 | F-UI-18 | At 390 wide an audit row with a long `oidc:` actor cuts the action off after its first letter. | fixed | Closed by PR 259. Not released | apps-gateway-a11y-layout | S |
 | F-UI-20 | The tooltip of the Overview charts never shows over the chart. | fixed | Closed by PR 254. Not released. No test covers it: F-TEST-22 | none | S |
+| F-GATEWAY-123 | undici published security releases on 2026-12-04 (6.29.2, 7.30.5, 8.14.1), and LLM Router's lockfile holds the versions before them, including the gateway package's own copy. | open | Fixed in PR 282 (`b04302ed`), 2026-12-06 UTC, not released: undici 6.29.2, 7.30.5 and 8.14.1 | undici-preload | S |
 | F-GATEWAY-48 | Over the web interface an identity call with a handle the server knows and an address that fails the address rule throws that rule's error, where an unknown or missing handle answers signed out before the address is... | fixed | Closed by PR 258. Not released | web-admin-sessions | S |
 | F-GATEWAY-53 | The gateway's token response carries no e-mail, so a session LLM Router stores for provider traffic has none either: a stored sign-in through the web RPC returned no `email`, and its session file has no such key. | fixed | Closed by PR 256. Not released | none | S |
 | F-GATEWAY-54 | A refresh token the gateway refuses is answered with 503 `temporarily_unavailable` on the harness, where the gateway's protocol reference says 401 `invalid_grant`. | moot | Move out of Decide to `limit` (or closed as decided). GATEWAY `decide` count falls to 0 | none | - |
@@ -504,12 +501,15 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-GATEWAY-73 | The code scanning triage of 2026-11-30 found faults that are real: one proven by a run and marked critical by the scanner (alerts 3, 4 and 5 share it), three that only the operator can reach (alerts 2, 17 and 43),... | fixed | Close at the release that ships PRs 244 to 249 | login-binding | - |
 | F-GATEWAY-75 | Design C of the login binding, an option not taken: LLM Router stores no copy of a login's key or token, and builds the login's plugins at compile time from the login's files. | moot | Move to a decision note, out of the register | none | - |
 | F-GATEWAY-76 | A free-tier OpenCode provider with an unusual name can be read as another kind of OpenCode login, and its check is then refused. | fixed | Close at release | login-binding | - |
+| F-GATEWAY-78 | In Docker the stop grace never applies. | open | Fixed in PR 282 (`b04302ed`), 2026-12-06 UTC, not released: pm2 waits 16 s, both Compose files, the README, the guide and `docker:run` give 20 s | stop-grace | S |
 | F-GATEWAY-86 | The web target of an admin call relies on another file to tell a refused sign-in from a refresh that failed. | fixed | Closed by PR 258. The class check is reached by no path today, and that is in F-TEST-121. Not released | web-admin-sessions | S |
 | F-GATEWAY-88 | The desktop identity read does not apply the gateway address rule. | fixed | Closed by PR 265, which applies the address rule in the desktop identity read and in the desktop sign-out too. Not released | web-admin-sessions | S |
 | F-GATEWAY-92 | Only the read of an admin key checks what kind of secret a reference names. | fixed | Closed by PR 270: a delete takes only a reference written as an admin key, and a key stored by 9.3.0 to 9.4.0 is cleared once. Whether a reference names its gateway is in F-GATEWAY-112. Not released | admin-key-storage | S |
 | F-GATEWAY-94 | The Admin key section still says a key is stored when the stored key can no longer be read. | moot | Close | apps-gateway-page | - |
+| F-GATEWAY-104 | Two things seen in the Spend section on the harness run of PR 260, both older than that PR. | open | Fixed in PR 282 (`b04302ed`), 2026-12-06 UTC, not released: the cost report is read as cents, and an amount that is not a decimal number leaves the cost unavailable. The 429 half is the double load of F-UI-21 | admin-api-reads | S |
 | F-TEST-6 | `npm run test:e2e` brings the real Electron window to the front on the developer's Mac. | fixed | Nothing. Remainder is F-TEST-110 | e2e-focus | - |
 | F-TEST-54 | "Fusion vision MCP retries and falls back between configured vision models" (`packages/core/test/integration/mcp/fusion-vision-mcp.test.mjs`) failed once in a full local core run with four other agents' suites on the... | unknown | Decided 2026-12-06 UTC by the owner: closed as not reproduced in the last 200 Tests runs | flakes | - |
+| F-TEST-63 | Release builds restore caches that a `main` run wrote: `release.yml` uses `cache: npm` five times and `docker-release.yml` uses `cache-from: type=gha`, so a cache from an unsigned run feeds a signed release build. | open | Fixed in PR 282 (`b04302ed`), 2026-12-06 UTC, not released: the Docker release builds with no Actions cache, QEMU `cache-image: false`; the build time without it is not measured | ci-workflows | S |
 | F-TEST-86 | `claude-apps-gateway-admin-sessions.test.mjs` shares the module's map across its tests and relies on each test moving the clock a day, and its refresh test gives the fresh token a year because the refresh counts from... | fixed | Closed by PR 258. Not released | apps-gateway-tests | S |
 | F-TEST-107 | The `workflow_call` redesign of the Docker release, an option not taken: the Release workflow would call the Docker workflow in place of the Docker workflow following a finished Release run. | moot | Keep as a decision record, not a row | - | - |
 | F-TEST-126 | `.github/dependabot.yml` holds `updates: []` since PR 187 (`07b165ef`), and whether GitHub accepts an empty list is not settled. | fixed | Closed by PR 277. Not released | ci-workflows | S |

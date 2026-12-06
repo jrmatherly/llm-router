@@ -171,6 +171,8 @@ The Docker release job restores image layers (`cache-from: type=gha`, twice) and
 - [ ] **Step 4: Run it, then `npm run test:architecture`.** Expect PASS.
 - [ ] **Step 5: Commit.** `ci(docker): build the release image from no shared cache`. The PR body says the build is slower by an amount not yet measured, against a 90-minute limit.
 
+**Part B as built.** Merged as PR 282 (`b04302ed`) on 2026-12-06 UTC by squash at head `bf9e4e24`, after every check passed, not released. The five tasks went in as planned, with one change of plan: the undici bump ran with `--min-release-age=0` on the owner's word ("Bump it now"), since his npm setting held releases under two days old. The review round (`pr-review-toolkit`: code, tests, silent failures, comments) added: a cost amount that is not a decimal number leaves the cost unavailable; the follower's run test also answers with the new 409; a revoked token naming another gateway stays 401 with no id; every `docker run` the repository gives (script, README, guide) is checked against pm2's `kill_timeout`, and the README's run got the flag; undici keeps a caret range. Core suite 3663 pass, 0 fail, 95 skipped on the final head. Not measured: the Docker release's time with no cache, which the first release run will show.
+
 After Part B: run the release per `AGENTS.md` (`gh workflow run test.yml --ref main` first, since HEAD will be docs-only), then the docs commit with the released tag and digest, then the VM checklist retargeted to the new release, then the pass.
 
 ## Part C: the batches after the pass
