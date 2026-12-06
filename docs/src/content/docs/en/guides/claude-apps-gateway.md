@@ -33,7 +33,7 @@ LLMR drops the three identity headers before the request leaves it, so the provi
 
 ## See a gateway's status
 
-Open **Apps gateway** under **Setup**, after **Providers**. Click **Add gateway** and enter a name and the gateway's address: `https://`, or plain `http://` for `localhost`, `127.0.0.1` or `[::1]` only. LLMR keeps the address as its origin, so a path is dropped, and refuses a second gateway at the same address.
+Open **Apps gateway** under **Setup**, after **Providers**. Click **Add gateway** and enter a name and the gateway's address: `https://`, or plain `http://` for `localhost`, `127.0.0.1`, `[::1]` or a name that `LLMR_APPS_GATEWAY_HTTP_HOSTS` lists (see [Plain http to a private network's names](#plain-http-to-a-private-networks-names)). LLMR keeps the address as its origin, so a path is dropped, and refuses a second gateway at the same address.
 
 Each gateway in the list shows one of three states:
 
@@ -257,7 +257,7 @@ The form has the fields of [Change a gateway's config](#change-a-gateways-config
 - **Listen port** is the port on the gateway's machine.
 - **Public address** is where people reach the gateway, and starts as the address you added it with. It is the gateway's `public_url`, so register `<public address>/oauth/callback` at your identity provider. It must be `https`, or `http` on a loopback address.
 - Each secret is a variable name, not a value: **Client secret variable**, **Postgres address variable**, **Signing secret variable**, and **API key variable** for the upstream's key. Every name begins with `GATEWAY_SECRET_`, followed by 1 to 48 of `A` to `Z`, `0` to `9` and `_`. The prefix is the operator's consent: without it, whoever can publish could name any variable of that machine, a cloud credential say, as the upstream's key, and have the gateway send it to an address of their choosing. The gateway itself gets only the variables its version names, with `PATH` and the proxy variables.
-- The upstream is Anthropic's API with a key, or, with **The upstream is LLM Router at an address** ticked, an LLM Router at the **LLM Router address** the gateway's machine reaches it at. For the second, make a key under **API Keys**, mark it as a trusted forwarder, and set it on the gateway's machine as the variable you name. LLM Router cannot tell when that address is its own, so a gateway whose upstream is this LLM Router must not also be imported as one of this LLM Router's providers: each request would go round between the two.
+- The upstream is Anthropic's API with a key, or, with **The upstream is LLM Router at an address** ticked, an LLM Router at the **LLM Router address** the gateway's machine reaches it at. For the second, make a key under **API Keys**, mark it as a trusted forwarder, and set it on the gateway's machine as the variable you name. The address must be `https`, `http` on loopback, or `http` on a name that `LLMR_APPS_GATEWAY_HTTP_HOSTS` lists. LLM Router cannot tell when that address is its own, so a gateway whose upstream is this LLM Router must not also be imported as one of this LLM Router's providers: each request would go round between the two.
 
 **Create config** writes the config as version 1, active at once, since no supervisor has run anything yet. The listen host and port, and the public address, cannot be changed afterwards, as for a gateway LLM Router runs.
 
@@ -292,6 +292,34 @@ Its reports count, though. A supervisor's report settles a publish, so a stolen 
 ### What crosses the network
 
 With `http`, the token crosses the network in the clear, in each poll, and so do the versions, which hold no secret's value. Anyone who can read that traffic can take the token and send false reports. Use `--allow-http` only on a network you trust, such as a private container network, and `https` everywhere else, for example with a proxy in front of the supervisor API.
+
+### Plain http to a private network's names
+
+A gateway's address and an LLM Router upstream's address must be `https`, or `http` on loopback. In a Compose file neither is loopback: LLM Router reaches the gateway at its service name, such as `http://gateway:8080`, and the gateway reaches LLM Router at `http://llmr:8080`. `LLMR_APPS_GATEWAY_HTTP_HOSTS` lists the names that these two addresses may reach in plain `http`:
+
+```bash
+LLMR_APPS_GATEWAY_HTTP_HOSTS=gateway,llmr
+```
+
+- **Where it is set.** In the environment of `llmr serve`, the Docker image and each supervisor, and nowhere else. Nothing stores it, and no page or RPC sets it, so whoever holds the web token or may publish cannot widen it. Each side lists the names it reaches: LLM Router lists the gateway's name and the upstream's, and a supervisor lists the upstream's. A supervisor that does not list its version's upstream refuses that version, keeps running what it ran, and says why: `This machine does not list llmr in LLMR_APPS_GATEWAY_HTTP_HOSTS, so its gateway may not reach http://llmr:8080 in plain http.`
+- **What a name is.** One name of 1 to 63 of `a` to `z`, `0` to `9` and `-`, compared in lower case with the address's host. An entry with a dot, a colon, a slash or a `*`, and an IP address, is ignored, so `gw.example.com` cannot be listed. Each start names what it ignored and why.
+- **What it opens.** A gateway recorded at a listed name, with every call LLM Router makes to it, and an LLM Router upstream at a listed name.
+- **What it never opens.** The issuer and the public address keep their rule, because a person's browser and a developer's client reach them, and neither can reach a service name. So does the sign-in address a gateway hands to a browser. The supervisor's `--llmr-url` has a way out of its own, `--allow-http`.
+- **What crosses in the clear.** On LLM Router's reads of the gateway, a signed-in admin's access and refresh tokens and the static admin key. From the gateway to LLM Router, the forwarder key, whose holder can name any person to LLM Router, and every prompt and reply. On one host's Docker network that traffic stays inside the host, where root on the host, or a compromised container on that network, may read it: the trust a Compose file already places in Postgres's password. A name is not a network, though: a single name can resolve to a machine on your LAN through a search domain, and then the same traffic crosses the wire in the clear.
+
+LLM Router warns on every start, and a supervisor prints the same warning for its side:
+
+```text
+Warning: LLMR_APPS_GATEWAY_HTTP_HOSTS accepts gateway, llmr in plain http as a gateway's address and as a gateway's LLM Router upstream, so a gateway admin's sign-in tokens and admin key, the forwarder key, and every prompt and reply cross that network in the clear. A name is not a network: list only names of a private network you trust.
+```
+
+The desktop app also reads the variable from its environment and accepts the names, but prints no warning.
+
+Three things follow:
+
+- Every LLM Router process that has the variable accepts the names, the provider import included.
+- Taking the variable away hides more than the record. LLM Router skips the gateway's record and logs `[config] The stored gateway "Compose" is skipped: its address is plain http to gateway, which LLMR_APPS_GATEWAY_HTTP_HOSTS does not list.` Every version and draft whose upstream is at a listed name then reads as "cannot be read", with a reason that names the host and the variable, whether or not its record still lists. Each supervisor's poll then fails: 503 with that reason while the gateway's record still lists, and 401, as for an unknown token, once the record is skipped. The gateways keep running what they run. Nothing is deleted, and it all reads again once the variable is back.
+- A gateway at a listed name can be imported as a provider of this LLM Router, and when its upstream is this LLM Router, each request would go round between the two. LLM Router does not catch that, so do not import it.
 
 ### Publish, cancel and roll back
 
@@ -436,7 +464,7 @@ node scripts/claude-apps-gateway-dev.mjs --api-key <llmr-client-key>
 The other direction also works. LLMR signs in to your organization's gateway and adds it as a provider, so every agent LLMR fronts (Codex, Kilo, OpenCode, Pi, Claude Code through a profile) reaches the organization's Claude models through the gateway.
 
 1. Open **Providers**, click **Add**, and find **Import local agent provider** at the top of the dialog.
-2. Enter the gateway URL (`https://` for a remote gateway; plain `http://` is accepted only for `localhost`, `127.0.0.1` or `[::1]`) and click **Sign in**.
+2. Enter the gateway URL (`https://` for a remote gateway; plain `http://` is accepted only for `localhost`, `127.0.0.1`, `[::1]` and a name that `LLMR_APPS_GATEWAY_HTTP_HOSTS` lists) and click **Sign in**.
 3. LLMR opens the gateway's sign-in page in your browser and shows a code. Approve the sign-in there with your identity provider.
 4. When the panel says the sign-in is confirmed, a **Claude apps gateway (host)** row appears. Click **Import**, pick models, and save.
 

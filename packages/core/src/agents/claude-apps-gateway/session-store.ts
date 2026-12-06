@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isListedHttpHost } from "@llmr/core/agents/claude-apps-gateway/http-hosts";
 import { isLoopbackUrl, isRecord, parseJsonRecord, readJsonRecord, readString } from "@llmr/core/agents/local-providers/shared";
 import { CONFIGDIR } from "@llmr/core/config/constants";
 import { fetchSameOriginOnly } from "@llmr/core/proxy/redirect-guard";
@@ -38,7 +39,8 @@ export class ClaudeAppsGatewayAuthError extends Error {
   }
 }
 
-export function normalizeClaudeAppsGatewayUrl(value: string): string {
+// `strict` refuses a host LLMR_APPS_GATEWAY_HTTP_HOSTS lists, for an address a person's browser opens.
+export function normalizeClaudeAppsGatewayUrl(value: string, { strict = false }: { strict?: boolean } = {}): string {
   const rule = "Claude apps gateway URL must use https:, or http: for a loopback host.";
   let url: URL;
   try {
@@ -46,7 +48,7 @@ export function normalizeClaudeAppsGatewayUrl(value: string): string {
   } catch {
     throw new Error(rule);
   }
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackUrl(url.href))) {
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && (isLoopbackUrl(url.href) || (!strict && isListedHttpHost(url.hostname))))) {
     throw new Error(rule);
   }
   return url.origin;

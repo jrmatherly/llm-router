@@ -12,6 +12,7 @@ import {
   waitClaudeAppsGatewayLoginSession
 } from "@llmr/core/agents/claude-apps-gateway/device-login-service.ts";
 import { claudeAppsGatewaySessionFile, readClaudeAppsGatewaySession } from "@llmr/core/agents/claude-apps-gateway/session-store.ts";
+import { withEnv } from "../../support/with-env.mjs";
 
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -31,6 +32,14 @@ test("start rejects a host whose discovery document lacks the device-code grant"
 test("start rejects a verification link that is not https or loopback", async (t) => {
   const gateway = await fakeGateway(t, { verificationUriComplete: "http://evil.example.com/device" });
   await assert.rejects(startClaudeAppsGatewayLogin({ gatewayUrl: gateway.url }, { configDir: tempConfigDir(t) }), /https/);
+});
+
+test("start rejects a verification link at a host LLMR_APPS_GATEWAY_HTTP_HOSTS lists, because a browser opens it", async (t) => {
+  withEnv(t, { LLMR_APPS_GATEWAY_HTTP_HOSTS: "gateway" });
+  for (const options of [{ verificationUri: "http://gateway:8080/device" }, { verificationUriComplete: "http://gateway:8080/device?user_code=WDJB-MJHT" }]) {
+    const gateway = await fakeGateway(t, options);
+    await assert.rejects(startClaudeAppsGatewayLogin({ gatewayUrl: gateway.url }, { configDir: tempConfigDir(t) }), { message: "Claude apps gateway URL must use https:, or http: for a loopback host." });
+  }
 });
 
 test("start returns the device code prompt", async (t) => {
@@ -256,7 +265,7 @@ async function fakeGateway(t, options = {}) {
           expires_in: 600,
           interval: options.interval ?? 0,
           user_code: "WDJB-MJHT",
-          verification_uri: `${url}/device`,
+          verification_uri: options.verificationUri ?? `${url}/device`,
           verification_uri_complete: options.verificationUriComplete ?? `${url}/device?user_code=WDJB-MJHT`
         });
       }

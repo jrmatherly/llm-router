@@ -19,6 +19,7 @@ import { createAppsGatewayCap, deleteAppsGatewayCap, readAppsGatewayAudit, readA
 import { saveAppsGatewayAdminKey } from "@llmr/core/agents/claude-apps-gateway/admin-key";
 import { readAppsGatewayPeople } from "@llmr/core/agents/claude-apps-gateway/people";
 import { readAppsGatewayServed } from "@llmr/core/agents/claude-apps-gateway/served";
+import { appsGatewayHttpHostsWarning } from "@llmr/core/agents/claude-apps-gateway/http-hosts";
 import { type AppsGatewaySupervisorApi, startAppsGatewaySupervisorApi } from "@llmr/core/agents/claude-apps-gateway/supervisor-api";
 import { checkOwnedAppsGatewayDraft, createOwnedAppsGateway } from "@llmr/core/agents/claude-apps-gateway/supervisor/create";
 import {
@@ -327,10 +328,15 @@ export function describeAppsGatewaySupervisorApi(address: WebManagementServerRun
   };
 }
 
-export function writeAppsGatewaySupervisorApiStart(address: WebManagementServerRuntime["supervisorApi"]): void {
+export function describeAppsGatewayHttpHosts(env: NodeJS.ProcessEnv = process.env): string[] {
+  const warning = appsGatewayHttpHostsWarning("as a gateway's address and as a gateway's LLM Router upstream, so a gateway admin's sign-in tokens and admin key, the forwarder key, and every prompt and reply cross that network in the clear.", env);
+  return warning ? [warning] : [];
+}
+
+export function writeAppsGatewayStartLines(address: WebManagementServerRuntime["supervisorApi"]): void {
   const { lines, warnings } = describeAppsGatewaySupervisorApi(address);
   for (const line of lines) process.stdout.write(`${line}\n`);
-  for (const warning of warnings) process.stderr.write(`${warning}\n`);
+  for (const warning of [...warnings, ...describeAppsGatewayHttpHosts()]) process.stderr.write(`${warning}\n`);
 }
 
 async function handleRequest(request: IncomingMessage, response: ServerResponse, security: WebManagementSecurityContext): Promise<void> {

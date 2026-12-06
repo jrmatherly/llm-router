@@ -147,6 +147,15 @@ test("the supervisor API's start line names its address, and warns off loopback"
   assert.equal(describeAppsGatewaySupervisorApi({ host: "::", port: 3459 }).lines[0], "The supervisor API is running at http://[::]:3459/");
 });
 
+test("the start names the hosts LLMR_APPS_GATEWAY_HTTP_HOSTS accepts in plain http and what crosses, and each entry it ignores and why, in one warning", async () => {
+  const { describeAppsGatewayHttpHosts } = await import("@llmr/core/web/management-server.ts");
+  assert.deepEqual(describeAppsGatewayHttpHosts({}), []);
+  assert.deepEqual(describeAppsGatewayHttpHosts({ LLMR_APPS_GATEWAY_HTTP_HOSTS: " , " }), []);
+  assert.deepEqual(describeAppsGatewayHttpHosts({ LLMR_APPS_GATEWAY_HTTP_HOSTS: "gateway,llmr,gw.example.com" }), [
+    "Warning: LLMR_APPS_GATEWAY_HTTP_HOSTS accepts gateway, llmr in plain http as a gateway's address and as a gateway's LLM Router upstream, so a gateway admin's sign-in tokens and admin key, the forwarder key, and every prompt and reply cross that network in the clear. A name is not a network: list only names of a private network you trust. LLMR_APPS_GATEWAY_HTTP_HOSTS does not accept \"gw.example.com\": only one name of a private network is accepted: 1 to 63 of a to z, 0 to 9 and -, with no dot, port or address."
+  ]);
+});
+
 test("an exported database opened alone holds every committed row, with no -wal or -shm entry", async (t) => {
   const { startWebManagementServer } = await import("@llmr/core/web/management-server.ts");
   const { USAGE_DB_FILE } = await import("@llmr/core/config/constants.ts");

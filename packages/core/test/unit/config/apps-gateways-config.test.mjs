@@ -6,6 +6,7 @@ import { addAppsGateway, addOwnedAppsGateway, appsGatewayStateDir, assertAppsGat
 import { loadPersistedAppConfig, updatePersistedAppConfig } from "@llmr/core/config/config-repository.ts";
 import { APP_CONFIG_DB_FILE, DATADIR } from "@llmr/core/config/constants.ts";
 import { createBetterSqliteDatabase } from "@llmr/core/storage/sqlite-native.ts";
+import { withEnv } from "../../support/with-env.mjs";
 
 test("adding a gateway leaves the config's revision as it was, and it is there after a reload with its address as an origin", async () => {
   const before = await loadAppConfig();
@@ -298,4 +299,42 @@ test("the plain remove of an owned gateway refuses before it deletes any of its 
   assert.equal((await readAppsGatewayEvents(id, 10)).length, 1);
   await deleteAppsGatewayData(id);
   await removeAppsGateway(id);
+});
+
+test("a record at a host LLMR_APPS_GATEWAY_HTTP_HOSTS lists is listed with it, skipped without it with one warning that names the gateway, the host and the variable, and nothing stored changes", async (t) => {
+  const { readActiveAppsGatewayVersion, readAppsGatewayEvents, writeAppsGatewayVersion } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts");
+  withEnv(t, { LLMR_APPS_GATEWAY_HTTP_HOSTS: "gateway" });
+  const { id } = (await addAppsGateway({ name: "Compose", url: "http://gateway:8080/" })).at(-1);
+  t.after(async () => {
+    process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS = "gateway";
+    await removeAppsGateway(id);
+  });
+  const document = {
+    adminGroups: ["admins"],
+    autoIncludeBuiltinModels: true,
+    drainSeconds: 25,
+    extra: {},
+    listen: { host: "0.0.0.0", port: 8080, publicUrl: "https://gw.example.test" },
+    oidc: { allowedEmailDomains: [], allowedGroups: [], clientId: "llmr", clientSecretRef: "env:GATEWAY_SECRET_OIDC", issuer: "https://id.example.com" },
+    session: { jwtSecretRefs: ["env:GATEWAY_SECRET_JWT"], ttlHours: 8 },
+    store: { postgresUrlRef: "env:GATEWAY_SECRET_POSTGRES" },
+    upstream: { keyRef: "env:GATEWAY_SECRET_KEY", kind: "anthropic" }
+  };
+  await writeAppsGatewayVersion(id, document);
+  assert.equal((await loadAppConfig()).appsGateways.find((gateway) => gateway.id === id)?.url, "http://gateway:8080");
+  const stored = { config: await loadPersistedAppConfig(), events: await readAppsGatewayEvents(id, 50) };
+
+  delete process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS;
+  const warn = t.mock.method(console, "warn", () => {});
+  assert.equal((await loadAppConfig()).appsGateways.some((gateway) => gateway.id === id), false);
+  await loadAppConfig();
+  const warned = warn.mock.calls.map(({ arguments: [message] }) => String(message)).filter((message) => message.includes("Compose"));
+  assert.equal(warned.length, 1, warned.join("\n"));
+  assert.equal(warned[0], '[config] The stored gateway "Compose" is skipped: its address is plain http to gateway, which LLMR_APPS_GATEWAY_HTTP_HOSTS does not list.');
+  warn.mock.restore();
+  assert.deepEqual((await readActiveAppsGatewayVersion(id)).document, document);
+  assert.deepEqual({ config: await loadPersistedAppConfig(), events: await readAppsGatewayEvents(id, 50) }, stored);
+
+  process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS = "gateway";
+  assert.equal((await loadAppConfig()).appsGateways.find((gateway) => gateway.id === id)?.url, "http://gateway:8080");
 });

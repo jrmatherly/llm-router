@@ -38,6 +38,9 @@ function printHelp(): void {
     "  LLMR_SUPERVISOR_STATE_DIR   Default --state-dir.",
     "  LLMR_SUPERVISOR_CLAUDE      Default --claude.",
     "  LLMR_SUPERVISOR_ALLOW_HTTP  1 for --allow-http.",
+    "  LLMR_APPS_GATEWAY_HTTP_HOSTS",
+    "                              Names of a private network, comma-separated, that a version's LLM Router upstream",
+    "                              may be at in plain http, such as a Compose service's. One name each, with no dot.",
     "  GATEWAY_SECRET_<NAME>       The gateway's secrets, as its versions name them."
   ].join("\n") + "\n");
 }
@@ -135,6 +138,9 @@ async function main(): Promise<number> {
     }
     process.stderr.write(`[apps-gateway-supervisor] --allow-http: the token goes to ${url.host} in the clear.\n`);
   }
+  const { appsGatewayHttpHostsWarning } = await import("@llmr/core/agents/claude-apps-gateway/http-hosts.ts");
+  const hosts = appsGatewayHttpHostsWarning("as its gateway's LLM Router upstream, so the forwarder key and every prompt and reply cross that network in the clear.");
+  if (hosts) process.stderr.write(`[apps-gateway-supervisor] ${hosts}\n`);
 
   const { isExecutableFile } = await import("@llmr/core/agents/claude-apps-gateway/supervisor/gateway-process.ts");
   const claude = options.claude === undefined ? undefined : resolveClaude(options.claude, isExecutableFile);

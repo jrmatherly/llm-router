@@ -8,6 +8,7 @@ import test from "node:test";
 import { writeFakeAppsGateway } from "../../support/fake-apps-gateway.mjs";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { testTempRoot } from "../../support/test-temp-dir.mjs";
+import { withEnv } from "../../support/with-env.mjs";
 
 const skip = process.platform === "win32";
 // The modules that read the home are imported once it is set, because a bundled file is given a home of its own at load.
@@ -189,6 +190,21 @@ test("a turn whose sha256 this build does not render to is refused", () => {
   assert.deepEqual(core.nextFollowerStep(local({ active: "b".repeat(64) }), answered({ turn: unrenderable })).failed.lines, [
     "This supervisor renders version 7 differently from LLM Router. Their releases differ. the gateway's drain must be a whole number of seconds from 1 to 120"
   ]);
+});
+
+test("a turn whose llmr-at upstream is at a host this machine does not list in LLMR_APPS_GATEWAY_HTTP_HOSTS is refused in words that name both, before the hash is compared", (t) => {
+  withEnv(t, { LLMR_APPS_GATEWAY_HTTP_HOSTS: "llmr" });
+  const document = { ...remoteDocument(8080), upstream: { baseUrl: "http://llmr:8080", keyRef: "env:GATEWAY_SECRET_T_KEY", kind: "llmr-at" } };
+  const turn = { ...wire(document, 3), kind: "canary", takenAt: "2026-12-04T10:00:00.000Z" };
+  const refused = (env) => core.nextFollowerStep(local({ active: "b".repeat(64), env }), answered({ turn }));
+  const expected = (line) => ({ failed: { documentHash: turn.documentHash, lines: [line], outcome: "refused", takenAt: turn.takenAt }, kind: "fail" });
+  const unlisted = "This machine does not list llmr in LLMR_APPS_GATEWAY_HTTP_HOSTS, so its gateway may not reach http://llmr:8080 in plain http.";
+  assert.deepEqual(refused({ ...secrets }), expected(unlisted));
+  assert.deepEqual(refused({ ...secrets, LLMR_APPS_GATEWAY_HTTP_HOSTS: "gateway" }), expected(unlisted));
+  assert.deepEqual(refused({ ...secrets, LLMR_APPS_GATEWAY_HTTP_HOSTS: "llmr" }), { kind: "apply", turn });
+  const differs = { ...turn, sha256: "c".repeat(64) };
+  assert.deepEqual(core.nextFollowerStep(local({ active: "b".repeat(64), env: { ...secrets, LLMR_APPS_GATEWAY_HTTP_HOSTS: "llmr" } }), answered({ turn: differs })), expected("This supervisor renders version 3 differently from LLM Router. Their releases differ."));
+  assert.deepEqual(core.nextFollowerStep(local({ env: { ...secrets }, started: false, stored: false }), answered({ active: wire(document, 3) })), { kind: "log", message: unlisted });
 });
 
 test("a turn while another turn's work runs is left alone, and judged when the work ends", () => {

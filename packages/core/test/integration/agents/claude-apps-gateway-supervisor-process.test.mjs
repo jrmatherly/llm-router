@@ -186,6 +186,9 @@ test("an http address on a host that is not loopback is refused without --allow-
   assert.match(refused.stderr, /LLMR_SUPERVISOR_ALLOW_HTTP=1/);
   const notHttp = run(["--llmr-url", "ftp://127.0.0.1:3460", "--state-dir", stateDir], token);
   assert.equal(notHttp.status, 2, notHttp.stderr);
+  const listed = run(["--llmr-url", "http://llmr:3460", "--state-dir", stateDir], { ...token, LLMR_APPS_GATEWAY_HTTP_HOSTS: "llmr" });
+  assert.equal(listed.status, 2, `LLMR_APPS_GATEWAY_HTTP_HOSTS does not open --llmr-url: ${listed.stderr}`);
+  assert.match(listed.stderr, /--allow-http/);
 });
 
 test("an http address on a host that is not loopback is accepted with --allow-http after a warning", { skip }, async (t) => {
@@ -207,6 +210,33 @@ test("an http address on a host that is not loopback is accepted with --allow-ht
     });
     await waitFor(() => stderr.includes("cannot be reached"), "a poll of the accepted address");
     assert.match(stderr, /in the clear/);
+    child.kill("SIGTERM");
+    assert.equal(await exited, 0, stderr);
+  }
+});
+
+test("the supervisor names at start, once, the hosts LLMR_APPS_GATEWAY_HTTP_HOSTS lets its gateway reach in plain http, and says nothing of it when it is unset", { skip }, async (t) => {
+  const port = await reserveLoopbackPort();
+  for (const hosts of ["llmr,gw.example.com", undefined]) {
+    const stateDir = mkdtempSync(path.join(testTempRoot, "supervisor-state-"));
+    const { home } = plantedHome();
+    const env = childEnv(home, { LLMR_SUPERVISOR_TOKEN: "llmr-sup-x", ...(hosts ? { LLMR_APPS_GATEWAY_HTTP_HOSTS: hosts } : {}) });
+    if (!hosts) delete env.LLMR_APPS_GATEWAY_HTTP_HOSTS;
+    const child = spawn(process.execPath, [entry, "--llmr-url", `http://127.0.0.1:${port}`, "--state-dir", stateDir], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
+    t.after(() => child.kill("SIGKILL"));
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    await waitFor(() => stderr.includes("cannot be reached"), "a poll");
+    const warnings = stderr.split("\n").filter((line) => line.includes("LLMR_APPS_GATEWAY_HTTP_HOSTS"));
+    if (hosts) {
+      assert.equal(warnings.length, 1, stderr);
+      assert.match(warnings[0], /^\[apps-gateway-supervisor\] Warning: LLMR_APPS_GATEWAY_HTTP_HOSTS accepts llmr in plain http .*in the clear\..* does not accept "gw\.example\.com": /);
+    } else {
+      assert.deepEqual(warnings, [], stderr);
+    }
     child.kill("SIGTERM");
     assert.equal(await exited, 0, stderr);
   }

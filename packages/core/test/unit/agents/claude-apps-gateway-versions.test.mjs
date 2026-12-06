@@ -34,6 +34,7 @@ import {
   saveAppsGatewayDraft,
   writeAppsGatewayVersion
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts";
+import { withEnv } from "../../support/with-env.mjs";
 
 function documentFor(gatewayId) {
   return {
@@ -841,5 +842,28 @@ test("a remote draft's added signing name that the kept list already holds is re
   assert.deepEqual((await listAppsGatewayVersions(gatewayId)).map(({ state }) => state), ["active"]);
   const moved = await saveAppsGatewayDraft({ ...request, signing: { add: "GATEWAY_SECRET_JWT_B", drop: [1] } }, undefined, "remote");
   assert.deepEqual(moved.document.session.jwtSecretRefs, ["env:GATEWAY_SECRET_JWT_B", "env:GATEWAY_SECRET_JWT_A"]);
+  await deleteAppsGatewayData(gatewayId);
+});
+
+test("a version and a draft whose upstream is at a host LLMR_APPS_GATEWAY_HTTP_HOSTS lists cannot be read while it is unset, naming the host and the variable, and read again as before once it is back", async (t) => {
+  withEnv(t, { LLMR_APPS_GATEWAY_HTTP_HOSTS: "llmr" });
+  const gatewayId = randomUUID();
+  const upstream = { keyRef: "env:GATEWAY_SECRET_LLMR_KEY", baseUrl: "http://llmr:8080", kind: "llmr-at" };
+  await writeAppsGatewayVersion(gatewayId, envDocument({ upstream }));
+  const draft = await replaceAppsGatewayDraft(gatewayId, envDocument({ adminGroups: ["others"], upstream }));
+  const before = await listAppsGatewayVersions(gatewayId);
+  const active = before.find(({ state }) => state === "active");
+
+  delete process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS;
+  const unreadable = (error) => /cannot be read: .*\bllmr\b.*LLMR_APPS_GATEWAY_HTTP_HOSTS|cannot be read: .*LLMR_APPS_GATEWAY_HTTP_HOSTS.*\bllmr\b/.test(error.message);
+  await assert.rejects(listAppsGatewayVersions(gatewayId), unreadable);
+  await assert.rejects(readActiveAppsGatewayVersion(gatewayId), unreadable);
+  await assert.rejects(readAppsGatewayVersion(gatewayId, draft.number), unreadable);
+  await assert.rejects(saveAppsGatewayDraft({ fields: fieldsOf(draft.document), gatewayId, updatedAt: draft.updatedAt }, undefined, "remote"), unreadable);
+
+  process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS = "llmr";
+  assert.deepEqual(await listAppsGatewayVersions(gatewayId), before);
+  assert.deepEqual((await readActiveAppsGatewayVersion(gatewayId)).sha256, active.sha256);
+  assert.equal((await saveAppsGatewayDraft({ fields: fieldsOf(draft.document), gatewayId, updatedAt: draft.updatedAt }, undefined, "remote")).number, draft.number);
   await deleteAppsGatewayData(gatewayId);
 });

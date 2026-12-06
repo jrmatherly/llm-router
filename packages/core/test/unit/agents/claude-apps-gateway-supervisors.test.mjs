@@ -15,6 +15,7 @@ import {
   revokeAppsGatewaySupervisor
 } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors.ts";
 import * as versions from "@llmr/core/agents/claude-apps-gateway/supervisor/versions.ts";
+import { withEnv } from "../../support/with-env.mjs";
 
 async function remoteGateway() {
   const listed = await addAppsGateway({ name: `Remote ${randomUUID()}`, url: `https://gw-${randomUUID()}.example.test` });
@@ -678,4 +679,22 @@ test("a supervisor's add and its gateway's remove go one after the other, so no 
     await removal;
     assert.deepEqual(await loadPersistedAppsGatewaySupervisors(id), [], `round ${round}`);
   }
+});
+
+test("a poll for a gateway whose active version's upstream is at a host LLMR_APPS_GATEWAY_HTTP_HOSTS lists throws while it is unset, naming the variable, and answers again once it is back", async (t) => {
+  withEnv(t, { LLMR_APPS_GATEWAY_HTTP_HOSTS: "llmr" });
+  const gateway = await remoteGateway();
+  t.after(() => removeAppsGateway(gateway.id));
+  const document = { ...remoteDocument(), upstream: { baseUrl: "http://llmr:8080", keyRef: "env:GATEWAY_SECRET_KEY", kind: "llmr-at" } };
+  await versions.writeAppsGatewayVersion(gateway.id, document);
+  const base = new Date(Date.now() + minute);
+  const digest = appsGatewaySupervisorTokenDigest((await addAppsGatewaySupervisor(gateway.id, "a", asOperator, base)).token);
+  const poll = () => pollAppsGatewaySupervisor(digest, { instance: "i", protocol: 1, state: "stopped" }, { now: base, processStartedAt: base });
+
+  delete process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS;
+  await assert.rejects(poll(), (error) => error.message.includes("cannot be read") && error.message.includes("LLMR_APPS_GATEWAY_HTTP_HOSTS"));
+  process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS = "llmr";
+  const { answer, outcome } = await poll();
+  assert.equal(outcome, "answered");
+  assert.deepEqual(answer.active.document, document);
 });

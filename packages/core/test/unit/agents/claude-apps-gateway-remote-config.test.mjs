@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { reserveLoopbackPort } from "../../support/loopback-listener.mjs";
 import { testTempRoot } from "../../support/test-temp-dir.mjs";
+import { withEnv } from "../../support/with-env.mjs";
 
 // The modules that read the home are imported once it is set, because a bundled file is given a home of its own at load.
 const home = mkdtempSync(path.join(testTempRoot, "apps-gateway-remote-config-"));
@@ -116,6 +117,20 @@ test("a remote config's issuer and public address are https, or http on loopback
   });
   const loopback = await core.createAppsGatewayRemoteConfig(id, remoteDocument({ oidc: { ...remoteDocument().oidc, issuer: "http://127.0.0.1:9000" } }), resolve);
   assert.equal(loopback.number, 1);
+});
+
+test("with LLMR_APPS_GATEWAY_HTTP_HOSTS, a remote config takes an llmr-at upstream at a listed host and still refuses an issuer or a public address there", async (t) => {
+  withEnv(t, { LLMR_APPS_GATEWAY_HTTP_HOSTS: "gateway,llmr,dex" });
+  const id = await remoteGateway(t);
+  await assert.rejects(core.createAppsGatewayRemoteConfig(id, remoteDocument({ oidc: { ...remoteDocument().oidc, issuer: "http://dex:5556" } }), resolve), {
+    message: "the gateway's oidc.issuer must be an https address, or http on a loopback address"
+  });
+  await assert.rejects(core.createAppsGatewayRemoteConfig(id, remoteDocument({ listen: { host: "0.0.0.0", port: 8080, publicUrl: "http://gateway:8080" } }), resolve), {
+    message: "the gateway's listen.publicUrl must be an https address, or http on a loopback address"
+  });
+  const upstream = { baseUrl: "http://llmr:8080", keyRef: "env:GATEWAY_SECRET_KEY", kind: "llmr-at" };
+  assert.equal((await core.createAppsGatewayRemoteConfig(id, remoteDocument({ upstream }), resolve)).number, 1);
+  assert.deepEqual((await core.readActiveAppsGatewayVersion(id)).document.upstream, upstream);
 });
 
 test("a remote config needs the publisher a publish needs, and a refusal writes nothing", async (t) => {
