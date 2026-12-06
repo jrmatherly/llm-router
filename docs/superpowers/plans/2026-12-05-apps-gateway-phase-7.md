@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 7 Implementation Plan
 
-> **Status, 2026-12-06 UTC: accepted by the owner, not built.** He accepted all five picks as recommended on 2026-12-06 UTC ("Accept all five"), so the Picks table's bold option of each is a decision, P-3's two-rule way out among them. Each PR starts on his word. The five picks were each researched again on 2026-12-05 UTC ([`picks-research.md`](../research/2026-12-05-apps-gateway-phase-7/picks-research.md)). The tasks are written for those options. It was audited on another model on 2026-12-05 UTC against the code at `46db9e6c`. The lead checked the audit's first four findings in the code, the author checked each of the fifteen as he applied it, and all fifteen are applied. One of its sentences was not kept as written, and "The audit" says which. No production code was written.
+> **Status, 2026-12-06 UTC: accepted by the owner; PR 1 of three is merged as PR 279 (`605bc849`), not released.** He accepted all five picks as recommended on 2026-12-06 UTC ("Accept all five"), so the Picks table's bold option of each is a decision, P-3's two-rule way out among them. Each PR starts on his word. PR 1 was started, opened and landed on his word; what it built differently from this text is under "PR 1 as built". The five picks were each researched again on 2026-12-05 UTC ([`picks-research.md`](../research/2026-12-05-apps-gateway-phase-7/picks-research.md)). The tasks are written for those options. It was audited on another model on 2026-12-05 UTC against the code at `46db9e6c`. The lead checked the audit's first four findings in the code, the author checked each of the fifteen as he applied it, and all fifteen are applied. One of its sentences was not kept as written, and "The audit" says which. No production code was written.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -53,9 +53,9 @@ Paths are under `packages/core/src/` unless they start with another top-level fo
 - **Not run by anyone:** whether the gateway accepts an admin's token on a request whose `Host` is a service name and not its public address, and whether it calls an `http` upstream at a service name at run time. LLM Router's reads at `http://gateway:<port>` and the upstream at `http://llmr:8080` depend on them. PR 2's first step runs both, before any code.
 - **Where the picks' research and this plan differ** is in `picks-research.md`, under "What the plan kept against this": the token check, the digest in the release notes, Postgres's password from a file, the Renovate rules, and how the image is built before a release.
 
-## Picks, awaiting the owner
+## Picks, accepted by the owner
 
-No run could settle these. Each row has the author's recommendation, which is not a decision.
+No run could settle these. The owner accepted the bold option of each on 2026-12-06 UTC. The other options are kept for the record.
 
 | # | Pick | Recommended | The other options | Evidence and why |
 |---|---|---|---|---|
@@ -65,7 +65,7 @@ No run could settle these. Each row has the author's recommendation, which is no
 | P-4 | Where the shape lives. | A folder of its own beside the harness: `docker/claude-apps-gateway/deploy/`, with `compose.yaml`, `Dockerfile`, `init.mjs` and `.env.example`. | The same files beside the harness's, as `compose.deploy.yaml` and so on. Or a new top-level folder. | The spec says "a supported shape next to the harness". A test pins the harness's `compose.yaml` to two ports (`claude-apps-gateway-harness.test.mjs:50-54`), so the shape cannot go into that file. In a folder of its own the spec's command, `docker compose up`, works with no `-f`, the build context holds nothing of the repo, and the harness stays as it is for the native-binary loop. |
 | P-5 | Which LLM Router image the gateway builds from. | One pin for both. The `llmr` service and the gateway's base are the same `LLMR_IMAGE`, with no default, and a test keeps them one variable. Once a release carries phases 5 and 6, the guide says to set its tag with its digest. Tags have no `v`: `9.4.0`, `9.4` and `latest` are one index for `amd64` and `arm64` (measured). Until a release holds PR 276 and this phase, the proof builds LLM Router's image from the branch (`docker build -t llm-router:local .`). No PR of this plan waits for a release. | A default of `ghcr.io/jrmatherly/llm-router:latest`, which today has no supervisor. Or a `build:` of the repo's root on the `llmr` service with the gateway built `FROM` that service's context. Compose refused `additional_contexts: service:llmr` for a service that only names an image (measured), and the form with a `build:` was not run. It ties the shape to a checkout and sends the whole repo as its context. | `v9.4.0` has no supervisor entry, so any default written today is wrong. A release needs the owner's word, and his order is one VM pass after the whole plan and then a release. The supervisor refuses an LLM Router of another protocol or another render, so the gateway image and the LLM Router service should be one image, which one variable gives. After the release a docs commit puts the tag and digest into `.env.example` and the guide. |
 
-P-2 adds a fourth service to the spec's "three". P-3 adds a way out the spec does not have. Once the owner accepts, each line of the spec they change is marked "2026-12-05, phase 7", as phase 6's were.
+P-2 adds a fourth service to the spec's "three". P-3 adds a way out the spec does not have. Each line of the spec they change is marked "2026-12-05, phase 7" after PR 3, as phase 6's were.
 
 ### P-3: the four rules, and what the way out allows and refuses
 
@@ -133,7 +133,7 @@ docker/claude-apps-gateway/deploy/
 
 Branch `feat/apps-gateway-verified-image`, from `main`. It needs P-1, P-4 and P-5.
 
-- [ ] Depends on: nothing.
+- [x] Depends on: nothing.
 
 ### Task 1.1: the Dockerfile, its pins, and the guide
 
@@ -144,7 +144,7 @@ Branch `feat/apps-gateway-verified-image`, from `main`. It needs P-1, P-4 and P-
 
 The Dockerfile is the prototype's, with four changes. `CLAUDE_VERSION` and `LLMR_IMAGE` have no default. Each check prints why it failed before it exits. `GNUPGHOME` and every fetched file stay in the `fetch` stage. The comment at its head names the setup page it follows.
 
-- [ ] **Step 1: failing tests,** on the files' text:
+- [x] **Step 1: failing tests,** on the files' text:
   - the `fetch` stage's base is the image the root `Dockerfile`'s `NODE_IMAGE` names, digest included, so the two move together;
   - the fingerprint is a build argument whose default is `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`, and no key file is in the folder. The file fetches `manifest.json.sig`, requires `gpg --verify` to exit 0 and a status line that matches `^\[GNUPG:\] VALIDSIG <fingerprint>` from its start, refuses a `.sig` that is not a detached signature (`gpg` would verify the data inside it and never look at `manifest.json`), compares the manifest's `version` with `CLAUDE_VERSION`, and runs `sha256sum -c`;
   - `TARGETARCH` maps `amd64` to `linux-x64` and `arm64` to `linux-arm64`, and anything else fails with a message;
@@ -158,14 +158,14 @@ The Dockerfile is the prototype's, with four changes. `CLAUDE_VERSION` and `LLMR
   - the supervisor's home is not `/state` (trap 5);
   - the guide's one `dockerfile` block is this file, byte for byte, and the guide names no `install.sh`;
   - no file under `.github/workflows/` names `claude-apps-gateway/deploy` or `downloads.claude.ai`.
-- [ ] **Step 2: run them and see them fail.** `node build/test.mjs architecture && node --test .test-dist/architecture/test/claude-apps-gateway-deploy.test.js`.
-- [ ] **Step 3: write it.** The guide's paragraph says what the build checks and why the installer is not used: it checks no signature, and it runs the latest build to install the pinned one. It also says how to get an LLM Router image before a release holds the supervisor: `docker build -t llm-router:local .` from a checkout, then `LLMR_IMAGE=llm-router:local`. And that a local tag as the base works only with buildx's default `docker` driver: a `docker-container` builder cannot see the local image store.
-- [ ] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:architecture`. No package's source changes, so the four package suites are run once before the PR opens and not per commit.
-- [ ] **Step 5: commit.** `feat(apps-gateway): a gateway image that verifies claude against the signed manifest`
+- [x] **Step 2: run them and see them fail.** `node build/test.mjs architecture && node --test .test-dist/architecture/test/claude-apps-gateway-deploy.test.js`.
+- [x] **Step 3: write it.** The guide's paragraph says what the build checks and why the installer is not used: it checks no signature, and it runs the latest build to install the pinned one. It also says how to get an LLM Router image before a release holds the supervisor: `docker build -t llm-router:local .` from a checkout, then `LLMR_IMAGE=llm-router:local`. And that a local tag as the base works only with buildx's default `docker` driver: a `docker-container` builder cannot see the local image store.
+- [x] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:architecture`. No package's source changes, so the four package suites are run once before the PR opens and not per commit.
+- [x] **Step 5: commit.** `feat(apps-gateway): a gateway image that verifies claude against the signed manifest`
 
 ### Review and landing of PR 1
 
-- [ ] Live box, on the Mac, every command under `env -i` with a scratch home and the Docker socket named by `DOCKER_HOST`, the real home hashed before and after. The scratch home gets a `.docker/cli-plugins` folder with links to the real `docker-buildx` and `docker-compose` plugins. Measured by the audit: without it `docker buildx` and `docker compose` are unknown commands, and the legacy builder leaves `TARGETARCH` empty, so the platform check refuses. LLM Router's image is built from the branch. Each line is a pass or a fail:
+- [x] Live box, on the Mac, every command under `env -i` with a scratch home and the Docker socket named by `DOCKER_HOST`, the real home hashed before and after. The scratch home gets a `.docker/cli-plugins` folder with links to the real `docker-buildx` and `docker-compose` plugins. Measured by the audit: without it `docker buildx` and `docker compose` are unknown commands, and the legacy builder leaves `TARGETARCH` empty, so the platform check refuses. LLM Router's image is built from the branch. Each line is a pass or a fail:
   - the build passes for the pinned version on `linux/arm64`, and `claude --version` in the image, as uid 10002, prints the pin;
   - the `fetch` stage passes for `--platform linux/amd64`. If the emulated binary cannot run its `--version`, the box says so and it stays unproven;
   - a wrong fingerprint is refused before the manifest is fetched, with its message;
@@ -173,9 +173,21 @@ The Dockerfile is the prototype's, with four changes. `CLAUDE_VERSION` and `LLMR
   - in a scratch copy of the Dockerfile with one line added that changes one digit of `manifest.json` after its download, the build is refused at the signature, with its message;
   - in another scratch copy, with the `.sig` replaced by a signed message that is not detached, the build is refused with its message;
   - `docker history` of the image shows no layer with the key, the manifest or `gnupg`.
-- [ ] Perf box: `docker build --no-cache` of the gateway image with the base images already pulled, three builds. The line: a median under 60 s. The baseline is the prototype's 29 s, of which the fetch stage was 9.7 s. What limits it is one download of 411 MB.
-- [ ] A reviewer on another model reads the branch in a `git archive` copy and tries to get a binary past the checks: a manifest of another signed release at the pinned path, a platform the manifest lacks, a key file with two keys.
-- [ ] The PR opens on the owner's word.
+- [x] Perf box: `docker build --no-cache` of the gateway image with the base images already pulled, three builds. The line: a median under 60 s. The baseline is the prototype's 29 s, of which the fetch stage was 9.7 s. What limits it is one download of 411 MB.
+- [x] A reviewer on another model reads the branch in a `git archive` copy and tries to get a binary past the checks: a manifest of another signed release at the pinned path, a platform the manifest lacks, a key file with two keys.
+- [x] The PR opens on the owner's word.
+
+### PR 1 as built
+
+Merged as PR 279 (`605bc849`) on 2026-12-06 UTC, not released. It was started, opened and landed on the owner's word. The live box ran on the Mac under `env -i` with a scratch home on OrbStack, LLM Router's image built from a `git archive` of the branch, and `claude` 2.1.337. Every line held: the build on `linux/arm64` with `claude --version` as uid 10002, the fetch stage on `linux/amd64` (its `--version` ran under emulation), a wrong fingerprint refused before the manifest was fetched, a changed manifest digit, a signature that is not detached, and `docker history` with only the binary from the fetch stage. The real home's hashes were equal but for `~/.claude.json`, which held no path of the run. The perf box: three `--no-cache` builds took 27.7, 25.0 and 23.5 s, a median of 25.0 s against the line of 60 s. The seven checks passed (typecheck, lint, architecture 261, core 3639, ui 674, electron 48, cli 30), and the Tests workflow, Docker smoke, End to end, the docs build and CodeQL were green on the head `a4e676bd`. What the PR left open is F-GATEWAY-120 in the register.
+
+What differs from the text above:
+
+- **2.1.88 has no manifest at all now,** so it is refused at the manifest's download ("there is no manifest for 2.1.88"), not at the signature's 404.
+- **A build argument with no value is unset, not empty,** so under `set -u` the shell stopped with "parameter not set" before the message of `CLAUDE_VERSION`. The legacy builder leaves `TARGETARCH` unset the same way. Both are read as `${NAME:-}`, and both refusals were seen with their own messages.
+- **An eighth refusal: a signature that has expired, or a key that is revoked.** A review agent found that `gpg --verify` exits 0 and still prints `VALIDSIG` for a revoked key. The lead ran it on bookworm's gpg 2.2.40 in a container, and the build now also requires `GOODSIG`. The live box refused a revoked throwaway key with its own message, and ran every earlier line again.
+- **The test pins the whole Dockerfile by its sha256.** The attack review on another model found no way past the checks, but seven edits that weaken one still passed the fragment checks. The pin fails on any edit, and its message says to rerun this live box first. The folder must hold exactly `Dockerfile` and `.dockerignore`, and the Compose check reads the `gateway-a` service alone.
+- **The guide** says a supervisor refuses a version it renders differently from LLM Router, which another release can do, where it said the supervisor refuses an LLM Router of another release, and that the fingerprint is 40 upper-case hex characters. Its example `llmr` service reads `${LLMR_IMAGE:?}`, so the two services share the one variable (P-5).
 
 ## PR 2: named hosts of a private network may be reached in plain `http`
 
