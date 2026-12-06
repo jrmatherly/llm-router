@@ -55,6 +55,8 @@ docker compose down
 
 Do not add `--volumes` to `docker compose down` unless you intentionally want to delete all persisted LLMR data.
 
+To run a Claude apps gateway beside LLM Router, with its versions published from LLM Router's page, use the Compose shape in [`claude-apps-gateway/deploy/`](claude-apps-gateway/deploy/). The Claude apps gateway guide's "In containers" section describes it.
+
 ## `docker run`
 
 Build and run without Compose:
