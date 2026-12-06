@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import * as yaml from "js-yaml";
-import { main as runInit, supervisorUid } from "../../docker/claude-apps-gateway/deploy/init.mjs";
+import { defaults as initDefaults, recordUrl, required as initRequired, main as runInit, supervisorUid } from "../../docker/claude-apps-gateway/deploy/init.mjs";
 
 const folder = "docker/claude-apps-gateway/deploy";
 const read = (file) => readFileSync(file, "utf8");
@@ -154,7 +155,7 @@ const minted = "llmr-sup-minted-token-9012";
 const record = { id: "gw-1", mode: "remote", name: "Compose", url: "http://gateway:8080" };
 const ownKey = (key) => ({ createdAt: "x", id: "apps-gateway-compose-upstream", key, trustedForwarder: true });
 
-async function fakeLlmr(t, { apiKeys = [], dropOnSave = false, gateways = [], poll = 409, problems, supervisors = [], versions = [] } = {}) {
+async function fakeLlmr(t, { apiKeys = [], dropOnSave = false, gateways = [], poll = 409, problems, raw, supervisors = [], versions = [], versionsRefusal } = {}) {
   const calls = [];
   const store = { apiKeys, gateways, supervisors, versions };
   const handlers = {
@@ -173,6 +174,7 @@ async function fakeLlmr(t, { apiKeys = [], dropOnSave = false, gateways = [], po
     },
     getAppsGatewaySupervisors: () => ({ supervisors: store.supervisors }),
     getAppsGatewayVersions: () => {
+      if (versionsRefusal) throw new Error(versionsRefusal);
       if (store.versions.length === 0) throw new Error("This gateway has no config in LLM Router yet.");
       return { versions: store.versions };
     },
@@ -193,7 +195,11 @@ async function fakeLlmr(t, { apiKeys = [], dropOnSave = false, gateways = [], po
       };
       if (request.url === "/apps-gateway/supervisor/v1/poll") {
         calls.push({ authorization: request.headers.authorization, body, method: "poll" });
-        return send(poll, { error: "fake" });
+        return send(poll, { error: poll === 409 ? "The body is not a supervisor's report." : "The store could not be read." });
+      }
+      if (raw) {
+        response.writeHead(raw.status, { "content-type": "text/html" });
+        return response.end(raw.body);
       }
       const { args, method } = JSON.parse(body);
       calls.push({ args, auth: request.headers["x-llmr-web-auth"], method });
@@ -247,7 +253,7 @@ test("init on a fresh store saves the upstream key, makes the record, its config
   assert.deepEqual(llmr.calls[2].args, [{ name: "Compose", url: "http://gateway:8080" }]);
   assert.equal(readFileSync(init.tokenFile, "utf8"), `${minted}\n`);
   assert.equal(statSync(init.tokenFile).mode & 0o777, 0o400);
-  assert.deepEqual(init.chowned, [[`${init.tokenFile}.partial`, supervisorUid, supervisorUid]]);
+  assert.deepEqual(init.chowned, [[`${init.tokenFile}.partial`, supervisorUid, supervisorUid], [`${init.tokenFile}.partial`, supervisorUid, supervisorUid]]);
   assert.deepEqual(readdirSync(path.dirname(init.tokenFile)), ["supervisor.token"]);
   noSecretPrinted(init.printed);
 });
@@ -294,19 +300,19 @@ test("a token LLM Router knows: the key is settled, then nothing is made or writ
   assert.equal(poll.body, "{}");
   assert.equal(readFileSync(init.tokenFile, "utf8"), "the-old-token\n");
   assert.ok(init.printed.includes("Nothing to do."));
+  assert.deepEqual(init.chowned, [[init.tokenFile, supervisorUid, supervisorUid]]);
   noSecretPrinted(init.printed);
 });
 
-test("a token LLM Router does not know exits 1, makes nothing and names the two volumes to remove", async (t) => {
+test("a token LLM Router refuses while its gateway is listed was revoked: exit 1, nothing made, and the page named as the way out", async (t) => {
   const llmr = await fakeLlmr(t, { gateways: [record], poll: 401 });
   const init = initRun(t, llmr, { token: "the-old-token" });
   assert.equal(await init.run(), 1);
   assert.deepEqual(llmr.methods(), ["getConfig", "saveApiKeys", "poll"]);
   assert.equal(readFileSync(init.tokenFile, "utf8"), "the-old-token\n");
   const said = init.printed.join("\n");
-  assert.match(said, /gateway-token/);
-  assert.match(said, /gateway-state/);
-  assert.match(said, /docker compose up/);
+  assert.match(said, /revoked on the Apps gateway page/);
+  assert.doesNotMatch(said, /remove this project/);
   noSecretPrinted(init.printed);
 });
 
@@ -316,7 +322,7 @@ test("no token file and a supervisor already on the record exits 1 with the page
   assert.equal(await init.run(), 1);
   assert.ok(!llmr.methods().includes("addAppsGatewaySupervisor"));
   assert.ok(!existsSync(init.tokenFile));
-  assert.ok(init.printed.includes("The token of supervisor gateway-1 was shown once and is gone. Add a supervisor on the Apps gateway page and put its token in the token volume, or remove the token volume, the gateway's state volume and the gateway on the page."));
+  assert.ok(init.printed.some((line) => line.startsWith("The token of supervisor gateway-1 was shown once and is gone. Remove the gateway on the Apps gateway page")));
 });
 
 test("a run that died halfway is finished: a record with no config, and a record with a config and no supervisor", async (t) => {
@@ -436,7 +442,7 @@ test("the gateway waits for init to finish and Postgres to be healthy, init wait
 });
 
 test("init writes the token where the gateway's supervisor reads it, and the volumes its messages name are this file's", () => {
-  assert.match(initText, /tokenFile = "\/token\/supervisor\.token"/);
+  assert.equal(initDefaults.tokenFile, "/token/supervisor.token");
   assert.equal(services.gateway.environment.LLMR_SUPERVISOR_TOKEN_FILE, "/token/supervisor.token");
   for (const volume of ["gateway-token", "gateway-state"]) {
     assert.ok(initText.includes(volume), volume);
@@ -445,9 +451,7 @@ test("init writes the token where the gateway's supervisor reads it, and the vol
 });
 
 test("init's addresses are the services' names, and the hosts each side lists are the ones it reaches in plain http", () => {
-  assert.match(initText, /llmrUrl = "http:\/\/llmr:8080"/);
-  assert.match(initText, /supervisorApiUrl = "http:\/\/llmr:3460"/);
-  assert.match(initText, /const recordUrl = "http:\/\/gateway:8080"/);
+  assert.deepEqual([initDefaults.llmrUrl, initDefaults.supervisorApiUrl, recordUrl], ["http://llmr:8080", "http://llmr:3460", "http://gateway:8080"]);
   assert.equal(services.llmr.environment.LLMR_SUPERVISOR_API_PORT, "3460");
   assert.equal(services.llmr.environment.LLMR_APPS_GATEWAY_HTTP_HOSTS, "gateway,llmr");
   assert.equal(services.gateway.environment.LLMR_APPS_GATEWAY_HTTP_HOSTS, "llmr");
@@ -460,8 +464,7 @@ test("the web token reaches llmr and init alone, the gateway's secrets reach the
     assert.equal("LLMR_WEB_AUTH_TOKEN" in environment, name === "llmr" || name === "init", name);
     assert.equal(Object.keys(environment).some((key) => key.startsWith("GATEWAY_SECRET_")), name === "gateway", name);
   }
-  const required = initText.match(/const required = \[([^\]]*)\]/)[1].match(/"[A-Z_]+"/g).map((name) => name.slice(1, -1));
-  assert.deepEqual(Object.keys(services.init.environment).sort(), required.sort());
+  assert.deepEqual(Object.keys(services.init.environment).sort(), [...initRequired].sort());
 });
 
 test("every value the stack cannot run without is required with ${NAME:?}", () => {
@@ -495,11 +498,89 @@ test("an upstream key the store does not keep as a trusted forwarder stops init 
   noSecretPrinted(init.printed);
 });
 
-test("a partial token file left by a killed run is replaced, and the token is written", async (t) => {
-  const llmr = await fakeLlmr(t);
+test("a partial token file LLM Router does not know is replaced, and a new token is written", async (t) => {
+  const llmr = await fakeLlmr(t, { poll: 401 });
   const init = initRun(t, llmr);
   writeFileSync(`${init.tokenFile}.partial`, "half", { mode: 0o400 });
   assert.equal(await init.run(), 0);
   assert.equal(readFileSync(init.tokenFile, "utf8"), `${minted}\n`);
   assert.deepEqual(readdirSync(path.dirname(init.tokenFile)), ["supervisor.token"]);
+});
+
+test("run as `node init.mjs`, as Compose runs it, init does its work: with no variables it exits 1 naming them", () => {
+  const ran = spawnSync(process.execPath, [`${folder}/init.mjs`], { encoding: "utf8", env: { PATH: process.env.PATH } });
+  assert.equal(ran.status, 1);
+  assert.match(ran.stderr, /GATEWAY_ADMIN_GROUP/);
+});
+
+test("another gateway in the store is left alone: init adds its own record and configures that one", async (t) => {
+  const other = { id: "other", mode: "remote", name: "Elsewhere", url: "http://elsewhere:8080" };
+  const llmr = await fakeLlmr(t, { gateways: [other] });
+  assert.equal(await initRun(t, llmr).run(), 0);
+  assert.ok(llmr.methods().includes("addAppsGateway"));
+  assert.equal(llmr.calls.find(({ method }) => method === "createAppsGatewayRemoteConfig").args[0].gatewayId, "gw-1");
+});
+
+test("a key with the upstream value that is not a trusted forwarder is saved as one", async (t) => {
+  const llmr = await fakeLlmr(t, { apiKeys: [{ createdAt: "x", id: "mine", key: initEnv.GATEWAY_UPSTREAM_KEY }] });
+  await initRun(t, llmr).run();
+  assert.ok(llmr.methods().includes("saveApiKeys"));
+});
+
+test("a version read refused for any reason but a missing config stops init before it creates a config", async (t) => {
+  const llmr = await fakeLlmr(t, { gateways: [record], versionsRefusal: "The store could not be read." });
+  const init = initRun(t, llmr);
+  assert.equal(await init.run(), 1);
+  assert.ok(!llmr.methods().includes("createAppsGatewayRemoteConfig"));
+  assert.ok(init.printed.some((line) => line.includes("The store could not be read.")));
+});
+
+test("a token check answered with neither 401 nor 409 exits 1 with the address and the server's reason", async (t) => {
+  const llmr = await fakeLlmr(t, { poll: 503 });
+  const init = initRun(t, llmr, { token: "the-old-token" });
+  assert.equal(await init.run(), 1);
+  assert.ok(init.printed.some((line) => line.includes(llmr.url) && line.includes("The store could not be read.")));
+  assert.ok(!init.printed.includes("Nothing to do."));
+});
+
+test("an answer that is not JSON, such as nginx's page for a 502, is named with its status and text", async (t) => {
+  const llmr = await fakeLlmr(t, { raw: { body: "<html>502 Bad Gateway</html>", status: 502 } });
+  const init = initRun(t, llmr);
+  assert.equal(await init.run(), 1);
+  assert.ok(init.printed.some((line) => line.includes("refused getConfig: HTTP 502: <html>502 Bad Gateway</html>")));
+});
+
+test("a run killed after the mint left its token in the partial file: the next run puts it in place and mints nothing", async (t) => {
+  const llmr = await fakeLlmr(t, { gateways: [record], supervisors: [{ name: "gateway-1" }], versions: [{ number: 1 }] });
+  const init = initRun(t, llmr);
+  writeFileSync(`${init.tokenFile}.partial`, `${minted}\n`, { mode: 0o400 });
+  assert.equal(await init.run(), 0);
+  assert.ok(!llmr.methods().includes("addAppsGatewaySupervisor"));
+  assert.equal(readFileSync(init.tokenFile, "utf8"), `${minted}\n`);
+  assert.deepEqual(readdirSync(path.dirname(init.tokenFile)), ["supervisor.token"]);
+  assert.deepEqual(init.chowned, [[`${init.tokenFile}.partial`, supervisorUid, supervisorUid]]);
+  noSecretPrinted(init.printed);
+});
+
+test("a volume that refuses the token's owner stops init before a token is minted", async (t) => {
+  const llmr = await fakeLlmr(t);
+  const init = initRun(t, llmr);
+  const refuse = () => {
+    throw new Error("EPERM: operation not permitted");
+  };
+  const code = await runInit(initEnv, { chown: refuse, llmrUrl: llmr.url, supervisorApiUrl: llmr.url, tokenFile: init.tokenFile });
+  assert.equal(code, 1);
+  assert.ok(!llmr.methods().includes("addAppsGatewaySupervisor"));
+});
+
+test("a web token or a token file that a header cannot carry is refused without printing it", async (t) => {
+  const llmr = await fakeLlmr(t);
+  const bad = `${initEnv.LLMR_WEB_AUTH_TOKEN}\nTAIL`;
+  const web = initRun(t, llmr, { env: { ...initEnv, LLMR_WEB_AUTH_TOKEN: bad } });
+  assert.equal(await web.run(), 1);
+  assert.deepEqual(llmr.calls, []);
+  assert.ok(!web.printed.join("\n").includes(initEnv.LLMR_WEB_AUTH_TOKEN));
+  const file = initRun(t, llmr, { token: "the-old-token\u0007bell" });
+  assert.equal(await file.run(), 1);
+  assert.ok(!file.printed.join("\n").includes("the-old-token"));
 });

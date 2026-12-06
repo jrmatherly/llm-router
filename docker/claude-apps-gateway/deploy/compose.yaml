@@ -8,7 +8,7 @@ services:
       LLMR_SUPERVISOR_API_HOST: 0.0.0.0
       LLMR_SUPERVISOR_API_PORT: "3460"
       LLMR_WEB_AUTH_TOKEN: ${LLMR_WEB_AUTH_TOKEN:?set LLMR_WEB_AUTH_TOKEN in .env}
-    # A name that does not resolve here is never tried with the host's search domains.
+    # No search domains of the host's, so a service name is looked up only as itself.
     dns_search: .
     ports:
       - "127.0.0.1:${LLMR_PORT:-3458}:8080"
@@ -25,7 +25,8 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      # Over TCP, which the image's first-boot server does not open.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U gateway -d gateway"]
       interval: 2s
       timeout: 3s
       retries: 15
@@ -87,7 +88,7 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
-    # A supervisor stops its gateway when it stops, and a stop waits behind a publish.
+    # A supervisor stops its gateway when it stops, and a stop waits behind a publish: the longest publish plus the drain.
     stop_grace_period: 8m
     # It exits 2 for a token file or a state folder that will not mend by itself.
     restart: "on-failure:5"

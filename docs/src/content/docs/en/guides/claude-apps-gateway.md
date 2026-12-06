@@ -361,7 +361,7 @@ The repository's `docker/claude-apps-gateway/deploy/` folder is a supported Comp
 
 1. Get an LLM Router image that holds the supervisor. Until a release does, build one from a checkout with `docker build -t llm-router:local .`, and use the default `docker` driver of buildx: a `docker-container` builder cannot see a local tag.
 2. Register a client at your identity provider, with `<GATEWAY_PUBLIC_URL>/oauth/callback` as its redirect address.
-3. In the folder, run `cp .env.example .env` and fill in every line. Each secret you generate names its command on its line, such as `openssl rand -hex 32`. `OIDC_CLIENT_SECRET` is the one your identity provider gave the client. Compose stops `up` with the name of any line left empty. Use only letters and digits for `POSTGRES_PASSWORD`, because it goes into the gateway's Postgres address.
+3. In the folder, run `cp .env.example .env` and fill in every line. Each secret you generate names its command on its line, such as `openssl rand -hex 32`. `OIDC_CLIENT_SECRET` is the one your identity provider gave the client. Compose stops `up` with the name of any line left empty. Use hex for `POSTGRES_PASSWORD`, as its line's command makes, because it goes into the gateway's Postgres address.
 4. Run `docker compose up -d --wait`.
 
 A fresh LLM Router has no provider and records no requests. Add a provider on **Providers** before a request through the gateway can get an answer, and turn on request logs to see each request with the person who sent it.
@@ -374,24 +374,28 @@ A fresh LLM Router has no provider and records no requests. Add a provider on **
 
 `init` holds the web token, which is full access to LLM Router, and the gateway's upstream key, whose holder can name any person to LLM Router. Keep `.env` out of version control: it is git-ignored and docker-ignored in the repository.
 
-A second `up` changes nothing: `init` asks LLM Router whether the token in the volume still works, prints `Nothing to do.` and exits. It never makes a token over one that exists. It saves `GATEWAY_UPSTREAM_KEY` again when you change it in `.env`.
+A second `up` changes nothing: `init` asks LLM Router whether the token in the volume still works, prints `Nothing to do.` and exits. It never makes a token over one that exists. It saves `GATEWAY_UPSTREAM_KEY` again when you change it in `.env`. `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `GATEWAY_PUBLIC_URL` and `GATEWAY_ADMIN_GROUP` are read only when `init` creates the config: change them later in a draft on the page, and publish it.
 
 #### The addresses
 
-Two addresses are Compose service names in plain `http`: LLM Router reaches the gateway at `http://gateway:8080`, and the gateway reaches LLM Router, its upstream, at `http://llmr:8080`. Each needs its name in `LLMR_APPS_GATEWAY_HTTP_HOSTS`, which the Compose file sets on both sides, as [Plain http to a private network's names](#plain-http-to-a-private-networks-names) says, with what then crosses the network in the clear. The `llmr` service sets `dns_search: .`, so a name that does not resolve there is never tried with the host's search domains.
+Two addresses are Compose service names in plain `http`: LLM Router reaches the gateway at `http://gateway:8080`, and the gateway reaches LLM Router, its upstream, at `http://llmr:8080`. Each needs its name in `LLMR_APPS_GATEWAY_HTTP_HOSTS`, which the Compose file sets on both sides, as [Plain http to a private network's names](#plain-http-to-a-private-networks-names) says, with what then crosses the network in the clear. The `llmr` service sets `dns_search: .`, so Docker gives it no search domains of the host's, and a name such as `gateway` is looked up only as itself. The proof on OrbStack, which gives containers no search domains anyway, could not show a difference.
 
 The issuer and the public address must be real ones. A person's browser and a developer's client reach both, and neither can reach a service name. The issuer must also be reachable from inside the gateway's container, so a loopback issuer does not work. The public address may be `http://127.0.0.1:<GATEWAY_PORT>` for a trial on one machine. Use `https` everywhere else.
 
 #### When `init` stops
 
-`init` exits 1 and the gateway does not start in these cases. Each message says what to do.
+`init` exits 1 and the gateway does not start in a few cases. These are the ones you can meet in normal use:
 
-- **LLM Router does not know the token in the volume.** The usual cause is that LLM Router's data volume was replaced, or the gateway was removed on the page. Then the token and the gateway's state folder belong to a gateway the store no longer holds. Run `docker compose down`, remove this project's `gateway-token` and `gateway-state` volumes, and run `up` again, which makes everything anew. If LLM Router lists no gateway at `http://gateway:8080`, check first that its `LLMR_APPS_GATEWAY_HTTP_HOSTS` lists `gateway`, since a record LLM Router skips refuses its token too.
-- **The token volume is empty and the gateway already has a supervisor.** A token is shown once. Add a supervisor on the Apps gateway page and put its token into the volume as `supervisor.token`, readable by uid 10002 only. Or remove the token volume, the state volume and the gateway on the page.
-- **LLM Router did not keep the upstream key as a trusted forwarder.** Another of its API keys has the same value. Generate a new `GATEWAY_UPSTREAM_KEY`.
+- **LLM Router does not know the token in the volume, and lists no gateway at `http://gateway:8080`.** First check that `LLMR_APPS_GATEWAY_HTTP_HOSTS` on the `llmr` service lists `gateway`, since LLM Router skips a record at an unlisted name and then refuses its token too. Otherwise the gateway was removed on the page, or LLM Router's data volume was replaced, and the token and the gateway's state folder belong to a gateway the store no longer holds. Run `docker compose down`, remove this project's `gateway-token` and `gateway-state` volumes, and run `up` again, which makes everything anew.
+- **LLM Router refuses the token, and the gateway is listed.** Its supervisor was revoked on the page. Add a supervisor there and put its token into the volume as `supervisor.token`, readable by uid 10002 only.
+- **The token volume is empty and the gateway already has a supervisor.** A token is shown once. Add a supervisor on the Apps gateway page and put its token into the volume the same way. Or remove the token volume, the state volume and the gateway on the page. When every supervisor of the gateway is revoked, `init` says so, and the same two ways out apply.
+- **LLM Router did not keep the upstream key as a trusted forwarder.** Another of its API keys likely has the same value. Generate a new `GATEWAY_UPSTREAM_KEY`.
+
+A config that LLM Router refuses prints each problem on its own line, and any other refusal prints LLM Router's own reason.
 
 #### Run it
 
+- **After a reboot or a restart of Docker,** run `docker compose up -d`. `llmr` and `postgres` come back by themselves. The gateway does not, because Docker does not restart an `on-failure` container with the daemon, and a supervisor stopped by the daemon exits 0.
 - **Back up four volumes together:** LLM Router's data, `gateway-token`, `gateway-state` and Postgres's. A restore of mixed ages can leave a token the store never issued.
 - **Move the binary's pin.** Change `CLAUDE_VERSION` in `.env` and run `docker compose up -d`. The gateway migrates its own schema at boot.
 - **A new signing key from Anthropic** shows as a refused fingerprint in the build. Check the [setup page](https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing), then set `CLAUDE_KEY_FINGERPRINT`.
