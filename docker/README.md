@@ -207,7 +207,7 @@ Most deployments should set only `LLMR_WEB_AUTH_TOKEN`, `LLMR_PUBLIC_BASE_URL`, 
 | `LLMR_DOCKER_INIT_CONFIG` | `1` | Set to `0` to disable minimal first-run `config.json` bootstrap. |
 | `LLMR_DOCKER_SYNC_PUBLIC_ENDPOINT` | `1` | Set to `0` to stop startup from syncing existing JSON/SQLite listener and public endpoint fields to Docker values. |
 | `LLMR_SUPERVISOR_API_PORT` | Unset | Turns on the supervisor API on this port, which a Claude apps gateway's supervisor polls. See the Claude apps gateway guide. |
-| `LLMR_SUPERVISOR_API_HOST` | `127.0.0.1` | The supervisor API's host. Another container reaches it only at `0.0.0.0`, and LLMR then warns at every start. |
+| `LLMR_SUPERVISOR_API_HOST` | `127.0.0.1` | The supervisor API's listen address. Set it to `0.0.0.0`, or another address that is not loopback, for another container to reach it, and LLMR then warns at every start. |
 | `LLMR_APPS_GATEWAY_HTTP_HOSTS` | Empty | Comma-separated names of a private network, such as Compose service names, at which a Claude apps gateway's address and an LLM Router upstream may be plain `http`. One name each, with no dot. Admin tokens, the forwarder key and every prompt and reply to those names cross in the clear, and LLMR warns at every start. |
 
 Changing internal ports requires corresponding Nginx/PM2 variables and offers no benefit in normal deployments. Publish only `LLMR_NGINX_PORT`.

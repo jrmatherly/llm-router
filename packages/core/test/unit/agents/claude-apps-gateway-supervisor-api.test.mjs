@@ -207,6 +207,32 @@ test("a store that cannot be read is 503", async (t) => {
   assert.equal((await poll()).status, 200);
 });
 
+test("an active version whose upstream the variable no longer lists is 503 with a reason that names the host and the variable", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const previous = process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS;
+  t.after(() => {
+    if (previous === undefined) delete process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS;
+    else process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS = previous;
+  });
+  const gateway = (await addAppsGateway({ name: `Remote ${randomUUID()}`, url: `https://gw-${randomUUID()}.example.test` })).at(-1);
+  t.after(() => removeAppsGateway(gateway.id));
+  process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS = "llmr";
+  await writeAppsGatewayVersion(gateway.id, { ...remoteDocument(), upstream: { baseUrl: "http://llmr:8080", keyRef: "env:GATEWAY_SECRET_KEY", kind: "llmr-at" } });
+  const { token } = await addAppsGatewaySupervisor(gateway.id, "edge-1", asOperator);
+  delete process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS;
+  const api = await startedApi(t, { host: "127.0.0.1", port: 0 });
+  const response = await fetch(`http://127.0.0.1:${api.address.port}${pollPath}`, {
+    body: JSON.stringify({ instance: "instance-1", protocol: 1, running: activeHash, state: "running" }),
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    method: "POST"
+  });
+  assert.equal(response.status, 503);
+  const { error } = await response.json();
+  assert.match(error, /\bllmr\b/);
+  assert.match(error, /LLMR_APPS_GATEWAY_HTTP_HOSTS/);
+  assert.ok(!error.includes("http://llmr:8080"));
+});
+
 test("close() ends the listener", async (t) => {
   const api = await startedApi(t, { host: "127.0.0.1", port: 0 });
   await api.close();

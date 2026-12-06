@@ -93,6 +93,8 @@ function storedField<T>(gatewayId: string, row: AppsGatewayVersionRow, field: "a
   return undefined;
 }
 
+export class AppsGatewayVersionUnreadableError extends Error {}
+
 export function toAppsGatewayVersion(gatewayId: string, row: AppsGatewayVersionRow): AppsGatewayVersion {
   let document: AppsGatewayDocument;
   let sha256: string;
@@ -102,7 +104,7 @@ export function toAppsGatewayVersion(gatewayId: string, row: AppsGatewayVersionR
     sha256 = appsGatewayVersionSha256(document);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`The stored version ${row.number} of the gateway ${gatewayId} cannot be read: ${reason}`, { cause: error });
+    throw new AppsGatewayVersionUnreadableError(`The stored version ${row.number} of the gateway ${gatewayId} cannot be read: ${reason}`, { cause: error });
   }
   if (sha256 !== row.sha256) {
     throw new Error(`The stored version ${row.number} of the gateway ${gatewayId} does not match its hash.`);

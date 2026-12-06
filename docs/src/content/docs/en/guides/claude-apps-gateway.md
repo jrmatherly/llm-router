@@ -313,10 +313,12 @@ LLM Router warns on every start, and a supervisor prints the same warning for it
 Warning: LLMR_APPS_GATEWAY_HTTP_HOSTS accepts gateway, llmr in plain http as a gateway's address and as a gateway's LLM Router upstream, so a gateway admin's sign-in tokens and admin key, the forwarder key, and every prompt and reply cross that network in the clear. A name is not a network: list only names of a private network you trust.
 ```
 
+The desktop app also reads the variable from its environment and accepts the names, but prints no warning.
+
 Three things follow:
 
 - Every LLM Router process that has the variable accepts the names, the provider import included.
-- Taking the variable away hides more than the record. LLM Router skips the gateway's record and logs `[config] The stored gateway "Compose" is skipped: its address is plain http to gateway, which LLMR_APPS_GATEWAY_HTTP_HOSTS does not list.` Every version and draft whose upstream is at a listed name then reads as "cannot be read", with a reason that names the host and the variable, whether or not its record still lists, and each supervisor's poll answers 503. The gateways keep running what they run. Nothing is deleted, and it all reads again once the variable is back.
+- Taking the variable away hides more than the record. LLM Router skips the gateway's record and logs `[config] The stored gateway "Compose" is skipped: its address is plain http to gateway, which LLMR_APPS_GATEWAY_HTTP_HOSTS does not list.` Every version and draft whose upstream is at a listed name then reads as "cannot be read", with a reason that names the host and the variable, whether or not its record still lists. Each supervisor's poll then fails: 503 with that reason while the gateway's record still lists, and 401, as for an unknown token, once the record is skipped. The gateways keep running what they run. Nothing is deleted, and it all reads again once the variable is back.
 - A gateway at a listed name can be imported as a provider of this LLM Router, and when its upstream is this LLM Router, each request would go round between the two. LLM Router does not catch that, so do not import it.
 
 ### Publish, cancel and roll back

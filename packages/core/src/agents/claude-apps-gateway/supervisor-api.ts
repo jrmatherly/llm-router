@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { appsGatewayReportRefusal, appsGatewaySupervisorTokenDigest, knownAppsGatewaySupervisor, pollAppsGatewaySupervisor } from "@llmr/core/agents/claude-apps-gateway/supervisor/supervisors";
+import { AppsGatewayVersionUnreadableError } from "@llmr/core/agents/claude-apps-gateway/supervisor/versions";
 
 export type AppsGatewaySupervisorApi = { address: { host: string; port: number }; close: () => Promise<void> };
 
@@ -67,13 +68,20 @@ async function answer(request: IncomingMessage, response: ServerResponse, proces
   }
 }
 
+function unreadableVersion(error: unknown): AppsGatewayVersionUnreadableError | undefined {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    if (current instanceof AppsGatewayVersionUnreadableError) return current;
+  }
+  return undefined;
+}
+
 // Its own port, with no fallback to the next one and no Host check: a supervisor calls by whatever name its network gives.
 export async function startAppsGatewaySupervisorApi({ host, port }: { host: string; port: number }): Promise<AppsGatewaySupervisorApi> {
   const processStartedAt = new Date();
   const server = createServer((request, response) => {
     answer(request, response, processStartedAt).catch((error) => {
       console.error(`[apps-gateway] The supervisor API could not answer a poll: ${error instanceof Error ? error.stack : String(error)}`);
-      if (!response.headersSent) send(response, 503, { error: "LLM Router could not read its store." });
+      if (!response.headersSent) send(response, 503, { error: unreadableVersion(error)?.message ?? "LLM Router could not read its store." });
     });
   });
   await new Promise<void>((resolve, reject) => {

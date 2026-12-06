@@ -86,6 +86,14 @@ test("a listed host is the URL's parsed host name, never a part of the text", (t
   assert.equal(yaml.load(renderAppsGatewayConfig(llmrAt("http://llmr:8080/v1"), {}).yaml).upstreams[0].base_url, "http://llmr:8080/v1");
 });
 
+test("a listed host written in another spelling is refused with the plain-spelling rule, and the address is not quoted", (t) => {
+  withEnv(t, { [variable]: "llmr" });
+  const message = `${ruleD}, or http on a host ${variable} lists, written plainly: lower case, with no user name, backslash or default port`;
+  for (const url of ["http://LLMR:8080", "http://llmr:80"]) {
+    assert.throws(() => renderAppsGatewayConfig(llmrAt(url), {}), { message }, url);
+  }
+});
+
 test("the strict rule refuses a listed host and keeps https and loopback http", (t) => {
   withEnv(t, { [variable]: "gateway" });
   assert.throws(() => normalizeClaudeAppsGatewayUrl("http://gateway:8080", { strict: true }), { message: ruleA });

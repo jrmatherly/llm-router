@@ -330,8 +330,7 @@ test("a record at a host LLMR_APPS_GATEWAY_HTTP_HOSTS lists is listed with it, s
   await loadAppConfig();
   const warned = warn.mock.calls.map(({ arguments: [message] }) => String(message)).filter((message) => message.includes("Compose"));
   assert.equal(warned.length, 1, warned.join("\n"));
-  assert.match(warned[0], /\bgateway\b/);
-  assert.match(warned[0], /LLMR_APPS_GATEWAY_HTTP_HOSTS/);
+  assert.equal(warned[0], '[config] The stored gateway "Compose" is skipped: its address is plain http to gateway, which LLMR_APPS_GATEWAY_HTTP_HOSTS does not list.');
   warn.mock.restore();
   assert.deepEqual((await readActiveAppsGatewayVersion(id)).document, document);
   assert.deepEqual({ config: await loadPersistedAppConfig(), events: await readAppsGatewayEvents(id, 50) }, stored);

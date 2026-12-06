@@ -709,7 +709,7 @@ function parseOwnedAppsGateway(item: Record<string, unknown>, id: string): Owned
   };
 }
 
-// Every getConfig loads, so a record skipped for its address is reported once per process.
+// loadAppConfig runs on every read, so each distinct address skip is reported once per process.
 const warnedAddressSkips = new Set<string>();
 
 // parseAppsGateways also runs inside every write, so the skipped entries are reported here: an owned entry once per load,
