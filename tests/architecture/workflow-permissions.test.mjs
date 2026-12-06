@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
+import * as yaml from "js-yaml";
 
 for (const file of readdirSync(".github/workflows").map((name) => `.github/workflows/${name}`)) {
   test(`${file} uses read-only defaults and no persisted credentials`, () => {
@@ -184,5 +185,6 @@ test("the core suite also runs on Node 26, installed under the pinned Node", () 
 test("the Docker release builds from no shared cache", () => {
   const release = readFileSync(".github/workflows/docker-release.yml", "utf8");
   assert.doesNotMatch(release, /cache-(from|to):/);
-  assert.match(release, /uses: docker\/setup-qemu-action@\S+ # v[\d.]+\n {8}with:\n {10}cache-image: false$/m);
+  const qemu = yaml.load(release).jobs.docker.steps.find((step) => step.uses?.startsWith("docker/setup-qemu-action@"));
+  assert.equal(qemu.with?.["cache-image"], false);
 });

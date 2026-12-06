@@ -40,6 +40,6 @@
     "@the-next-ai/bot-gateway-sdk": "^0.1.0",
     "better-sqlite3": "^13.2.0",
     "node-forge": "^1.4.3",
-    "undici": "8.14.1"
+    "undici": "^8.14.1"
   }
 }

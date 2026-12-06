@@ -159,6 +159,7 @@ test("F-GATEWAY-118 a report that names another gateway is refused before anythi
   assert.equal((await poll("a", { running: activeHash }, 1)).outcome, "answered");
   assert.deepEqual(await poll("a", { gatewayId: other.id, instance: "other", running: activeHash }, 1), { gatewayId: id, outcome: "other-gateway" });
   assert.equal((await poll("a", { gatewayId: id, running: activeHash }, 1)).outcome, "answered");
+  for (const gatewayId of [123, null]) assert.equal((await poll("a", { gatewayId, running: activeHash }, 1)).outcome, "answered", "only a string is compared");
 });
 
 test("a poll answers the gateway, the supervisor's name and the active version, and active: null when it has none", async () => {

@@ -479,6 +479,16 @@ test("a cost report day of no spend reads $0", async (t) => {
   assert.deepEqual((await readAppsGatewaySpend(asTarget({ gateway, session }), "daily")).value.costByDay, [{ costUsd: 0, day: "2026-11-30" }]);
 });
 
+test("a cost report amount that is not a decimal number leaves the cost unavailable", async (t) => {
+  for (const amount of ["0x10", " ", "1e3"]) {
+    const odd = { ...costReport, data: [{ ...costReport.data[0], cost: { ...costReport.data[0].cost, amount } }] };
+    const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(odd) }));
+    const spend = (await readAppsGatewaySpend(asTarget({ gateway, session }), "daily")).value;
+    assert.equal(spend.costByDay, undefined, amount);
+    assert.match(spend.costUnavailable, /could not read/, amount);
+  }
+});
+
 test("the cost report is asked with the credential that answered the rows", async (t) => {
   const { gateway, requests, session } = await setup(t, adminOnlyByKey(routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(costReport) })), {
     key: storedKey

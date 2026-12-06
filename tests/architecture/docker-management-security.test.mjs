@@ -8,7 +8,6 @@ test("#1835 shipped Compose binds management to loopback by default", () => {
   assert.match(compose, /127\.0\.0\.1:3458:8080/);
   const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
   assert.match(scripts["docker:run"], /-p 127\.0\.0\.1:3458:8080/);
-  assert.match(scripts["docker:run"], /--stop-timeout 20 /);
 });
 
 test("#1835 generated Nginx config forwards browser sources without forging them", () => {

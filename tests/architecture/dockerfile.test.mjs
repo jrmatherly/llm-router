@@ -50,3 +50,16 @@ test("each llmr Compose service waits longer than pm2", () => {
     assert.ok(Number(grace) * 1000 > killMs, `${file}: stop_grace_period ${grace}`);
   }
 });
+
+test("each docker run the repository gives waits longer than pm2", () => {
+  const killMs = pm2Server().kill_timeout;
+  const runs = [
+    JSON.parse(readFileSync("package.json", "utf8")).scripts["docker:run"],
+    ...["docker/README.md", "docs/src/content/docs/en/guides/docker.md"].flatMap((file) => readFileSync(file, "utf8").match(/^docker run [\s\S]*?^ {2}llm-router:local$/gm) ?? [])
+  ];
+  assert.equal(runs.length, 3);
+  for (const run of runs) {
+    const seconds = /--stop-timeout (\d+)/.exec(run)?.[1];
+    assert.ok(Number(seconds) * 1000 > killMs, `${run.split("\n")[0]}: --stop-timeout ${seconds}`);
+  }
+});
