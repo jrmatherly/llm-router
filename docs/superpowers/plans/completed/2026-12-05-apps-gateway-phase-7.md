@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 7 Implementation Plan
 
-> **Status, 2026-12-06 UTC: accepted by the owner; PR 1 of three is merged as PR 279 (`605bc849`) and PR 2 as PR 280 (`10a18247`), neither released.** He accepted all five picks as recommended on 2026-12-06 UTC ("Accept all five"), so the Picks table's bold option of each is a decision, P-3's two-rule way out among them. Each PR starts on his word. PR 1 and PR 2 were each started, opened and landed on his word; what each built differently from this text is under "PR 1 as built" and "PR 2 as built". PR 3 is next. The five picks were each researched again on 2026-12-05 UTC ([`picks-research.md`](../research/2026-12-05-apps-gateway-phase-7/picks-research.md)). The tasks are written for those options. It was audited on another model on 2026-12-05 UTC against the code at `46db9e6c`. The lead checked the audit's first four findings in the code, the author checked each of the fifteen as he applied it, and all fifteen are applied. One of its sentences was not kept as written, and "The audit" says which. No production code was written.
+> **Status, 2026-12-06 UTC: done. Accepted by the owner, and all three PRs are merged: PR 1 as PR 279 (`605bc849`), PR 2 as PR 280 (`10a18247`) and PR 3 as PR 281 (`16aa352d`), none released.** He accepted all five picks as recommended on 2026-12-06 UTC ("Accept all five"), so the Picks table's bold option of each is a decision, P-3's two-rule way out among them. Each PR was started, opened and landed on his word; what each built differently from this text is under "PR 1 as built", "PR 2 as built" and "PR 3 as built". The five picks were each researched again on 2026-12-05 UTC ([`picks-research.md`](../../research/2026-12-05-apps-gateway-phase-7/picks-research.md)). It was audited on another model on 2026-12-05 UTC against the code at `46db9e6c`. The lead checked the audit's first four findings in the code, the author checked each of the fifteen as he applied it, and all fifteen are applied. One of its sentences was not kept as written, and "The audit" says which.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,9 +10,9 @@
 
 **Tech Stack:** Dockerfile and Compose, a shell `RUN` with `gpg`, TypeScript for the address rule, plain `.mjs` for the init script, `node:test` with `node:assert/strict`.
 
-**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md). Gap G-11 and the "Build order" row for phase 7 come from it. Read "Owner's decisions" (D-1 to D-6), "Deployment", O-2, O-11 and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
+**Spec:** [`../specs/2026-11-24-claude-apps-gateway-management.md`](../../specs/2026-11-24-claude-apps-gateway-management.md). Gap G-11 and the "Build order" row for phase 7 come from it. Read "Owner's decisions" (D-1 to D-6), "Deployment", O-2, O-11 and "Constraints carried into every plan" before you start. A line here that contradicts one of the owner's decisions is wrong.
 
-**Evidence status.** Three notes in [`../research/2026-12-05-apps-gateway-phase-7/`](../research/2026-12-05-apps-gateway-phase-7/). [`README.md`](../research/2026-12-05-apps-gateway-phase-7/README.md) is the prototype, run on 2026-12-05 UTC on OrbStack in `linux/arm64` containers with `claude` 2.1.337 and LLM Router at `fb6e01d5`. [`code-facts.md`](../research/2026-12-05-apps-gateway-phase-7/code-facts.md) is the code by file and line, with 15 traps. [`picks-research.md`](../research/2026-12-05-apps-gateway-phase-7/picks-research.md) is two later runs on the five picks, read and measured the same day on Compose v5.5.0 and Engine 29.8.2, with what this plan kept against them. `main` is at `46db9e6c`, and `git diff --stat fb6e01d5 46db9e6c` shows only the first two notes, so every line number of the research holds. The author of this plan read, at `46db9e6c`: the root `Dockerfile`, `docker/entrypoint.sh`, `docker/pm2.config.cjs`, both Compose files, `.dockerignore`, the four architecture tests on Docker files, `docker-release.yml`, the `docker-smoke` job, the guide's "In containers" section, `entrypoints/apps-gateway-supervisor.ts`, `session-store.ts:41-53`, `supervisor/remote-config.ts:14-46`, `supervisor/document.ts:40-172, 211-220`, `net/loopback.ts`, `device-login-service.ts:50-82`, `status.ts:10-72`, `config/config.ts:462-477, 644-650, 726-738, 1018-1045`, `web/management-server.ts:198-235, 286-334, 442-443, 524-533`, and the prototype's `Dockerfile`, `compose.yaml`, `compose.oneshot.yaml` and `init.mjs`. He also read `agents/claude-apps-gateway/supervisor-api.ts:48-66`, `sup/supervisors.ts:224-263`, `renovate.json` and `release.yml:73-88, 371`. He ran nothing but `git` and `grep`. Where the research and the code differ it is said under "What the research got wrong or left out".
+**Evidence status.** Three notes in [`../research/2026-12-05-apps-gateway-phase-7/`](../../research/2026-12-05-apps-gateway-phase-7/). [`README.md`](../../research/2026-12-05-apps-gateway-phase-7/README.md) is the prototype, run on 2026-12-05 UTC on OrbStack in `linux/arm64` containers with `claude` 2.1.337 and LLM Router at `fb6e01d5`. [`code-facts.md`](../../research/2026-12-05-apps-gateway-phase-7/code-facts.md) is the code by file and line, with 15 traps. [`picks-research.md`](../../research/2026-12-05-apps-gateway-phase-7/picks-research.md) is two later runs on the five picks, read and measured the same day on Compose v5.5.0 and Engine 29.8.2, with what this plan kept against them. `main` is at `46db9e6c`, and `git diff --stat fb6e01d5 46db9e6c` shows only the first two notes, so every line number of the research holds. The author of this plan read, at `46db9e6c`: the root `Dockerfile`, `docker/entrypoint.sh`, `docker/pm2.config.cjs`, both Compose files, `.dockerignore`, the four architecture tests on Docker files, `docker-release.yml`, the `docker-smoke` job, the guide's "In containers" section, `entrypoints/apps-gateway-supervisor.ts`, `session-store.ts:41-53`, `supervisor/remote-config.ts:14-46`, `supervisor/document.ts:40-172, 211-220`, `net/loopback.ts`, `device-login-service.ts:50-82`, `status.ts:10-72`, `config/config.ts:462-477, 644-650, 726-738, 1018-1045`, `web/management-server.ts:198-235, 286-334, 442-443, 524-533`, and the prototype's `Dockerfile`, `compose.yaml`, `compose.oneshot.yaml` and `init.mjs`. He also read `agents/claude-apps-gateway/supervisor-api.ts:48-66`, `sup/supervisors.ts:224-263`, `renovate.json` and `release.yml:73-88, 371`. He ran nothing but `git` and `grep`. Where the research and the code differ it is said under "What the research got wrong or left out".
 
 **The audit, 2026-12-05 UTC.** A reviewer on another model found two high, eight medium and five low points. The two that would have broken a deployment: `init` minted a new token over an old one after LLM Router's store was lost, which leaves a gateway container that exits 2 and is not started again; and an LLM Router started without the hosts variable cannot read any stored version whose upstream is at a listed name, so its polls answer 503. The author read each cited line (`sup/follower.ts:97-104, 136-143, 373-381`, `sup/versions.ts:96-106, 257`, `sup/supervisors.ts:210-212, 345-348`, `agents/local-providers/claude-apps-gateway.ts:95-105`, `build/test.mjs:101-113`, `scripts/claude-apps-gateway-dev.mjs:224`, `.github/workflows/docs.yml:3-8`) and each holds. One sentence of finding 1 does not: it says the follower boots its stored version and then exits 2. When LLM Router answers, the follower exits before it starts anything (`sup/follower.ts:98-103`); it boots first only while LLM Router is down. The fix is the same either way. Findings 8 and 10 are the audit's measurement and inference, not run by the author.
 
@@ -261,7 +261,7 @@ Merged as PR 280 (`10a18247`) on 2026-12-06 UTC, not released. It was started, o
 
 Branch `feat/apps-gateway-compose`, from `main` after PR 1 and PR 2. It needs P-2, P-4 and P-5.
 
-- [ ] Depends on: PR 1 for the image, PR 2 for the two addresses.
+- [x] Depends on: PR 1 for the image, PR 2 for the two addresses.
 
 ### Task 3.1: `init`
 
@@ -271,7 +271,7 @@ Branch `feat/apps-gateway-compose`, from `main` after PR 1 and PR 2. It needs P-
 
 `init.mjs` calls LLM Router's RPC through nginx, `POST http://llmr:8080/api/llmr/rpc` with the `x-llmr-web-auth` header, since nginx sets the `Host` the server accepts (`docker/entrypoint.sh:178-187`). It reads its inputs from its environment and writes one file. It has no top-level `await`, and it runs its `main` only when `path.basename(process.argv[1])` is `init.mjs`, as `scripts/claude-apps-gateway-dev.mjs:224` does, because `build/test.mjs` bundles the tests as CommonJS (`:101-113`) and the test imports it. Its `chown` is a function the test replaces, so the test runs as an ordinary user on the Mac and in CI. To learn whether a token still works it sends the supervisor API a report with no protocol, `POST http://llmr:3460/apps-gateway/supervisor/v1/poll` with `{}`: 401 means the token is unknown or revoked, and 409 means it is known. Neither writes anything (`sup/supervisors.ts:255-256`). It never sends a real report, which would put its own instance on the supervisor's row and could take the gateway's turn.
 
-- [ ] **Step 1: failing tests.**
+- [x] **Step 1: failing tests.**
   - no token file and no record of the gateway's address: `init` calls `addAppsGateway`, `saveApiKeys` with the operator's upstream key marked `trustedForwarder` and the list it read as the base, `createAppsGatewayRemoteConfig` and `addAppsGatewaySupervisor`, in that order, writes the token with mode 0400, and calls the injected `chown` with the uid the Dockerfile gives the supervisor;
   - the config it sends: the listen host `0.0.0.0` and port 8080, the public address and the issuer from its environment, the four names `GATEWAY_SECRET_CLIENT_SECRET`, `GATEWAY_SECRET_JWT`, `GATEWAY_SECRET_PG` and `GATEWAY_SECRET_UPSTREAM`, and the upstream `{ kind: "llmr-at", baseUrl: "http://llmr:8080" }`;
   - **the upstream key is settled on every run, before anything about the token.** `init` reads `getConfig` and looks for a trusted-forwarder key with the value in its environment. When none has it, it saves one under a fixed name of its own, replacing that name's old value. So a run that died between `addAppsGateway` and `saveApiKeys` is finished by the next, and a key changed in `.env` reaches LLM Router at the next `up`;
@@ -283,10 +283,10 @@ Branch `feat/apps-gateway-compose`, from `main` after PR 1 and PR 2. It needs P-
   - a create that answers problems prints each on its own line and exits 1;
   - a required variable that is missing exits 1 with its name, before any call;
   - the web token and the supervisor's token are in no line it prints.
-- [ ] **Step 2: run them and see them fail.**
-- [ ] **Step 3: write it.** `init` runs as root on LLM Router's image and gives the file to the supervisor's uid, as the research measured for a `pre_start` step. For a service of its own that is inferred, so the proof's first box is the place it is seen. A token is minted only when the token file and the store's record are both absent.
-- [ ] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:architecture`.
-- [ ] **Step 5: commit.** `feat(apps-gateway): a one-shot service that hands the first supervisor its token`
+- [x] **Step 2: run them and see them fail.**
+- [x] **Step 3: write it.** `init` runs as root on LLM Router's image and gives the file to the supervisor's uid, as the research measured for a `pre_start` step. For a service of its own that is inferred, so the proof's first box is the place it is seen. A token is minted only when the token file and the store's record are both absent.
+- [x] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:architecture`.
+- [x] **Step 5: commit.** `feat(apps-gateway): a one-shot service that hands the first supervisor its token`
 
 ### Task 3.2: the Compose file
 
@@ -295,7 +295,7 @@ Branch `feat/apps-gateway-compose`, from `main` after PR 1 and PR 2. It needs P-
 - Modify: `.dockerignore` (`docker/claude-apps-gateway/deploy/.env`), `docker/claude-apps-gateway/.gitignore` if `.env` there does not already cover the folder, `renovate.json` (the description of the rule "compose harness images", which will match this file's Postgres image too and names only the harness)
 - Test: `tests/architecture/claude-apps-gateway-deploy.test.mjs`, `tests/architecture/dockerignore.test.mjs`
 
-- [ ] **Step 1: failing tests,** on the files' text:
+- [x] **Step 1: failing tests,** on the files' text:
   - every published port begins `127.0.0.1:`, and neither 3460 nor Postgres's port is published;
   - `llmr` has `dns_search: .`, `init` has `user: "0"`, an `entrypoint:` of `node /init.mjs` and `init.mjs` mounted read-only, and the gateway mounts the token volume read-only;
   - the `gateway` service has a `build:`, and its image name names no registry. No service's `image:` names `claude`;
@@ -307,19 +307,19 @@ Branch `feat/apps-gateway-compose`, from `main` after PR 1 and PR 2. It needs P-
   - `LLMR_IMAGE`, `CLAUDE_VERSION`, the web token, Postgres's password, the issuer, the client id, the client secret, the signing secret, the upstream key, the public address and the admin group are each required with `${NAME:?}`;
   - `.env.example` names every variable the Compose file reads and holds no value that could be a secret;
   - `.dockerignore` names the folder's `.env`, and the harness's `compose.yaml` still publishes its two ports and nothing else.
-- [ ] **Step 2: run them and see them fail.**
-- [ ] **Step 3: write it.** The admin group is required because a config that names none lets every holder of the web token publish, and `.env.example` says so.
-- [ ] **Step 4: checks,** as Task 3.1 Step 4.
-- [ ] **Step 5: commit.** `feat(apps-gateway): a Compose file for LLM Router, Postgres and a gateway that takes its versions from it`
+- [x] **Step 2: run them and see them fail.**
+- [x] **Step 3: write it.** The admin group is required because a config that names none lets every holder of the web token publish, and `.env.example` says so.
+- [x] **Step 4: checks,** as Task 3.1 Step 4.
+- [x] **Step 5: commit.** `feat(apps-gateway): a Compose file for LLM Router, Postgres and a gateway that takes its versions from it`
 
 ### Task 3.3: the guide
 
 **Files:**
 - Modify: the guide's "In containers" section, `docker/claude-apps-gateway/README.md` (a section for the supported shape beside the harness's), `docker/README.md` (one pointer)
 
-- [ ] **Step 1: write it.** What the folder is. `cp .env.example .env`, the command that generates each secret, and what to register at the identity provider. That `docker compose up` builds the gateway image on this machine and why (O-2). What `init` does, what it holds, and that the gateway's first supervisor is added with no sign-in. The addresses: which two are service names and why they need the variable, and that the issuer and the public address must be real. What crosses the Compose network in plain `http`. That losing LLM Router's data volume alone, or removing the gateway on the page, leaves a token no store issued and a state folder for a gateway that no longer exists: `init` then stops and names the token volume and the gateway's state volume, and with both removed the next `up` makes everything anew. That before a release holds the supervisor, LLM Router's image is `docker build -t llm-router:local .` from a checkout, with buildx's `docker` driver. Which host port is which. How to back up: LLM Router's data volume, the token volume, the gateway's state volume and Postgres together, because a restore of mixed ages leaves a token the store never issued. How to move the binary's pin: change `CLAUDE_VERSION`, then `docker compose up -d --build gateway`, and the gateway migrates its own schema at boot. That each gateway container carries one unused anonymous volume, from the base image's `VOLUME /data`, which `down -v` removes. That a new signing key from Anthropic shows as a refused fingerprint, and what to do then. That a second replica is a second service with a supervisor added on the page. That the token of a later supervisor is put into the volume by hand. The guide's own Compose block is replaced by the file's services, cut to what explains them.
-- [ ] **Step 2: checks.** `npm run lint`, `npm run test:architecture`, and the docs build.
-- [ ] **Step 3: commit.** `docs(apps-gateway): the Compose deployment`
+- [x] **Step 1: write it.** What the folder is. `cp .env.example .env`, the command that generates each secret, and what to register at the identity provider. That `docker compose up` builds the gateway image on this machine and why (O-2). What `init` does, what it holds, and that the gateway's first supervisor is added with no sign-in. The addresses: which two are service names and why they need the variable, and that the issuer and the public address must be real. What crosses the Compose network in plain `http`. That losing LLM Router's data volume alone, or removing the gateway on the page, leaves a token no store issued and a state folder for a gateway that no longer exists: `init` then stops and names the token volume and the gateway's state volume, and with both removed the next `up` makes everything anew. That before a release holds the supervisor, LLM Router's image is `docker build -t llm-router:local .` from a checkout, with buildx's `docker` driver. Which host port is which. How to back up: LLM Router's data volume, the token volume, the gateway's state volume and Postgres together, because a restore of mixed ages leaves a token the store never issued. How to move the binary's pin: change `CLAUDE_VERSION`, then `docker compose up -d --build gateway`, and the gateway migrates its own schema at boot. That each gateway container carries one unused anonymous volume, from the base image's `VOLUME /data`, which `down -v` removes. That a new signing key from Anthropic shows as a refused fingerprint, and what to do then. That a second replica is a second service with a supervisor added on the page. That the token of a later supervisor is put into the volume by hand. The guide's own Compose block is replaced by the file's services, cut to what explains them.
+- [x] **Step 2: checks.** `npm run lint`, `npm run test:architecture`, and the docs build.
+- [x] **Step 3: commit.** `docs(apps-gateway): the Compose deployment`
 
 ### Task 3.4: the proof
 
@@ -333,7 +333,7 @@ The proof is the spec's own. It runs on the Mac with OrbStack. Every command on 
 
 The supported file is run as shipped. An overlay of the proof's own adds what no operator's file would hold: Dex with its mock connector, published on `127.0.0.1`, as the issuer, and one small forwarder in the gateway's network namespace that carries the gateway's `127.0.0.1:<dex port>` to Dex, because the issuer keeps rule B. The public address is `http://127.0.0.1:<gateway port>`. That plumbing is the proof's and not the product's.
 
-- [ ] **Step 1: the boxes.** Each is a pass or a fail:
+- [x] **Step 1: the boxes.** Each is a pass or a fail:
   - from clean, one `docker compose up -d --wait` exits 0, and the gateway's `/readyz` answers 200 at its published port. The token file in the volume is owned by uid 10002 with mode 0400;
   - the gateway's health check leaves no refused request in the gateway's log;
   - `docker compose ps` and the host's listeners show every published port on `127.0.0.1`, and 3460 on none;
@@ -348,18 +348,29 @@ The supported file is run as shipped. An overlay of the proof's own adds what no
   - LLM Router restarted without the hosts variable: the page and the log say why the gateway does not list, the supervisor's polls are refused with a reason that names the variable, and the gateway still answers `/readyz`. With the variable back, everything reads again;
   - `docker compose down -v` leaves no container, volume or network of the project, and nothing listens on its ports;
   - the real home's hashes are equal, or differ only in `~/.claude.json` with no path of the run in it.
-- [ ] **Step 2: the perf box.** Three lines, each with what limits it:
+- [x] **Step 2: the perf box.** Three lines, each with what limits it:
   - one `docker compose up -d` from `down -v`, with the images built, to `/readyz` 200, five runs: a median under 10 s and none over 20 s. The baseline is the prototype's 6.60, 4.38 and 4.43 s. What limits it is LLM Router's start and its health check's 2 s interval;
   - from the publish click to Active, the first publish after a fresh `up`: under 35 s. The baseline is the prototype's 29.3 to 29.7 s. What limits it is the 30 s poll, since brisk polls start only after a turn's work (trap 12);
   - the same for a publish within 2 minutes of the one before: under 10 s. The baseline is the prototype's 4.6 s. What limits it is the 5 s poll and the work's 1.1 to 1.5 s.
-- [ ] **Step 3: commit.** `docs(apps-gateway): the proof of the Compose deployment`
+- [x] **Step 3: commit.** `docs(apps-gateway): the proof of the Compose deployment`
 
 ### Review and landing of PR 3
 
-- [ ] A reviewer on another model reads the whole branch in a `git archive` copy, side by side with the proof, and attacks `init`: killed between each two of its calls, run twice at once, and run against a store another `init` half filled.
-- [ ] This PR changes what the operator sees and does, so it waits for the owner's review before the merge.
-- [ ] The PR opens on the owner's word.
-- [ ] After the merge, as docs commits to `main`: "as built" under each PR here, the leftovers as a row of the register after F-GATEWAY-119, the spec's row 7 and the lines the picks change marked "2026-12-05, phase 7", and this plan moved to `completed/` with its references repointed.
+- [x] A reviewer on another model reads the whole branch in a `git archive` copy, side by side with the proof, and attacks `init`: killed between each two of its calls, run twice at once, and run against a store another `init` half filled.
+- [x] This PR changes what the operator sees and does, so it waits for the owner's review before the merge.
+- [x] The PR opens on the owner's word.
+- [x] After the merge, as docs commits to `main`: "as built" under each PR here, the leftovers as a row of the register after F-GATEWAY-119, the spec's row 7 and the lines the picks change marked "2026-12-05, phase 7", and this plan moved to `completed/` with its references repointed.
+
+### PR 3 as built
+
+Merged as PR 281 (`16aa352d`) on 2026-12-06 UTC, not released. It was started, opened and landed on the owner's word. The proof is [`proof.md`](../../research/2026-12-05-apps-gateway-phase-7/proof.md): every box ran on OrbStack against the branch, and two were partial. On OrbStack `dns_search: .` changes nothing, and a supervisor whose record is skipped gets 401 without the variable's name. The perf box held after a fix: a median start of 8.3 s, a first publish of 30.2 s and a later one of 5.2 s. What the PR left open is F-GATEWAY-122 in the register.
+
+What differs from the text above:
+
+- **The order and the messages of `init`.** The key is settled before the record is added. A 401 with no record listed names `LLMR_APPS_GATEWAY_HTTP_HOSTS` first, then a gateway removed on the page or a replaced data volume, then the two volumes. A 401 with the record listed means the supervisor was revoked, and points to the page. A gateway whose supervisors are all revoked gets a message of its own. The "shown once" message puts removing the gateway first, since adding a supervisor needs an admin who can sign in.
+- **What the proof found.** `getAppsGatewayVersions` refuses a gateway with no config ("This gateway has no config in LLM Router yet."), where the fake had answered an empty list. `init` reads that refusal as no versions, as the page's `appsGatewayHasNoConfig` does, and the fake now refuses the same way. The gateway's health check got `start_interval: 1s`, which brought the median start from 11.2 s to 8.3 s.
+- **What the reviews added.** Four review agents and an attack review on another model. The gateway is rebuilt at every `up` (`pull_policy: build`). `init` recovers a token a killed run left in the partial file, tries the volume's write and chown before it mints, never prints fetch's message (which quotes a bad header and its token), refuses a web token or token file a header cannot carry, and keeps the server's reason for a refusal. `pg_isready` checks over TCP. The guide says that a reboot needs `up -d` for the gateway, because `on-failure` does not restart with the daemon, and that the OIDC fields and the admin group are read only when the config is created. Seven mutations of `init` that survived the first tests now each fail one, and the tests check exported defaults instead of the source text.
+- **Checks:** typecheck, lint, architecture 298, and the docs build, with no package source changed. The Tests workflow, Docker smoke, End to end, the docs build and CodeQL were green on the head `181a3073`. One more live run from clean followed the review fixes.
 
 ## The order, and what each PR may touch
 

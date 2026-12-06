@@ -1,6 +1,6 @@
 # Phase 7 picks: what two more runs found
 
-Two research runs on the five picks of [`the phase 7 plan`](../../plans/2026-12-05-apps-gateway-phase-7.md), read and measured on 2026-12-05 UTC with Compose v5.5.0 and Engine 29.8.2. This note records what they reported, as the lead passed it on. Each item says whether it was read, run (measured) or inferred, and from where. The plan's author ran none of it. What he read in the code himself, at `main` `46db9e6c`, is marked "read by the plan's author". Paths are under `packages/core/src/` unless they start with another top-level folder. `sup/` is `agents/claude-apps-gateway/supervisor/`.
+Two research runs on the five picks of [`the phase 7 plan`](../../plans/completed/2026-12-05-apps-gateway-phase-7.md), read and measured on 2026-12-05 UTC with Compose v5.5.0 and Engine 29.8.2. This note records what they reported, as the lead passed it on. Each item says whether it was read, run (measured) or inferred, and from where. The plan's author ran none of it. What he read in the code himself, at `main` `46db9e6c`, is marked "read by the plan's author". Paths are under `packages/core/src/` unless they start with another top-level folder. `sup/` is `agents/claude-apps-gateway/supervisor/`.
 
 ## P-1: how the binary is fetched and checked
 
