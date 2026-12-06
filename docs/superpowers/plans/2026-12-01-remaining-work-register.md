@@ -28,9 +28,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
 | PARK-ZCODE: Parked: ZCode | 8 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
-| WATCH: Watch | 7 | 3 | 0 | 0 |
+| WATCH: Watch | 6 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 48 | 17 | 5 | 2 |
-| CLOSE: Close | 52 | 36 | 1 | 0 |
+| CLOSE: Close | 53 | 37 | 1 | 0 |
 | Total | 320 | | | |
 
 Rows that are work to build: 186. Rows that are not: 134.
@@ -400,7 +400,6 @@ Nothing to build. Each names what would reopen it.
 | F-TEST-65 | The commit gate's architecture run fails while a docs build's output (`docs/dist`, `docs/node_modules`, both git-ignored) sits in the checkout it runs in, and passes once the output is moved away. | partly | Capture the test on the next gate failure. WATCH | commit-gate | - |
 | F-TEST-112 | Dependabot alert 151 stays open after PR 248 (`9ef4d3ab`). | open | Limit, watch upstream | dep-alerts | - |
 | F-TEST-113 | Dependabot alert 154 stays open after PR 248. | open | Limit, watch upstream | dep-alerts | - |
-| F-TEST-131 | Dependabot alert 175 (GHSA-3924-r96c-gp9w, low) covers `minimatch` 11.0.6 to 11.0.9. | open | Merge PR 283 | dep-alerts | S |
 
 ## LIMIT: Stated limits
 
@@ -515,6 +514,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-TEST-86 | `claude-apps-gateway-admin-sessions.test.mjs` shares the module's map across its tests and relies on each test moving the clock a day, and its refresh test gives the fresh token a year because the refresh counts from... | fixed | Closed by PR 258. Not released | apps-gateway-tests | S |
 | F-TEST-107 | The `workflow_call` redesign of the Docker release, an option not taken: the Release workflow would call the Docker workflow in place of the Docker workflow following a finished Release run. | moot | Keep as a decision record, not a row | - | - |
 | F-TEST-126 | `.github/dependabot.yml` holds `updates: []` since PR 187 (`07b165ef`), and whether GitHub accepts an empty list is not settled. | fixed | Closed by PR 277. Not released | ci-workflows | S |
+| F-TEST-131 | Dependabot alert 175 (GHSA-3924-r96c-gp9w, low) covers `minimatch` 11.0.6 to 11.0.9. | fixed | Closed by PR 283. Not released | dep-alerts | S |
 
 ## Text in the old register the audits found stale or wrong
 
