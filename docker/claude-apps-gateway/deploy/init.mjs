@@ -37,9 +37,14 @@ export async function main(env, { chown = chownSync, llmrUrl = "http://llmr:8080
     const config = await rpc("getConfig");
     const keys = config.APIKEYS ?? [];
     const upstreamKey = env.GATEWAY_UPSTREAM_KEY.trim();
-    if (!keys.some((key) => key.trustedForwarder && key.key === upstreamKey)) {
+    const trusted = (list) => list?.some((key) => key.trustedForwarder && key.key === upstreamKey);
+    if (!trusted(keys)) {
       const own = { createdAt: new Date().toISOString(), id: keyId, key: upstreamKey, name: "Apps gateway (Compose)", trustedForwarder: true };
-      await rpc("saveApiKeys", [...keys.filter(({ id }) => id !== keyId), own], keys);
+      const saved = await rpc("saveApiKeys", [...keys.filter(({ id }) => id !== keyId), own], keys);
+      // The store keeps the first row of a value, so a value another key already has is dropped without a refusal.
+      if (!trusted(saved?.config?.APIKEYS)) {
+        throw new Stop("LLM Router did not keep GATEWAY_UPSTREAM_KEY as a trusted forwarder. Another of its API keys may have the same value: generate a new one for GATEWAY_UPSTREAM_KEY.");
+      }
     }
 
     const listed = (gateways) => gateways?.find((gateway) => gateway.mode !== "owned" && gateway.url === recordUrl);
@@ -54,7 +59,7 @@ export async function main(env, { chown = chownSync, llmrUrl = "http://llmr:8080
         throw new Stop(`LLM Router does not know the supervisor token in the token volume, and lists no gateway at ${recordUrl}. If LLMR_APPS_GATEWAY_HTTP_HOSTS on the llmr service does not list gateway, set it and run docker compose up again. Otherwise its data volume was replaced: run docker compose down, remove this project's gateway-token and gateway-state volumes, then run docker compose up again.`);
       }
       if (response.status === 401) {
-        throw new Stop("LLM Router does not know the supervisor token in the token volume: its data volume was replaced, or the gateway was removed on the page. Nothing was made. Run docker compose down, remove this project's gateway-token and gateway-state volumes, then run docker compose up again.");
+        throw new Stop("LLM Router does not know the supervisor token in the token volume: its data volume was replaced, or the gateway was removed on the page. No gateway or supervisor was made. Run docker compose down, remove this project's gateway-token and gateway-state volumes, then run docker compose up again.");
       }
       if (response.status !== 409) throw new Stop(`LLM Router's supervisor API at ${supervisorApiUrl} answered ${response.status} to a token check.`);
       chown(tokenFile, supervisorUid, supervisorUid);

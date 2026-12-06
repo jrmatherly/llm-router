@@ -115,7 +115,7 @@
       "automerge": false
     },
     {
-      "description": "The Postgres and Dex images of the Claude apps gateway test harness",
+      "description": "The Postgres and Dex images of the Claude apps gateway test harness, and the Postgres image of its Compose deployment",
       "matchManagers": ["docker-compose"],
       "groupName": "compose harness images",
       "automerge": false

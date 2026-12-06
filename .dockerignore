@@ -24,3 +24,4 @@ docs/.astro
 private
 .claude
 docker/claude-apps-gateway/*.rendered.yaml
+docker/claude-apps-gateway/deploy/.env

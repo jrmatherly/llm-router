@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import * as yaml from "js-yaml";
 import { main as runInit, supervisorUid } from "../../docker/claude-apps-gateway/deploy/init.mjs";
 
 const folder = "docker/claude-apps-gateway/deploy";
@@ -37,7 +38,7 @@ test("the key is pinned by its primary fingerprint, fetched at build, and no key
   assert.match(fetch, /curl -fsSL "\$key" -o key\.asc \|\| fail/);
   assert.match(fetch, /\$1 == "pub" \{ primary = 1; next \} \$1 == "fpr" && primary \{ print \$10 \}/);
   assert.match(fetch, /grep -qx "\$CLAUDE_KEY_FINGERPRINT" \|\| fail "the key at \$key is not \$CLAUDE_KEY_FINGERPRINT/);
-  assert.deepEqual(readdirSync(folder).sort(), [".dockerignore", "Dockerfile", "init.mjs"]);
+  assert.deepEqual(readdirSync(folder).sort(), [".dockerignore", ".env.example", "Dockerfile", "compose.yaml", "init.mjs"]);
 });
 
 test("the manifest's detached signature must verify as a good signature made by the pinned key", () => {
@@ -145,7 +146,7 @@ const minted = "llmr-sup-minted-token-9012";
 const record = { id: "gw-1", mode: "remote", name: "Compose", url: "http://gateway:8080" };
 const ownKey = (key) => ({ createdAt: "x", id: "apps-gateway-compose-upstream", key, trustedForwarder: true });
 
-async function fakeLlmr(t, { apiKeys = [], gateways = [], poll = 409, problems, supervisors = [], versions = [] } = {}) {
+async function fakeLlmr(t, { apiKeys = [], dropOnSave = false, gateways = [], poll = 409, problems, supervisors = [], versions = [] } = {}) {
   const calls = [];
   const store = { apiKeys, gateways, supervisors, versions };
   const handlers = {
@@ -166,8 +167,8 @@ async function fakeLlmr(t, { apiKeys = [], gateways = [], poll = 409, problems, 
     getAppsGatewayVersions: () => ({ versions: store.versions }),
     getConfig: () => ({ APIKEYS: store.apiKeys, appsGateways: store.gateways }),
     saveApiKeys: (next) => {
-      store.apiKeys = next;
-      return { config: {} };
+      store.apiKeys = dropOnSave ? next.filter(({ id }) => id !== "apps-gateway-compose-upstream") : next;
+      return { config: { APIKEYS: store.apiKeys } };
     }
   };
   const server = createServer((request, response) => {
@@ -363,4 +364,126 @@ test("an upstream key with spaces round it is compared and saved trimmed", async
   const llmr = await fakeLlmr(t, { apiKeys: [ownKey(initEnv.GATEWAY_UPSTREAM_KEY)] });
   await initRun(t, llmr, { env: { ...initEnv, GATEWAY_UPSTREAM_KEY: ` ${initEnv.GATEWAY_UPSTREAM_KEY}\n` } }).run();
   assert.ok(!llmr.methods().includes("saveApiKeys"));
+});
+
+// compose.yaml and .env.example, by their text.
+
+const composeText = read(`${folder}/compose.yaml`);
+const compose = yaml.load(composeText);
+const services = compose.services;
+const initText = read(`${folder}/init.mjs`);
+
+test("the shape is four services, and every published port is on loopback, 3460 and Postgres's among none", () => {
+  assert.deepEqual(Object.keys(services).sort(), ["gateway", "init", "llmr", "postgres"]);
+  const published = Object.values(services).flatMap((service) => service.ports ?? []);
+  assert.deepEqual(published, ["127.0.0.1:${LLMR_PORT:-3458}:8080", "127.0.0.1:${GATEWAY_PORT:-18081}:8080"]);
+  for (const port of published) assert.ok(!/:(3460|5432)$/.test(port), port);
+});
+
+test("llmr resolves no name through the host's search domains, init runs as root from its mounted script, and the gateway reads the token volume only", () => {
+  assert.equal(services.llmr.dns_search, ".");
+  assert.equal(services.init.user, "0");
+  assert.deepEqual(services.init.entrypoint, ["node", "/init.mjs"]);
+  assert.ok(services.init.volumes.includes("./init.mjs:/init.mjs:ro"));
+  assert.ok(services.init.volumes.includes("gateway-token:/token"));
+  assert.ok(services.gateway.volumes.includes("gateway-token:/token:ro"));
+  assert.ok(services.gateway.volumes.includes("gateway-state:/state"));
+});
+
+test("the gateway is built here and named for no registry, and no service pulls a claude image", () => {
+  assert.equal(services.gateway.build.context, ".");
+  assert.equal(services.gateway.pull_policy, "build");
+  assert.ok(!services.gateway.build.dockerfile);
+  assert.ok(!services.gateway.image.split(":")[0].includes("/"), services.gateway.image);
+  for (const [name, service] of Object.entries(services)) assert.doesNotMatch((service.image ?? "").split(":")[0], /claude/i, name);
+});
+
+test("llmr, init and the gateway's base are one LLMR_IMAGE", () => {
+  const image = "${LLMR_IMAGE:?set LLMR_IMAGE in .env}";
+  assert.equal(services.llmr.image, image);
+  assert.equal(services.init.image, image);
+  assert.equal(services.gateway.build.args.LLMR_IMAGE, image);
+});
+
+test("the gateway is checked on its /readyz and tries five times; llmr and Postgres come back unless stopped", () => {
+  assert.match(services.gateway.healthcheck.test.join(" "), /http:\/\/127\.0\.0\.1:8080\/readyz/);
+  assert.equal(services.gateway.restart, "on-failure:5");
+  assert.equal(services.llmr.restart, "unless-stopped");
+  assert.equal(services.postgres.restart, "unless-stopped");
+  assert.equal(services.init.restart, "no");
+});
+
+test("the gateway waits for init to finish and Postgres to be healthy, init waits for llmr, and a stop has 8 minutes", () => {
+  assert.equal(services.gateway.stop_grace_period, "8m");
+  assert.deepEqual(services.gateway.depends_on, { init: { condition: "service_completed_successfully" }, postgres: { condition: "service_healthy" } });
+  assert.deepEqual(services.init.depends_on, { llmr: { condition: "service_healthy" } });
+});
+
+test("init writes the token where the gateway's supervisor reads it, and the volumes its messages name are this file's", () => {
+  assert.match(initText, /tokenFile = "\/token\/supervisor\.token"/);
+  assert.equal(services.gateway.environment.LLMR_SUPERVISOR_TOKEN_FILE, "/token/supervisor.token");
+  for (const volume of ["gateway-token", "gateway-state"]) {
+    assert.ok(initText.includes(volume), volume);
+    assert.ok(volume in compose.volumes, volume);
+  }
+});
+
+test("init's addresses are the services' names, and the hosts each side lists are the ones it reaches in plain http", () => {
+  assert.match(initText, /llmrUrl = "http:\/\/llmr:8080"/);
+  assert.match(initText, /supervisorApiUrl = "http:\/\/llmr:3460"/);
+  assert.match(initText, /const recordUrl = "http:\/\/gateway:8080"/);
+  assert.equal(services.llmr.environment.LLMR_SUPERVISOR_API_PORT, "3460");
+  assert.equal(services.llmr.environment.LLMR_APPS_GATEWAY_HTTP_HOSTS, "gateway,llmr");
+  assert.equal(services.gateway.environment.LLMR_APPS_GATEWAY_HTTP_HOSTS, "llmr");
+  assert.equal(services.gateway.environment.LLMR_SUPERVISOR_URL, "http://llmr:3460");
+});
+
+test("the web token reaches llmr and init alone, the gateway's secrets reach the gateway alone, and init gets every variable it requires", () => {
+  for (const [name, service] of Object.entries(services)) {
+    const environment = service.environment ?? {};
+    assert.equal("LLMR_WEB_AUTH_TOKEN" in environment, name === "llmr" || name === "init", name);
+    assert.equal(Object.keys(environment).some((key) => key.startsWith("GATEWAY_SECRET_")), name === "gateway", name);
+  }
+  const required = initText.match(/const required = \[([^\]]*)\]/)[1].match(/"[A-Z_]+"/g).map((name) => name.slice(1, -1));
+  assert.deepEqual(Object.keys(services.init.environment).sort(), required.sort());
+});
+
+test("every value the stack cannot run without is required with ${NAME:?}", () => {
+  const names = ["LLMR_IMAGE", "CLAUDE_VERSION", "LLMR_WEB_AUTH_TOKEN", "POSTGRES_PASSWORD", "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "GATEWAY_JWT_SECRET", "GATEWAY_UPSTREAM_KEY", "GATEWAY_PUBLIC_URL", "GATEWAY_ADMIN_GROUP"];
+  for (const name of names) {
+    const uses = [...composeText.matchAll(new RegExp(`\\$\\{${name}([^}]*)\\}`, "g"))].map((match) => match[1]);
+    assert.ok(uses.length > 0, name);
+    for (const use of uses) assert.ok(use.startsWith(":?"), `${name} is read without :?`);
+  }
+});
+
+test(".env.example names every variable the Compose file reads and holds no value that could be a secret", () => {
+  const example = read(`${folder}/.env.example`);
+  const lines = example.split("\n").filter((line) => line && !line.startsWith("#"));
+  const values = Object.fromEntries(lines.map((line) => line.split(/=(.*)/s).slice(0, 2)));
+  const read_ = new Set([...composeText.matchAll(/\$\{([A-Z_]+)/g)].map((match) => match[1]));
+  assert.deepEqual(Object.keys(values).sort(), [...read_].sort());
+  for (const [name, value] of Object.entries(values)) assert.ok(value === "" || /^\d+$/.test(value), name);
+});
+
+test("the root .dockerignore keeps the deploy folder's .env out of every build", () => {
+  assert.match(read(".dockerignore"), /^docker\/claude-apps-gateway\/deploy\/\.env$/m);
+});
+
+test("an upstream key the store does not keep as a trusted forwarder stops init before anything else", async (t) => {
+  const llmr = await fakeLlmr(t, { dropOnSave: true });
+  const init = initRun(t, llmr);
+  assert.equal(await init.run(), 1);
+  assert.deepEqual(llmr.methods(), ["getConfig", "saveApiKeys"]);
+  assert.ok(init.printed.some((line) => line.startsWith("LLM Router did not keep GATEWAY_UPSTREAM_KEY as a trusted forwarder.")));
+  noSecretPrinted(init.printed);
+});
+
+test("a partial token file left by a killed run is replaced, and the token is written", async (t) => {
+  const llmr = await fakeLlmr(t);
+  const init = initRun(t, llmr);
+  writeFileSync(`${init.tokenFile}.partial`, "half", { mode: 0o400 });
+  assert.equal(await init.run(), 0);
+  assert.equal(readFileSync(init.tokenFile, "utf8"), `${minted}\n`);
+  assert.deepEqual(readdirSync(path.dirname(init.tokenFile)), ["supervisor.token"]);
 });

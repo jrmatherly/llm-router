@@ -1,0 +1,98 @@
+# LLM Router, Postgres and one gateway that takes its versions from LLM Router. Copy .env.example to .env first.
+# The guide's "In containers" section says what each service holds and what crosses the network in plain http.
+services:
+  llmr:
+    image: ${LLMR_IMAGE:?set LLMR_IMAGE in .env}
+    environment:
+      LLMR_APPS_GATEWAY_HTTP_HOSTS: gateway,llmr
+      LLMR_SUPERVISOR_API_HOST: 0.0.0.0
+      LLMR_SUPERVISOR_API_PORT: "3460"
+      LLMR_WEB_AUTH_TOKEN: ${LLMR_WEB_AUTH_TOKEN:?set LLMR_WEB_AUTH_TOKEN in .env}
+    # A name that does not resolve here is never tried with the host's search domains.
+    dns_search: .
+    ports:
+      - "127.0.0.1:${LLMR_PORT:-3458}:8080"
+    volumes:
+      - llmr-data:/data
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_USER: gateway
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  init:
+    image: ${LLMR_IMAGE:?set LLMR_IMAGE in .env}
+    # The image runs as llmr, and a fresh named volume is root's.
+    user: "0"
+    entrypoint: ["node", "/init.mjs"]
+    environment:
+      GATEWAY_ADMIN_GROUP: ${GATEWAY_ADMIN_GROUP:?set GATEWAY_ADMIN_GROUP in .env}
+      GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:?set GATEWAY_PUBLIC_URL in .env}
+      GATEWAY_UPSTREAM_KEY: ${GATEWAY_UPSTREAM_KEY:?set GATEWAY_UPSTREAM_KEY in .env}
+      LLMR_WEB_AUTH_TOKEN: ${LLMR_WEB_AUTH_TOKEN:?set LLMR_WEB_AUTH_TOKEN in .env}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID in .env}
+      OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER in .env}
+    volumes:
+      - ./init.mjs:/init.mjs:ro
+      - gateway-token:/token
+    depends_on:
+      llmr:
+        condition: service_healthy
+    restart: "no"
+
+  gateway:
+    build:
+      context: .
+      args:
+        CLAUDE_VERSION: ${CLAUDE_VERSION:?set CLAUDE_VERSION in .env}
+        LLMR_IMAGE: ${LLMR_IMAGE:?set LLMR_IMAGE in .env}
+    image: llmr-apps-gateway:${CLAUDE_VERSION:?set CLAUDE_VERSION in .env}
+    # Built at every up, from cache, so a changed LLMR_IMAGE never leaves the gateway on the old release.
+    pull_policy: build
+    environment:
+      GATEWAY_SECRET_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set OIDC_CLIENT_SECRET in .env}
+      GATEWAY_SECRET_JWT: ${GATEWAY_JWT_SECRET:?set GATEWAY_JWT_SECRET in .env}
+      GATEWAY_SECRET_PG: postgres://gateway:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/gateway
+      GATEWAY_SECRET_UPSTREAM: ${GATEWAY_UPSTREAM_KEY:?set GATEWAY_UPSTREAM_KEY in .env}
+      LLMR_APPS_GATEWAY_HTTP_HOSTS: llmr
+      LLMR_SUPERVISOR_ALLOW_HTTP: "1"
+      LLMR_SUPERVISOR_STATE_DIR: /state
+      LLMR_SUPERVISOR_TOKEN_FILE: /token/supervisor.token
+      LLMR_SUPERVISOR_URL: http://llmr:3460
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-18081}:8080"
+    volumes:
+      - gateway-token:/token:ro
+      - gateway-state:/state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    # A supervisor stops its gateway when it stops, and a stop waits behind a publish.
+    stop_grace_period: 8m
+    # It exits 2 for a token file or a state folder that will not mend by itself.
+    restart: "on-failure:5"
+
+volumes:
+  gateway-state:
+  gateway-token:
+  llmr-data:
+  postgres-data:
