@@ -28,12 +28,12 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
 | PARK-ZCODE: Parked: ZCode | 8 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
-| WATCH: Watch | 6 | 2 | 0 | 0 |
-| LIMIT: Stated limits | 47 | 17 | 5 | 2 |
+| WATCH: Watch | 7 | 3 | 0 | 0 |
+| LIMIT: Stated limits | 48 | 17 | 5 | 2 |
 | CLOSE: Close | 52 | 36 | 1 | 0 |
-| Total | 318 | | | |
+| Total | 320 | | | |
 
-Rows that are work to build: 186. Rows that are not: 132.
+Rows that are work to build: 186. Rows that are not: 134.
 
 ## S0: Before the VM pass
 
@@ -400,6 +400,7 @@ Nothing to build. Each names what would reopen it.
 | F-TEST-65 | The commit gate's architecture run fails while a docs build's output (`docs/dist`, `docs/node_modules`, both git-ignored) sits in the checkout it runs in, and passes once the output is moved away. | partly | Capture the test on the next gate failure. WATCH | commit-gate | - |
 | F-TEST-112 | Dependabot alert 151 stays open after PR 248 (`9ef4d3ab`). | open | Limit, watch upstream | dep-alerts | - |
 | F-TEST-113 | Dependabot alert 154 stays open after PR 248. | open | Limit, watch upstream | dep-alerts | - |
+| F-TEST-131 | Dependabot alert 175 (GHSA-3924-r96c-gp9w, low) covers `minimatch` 11.0.6 to 11.0.9. | open | Merge PR 283 | dep-alerts | S |
 
 ## LIMIT: Stated limits
 
@@ -454,6 +455,7 @@ No work planned. Accepted by the owner unless the row says proposed.
 | F-TEST-105 | The commit gate reads the commit's folder from the command with a pattern, and some shapes are outside it. | open | No work planned. Accepted as a limit by the owner, 2026-12-02 UTC. Confirmed by a run on 2026-12-02 UTC of the hook's folder reader alone over 14 command shapes: every shape runs the gate, and six read the session's folder or a wrong one. The Tests workflow is the check that binds a merge | commit-gate | S |
 | F-TEST-125 | Sixteen more Dependabot alerts on `tar` stay open, by the owner's decision of 2026-12-03 UTC to leave them and watch. | open | Limit, watch upstream | dep-alerts | - |
 | F-TEST-128 | The Intel Mac job stopped the core suite at its 900 s limit, and the stop named what had not finished: `claude-apps-gateway-publish.test.js`, `claude-apps-gateway-supervisor.test.js` and... | open | Nothing unless it repeats; then time the apps gateway tests there | flakes | S |
+| F-TEST-130 | Dependabot alert 174 (GHSA-c6wh-w8c3-cv3g, medium) stays open, by the owner's decision of 2026-12-06 UTC to leave it and watch. | open | Limit, watch upstream | dep-alerts | - |
 
 ## CLOSE: Close
 
