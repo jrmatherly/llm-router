@@ -17,7 +17,7 @@ import { applyProfileConfig, applyProfileRuntimeConfig, warnProfileApplyFailures
 import { ensureProfileGateway, ProfileGatewayUnavailableError } from "@llmr/core/profiles/launch-service";
 import { buildProfileLaunchPlan, defaultProfileOpenSurface, findProfileForOpen, profileLaunchSpawnCommand, resolveProfileOpenSurface, shouldAutoStartProfileGateway } from "@llmr/core/profiles/launch-core";
 import { startAppsGatewaySupervisorApi } from "@llmr/core/agents/claude-apps-gateway/supervisor-api";
-import { appsGatewaySupervisorApiHost, assertWebManagementStartAllowed, describeWebManagementUrl, openSystemExternal, startWebManagementServer, webManagementOpenUrl, writeAppsGatewaySupervisorApiStart } from "@llmr/core/web/management-server";
+import { appsGatewaySupervisorApiHost, assertWebManagementStartAllowed, describeWebManagementUrl, openSystemExternal, startWebManagementServer, webManagementOpenUrl, writeAppsGatewayStartLines } from "@llmr/core/web/management-server";
 import { assertAvailableGatewayModels, type AppConfig, type GatewayStatus, type ProfileConfig, type ProfileOpenResult, type ProfileOpenSurface } from "@llmr/core/contracts/app";
 import { readServiceState as readServiceStateFile, serviceAuthToken, type ServiceState, writeServiceState as writeServiceStateFile } from "@llmr/cli/service-state";
 import { staleDesktopRuntimeWarning } from "@llmr/cli/stale-runtime";
@@ -473,7 +473,7 @@ async function startService(options: WebCliOptions): Promise<ServiceState> {
     }
     process.stdout.write(`LLMR service started at ${describeServiceUrl(state)} (pid ${state.pid}).\n`);
     // The child's output goes nowhere, so its start line and warning are written here.
-    writeAppsGatewaySupervisorApiStart(state.supervisorApi ?? null);
+    writeAppsGatewayStartLines(state.supervisorApi ?? null);
     if (options.open) {
       await openManagementUrl(state);
     }
@@ -594,7 +594,7 @@ async function runWebServer(options: WebCliOptions): Promise<void> {
     });
   }
   process.stdout.write(`LLMR web management is running at ${describeWebManagementUrl(runtime)}\n`);
-  writeAppsGatewaySupervisorApiStart(runtime.supervisorApi);
+  writeAppsGatewayStartLines(runtime.supervisorApi);
 
   let closing = false;
   let profileLeaseMonitor: NodeJS.Timeout | undefined;

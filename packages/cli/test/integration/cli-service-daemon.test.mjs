@@ -84,6 +84,7 @@ test("serve --daemon passes the supervisor API to its child, and a reused servic
   const home = mkdtempSync(path.join(os.tmpdir(), "llmr-cli-daemon-"));
   const env = isolateTestHome(home, {
     ...process.env,
+    LLMR_APPS_GATEWAY_HTTP_HOSTS: "gateway",
     LLMR_CLI_COMMAND_NAME: "",
     LLMR_MODEL_CATALOG_PATH: path.join(process.cwd(), "packages", "core", "models.json"),
     LLMR_WEB_AUTH_TOKEN: token
@@ -116,6 +117,7 @@ test("serve --daemon passes the supervisor API to its child, and a reused servic
   const started = run(["serve", "--daemon", "--port", String(webPort), "--supervisor-api-port", String(supervisorPort), "--supervisor-api-host", "127.0.0.1", "--no-open", "--no-gateway"]);
   assert.equal(started.status, 0, started.stderr);
   assert.match(started.stdout, new RegExp(`LLMR service started at .*\\nThe supervisor API is running at http://127\\.0\\.0\\.1:${supervisorPort}/\\n`));
+  assert.equal(started.stderr.split("\n").filter((line) => line.startsWith("Warning: LLMR_APPS_GATEWAY_HTTP_HOSTS accepts gateway in plain http")).length, 1, started.stderr);
   assert.deepEqual(JSON.parse(readFileSync(stateFile, "utf8")).supervisorApi, { host: "127.0.0.1", port: supervisorPort });
   const unauthorized = await fetch(`http://127.0.0.1:${supervisorPort}/apps-gateway/supervisor/v1/poll`, { body: "{}", method: "POST" });
   assert.equal(unauthorized.status, 401);

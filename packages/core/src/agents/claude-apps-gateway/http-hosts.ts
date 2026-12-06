@@ -28,6 +28,17 @@ export function isListedHttpHost(hostname: string, env: NodeJS.ProcessEnv = proc
   return parseAppsGatewayHttpHosts(env[appsGatewayHttpHostsVariable]).accepted.includes(hostname.toLowerCase());
 }
 
+// The warning a start prints, or nothing while the variable lists nothing. `use` says what this process takes a listed
+// host as, and what then crosses.
+export function appsGatewayHttpHostsWarning(use: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const { accepted, ignored } = parseAppsGatewayHttpHosts(env[appsGatewayHttpHostsVariable]);
+  const parts = [
+    ...(accepted.length ? [`${appsGatewayHttpHostsVariable} accepts ${accepted.join(", ")} in plain http ${use} A name is not a network: list only names of a private network you trust.`] : []),
+    ...ignored.map(({ entry, reason }) => `${appsGatewayHttpHostsVariable} does not accept ${JSON.stringify(entry)}: ${reason}.`)
+  ];
+  return parts.length ? `Warning: ${parts.join(" ")}` : undefined;
+}
+
 // The host of a plain-http URL that the variable could list and does not, or nothing.
 export function unlistedHttpHost(url: URL, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const { hostname, protocol } = url;
