@@ -1,6 +1,6 @@
 # Claude Apps Gateway Management, Phase 7 Implementation Plan
 
-> **Status, 2026-12-06 UTC: accepted by the owner; PR 1 of three is merged as PR 279 (`605bc849`), not released.** He accepted all five picks as recommended on 2026-12-06 UTC ("Accept all five"), so the Picks table's bold option of each is a decision, P-3's two-rule way out among them. Each PR starts on his word. PR 1 was started, opened and landed on his word; what it built differently from this text is under "PR 1 as built". The five picks were each researched again on 2026-12-05 UTC ([`picks-research.md`](../research/2026-12-05-apps-gateway-phase-7/picks-research.md)). The tasks are written for those options. It was audited on another model on 2026-12-05 UTC against the code at `46db9e6c`. The lead checked the audit's first four findings in the code, the author checked each of the fifteen as he applied it, and all fifteen are applied. One of its sentences was not kept as written, and "The audit" says which. No production code was written.
+> **Status, 2026-12-06 UTC: accepted by the owner; PR 1 of three is merged as PR 279 (`605bc849`) and PR 2 as PR 280 (`10a18247`), neither released.** He accepted all five picks as recommended on 2026-12-06 UTC ("Accept all five"), so the Picks table's bold option of each is a decision, P-3's two-rule way out among them. Each PR starts on his word. PR 1 and PR 2 were each started, opened and landed on his word; what each built differently from this text is under "PR 1 as built" and "PR 2 as built". PR 3 is next. The five picks were each researched again on 2026-12-05 UTC ([`picks-research.md`](../research/2026-12-05-apps-gateway-phase-7/picks-research.md)). The tasks are written for those options. It was audited on another model on 2026-12-05 UTC against the code at `46db9e6c`. The lead checked the audit's first four findings in the code, the author checked each of the fifteen as he applied it, and all fifteen are applied. One of its sentences was not kept as written, and "The audit" says which. No production code was written.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -193,7 +193,7 @@ What differs from the text above:
 
 Branch `feat/apps-gateway-private-http-hosts`, from `main`. It needs P-3 as recommended. With P-3 (a) this PR is not built, and PR 3's upstream is Anthropic's API.
 
-- [ ] Depends on: nothing. With the variable unset nothing changes.
+- [x] Depends on: nothing. With the variable unset nothing changes.
 
 ### Task 2.1: the list, and the two rules that read it
 
@@ -206,9 +206,9 @@ Branch `feat/apps-gateway-private-http-hosts`, from `main`. It needs P-3 as reco
 - Modify: `packages/core/src/agents/claude-apps-gateway/supervisor/follower.ts` (`:136-143`: a refusal of its own for an upstream this machine does not list, before the hash is compared)
 - Test: `packages/core/test/unit/agents/claude-apps-gateway-http-hosts.test.mjs` (new), `claude-apps-gateway-session-store.test.mjs`, `claude-apps-gateway-document.test.mjs`, `claude-apps-gateway-remote-config.test.mjs`, `claude-apps-gateway-device-login.test.mjs`, `claude-apps-gateway-follower.test.mjs`, `claude-apps-gateway-versions.test.mjs`, `claude-apps-gateway-supervisors.test.mjs`, `packages/core/test/unit/config/apps-gateways-config.test.mjs`
 
-- [ ] **Step 0: two probes on the real gateway, before any code.** In the prototype's stack or a copy of it, with a public address of `http://127.0.0.1:<port>`. From another container, at `http://gateway:<port>`: `/readyz`, the discovery document, and an admin route with a signed-in admin's token. Then one request through a gateway whose upstream is `http` at a service name. If the gateway refuses a `Host` that is not its public address, the record cannot be at a service name. If it refuses the upstream, LLM Router cannot be its upstream in this shape. Either way stop: P-3 (c) does not carry that rule, and the plan goes back to the owner.
-- [ ] **Step 0b: look for copies of the rule.** `grep` `packages/ui/src` and `packages/cli/src` for a check of a gateway's address or an upstream's address that would refuse a listed name before the server sees it. The author found none in `packages/ui/src/pages/home/shared`. A copy that exists is listed in the PR and left strict, with the page's refusal reworded to name the server's.
-- [ ] **Step 1: failing tests.**
+- [x] **Step 0: two probes on the real gateway, before any code.** In the prototype's stack or a copy of it, with a public address of `http://127.0.0.1:<port>`. From another container, at `http://gateway:<port>`: `/readyz`, the discovery document, and an admin route with a signed-in admin's token. Then one request through a gateway whose upstream is `http` at a service name. If the gateway refuses a `Host` that is not its public address, the record cannot be at a service name. If it refuses the upstream, LLM Router cannot be its upstream in this shape. Either way stop: P-3 (c) does not carry that rule, and the plan goes back to the owner.
+- [x] **Step 0b: look for copies of the rule.** `grep` `packages/ui/src` and `packages/cli/src` for a check of a gateway's address or an upstream's address that would refuse a listed name before the server sees it. The author found none in `packages/ui/src/pages/home/shared`. A copy that exists is listed in the PR and left strict, with the page's refusal reworded to name the server's.
+- [x] **Step 1: failing tests.**
   - with the variable unset, every existing test of the two rules passes as it is, and the render of every document the tests build is byte for byte what it was;
   - with `gateway,llmr`: a record at `http://gateway:8080` normalizes to its origin, an `llmr-at` upstream at `http://llmr:8080` renders, and `http://other:8080` is refused by both with today's words;
   - the parse: entries are trimmed and lower-cased, an empty one is dropped, and `gw.example.com`, `10.0.0.5`, `[::1]`, `gateway:8080`, `*`, `gate way` and a label of 64 characters are each not accepted and are returned as ignored;
@@ -220,10 +220,10 @@ Branch `feat/apps-gateway-private-http-hosts`, from `main`. It needs P-3 as reco
   - with the variable set and unset, no event and no stored row differs, and a document's `sha256` and document hash are equal;
   - **reads with the variable unset,** of a gateway whose active version and draft name the upstream `http://llmr:8080`: reading the versions, reading the draft and saving it each fail with "cannot be read" and a reason that names the host and `LLMR_APPS_GATEWAY_HTTP_HOSTS`, a supervisor's poll throws so the API answers 503, and with the variable set again each reads as before and no row changed in between;
   - **the supervisor without the variable:** a turn whose document names the upstream `http://llmr:8080` is `refused` with exactly "This machine does not list llmr in LLMR_APPS_GATEWAY_HTTP_HOSTS, so its gateway may not reach http://llmr:8080 in plain http.", and not with "renders version N differently". With the variable it is tried. A render that truly differs still reads "Their releases differ.".
-- [ ] **Step 2: run them and see them fail.** `node build/test.mjs core && node --test .test-dist/core/test/unit/agents/claude-apps-gateway-http-hosts.test.js`.
-- [ ] **Step 3: write it.**
-- [ ] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
-- [ ] **Step 5: commit.** `feat(apps-gateway): plain http to the named hosts of a private network, for a gateway's record and its LLM Router upstream`
+- [x] **Step 2: run them and see them fail.** `node build/test.mjs core && node --test .test-dist/core/test/unit/agents/claude-apps-gateway-http-hosts.test.js`.
+- [x] **Step 3: write it.**
+- [x] **Step 4: checks.** `npm run typecheck`, `npm run lint`, `npm run test:core`, `npm run test:ui`, `npm run test:electron`, `npm run test:cli`, `npm run test:architecture`.
+- [x] **Step 5: commit.** `feat(apps-gateway): plain http to the named hosts of a private network, for a gateway's record and its LLM Router upstream`
 
 ### Task 2.2: the warning at every start, and the words
 
@@ -233,19 +233,29 @@ Branch `feat/apps-gateway-private-http-hosts`, from `main`. It needs P-3 as reco
 - Modify: the guide ("What crosses the network", and the provider import's line at `:399`, which says plain `http` is accepted only for `localhost`), `docker/README.md` (the environment table, which today names no supervisor variable)
 - Test: the tests of the start lines that PR 278 added, and `packages/core/test/unit/agents/claude-apps-gateway-follower.test.mjs` or the entry's own test for the supervisor's line
 
-- [ ] **Step 1: failing tests.** With the variable unset, no line. With `gateway,llmr,gw.example.com`, the server prints one warning that names `gateway` and `llmr` as accepted in plain `http`, says what crosses, and names `gw.example.com` as not accepted and why. The supervisor prints its own, once, at start. `llmr start` prints it as it prints the supervisor API's line.
-- [ ] **Step 2: run them and see them fail.**
-- [ ] **Step 3: write it.** The guide states the terms of P-3 in the operator's words: what the variable is, where it is set, what it lets cross, what it never opens, the three costs under P-3, and that a gateway whose upstream is this LLM Router must not be imported as its provider.
-- [ ] **Step 4: checks,** as Task 2.1 Step 4.
-- [ ] **Step 5: commit.** `feat(apps-gateway): LLM Router and the supervisor say at every start which hosts they reach in plain http`
+- [x] **Step 1: failing tests.** With the variable unset, no line. With `gateway,llmr,gw.example.com`, the server prints one warning that names `gateway` and `llmr` as accepted in plain `http`, says what crosses, and names `gw.example.com` as not accepted and why. The supervisor prints its own, once, at start. `llmr start` prints it as it prints the supervisor API's line.
+- [x] **Step 2: run them and see them fail.**
+- [x] **Step 3: write it.** The guide states the terms of P-3 in the operator's words: what the variable is, where it is set, what it lets cross, what it never opens, the three costs under P-3, and that a gateway whose upstream is this LLM Router must not be imported as its provider.
+- [x] **Step 4: checks,** as Task 2.1 Step 4.
+- [x] **Step 5: commit.** `feat(apps-gateway): LLM Router and the supervisor say at every start which hosts they reach in plain http`
 
 ### Review and landing of PR 2
 
-- [ ] Live box, on the Mac under `env -i` with a scratch home, the real home hashed before and after: `llmr serve --no-gateway` with and without the variable. With it, `addAppsGateway` takes `http://gateway:8080` and `createAppsGatewayRemoteConfig` takes the upstream `http://llmr:8080`. Without it, each is refused with today's words, and a record made with it does not list and the log says why. No gateway runs.
-- [ ] Perf box: none. The change is one split of a short string per call, and nothing on `main` measures these calls.
-- [ ] A reviewer on another model reads the branch in a `git archive` copy and attacks the parse and both rules: every way to make a host that is not listed read as one that is, and every caller of `normalizeClaudeAppsGatewayUrl` for one that should have stayed strict. Confirmed findings are fixed on the branch, each with a test that failed first.
-- [ ] This PR weakens a rule on purpose, so it waits for the owner's review before the merge.
-- [ ] The PR opens on the owner's word.
+- [x] Live box, on the Mac under `env -i` with a scratch home, the real home hashed before and after: `llmr serve --no-gateway` with and without the variable. With it, `addAppsGateway` takes `http://gateway:8080` and `createAppsGatewayRemoteConfig` takes the upstream `http://llmr:8080`. Without it, each is refused with today's words, and a record made with it does not list and the log says why. No gateway runs.
+- [x] Perf box: none. The change is one split of a short string per call, and nothing on `main` measures these calls.
+- [x] A reviewer on another model reads the branch in a `git archive` copy and attacks the parse and both rules: every way to make a host that is not listed read as one that is, and every caller of `normalizeClaudeAppsGatewayUrl` for one that should have stayed strict. Confirmed findings are fixed on the branch, each with a test that failed first.
+- [x] This PR weakens a rule on purpose, so it waits for the owner's review before the merge.
+- [x] The PR opens on the owner's word.
+
+### PR 2 as built
+
+Merged as PR 280 (`10a18247`) on 2026-12-06 UTC, not released. It was started, opened and landed on the owner's word. What it left open is F-GATEWAY-121 in the register.
+
+- **Step 0** ran on `claude` 2.1.337 in containers, with the public address `http://127.0.0.1:18080`. From another container at `http://gateway:18080`, `/readyz`, `/.well-known/oauth-authorization-server`, and `GET /v1/organizations/spend_limits` with a signed-in admin's token and with the static key each answered 200, and the discovery document still named the public address. One `/v1/messages` through a gateway whose upstream was `http://upstream:8080` reached that upstream and came back 200. The gateway checks no `Host`. Step 0b found no copy of rules A or D in `packages/ui` or `packages/cli`: the page's one loopback set is the supervisor command's `--allow-http`, rule 5.
+- **The live box** ran `llmr serve --no-gateway` under `env -i` with scratch homes, and each of its lines held: the record and the upstream taken with the variable, both refused without it, the record skipped after a restart without it with the log naming the host and the variable and listing again with it, and an `http` issuer and public address still refused. The real home's hashes were equal but for `~/.claude.json`, which held no path of the run.
+- **The reviews.** An attack review on another model tried 58 URL forms and found no unlisted host that reads as listed. It found that rule D renders the text as written, so `http://llmr\@evil.example:3456` passed the check as host `llmr` and reached the gateway's config byte for byte. A listed upstream now renders only when its text is its own parsed origin or `href`, and one spelled otherwise is refused in words that say how to write it. Four review agents then found that the supervisor API's 503 hid the reason a version could not be read: a version that cannot be read now throws `AppsGatewayVersionUnreadableError`, whose message the 503 carries. The loader's warning prints once per process, where the plan's "once per record" read as once per load and the live box saw it four times in one short run.
+- **What differs from the text above:** the refusal of rule D for a host the variable could list keeps today's sentence and adds a clause that names the variable and the host, so it is not word for word today's. An all-digit label is ignored, since a URL reads it as an address. The start-line writer is `writeAppsGatewayStartLines`, which writes the supervisor API's lines and this variable's. With the record skipped, a supervisor's poll answers 401, as for an unknown token, and not 503; the guide says so.
+- **Checks:** typecheck, lint, architecture 261, core 3658, ui 674, electron 48 and cli 30 passed, and the Tests workflow, Docker smoke, End to end, the docs build and CodeQL were green on the head `e3bcb5e3`.
 
 ## PR 3: the Compose shape, the guide and the proof
 

@@ -17,7 +17,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
 | B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 42 | 26 | 16 | 0 |
+| B7: Apps gateway admin | 43 | 27 | 16 | 0 |
 | B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
@@ -31,9 +31,9 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 38 | 13 | 4 | 0 |
 | CLOSE: Close | 42 | 31 | 1 | 0 |
-| Total | 312 | | | |
+| Total | 313 | | | |
 
-Rows that are work to build: 198. Rows that are not: 114.
+Rows that are work to build: 199. Rows that are not: 114.
 
 ## S0: Before the VM pass
 
@@ -211,6 +211,7 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | F-GATEWAY-118 | What the build and two review rounds of PR 276 (`llmr apps-gateway-supervisor`, the supervisor beside a gateway on another machine) left open. | open | Decide whether a supervisor's report carries its store's gateway id, a change to the wire, so that a poll with another gateway's token is refused before it takes that gateway's turn (owner); accepted by the owner on 2026-12-05 UTC: a supervisor with a wrong token that booted while LLM Router was down stops its gateway at the later exit 2; file forms for `GATEWAY_SECRET_*` and the web token are work of their own and not PR 3's, by the owner's word of 2026-12-05 UTC; two containers on one volume, a stored version that cannot start, a stop during a publish that succeeds, the loop's exit 2 during a turn's work, a turn given with `active: null` and an older `startError` when a phase reaches them; the remote config's create answers its problems as a list since PR 4 (PR 278, `197187f3`), and a refusal it throws is still a 500 as every RPC's is; the first report's missing `binary` when a phase reaches it | config-load-write | M |
 | F-GATEWAY-119 | What the build, the proof and the reviews of PR 278 (the Supervisors section and the Config section for a gateway on another machine, the supervisor API's start line, the guide) left open. | open | The words and acts of the page that the reviews left: "Waiting for its turn" after a failed follow, no warning on a publish of a copy of a version that just failed, Revoke enabled while a token is on show, the remote promotion's "Activity shows it", a remote remove with no confirmation, the `create` event's bare word and a capital after the reason's colon, Roll back offered after a promotion whose check failed only on reach; a report over the body cap and a protocol refusal are not kept on the row; `127.0.0.2` and `::ffff:127.0.0.1` read as not loopback; the follower's row freezes mid-follow once the canary makes the version active, as planned; what stays unproven: the guide's Compose service for LLM Router, the warning off loopback seen live, a token file's owner on Linux Docker, the perf box's 63 s worst case, the kept-on-show render in a browser; when a phase reaches them | config-load-write | M |
 | F-GATEWAY-120 | What the build and the reviews of PR 279 (the gateway image that fetches `claude` and checks it against Anthropic's signed manifest) left open. | open | A failed verify hides gpg's reason; a subkey signature would be refused; `CLAUDE_KEY_FINGERPRINT` is compared as given; `claude --version` has no time limit in the build; the guide's example Compose block publishes on every interface until PR 3; what stays unproven: `linux/amd64` past the fetch stage, Linux Docker other than OrbStack, a new signing key; when a phase reaches them | config-load-write | S |
+| F-GATEWAY-121 | What the build and the reviews of PR 280 (`LLMR_APPS_GATEWAY_HTTP_HOSTS`, plain http to the named hosts of a private network for a gateway's record and its LLM Router upstream) left open. | open | Rule D's loopback branch renders raw text (on `main` before this PR); an owned record's skip warning repeats per load; the loose rule is the default; the warnings reach no one under `llmr service start` or the desktop app; a renamed record is warned again; what stays unproven: the gateway's `base_url` parser and `dns_search: .`; when a phase reaches them | config-load-write | S |
 | F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
 | F-TEST-120 | Two things in the admin key tests are not pinned. | open | Add the spaced-id case; order the cleanup | apps-gateway-tests | S |
 | F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Add the compiler case; move the older tests to `webSignInKept` | apps-gateway-tests | S |
