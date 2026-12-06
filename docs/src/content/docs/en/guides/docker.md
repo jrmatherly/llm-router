@@ -79,11 +79,14 @@ npm run docker:build
 docker run -d \
   --name llm-router \
   --restart unless-stopped \
+  --stop-timeout 20 \
   -p 127.0.0.1:3458:8080 \
   -e LLMR_PUBLIC_BASE_URL=http://127.0.0.1:3458 \
   -v llmr-data:/data \
   llm-router:local
 ```
+
+`--stop-timeout 20` gives the gateway inside the container time to stop on `docker stop`. Docker's default of 10 seconds is shorter than the gateway's own stop, and the Compose file sets the same 20 seconds.
 
 The repository also provides `npm run docker:run`. It uses `3458` and `llmr-data`, but the container runs with `--rm` and has no fixed name or restart policy, so it is better suited to temporary verification.
 

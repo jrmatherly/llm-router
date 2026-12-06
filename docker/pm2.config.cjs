@@ -15,6 +15,8 @@ module.exports = {
   apps: [
     {
       name: "llmr-server",
+      // Longer than the gateway child takes to stop (gatewayStopKillMs, 10.5 s), as the CLI waits.
+      kill_timeout: 16000,
       script: "/app/packages/core/dist/main/server.js",
       args: serverArgs,
       cwd: "/app",
