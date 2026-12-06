@@ -120,9 +120,17 @@ test("the guide's one dockerfile block is the shipped Dockerfile, and it names n
   assert.ok(!guide.includes("install.sh"), "the guide names install.sh");
 });
 
-test("the guide's Compose block passes LLMR_IMAGE and CLAUDE_VERSION to the gateway's build", () => {
-  const gateway = guide.match(/^ {2}gateway-a:\n(?: {4}.*\n)+/m)?.[0] ?? "";
-  assert.ok(/^ {4}build:\n {6}context: \S+\n {6}args:\n {8}CLAUDE_VERSION: \$\{CLAUDE_VERSION:\?\}\n {8}LLMR_IMAGE: \$\{LLMR_IMAGE:\?\}$/m.test(gateway), "the gateway build passes no CLAUDE_VERSION and LLMR_IMAGE args");
+test("the guide's Compose block is cut from the shipped compose.yaml: every value it shows is the file's", () => {
+  const blocks = [...guide.matchAll(/^```yaml\n(services:\n[\s\S]*?)^```$/gm)].map((match) => yaml.load(match[1]));
+  assert.equal(blocks.length, 1);
+  const shipped = yaml.load(read(`${folder}/compose.yaml`));
+  const within = (shown, file, at) => {
+    if (shown === null || typeof shown !== "object") return assert.deepEqual(shown, file, at);
+    if (Array.isArray(shown)) return assert.deepEqual(shown, file, at);
+    for (const [key, value] of Object.entries(shown)) within(value, file?.[key], `${at}.${key}`);
+  };
+  within(blocks[0], shipped, "compose");
+  assert.deepEqual(blocks[0].services.gateway.build, shipped.services.gateway.build);
 });
 
 test("no workflow builds the gateway image or fetches claude", () => {

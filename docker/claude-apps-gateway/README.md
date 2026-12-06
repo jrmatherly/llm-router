@@ -2,6 +2,8 @@
 
 Runs Anthropic's Claude apps gateway on this machine with LLM Router as its single upstream, so the topology the gateway docs describe can be exercised end to end without a cloud account.
 
+The harness runs `claude gateway` natively on the host for development. To deploy a gateway that takes its versions from LLM Router, use the supported Compose shape in [`deploy/`](deploy/) instead: LLM Router, Postgres, a one-shot `init` service and a gateway image built on your machine. `cp deploy/.env.example deploy/.env`, fill it in, and run `docker compose up -d --wait` in `deploy/`. The guide's "In containers" section (`docs/src/content/docs/en/guides/claude-apps-gateway.md`) explains each service, the addresses and what to do when `init` stops.
+
 ## What runs where
 
 | Piece | Where | Notes |
