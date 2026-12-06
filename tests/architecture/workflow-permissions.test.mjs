@@ -179,3 +179,10 @@ test("the core suite also runs on Node 26, installed under the pinned Node", () 
   assert.doesNotMatch(job, /^ +(needs|if):/m);
   assert.doesNotMatch(job, /continue-on-error|working-directory/);
 });
+
+// F-TEST-63: the image that ships as latest is built from the tagged source, with nothing restored from the Actions cache.
+test("the Docker release builds from no shared cache", () => {
+  const release = readFileSync(".github/workflows/docker-release.yml", "utf8");
+  assert.doesNotMatch(release, /cache-(from|to):/);
+  assert.match(release, /uses: docker\/setup-qemu-action@\S+ # v[\d.]+\n {8}with:\n {10}cache-image: false$/m);
+});
