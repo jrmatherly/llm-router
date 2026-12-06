@@ -322,36 +322,76 @@ A supervisor told to stop (SIGTERM or SIGINT) stops its gateway, with the versio
 
 In Compose, set the supervisor API's host to `0.0.0.0` in LLM Router's container, since its default of loopback cannot be reached from another container. The supervisor reaches it at the service's name, which is plain `http`, so it needs `--allow-http`.
 
-The image that runs the supervisor is yours to build, because LLM Router publishes no image with a `claude` binary in it. One way is LLM Router's own image plus the binary from Anthropic's installer, with a user of its own:
+The image that runs the supervisor is yours to build, because LLM Router publishes no image with a `claude` binary in it. The repository's `docker/claude-apps-gateway/deploy/Dockerfile` builds it from LLM Router's own image plus a pinned `claude`, with a user of its own:
 
 ```dockerfile
-FROM node:24-bookworm-slim AS fetch
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
-ARG CLAUDE_VERSION=2.1.337
-RUN curl -fsSL https://claude.ai/install.sh | bash -s ${CLAUDE_VERSION} && cp -L /root/.local/bin/claude /claude && /claude --version
+# The operator's gateway image: LLM Router's image plus a pinned claude, checked as
+# https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing describes.
+ARG LLMR_IMAGE
 
-FROM ghcr.io/jrmatherly/llm-router:<version>
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS fetch
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg && rm -rf /var/lib/apt/lists/*
+ARG CLAUDE_VERSION
+ARG CLAUDE_KEY_FINGERPRINT=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+ARG TARGETARCH
+WORKDIR /fetch
+RUN set -eu; \
+  fail() { echo "claude: $*" >&2; exit 1; }; \
+  [ -n "${CLAUDE_VERSION:-}" ] || fail "set the build argument CLAUDE_VERSION to the release to install, such as 2.1.337"; \
+  case "${TARGETARCH:-}" in amd64) platform=linux-x64 ;; arm64) platform=linux-arm64 ;; *) fail "there is no claude build for the platform '${TARGETARCH:-}'" ;; esac; \
+  export GNUPGHOME=/fetch/gnupg; mkdir -m 700 "$GNUPGHOME"; \
+  key=https://downloads.claude.ai/keys/claude-code.asc; \
+  base=https://downloads.claude.ai/claude-code-releases/$CLAUDE_VERSION; \
+  curl -fsSL "$key" -o key.asc || fail "could not fetch the signing key from $key"; \
+  gpg --batch --quiet --import key.asc || fail "could not import the signing key from $key"; \
+  gpg --batch --with-colons --fingerprint | awk -F: '$1 == "pub" { primary = 1; next } $1 == "fpr" && primary { print $10 } { primary = 0 }' \
+    | grep -qx "$CLAUDE_KEY_FINGERPRINT" || fail "the key at $key is not $CLAUDE_KEY_FINGERPRINT. If the setup page lists a new key, set CLAUDE_KEY_FINGERPRINT to it"; \
+  curl -fsSL "$base/manifest.json" -o manifest.json || fail "there is no manifest for $CLAUDE_VERSION at $base/manifest.json"; \
+  curl -fsSL "$base/manifest.json.sig" -o manifest.json.sig || fail "there is no signature for $CLAUDE_VERSION at $base/manifest.json.sig"; \
+  gpg --batch --list-packets manifest.json.sig 2>/dev/null | grep '^:' | grep -qv '^:signature packet:' && fail "manifest.json.sig is not a detached signature"; \
+  gpg --batch --status-fd 1 --verify manifest.json.sig manifest.json > verify.txt 2>/dev/null || fail "the manifest of $CLAUDE_VERSION is not signed by $CLAUDE_KEY_FINGERPRINT"; \
+  grep -q "^\[GNUPG:\] VALIDSIG $CLAUDE_KEY_FINGERPRINT " verify.txt || fail "the manifest of $CLAUDE_VERSION is not signed by $CLAUDE_KEY_FINGERPRINT itself"; \
+  grep -q "^\[GNUPG:\] GOODSIG " verify.txt || fail "the signature on the manifest of $CLAUDE_VERSION has expired, or its key is revoked"; \
+  version=$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync("manifest.json", "utf8")).version))') || fail "the manifest of $CLAUDE_VERSION is not JSON"; \
+  [ "$version" = "$CLAUDE_VERSION" ] || fail "the manifest is for $version, not $CLAUDE_VERSION"; \
+  checksum=$(node -e 'const c = JSON.parse(require("fs").readFileSync("manifest.json", "utf8")).platforms?.[process.argv[1]]?.checksum; if (typeof c !== "string" || !/^[0-9a-f]{64}$/.test(c)) process.exit(1); process.stdout.write(c)' "$platform") \
+    || fail "the manifest of $CLAUDE_VERSION has no build for $platform"; \
+  curl -fsSL "$base/$platform/claude" -o claude || fail "could not fetch $base/$platform/claude"; \
+  echo "$checksum  claude" | sha256sum -c --status || fail "the binary's sha256 is not $checksum, the manifest's"; \
+  chmod 755 claude; \
+  v=$(./claude --version) || fail "the binary did not run its --version"; \
+  case "$v" in "$CLAUDE_VERSION "*) ;; *) fail "the binary says it is $v, not $CLAUDE_VERSION" ;; esac
+
+FROM ${LLMR_IMAGE}
 USER root
 RUN groupadd --gid 10002 supervisor \
   && useradd --uid 10002 --gid 10002 --home-dir /home/supervisor --no-create-home --shell /usr/sbin/nologin supervisor \
   && mkdir -p /state && chown supervisor:supervisor /state
-COPY --from=fetch /claude /usr/local/bin/claude
+COPY --from=fetch /fetch/claude /usr/local/bin/claude
 USER supervisor
 HEALTHCHECK NONE
 ENTRYPOINT ["node", "/app/packages/core/dist/main/apps-gateway-supervisor.js"]
 ```
+
+The build follows Anthropic's [binary integrity steps](https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing). It fetches Anthropic's signing key and refuses it unless its fingerprint is `CLAUDE_KEY_FINGERPRINT`. It fetches the manifest of `CLAUDE_VERSION` and its detached signature, and refuses the manifest unless that key itself signed it, the signature has not expired, the key is not revoked, and the manifest names that version. It then fetches the build for the image's platform, and refuses it unless its sha256 is the one in the manifest and it reports that version. Each refusal prints its reason and stops the build. Only the binary reaches the image: the key, the manifest and `gpg` stay in the `fetch` stage. Anthropic's installer is not used, because it checks no signature and runs the latest build to install the pinned one.
+
+The build takes two arguments, and neither has a default. `CLAUDE_VERSION` is the release of `claude` to install. `LLMR_IMAGE` is the LLM Router image to build on. Use the image your `llmr` service runs, since a supervisor refuses a version it renders differently from LLM Router, which another release can do. Until a release of LLM Router includes the supervisor, build its image from a checkout with `docker build -t llm-router:local .` and set `LLMR_IMAGE=llm-router:local`. A local tag works as the base only with buildx's default `docker` driver, because a `docker-container` builder cannot see the local image store. A new signing key from Anthropic is refused until you set `CLAUDE_KEY_FINGERPRINT` to the fingerprint the setup page lists, as 40 upper-case hex characters with no spaces.
 
 The entrypoint replaces the image's own, which would set up and start an LLM Router. `HEALTHCHECK NONE` drops the image's own health check, which asks for LLM Router's web interface on port 8080: on a gateway that listens on 8080 it writes a refused request into the gateway's log every 30 seconds, and on any other port it marks the container unhealthy. Run the supervisor as a user of its own, as here, so that no other process of the container's user can read its token file or its environment.
 
 ```yaml
 services:
   llmr:
-    image: ghcr.io/jrmatherly/llm-router:<version>
+    image: ${LLMR_IMAGE:?}
     environment:
       LLMR_SUPERVISOR_API_PORT: "3460"
       LLMR_SUPERVISOR_API_HOST: 0.0.0.0
   gateway-a:
-    build: ./supervisor
+    build:
+      context: ./supervisor
+      args:
+        CLAUDE_VERSION: ${CLAUDE_VERSION:?}
+        LLMR_IMAGE: ${LLMR_IMAGE:?}
     stop_grace_period: 8m
     ports: ["8080:8080"]
     environment:
@@ -369,7 +409,7 @@ volumes:
   gateway-a-state:
 ```
 
-`gateway-secrets.env` holds the `GATEWAY_SECRET_` variables. Compose mounts `gateway-a.token` at `/run/secrets/gateway_a_token`, so the file must be readable by the supervisor's uid, 10002 here, and kept out of version control. A second replica is a second service with its own supervisor, token and state volume. In a container the gateway ends with the supervisor whatever happens, so the grace period above is what lets it drain.
+`./supervisor` holds the Dockerfile above, and `.env` beside the Compose file sets `CLAUDE_VERSION` and `LLMR_IMAGE`. `gateway-secrets.env` holds the `GATEWAY_SECRET_` variables. Compose mounts `gateway-a.token` at `/run/secrets/gateway_a_token`, so the file must be readable by the supervisor's uid, 10002 here, and kept out of version control. A second replica is a second service with its own supervisor, token and state volume. In a container the gateway ends with the supervisor whatever happens, so the grace period above is what lets it drain.
 
 ## Claude Code profiles on a gateway-pinned machine
 
