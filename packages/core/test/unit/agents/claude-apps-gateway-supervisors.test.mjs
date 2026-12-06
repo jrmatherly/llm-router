@@ -148,6 +148,20 @@ test("a poll with an unknown or revoked token is unauthorized, another protocol 
   assert.deepEqual(await poll("b", { running: activeHash }, 3), { outcome: "unauthorized" });
 });
 
+test("F-GATEWAY-118 a report that names another gateway is refused before anything is written, even while its token is in use", async () => {
+  const { base, id, poll } = await fleet(["a"]);
+  await publish(id, ["two"]);
+  const other = await remoteGateway();
+  const before = { events: await turnEvents(id), supervisors: await listAppsGatewaySupervisors(id, base), turn: await turnOf(id) };
+  assert.deepEqual(await poll("a", { gatewayId: other.id, running: activeHash }, 0), { gatewayId: id, outcome: "other-gateway" });
+  assert.deepEqual({ events: await turnEvents(id), supervisors: await listAppsGatewaySupervisors(id, base), turn: await turnOf(id) }, before);
+
+  assert.equal((await poll("a", { running: activeHash }, 1)).outcome, "answered");
+  assert.deepEqual(await poll("a", { gatewayId: other.id, instance: "other", running: activeHash }, 1), { gatewayId: id, outcome: "other-gateway" });
+  assert.equal((await poll("a", { gatewayId: id, running: activeHash }, 1)).outcome, "answered");
+  for (const gatewayId of [123, null]) assert.equal((await poll("a", { gatewayId, running: activeHash }, 1)).outcome, "answered", "only a string is compared");
+});
+
 test("a poll answers the gateway, the supervisor's name and the active version, and active: null when it has none", async () => {
   const { gateway, poll } = await fleet(["a"]);
   const { answer } = await poll("a", { running: activeHash }, 0);

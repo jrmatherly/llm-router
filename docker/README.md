@@ -66,6 +66,7 @@ npm run docker:build
 docker run -d \
   --name llm-router \
   --restart unless-stopped \
+  --stop-timeout 20 \
   -p 127.0.0.1:3458:8080 \
   -e LLMR_PUBLIC_BASE_URL=http://127.0.0.1:3458 \
   -v llmr-data:/data \

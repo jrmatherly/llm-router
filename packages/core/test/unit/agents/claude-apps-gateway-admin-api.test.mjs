@@ -94,7 +94,7 @@ const auditEvents = {
 const costReport = {
   data: [
     {
-      cost: { amount: "1.250000", currency: "USD", list_amount: "1.250000", requests: null },
+      cost: { amount: "125.000000", currency: "USD", list_amount: "125.000000", requests: null },
       ending_at: "2026-12-01T00:00:00Z",
       group: {},
       starting_at: "2026-11-30T00:00:00Z"
@@ -471,6 +471,22 @@ test("the cost report covers the 31 days that end tomorrow, by day", async (t) =
   assert.equal(cost.authorization, `Bearer ${bearer}`);
   assert.deepEqual(result.value.costByDay, [{ costUsd: 1.25, day: "2026-11-30" }]);
   assert.equal(result.value.costUnavailable, undefined);
+});
+
+test("a cost report day of no spend reads $0", async (t) => {
+  const free = { ...costReport, data: [{ ...costReport.data[0], cost: { ...costReport.data[0].cost, amount: "0.000000", list_amount: "0.000000" } }] };
+  const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(free) }));
+  assert.deepEqual((await readAppsGatewaySpend(asTarget({ gateway, session }), "daily")).value.costByDay, [{ costUsd: 0, day: "2026-11-30" }]);
+});
+
+test("a cost report amount that is not a decimal number leaves the cost unavailable", async (t) => {
+  for (const amount of ["0x10", " ", "1e3"]) {
+    const odd = { ...costReport, data: [{ ...costReport.data[0], cost: { ...costReport.data[0].cost, amount } }] };
+    const { gateway, session } = await setup(t, routes({ [`GET ${effectivePath}`]: ok(effectiveRows), [`GET ${costPath}`]: ok(odd) }));
+    const spend = (await readAppsGatewaySpend(asTarget({ gateway, session }), "daily")).value;
+    assert.equal(spend.costByDay, undefined, amount);
+    assert.match(spend.costUnavailable, /could not read/, amount);
+  }
 });
 
 test("the cost report is asked with the credential that answered the rows", async (t) => {

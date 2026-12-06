@@ -55,7 +55,7 @@ type FollowerTurn = NonNullable<AppsGatewaySupervisorAnswer["turn"]>;
 // A 4xx is LLM Router's answer. Anything else but a 200 with a supervisor's answer means it cannot be reached.
 export type FollowerAnswer =
   | { answer: AppsGatewaySupervisorAnswer; kind: "answered" }
-  | { kind: "refused"; message: string; status: number }
+  | { gatewayId?: string; kind: "refused"; message: string; status: number }
   | { kind: "unreachable"; message: string };
 
 // `active` is the hash LLM Router sent for the store's active version, and `stored` says the store has an active version.
@@ -97,10 +97,11 @@ const failedAlready = (failed: Failure | undefined, turn: FollowerTurn): boolean
 // What a poll's answer means, or with no answer, what the follower does at boot.
 export function nextFollowerStep(local: FollowerLocal, answer?: FollowerAnswer): FollowerStep {
   // Before anything starts: a token for another gateway must not boot this one's version.
-  if (answer?.kind === "answered" && local.listed !== undefined && local.listed !== answer.answer.gatewayId) {
+  const tokenGateway = answer?.kind === "answered" ? answer.answer.gatewayId : answer?.kind === "refused" ? answer.gatewayId : undefined;
+  if (local.listed !== undefined && tokenGateway !== undefined && local.listed !== tokenGateway) {
     return {
       kind: "exit",
-      message: `This state folder holds the gateway ${local.listed}, and this token is for the gateway ${answer.answer.gatewayId}. Give each supervisor a state folder of its own.`
+      message: `This state folder holds the gateway ${local.listed}, and this token is for the gateway ${tokenGateway}. Give each supervisor a state folder of its own.`
     };
   }
   const turn = answer?.kind === "answered" ? answer.answer.turn : undefined;
@@ -341,7 +342,7 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
     working: work !== undefined
   });
 
-  function report({ active, hash, owned, process: gateway }: Observed): AppsGatewaySupervisorReport {
+  function report({ active, hash, listed, owned, process: gateway }: Observed): AppsGatewaySupervisorReport {
     let signIns: ReturnType<typeof readAppsGatewaySignIns> | undefined;
     try {
       signIns = owned && active ? readAppsGatewaySignIns(owned.stateDir, Date.parse(active.updatedAt)) : undefined;
@@ -357,6 +358,7 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
       ...(work ? { applying: work.applying } : {}),
       ...(shownBinary ? { binary: shownBinary } : {}),
       ...(failed ? { failed } : {}),
+      ...(listed ? { gatewayId: listed } : {}),
       instance,
       protocol: 1 as const,
       ...(signIns ? { signIns: { failed: signIns.failedMint, reachesBack: signIns.reachesBack, succeeded: signIns.succeeded } } : {})
@@ -384,7 +386,10 @@ export async function runAppsGatewayFollower(options: AppsGatewayFollowerOptions
         method: "POST"
       }, "poll", { peer: "LLM Router's", redirect: "manual", timeoutMs: pollLimitMs });
       const said = typeof payload?.error === "string" ? payload.error : text.slice(0, 200);
-      if (response.status >= 400 && response.status < 500) return { kind: "refused", message: said, status: response.status };
+      if (response.status >= 400 && response.status < 500) {
+        const gatewayId = typeof payload?.gatewayId === "string" ? payload.gatewayId : undefined;
+        return { ...(gatewayId ? { gatewayId } : {}), kind: "refused", message: said, status: response.status };
+      }
       const location = response.headers.get("location");
       if (response.status !== 200) return { kind: "unreachable", message: `it answered ${response.status}${location ? ` to ${location}` : ""}: ${said}` };
       return isAnswer(payload) ? { answer: payload, kind: "answered" } : { kind: "unreachable", message: "its answer is not a supervisor's answer." };

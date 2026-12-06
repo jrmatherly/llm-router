@@ -10,6 +10,8 @@ services:
     volumes:
       - llmr-data:/data
     restart: unless-stopped
+    # Longer than pm2's kill_timeout, so the gateway child stops before Docker kills the container.
+    stop_grace_period: 20s
 
 volumes:
   llmr-data:

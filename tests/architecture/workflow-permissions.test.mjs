@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
+import * as yaml from "js-yaml";
 
 for (const file of readdirSync(".github/workflows").map((name) => `.github/workflows/${name}`)) {
   test(`${file} uses read-only defaults and no persisted credentials`, () => {
@@ -178,4 +179,12 @@ test("the core suite also runs on Node 26, installed under the pinned Node", () 
   assert.ok(job.indexOf("npm run test:core\n") > switched, "the suite runs after the switch");
   assert.doesNotMatch(job, /^ +(needs|if):/m);
   assert.doesNotMatch(job, /continue-on-error|working-directory/);
+});
+
+// F-TEST-63: the image that ships as latest is built from the tagged source, with nothing restored from the Actions cache.
+test("the Docker release builds from no shared cache", () => {
+  const release = readFileSync(".github/workflows/docker-release.yml", "utf8");
+  assert.doesNotMatch(release, /cache-(from|to):/);
+  const qemu = yaml.load(release).jobs.docker.steps.find((step) => step.uses?.startsWith("docker/setup-qemu-action@"));
+  assert.equal(qemu.with?.["cache-image"], false);
 });

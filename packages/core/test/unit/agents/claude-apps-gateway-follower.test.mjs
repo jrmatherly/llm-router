@@ -278,6 +278,16 @@ test("a failure is sent with this machine's values and the token hidden, cut to 
   }
 });
 
+test("F-GATEWAY-118 a refusal that names another gateway exits 2 before the stored version is started", () => {
+  const other = "5f0c8a52-9a2e-4b8e-8d6d-3c4f5e6a7b8c";
+  const refused = { gatewayId, kind: "refused", message: "This token is for another gateway.", status: 409 };
+  assert.deepEqual(core.nextFollowerStep(local({ active: "a".repeat(64), listed: other, started: false, state: "stopped" }), refused), {
+    kind: "exit",
+    message: `This state folder holds the gateway ${other}, and this token is for the gateway ${gatewayId}. Give each supervisor a state folder of its own.`
+  });
+  assert.deepEqual(core.nextFollowerStep(local({ active: "a".repeat(64), listed: gatewayId, started: false, state: "stopped" }), refused), { kind: "start" });
+});
+
 test("a store that lists a gateway of another id exits 2 and names both, before its stored version is started", () => {
   const v1 = wire(remoteDocument(8080), 1);
   const other = "5f0c8a52-9a2e-4b8e-8d6d-3c4f5e6a7b8c";
@@ -727,7 +737,7 @@ test("a store that lists another gateway exits 2 and deletes nothing", { skip },
   assert.equal(pids(gateway).length, 0);
 });
 
-test("a follower whose store holds another gateway's stopped version polls before it boots, exits 2 and never starts it", { skip }, async (t) => {
+test("a follower whose store holds another gateway's stopped version polls before it boots, exits 2 and never starts it, on an older LLM Router's answer and on F-GATEWAY-118's 409", { skip }, async (t) => {
   const gateway = await remoteGateway(t);
   const v1 = gateway.at(1);
   const own = await fakeLlmr(t, () => answer(gateway, v1));
@@ -739,16 +749,23 @@ test("a follower whose store holds another gateway's stopped version polls befor
   const events = (await core.readAppsGatewayEvents(gateway.id, 100)).length;
 
   const other = await remoteGateway(t);
-  const wrong = await fakeLlmr(t, () => answer(other, other.at(1)));
   const errors = [];
   t.mock.method(console, "error", (message) => errors.push(message));
-  assert.equal(await follow(wrong).done, 2);
-  assert.deepEqual(errors, [`[apps-gateway-supervisor] This state folder holds the gateway ${gateway.id}, and this token is for the gateway ${other.id}. Give each supervisor a state folder of its own.`]);
-  assert.equal(wrong.reports().length, 1, "one poll, before the boot");
-  assert.equal(wrong.reports()[0].state, "stopped");
-  assert.deepEqual(signals(gateway), stoppedOnce, "the stored version was not started, so nothing was stopped");
-  assert.deepEqual(pids(gateway), []);
-  assert.equal((await core.readAppsGatewayEvents(gateway.id, 100)).length, events, "no start was written");
+  for (const respond of [
+    () => answer(other, other.at(1)),
+    () => ({ body: { error: "This token is for another gateway.", gatewayId: other.id }, status: 409 })
+  ]) {
+    errors.length = 0;
+    const wrong = await fakeLlmr(t, respond);
+    assert.equal(await follow(wrong).done, 2);
+    assert.deepEqual(errors, [`[apps-gateway-supervisor] This state folder holds the gateway ${gateway.id}, and this token is for the gateway ${other.id}. Give each supervisor a state folder of its own.`]);
+    assert.equal(wrong.reports().length, 1, "one poll, before the boot");
+    assert.equal(wrong.reports()[0].gatewayId, gateway.id, "the report names the gateway its state folder holds");
+    assert.equal(wrong.reports()[0].state, "stopped");
+    assert.deepEqual(signals(gateway), stoppedOnce, "the stored version was not started, so nothing was stopped");
+    assert.deepEqual(pids(gateway), []);
+    assert.equal((await core.readAppsGatewayEvents(gateway.id, 100)).length, events, "no start was written");
+  }
 });
 
 test("a follower with a stored version reports it stopped at the poll before it boots, boots it, and applies a turn that answer gave with no poll between", { skip }, async (t) => {

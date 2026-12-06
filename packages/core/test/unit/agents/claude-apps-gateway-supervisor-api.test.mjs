@@ -157,6 +157,18 @@ test("no token, a malformed one, an unknown one, a revoked one and the web token
   assert.equal((await poll()).status, 401);
 });
 
+test("F-GATEWAY-118 a report that names another gateway is 409 with the token's gateway", async (t) => {
+  const { gateway, poll, report } = await served(t);
+  const other = await poll({ ...report, gatewayId: randomUUID() });
+  assert.equal(other.status, 409);
+  assert.deepEqual(await other.json(), { error: "This token is for another gateway.", gatewayId: gateway.id });
+  assert.equal((await poll({ ...report, gatewayId: gateway.id })).status, 200);
+  await revokeAppsGatewaySupervisor(gateway.id, "edge-1", asOperator);
+  const revoked = await poll({ ...report, gatewayId: randomUUID() });
+  assert.equal(revoked.status, 401);
+  assert.equal((await revoked.json()).gatewayId, undefined, "a revoked token learns no gateway id");
+});
+
 test("a wrong protocol and a second instance are 409, a body over 256 KiB 413, and a body that is not a report 400", async (t) => {
   const { poll, report } = await served(t);
   const protocol = await poll({ ...report, protocol: 2 });
