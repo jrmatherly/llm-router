@@ -327,6 +327,7 @@ test("a record at a host LLMR_APPS_GATEWAY_HTTP_HOSTS lists is listed with it, s
   delete process.env.LLMR_APPS_GATEWAY_HTTP_HOSTS;
   const warn = t.mock.method(console, "warn", () => {});
   assert.equal((await loadAppConfig()).appsGateways.some((gateway) => gateway.id === id), false);
+  await loadAppConfig();
   const warned = warn.mock.calls.map(({ arguments: [message] }) => String(message)).filter((message) => message.includes("Compose"));
   assert.equal(warned.length, 1, warned.join("\n"));
   assert.match(warned[0], /\bgateway\b/);

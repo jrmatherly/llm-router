@@ -709,7 +709,11 @@ function parseOwnedAppsGateway(item: Record<string, unknown>, id: string): Owned
   };
 }
 
-// parseAppsGateways also runs inside every write, so the skipped entries are reported here, once per load.
+// Every getConfig loads, so a record skipped for its address is reported once per process.
+const warnedAddressSkips = new Set<string>();
+
+// parseAppsGateways also runs inside every write, so the skipped entries are reported here: an owned entry once per load,
+// an address once per process.
 function warnSkippedAppsGateways(value: unknown): void {
   for (const item of Array.isArray(value) ? value : []) {
     if (!isObject(item)) continue;
@@ -719,7 +723,11 @@ function warnSkippedAppsGateways(value: unknown): void {
       const parsed = URL.parse(item.url.trim());
       const unlisted = parsed && unlistedHttpHost(parsed);
       const why = unlisted ? `its address is plain http to ${unlisted}, which ${appsGatewayHttpHostsVariable} does not list` : "its address is not https, or http on a loopback host";
-      console.warn(`[config] The stored gateway ${JSON.stringify(name)} is skipped: ${why}.`);
+      const message = `[config] The stored gateway ${JSON.stringify(name)} is skipped: ${why}.`;
+      if (!warnedAddressSkips.has(message)) {
+        warnedAddressSkips.add(message);
+        console.warn(message);
+      }
       continue;
     }
     if (item.mode !== "owned") continue;

@@ -164,7 +164,8 @@ function llmrAtBaseUrl(value: string): string {
   const rendered = scalar("upstream.baseUrl", value);
   if (isHttpsOrLoopbackHttp(value)) return rendered;
   const url = URL.parse(value);
-  if (url?.protocol === "http:" && isListedHttpHost(url.hostname)) return rendered;
+  // The gateway reads the rendered text, not this parse, so the text must be the parse's own spelling.
+  if (url?.protocol === "http:" && isListedHttpHost(url.hostname) && [url.origin, url.href].includes(value)) return rendered;
   // The host and not the address: the refusal never quotes the address.
   const unlisted = url && unlistedHttpHost(url);
   throw new Error(`the gateway's upstream.baseUrl must be an https address, or http on a loopback address${unlisted ? `, or http on a host ${appsGatewayHttpHostsVariable} lists, and it does not list ${unlisted}` : ""}`);

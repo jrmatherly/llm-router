@@ -79,6 +79,11 @@ test("a listed host is the URL's parsed host name, never a part of the text", (t
     assert.throws(() => normalizeClaudeAppsGatewayUrl(url), { message: ruleA }, url);
     assert.throws(() => renderAppsGatewayConfig(llmrAt(url), {}), (error) => error.message.startsWith(ruleD), url);
   }
+  // The gateway reads the rendered text, not LLM Router's parse of it, so a listed upstream is written as its own origin.
+  for (const url of ["http://llmr\\@evil.example:3456", "http://LLMR:8080", "http:\\\\llmr:8080", "http://ll\tmr:8080", "http://evil.example@llmr:8080"]) {
+    assert.throws(() => renderAppsGatewayConfig(llmrAt(url), {}), (error) => error.message.startsWith(ruleD), url);
+  }
+  assert.equal(yaml.load(renderAppsGatewayConfig(llmrAt("http://llmr:8080/v1"), {}).yaml).upstreams[0].base_url, "http://llmr:8080/v1");
 });
 
 test("the strict rule refuses a listed host and keeps https and loopback http", (t) => {
