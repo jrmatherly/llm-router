@@ -1119,7 +1119,7 @@ Not checked by the lead: the four PR 180 fixes and F-DOCS-3 in the code beyond `
 
 ## When the VM pass has run
 
-The checklist is [`../research/2026-11-27-vm-pass-9.4.0-checklist.md`](../../research/2026-11-27-vm-pass-9.4.0-checklist.md). The owner runs it on new installs, Claude Code first.
+The checklist is [`../research/2026-12-06-vm-pass-10.0.0-checklist.md`](../../research/2026-12-06-vm-pass-10.0.0-checklist.md). The owner runs it on new installs, Claude Code first.
 
 *Since 2026-11-29: the pass has not been run. This plan moved to `completed/` that day and takes no new task. The four boxes below are copied into PR B3 of the program plan and are tracked there.*
 
