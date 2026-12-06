@@ -74,8 +74,10 @@ Each step is the owner's, or waits on his word. Tick a box in the commit that do
 
 ## Stage 1: the Apps gateway, then the VM pass
 
-- [ ] **The Apps gateway phases 3 to 7**, by the owner's word of 2026-12-02 UTC, before the pass. The spec is [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md), "Build order". Each phase gets its own plan, written and audited when its turn comes. Batch B7 touches the same pages and is planned with phase 3. Phase 3 and B7 were planned in [`completed/2026-12-02-apps-gateway-phase-3.md`](completed/2026-12-02-apps-gateway-phase-3.md) and built as PRs 256 to 260, the last merged on 2026-12-03 UTC, not released. Phase 3 is done, and the B7 rows that plan did not build stay open. Phase 4a was planned in [`completed/2026-12-03-apps-gateway-phase-4a.md`](completed/2026-12-03-apps-gateway-phase-4a.md), written on 2026-12-03 UTC after the prototype the spec asks for and reviewed twice on another model. The owner accepted it with its nine picks the same day. It is four PRs, and each starts on his word. PR 1 (the owned record and version 1 of the config document) was built and merged as PR 261 (`9f400e98`) on 2026-12-03 UTC, not released. PR 2 (the supervisor) was built and merged as PR 266 (`1a3135b2`) the same day, not released. PR 3 (start and stop with LLM Router, and the Process section) was built and merged as PR 267 (`33e6a625`) the same day, not released. PR 4 (the first-run form, the create and LLM Router wired as the upstream) was built and merged as PR 268 (`8b8cfa43`) the same day, not released. Phase 4a is done: its proof ran on the real binary, and the desktop app's quit with a gateway running was not run. Its evidence is in [`../research/2026-12-03-apps-gateway-phase-4a/`](../research/2026-12-03-apps-gateway-phase-4a/README.md). Phase 4b (the Activity section, from the audit events a gateway LLM Router runs writes to its log) was planned in [`completed/2026-12-03-apps-gateway-phase-4b.md`](completed/2026-12-03-apps-gateway-phase-4b.md), accepted by the owner with its five picks on 2026-12-03 UTC, and built and merged as PR 269 (`f70d58ed`) on 2026-12-04 UTC, not released. Phase 4b is done: its proof ran on the real binary, before the two review rounds. Its evidence is in [`../research/2026-12-03-apps-gateway-phase-4b/`](../research/2026-12-03-apps-gateway-phase-4b/README.md). Phase 5 (the config control plane for a gateway LLM Router runs) was planned in [`2026-12-04-apps-gateway-phase-5.md`](completed/2026-12-04-apps-gateway-phase-5.md), written after its prototype on `claude` 2.1.336, reviewed twice on another model and accepted by the owner with its seven picks on 2026-12-04 UTC. It is four PRs, each on the owner's word. PR 1 (the store that holds versions) was built and merged as PR 270 (`c5cbc951`) on 2026-12-04 UTC, not released. PR 2 (the trial, the swap and the publish) was built and merged as PR 271 (`cd844048`) the same day, not released. PR 3 (who may publish, the checks from outside and the RPC methods) was built and merged as PR 272 (`37d7148d`) the same day, not released. PR 4 (the Config section, the guide and the proof) was built and merged as PR 273 (`4ef2b4c4`) the same day, not released. Phase 5 is done: its proof ran on the real binary, before the two review rounds. Its evidence is in [`../research/2026-12-04-apps-gateway-phase-5/`](../research/2026-12-04-apps-gateway-phase-5/README.md). Phase 6 (the supervisor beside a gateway on another machine) was planned in [`2026-12-04-apps-gateway-phase-6.md`](completed/2026-12-04-apps-gateway-phase-6.md), written after its prototype in containers on `claude` 2.1.336, reviewed twice on another model and accepted by the owner with its eight picks on 2026-12-04 UTC. It is four PRs, each on the owner's word. PR 1 (the store that holds a remote gateway's document, its supervisors and the turn) was built and merged as PR 274 (`cf569c21`) on 2026-12-04 UTC, not released. PR 2 (the supervisor API, a publish to a remote gateway that waits, and the RPC methods) was built and merged as PR 275 (`c627b125`) on 2026-12-05 UTC, not released. PR 3 (`llmr apps-gateway-supervisor`, the supervisor's process) was built and merged as PR 276 (`8cda74d9`) the same day, not released, with four points the owner decided that day. PR 4 (the page, the guide and the proof) was built and merged as PR 278 (`197187f3`) the same day, after his review, not released. Phase 6 is done: its proof ran in containers on the real binary, before the two review rounds. Its evidence is in [`../research/2026-12-04-apps-gateway-phase-6/`](../research/2026-12-04-apps-gateway-phase-6/proof.md). Phase 7 (the Compose deployment) was planned in [`2026-12-05-apps-gateway-phase-7.md`](completed/2026-12-05-apps-gateway-phase-7.md) on 2026-12-05 UTC, after its prototype in containers on `claude` 2.1.337, a second research run on its five picks and an audit on another model. It is three PRs, and the owner accepted its five picks on 2026-12-06 UTC. Each PR starts on his word. PR 1 (the gateway image that verifies `claude` against the signed manifest) was built and merged as PR 279 (`605bc849`) the same day, not released. PR 2 (plain `http` to the named hosts of a private network) was built and merged as PR 280 (`10a18247`) the same day, not released. PR 3 (the Compose file, `init`, the guide and the proof) was built and merged as PR 281 (`16aa352d`) the same day, after his review, not released. Phase 7 is done: its proof ran on OrbStack against the branch, in [`../research/2026-12-05-apps-gateway-phase-7/proof.md`](../research/2026-12-05-apps-gateway-phase-7/proof.md). The pass then runs on the release that carries them, so the checklist is retargeted from 9.4.0 before it.
-- [ ] **The pass**, by the owner, on the released build, 9.4.0. The 14 VM rows of the register become checks.
+- [x] **The Apps gateway phases 3 to 7**, by the owner's word of 2026-12-02 UTC, before the pass. The spec is [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md), "Build order". Each phase gets its own plan, written and audited when its turn comes. Batch B7 touches the same pages and is planned with phase 3. Phase 3 and B7 were planned in [`completed/2026-12-02-apps-gateway-phase-3.md`](completed/2026-12-02-apps-gateway-phase-3.md) and built as PRs 256 to 260, the last merged on 2026-12-03 UTC, not released. Phase 3 is done, and the B7 rows that plan did not build stay open. Phase 4a was planned in [`completed/2026-12-03-apps-gateway-phase-4a.md`](completed/2026-12-03-apps-gateway-phase-4a.md), written on 2026-12-03 UTC after the prototype the spec asks for and reviewed twice on another model. The owner accepted it with its nine picks the same day. It is four PRs, and each starts on his word. PR 1 (the owned record and version 1 of the config document) was built and merged as PR 261 (`9f400e98`) on 2026-12-03 UTC, not released. PR 2 (the supervisor) was built and merged as PR 266 (`1a3135b2`) the same day, not released. PR 3 (start and stop with LLM Router, and the Process section) was built and merged as PR 267 (`33e6a625`) the same day, not released. PR 4 (the first-run form, the create and LLM Router wired as the upstream) was built and merged as PR 268 (`8b8cfa43`) the same day, not released. Phase 4a is done: its proof ran on the real binary, and the desktop app's quit with a gateway running was not run. Its evidence is in [`../research/2026-12-03-apps-gateway-phase-4a/`](../research/2026-12-03-apps-gateway-phase-4a/README.md). Phase 4b (the Activity section, from the audit events a gateway LLM Router runs writes to its log) was planned in [`completed/2026-12-03-apps-gateway-phase-4b.md`](completed/2026-12-03-apps-gateway-phase-4b.md), accepted by the owner with its five picks on 2026-12-03 UTC, and built and merged as PR 269 (`f70d58ed`) on 2026-12-04 UTC, not released. Phase 4b is done: its proof ran on the real binary, before the two review rounds. Its evidence is in [`../research/2026-12-03-apps-gateway-phase-4b/`](../research/2026-12-03-apps-gateway-phase-4b/README.md). Phase 5 (the config control plane for a gateway LLM Router runs) was planned in [`2026-12-04-apps-gateway-phase-5.md`](completed/2026-12-04-apps-gateway-phase-5.md), written after its prototype on `claude` 2.1.336, reviewed twice on another model and accepted by the owner with its seven picks on 2026-12-04 UTC. It is four PRs, each on the owner's word. PR 1 (the store that holds versions) was built and merged as PR 270 (`c5cbc951`) on 2026-12-04 UTC, not released. PR 2 (the trial, the swap and the publish) was built and merged as PR 271 (`cd844048`) the same day, not released. PR 3 (who may publish, the checks from outside and the RPC methods) was built and merged as PR 272 (`37d7148d`) the same day, not released. PR 4 (the Config section, the guide and the proof) was built and merged as PR 273 (`4ef2b4c4`) the same day, not released. Phase 5 is done: its proof ran on the real binary, before the two review rounds. Its evidence is in [`../research/2026-12-04-apps-gateway-phase-5/`](../research/2026-12-04-apps-gateway-phase-5/README.md). Phase 6 (the supervisor beside a gateway on another machine) was planned in [`2026-12-04-apps-gateway-phase-6.md`](completed/2026-12-04-apps-gateway-phase-6.md), written after its prototype in containers on `claude` 2.1.336, reviewed twice on another model and accepted by the owner with its eight picks on 2026-12-04 UTC. It is four PRs, each on the owner's word. PR 1 (the store that holds a remote gateway's document, its supervisors and the turn) was built and merged as PR 274 (`cf569c21`) on 2026-12-04 UTC, not released. PR 2 (the supervisor API, a publish to a remote gateway that waits, and the RPC methods) was built and merged as PR 275 (`c627b125`) on 2026-12-05 UTC, not released. PR 3 (`llmr apps-gateway-supervisor`, the supervisor's process) was built and merged as PR 276 (`8cda74d9`) the same day, not released, with four points the owner decided that day. PR 4 (the page, the guide and the proof) was built and merged as PR 278 (`197187f3`) the same day, after his review, not released. Phase 6 is done: its proof ran in containers on the real binary, before the two review rounds. Its evidence is in [`../research/2026-12-04-apps-gateway-phase-6/`](../research/2026-12-04-apps-gateway-phase-6/proof.md). Phase 7 (the Compose deployment) was planned in [`2026-12-05-apps-gateway-phase-7.md`](completed/2026-12-05-apps-gateway-phase-7.md) on 2026-12-05 UTC, after its prototype in containers on `claude` 2.1.337, a second research run on its five picks and an audit on another model. It is three PRs, and the owner accepted its five picks on 2026-12-06 UTC. Each PR starts on his word. PR 1 (the gateway image that verifies `claude` against the signed manifest) was built and merged as PR 279 (`605bc849`) the same day, not released. PR 2 (plain `http` to the named hosts of a private network) was built and merged as PR 280 (`10a18247`) the same day, not released. PR 3 (the Compose file, `init`, the guide and the proof) was built and merged as PR 281 (`16aa352d`) the same day, after his review, not released. Phase 7 is done: its proof ran on OrbStack against the branch, in [`../research/2026-12-05-apps-gateway-phase-7/proof.md`](../research/2026-12-05-apps-gateway-phase-7/proof.md). The pass then runs on the release that carries them, so the checklist is retargeted from 9.4.0 before it.
+- [ ] **The Stage 2 audit and Part B, before the release.** On the owner's word of 2026-12-06 UTC, every row of B1 to B14 and FK, and every `unknown` or `partly` row outside them, was checked again at `main` `e35f2349` by eleven read-only audits on Opus. The register was rebuilt from them. [`2026-12-06-stage-2-audit-and-plan.md`](2026-12-06-stage-2-audit-and-plan.md) holds what they found, the decision sheet for the owner (Part A), the four fixes recommended before the release (Part B: the cost report's unit, F-GATEWAY-104; the undici security releases, F-GATEWAY-123; stop grace in the image and Compose file, F-GATEWAY-78; and, on his yes, the supervisor report's gateway id, F-GATEWAY-118), and the PR order of every batch (Part C). Each Part B task is its own PR on his word. Not started.
+- [ ] **The release** that carries phases 3 to 7 and Part B, then the docs commit with its tag and digest, then the checklist retargeted to it.
+- [ ] **The pass**, by the owner, on that release. The register's VM rows become checks. Part C names twelve rows that can be settled on this Mac before it, which shortens the pass.
 - [ ] **Fold the results in.** Each failed check becomes a register row in the batch of its area. Each passed check closes its row.
 
 ## Stage 2: remediation batches
@@ -98,7 +100,7 @@ Recommended order, by what a user loses: login and redirect leftovers first, the
 - [ ] B14, harness and CI
 - [ ] FK, the fork's next release
 
-Per batch: research the picks listed under it, ask the owner once with the evidence, write the plan, have it audited, then build on his go-ahead. A group is one PR unless two small groups share files.
+The PR groups and order of each batch, from the audit of 2026-12-06, are in Part C of [`2026-12-06-stage-2-audit-and-plan.md`](2026-12-06-stage-2-audit-and-plan.md). B1's full plan is drafted and private. Per batch: research the picks listed under it, ask the owner once with the evidence, write the plan, have it audited, then build on his go-ahead. A group is one PR unless two small groups share files.
 
 ### B1: Login and redirect leftovers
 
@@ -122,12 +124,12 @@ Provider-name strip, tiers, cache-write prices, tier parsing, the late-price tim
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-PRICE-13: Store the split, or accept as limit
-- F-PRICE-46: none given; low
+- F-PRICE-13: Store the split in both tables and pass it in both late paths, or accept as a limit
+- F-PRICE-46: Carry an explicit "standard" marker through the merge, or take the tier from the last snapshot only
 
 ### B3: The price sweep and small price faults
 
-Refusal and throw paths of the sweep, and the small leftovers. 8 rows: 6 small, 2 medium, 0 large.
+Refusal and throw paths of the sweep, and the small leftovers. 8 rows: 5 small, 2 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -136,20 +138,23 @@ Refusal and throw paths of the sweep, and the small leftovers. 8 rows: 6 small, 
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-PRICE-15: Decide whether `unknown` should wait instead; since GF3 `unpriced` is retried per catalog load, so the harm is small (inferred)
-- F-PRICE-57: none given
+- F-PRICE-15: Decide (owner). Recommended: close as built; an `unknown` model is never named later, so `unpriced` is its true end
+- F-PRICE-57: Path 2: put back in a `finally`-safe way. Path 1: on the drop, report back so usage rows are put back, or accept as a limit
 
 ### B4: Restore: Claude Code
 
-What a switch-off does to Claude Code's settings and helper files. 6 rows: 4 small, 0 medium, 2 large.
+What a switch-off does to Claude Code's settings and helper files. 5 rows: 3 small, 0 medium, 2 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| claude-code-restore | RESTORE-22, RESTORE-23, RESTORE-24, RESTORE-25, RESTORE-29, RESTORE-30 |
+| claude-code-restore | RESTORE-23, RESTORE-24, RESTORE-25, RESTORE-29, RESTORE-30 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-RESTORE-22: Exclude the profile itself, or pass the enforced list.
+- F-RESTORE-23: Build a record of LLMR's last-written values, or close as a documented limit.
+- F-RESTORE-24: One fix with 23, or close with it.
+- F-RESTORE-25: Save the user's helper in the record and give it back at the strip, or close as documented.
+- F-RESTORE-29: Handle a link to a directory before `rmSync`, or close as documented.
 
 ### B5: Restore: OpenCode, backups, catches, Pi, ids
 
@@ -166,34 +171,34 @@ The other restore paths and their error handling. 18 rows: 15 small, 3 medium, 0
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-RESTORE-11: Treat a file with an original and no record as replaced whole (restore the original), or say the original's path in the message.
-- F-RESTORE-14: A prefix check at load, or accept as a limit.
-- F-RESTORE-19: Pin the chosen name in the record, or accept as a limit.
-- F-RESTORE-28: Decide if a failure should be not-ok.
-- F-RESTORE-35: Reject a colliding id at load, or accept as a limit.
-- F-RESTORE-46: Build the left-deleted message with the same suffix, or insert before it.
+- F-RESTORE-11: Restore the original when an original exists and no record does, or name the original's path.
+- F-RESTORE-14: Prefix check at load, or close as a limit.
+- F-RESTORE-19: Pin the name in the record, or close as documented.
+- F-RESTORE-21: Skip the takeover restore for a profile this pass applies, or let an ok enabled status for the same file win over the guard.
+- F-RESTORE-28: Decide (owner). Recommended: accept as a limit; the path never writes the home `.claude.json`, and not-ok would block the key's revoke
+- F-RESTORE-35: Reject a colliding id at load, or close as a limit.
 
 ### B6: Codex config and profile files
 
-The config strip's ownership rule, the profile-file release, two docs sentences. 10 rows: 8 small, 2 medium, 0 large.
+The config strip's ownership rule, the profile-file release, two docs sentences. 10 rows: 7 small, 1 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | codex-strip-ownership | CODEX-2, CODEX-5 |
-| none | CODEX-9, DOCS-2 |
+| none | CODEX-9 |
 | codex-profile-file-release | CODEX-17, CODEX-18, CODEX-19, CODEX-20, CODEX-21 |
-| codex-docs | DOCS-4 |
+| codex-docs | DOCS-2, DOCS-4 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-CODEX-9: Decide whether a refusal skips the takeover record and key, after checking a restore over a never-written file changes nothing
-- F-CODEX-18: None decided
-- F-CODEX-19: None decided
-- F-CODEX-21: None decided; GATE E-3's rule for `config.toml` is the obvious model
+- F-CODEX-9: Decide (owner). Recommended: close after one pin test shows a restore after a refused first apply changes nothing
+- F-CODEX-18: Decide (owner). Recommended: close; a hand-set line equal to LLM Router's cannot be told apart
+- F-CODEX-19: Decide (owner). Recommended: fix (S): count the `model` line as LLM Router's when it equals the model it wrote
+- F-CODEX-21: Decide (owner). Recommended: close; it follows the guide's rule at `profiles.md:228`
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 44 rows: 28 small, 16 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 43 rows: 31 small, 12 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -203,43 +208,35 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | admin-key-storage | GATEWAY-87, GATEWAY-95, GATEWAY-96 |
 | admin-api-reads | GATEWAY-89, GATEWAY-90, GATEWAY-91, GATEWAY-103, GATEWAY-104 |
 | config-load-write | GATEWAY-93, GATEWAY-97, GATEWAY-98, GATEWAY-101, GATEWAY-105, GATEWAY-106, GATEWAY-107, GATEWAY-108, GATEWAY-109, GATEWAY-110, GATEWAY-111, GATEWAY-112, GATEWAY-113, GATEWAY-114, GATEWAY-115, GATEWAY-116, GATEWAY-117, GATEWAY-118, GATEWAY-119, GATEWAY-120, GATEWAY-121, GATEWAY-122 |
-| apps-gateway-page | GATEWAY-94, GATEWAY-102 |
 | web-admin-sessions | GATEWAY-99, GATEWAY-100 |
+| apps-gateway-page | GATEWAY-102 |
 | apps-gateway-tests | TEST-119, TEST-120, TEST-121, TEST-122, TEST-123 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-GATEWAY-89: Show the refresh error first, or accept as a limit
-- F-GATEWAY-90: Remove the cause from the refresh error too, or state why not
-- F-GATEWAY-93: Return the kept list, or accept as a limit
-- F-GATEWAY-94: Show an unreadable key in the section, or accept as a limit
-- F-GATEWAY-95: Report the failed delete to the page, or sweep unnamed secrets on a later write
-- F-GATEWAY-96: Refuse an unknown id, or state why not
-- F-GATEWAY-97: Keep the raw list on the first load, or accept as a limit
-- F-GATEWAY-99: Sign out a handle storage refuses; decide on a shorter limit for a session never used
-- F-GATEWAY-100: Check for the cancel before the save, or remove the saved session when the cancel won
-- F-GATEWAY-101: Write the row back when a load strips a token, or accept as a limit
-- F-GATEWAY-105: Act on the first match only, or refuse when two stored entries share an id
-- F-GATEWAY-108: PR 267 took the first three; the `binaryPath` fall back stays and every start names its binary (owner, 2026-12-04 UTC, Q-1 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built in PR 271 (`cd844048`); the rest when a phase reaches them
-- F-GATEWAY-109: The page reads running and unwatched for a gateway no LLM Router in the process runs (owner, 2026-12-04 UTC, Q-2 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), the read built in PR 271 (`cd844048`) and the words left to Task 4.1 of phase 5; registry timings a test can set, built in PR 271; the rest when a phase reaches them
-- F-GATEWAY-110: Run the desktop quit and the update install path in the VM pass; the API Keys row of a gateway's key names the gateway, has no Remove, and its Edit cannot clear Trusted forwarder or set an expiry (owner, 2026-12-04 UTC, Q-3 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built with the Apps gateway UI batch; the page rows with the Apps gateway UI batch; the rest when a phase reaches them
-- F-GATEWAY-112: The three functions of the publish, built in PR 271 (`cd844048`); the copy's check, the scalar checks and the note with the RPC methods of PR 3; a draft's number is used again and each publish event carries a hash of the stored document, built in PR 271, and an admin key's reference does not name its gateway, a stated limit (owner, 2026-12-04 UTC, Q-4 and Q-5 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`); the rest when a phase reaches them
-- F-GATEWAY-113: The fault event was decided by the owner on 2026-12-04 UTC and built in PR 272 (`37d7148d`), with the result `fault`; the two writes of a same-bytes publish in one transaction; the process list's 1 MiB buffer; code scanning alert 53, decided by the owner on 2026-12-05 UTC ("yes" to the recommendations as written): he dismisses it as "used in tests", which is his act on GitHub; researched on 2026-12-05 UTC, it is not an injection (the command is a constant `ulimit` line and the paths reach `sh -c` as positional arguments), its severity is medium so the `main` ruleset, which blocks on high or higher, does not stop a merge, and the recommendation is that he dismisses it as "used in tests", as ten earlier test alerts were; the rest when a phase reaches them
-- F-GATEWAY-114: the two points on who may publish that the reviews raised, written up in `private/findings/2026-12-04-pr272-publish-rule.md`, decided by the owner on 2026-12-05 UTC ("yes" to the recommendations as written): both stay as built, and the guide of phase 6 PR 4 states the first; the confirmations of PR 273 (`4ef2b4c4`) say what a copy, a discard and a rollback do to the draft, and lock the form while they are open; the rest when a phase reaches them
-- F-GATEWAY-117: whether a supervisor API host that is not loopback needs `--allow-remote` and a start line that names the API, decided by the owner on 2026-12-05 UTC ("yes" to the recommendations as written) and built in phase 6 PR 4: no `--allow-remote` for it (a supervisor token reads documents that hold no secret values and reports verdicts, where the web token is full access, and P-6 accepted loopback by default with no guard), and a start line that names the supervisor API and its address with a warning on every start off loopback, as P-2's `--allow-http` warns; the guide of PR 4 says the poll crosses in plain `http` off loopback; done in PR 3 (PR 276, `8cda74d9`): the follower's actor, its limits on `binary` and failure lines, its four states and the poll's write lock under two real supervisors; the start line and its warning built in PR 4 (PR 278, `197187f3`), with `llmr start` printing it from the service's state; a refused report's trace on the row, the waiting candidate's words and the token with no API on the desktop app, built in PR 4; the rest when a phase reaches them
-- F-GATEWAY-118: Decide whether a supervisor's report carries its store's gateway id, a change to the wire, so that a poll with another gateway's token is refused before it takes that gateway's turn (owner); accepted by the owner on 2026-12-05 UTC: a supervisor with a wrong token that booted while LLM Router was down stops its gateway at the later exit 2; file forms for `GATEWAY_SECRET_*` and the web token are work of their own and not PR 3's, by the owner's word of 2026-12-05 UTC; two containers on one volume, a stored version that cannot start, a stop during a publish that succeeds, the loop's exit 2 during a turn's work, a turn given with `active: null` and an older `startError` when a phase reaches them; the remote config's create answers its problems as a list since PR 4 (PR 278, `197187f3`), and a refusal it throws is still a 500 as every RPC's is; the first report's missing `binary` when a phase reaches it
-- F-GATEWAY-119: The words and acts of the page that the reviews left: "Waiting for its turn" after a failed follow, no warning on a publish of a copy of a version that just failed, Revoke enabled while a token is on show, the remote promotion's "Activity shows it", a remote remove with no confirmation, the `create` event's bare word and a capital after the reason's colon, Roll back offered after a promotion whose check failed only on reach; a report over the body cap and a protocol refusal are not kept on the row; `127.0.0.2` and `::ffff:127.0.0.1` read as not loopback; the follower's row freezes mid-follow once the canary makes the version active, as planned; what stays unproven: the guide's Compose service for LLM Router, the warning off loopback seen live, a token file's owner on Linux Docker, the perf box's 63 s worst case, the kept-on-show render in a browser; when a phase reaches them
-- F-TEST-122: A Playwright case on the web interface against a fake gateway, or a hook test once the harness can run effects
+- F-GATEWAY-89: Throw `sessionError` before the read-only answer when one is held and the call named no credential, or accept as a limit
+- F-GATEWAY-93: Set `config.appsGateways` from what the write kept, or accept as a limit
+- F-GATEWAY-95: Report the failed delete to the caller (and so the page), or sweep unnamed `apps-gateway-admin-key:` secrets on a later write
+- F-GATEWAY-97: Keep the raw list, or accept as a limit (no consumers, a legacy file with gateways is unlikely)
+- F-GATEWAY-99: Decide (owner). Recommended: drop a never-used web admin session after 5 minutes (S); fallback a limit
+- F-GATEWAY-100: Check the pending login before the save, or remove the saved file when the cancel won
+- F-GATEWAY-101: Add "a token was stripped" as a write-back reason, or accept as a limit
+- F-GATEWAY-105: Act on the first match only in all three, or refuse a duplicate id
+- F-GATEWAY-110: Build the decided row (names the gateway, no Remove, Edit locked) in the Apps gateway UI batch; the quit and update path go to the VM pass
+- F-GATEWAY-113: Raise or stream the process list (one line: `maxBuffer`); the two-write window is a once-per-kill restart, accept; owner dismisses alert 53
+- F-GATEWAY-116: Ask `appsGatewayLocalUrl`'s host in `portAccepts` (S); thin the down follower's verdicts (one per outage, not per turn) or accept
+- F-GATEWAY-118: Decide (owner). Recommended: an optional `gatewayId` in the supervisor's report, checked before the poll's transaction, 409 and exit 2 on a mismatch (M), before the release while no supervisor is deployed
+- F-GATEWAY-122: Pass the trimmed key to the gateway too, or refuse a key with spaces round it (S); the reboot rule and the platforms are documented limits or VM checks
 
 ### B8: Gateway process: start, stop, launch
 
-The multi-process gateway, stop grace, launch advice, the Node floor. 13 rows: 10 small, 3 medium, 0 large.
+The multi-process gateway, stop grace, launch advice, the Node floor. 14 rows: 11 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | multiprocess-gateway | GATEWAY-4, GATEWAY-10, GATEWAY-29 |
 | launch-advice | GATEWAY-13 |
-| undici-preload | GATEWAY-20 |
+| undici-preload | GATEWAY-20, GATEWAY-123 |
 | provider-form | GATEWAY-25 |
 | node-runtime | GATEWAY-26 |
 | profile-apply-failures | GATEWAY-27 |
@@ -248,8 +245,9 @@ The multi-process gateway, stop grace, launch advice, the Node floor. 13 rows: 1
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-GATEWAY-10: Delete the dead field; decide on the marker owner check; the double warning looks unreachable
-- F-GATEWAY-20: Decide whether the residue is a stated limit; the gateway package's own dispatchers are the fork's
+- F-GATEWAY-10: Decide (owner). Recommended: an owner check before the marker is removed, with the dead field's removal (S)
+- F-GATEWAY-20: Decide (owner). Recommended: a stated limit; the preload pins every child's fetch, undici issue 6143 is open (PR 6335), and the Electron 46 checklist gets a line
+- F-GATEWAY-80: A stop by another means, or a stated limit
 
 ### B9: Routing diagnostics
 
@@ -261,13 +259,13 @@ What the routing page and the CLI say about a route that will not work. 11 rows:
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-GATEWAY-34: Decide what a fix does; not decided
-- F-GATEWAY-37: Wording, not decided
-- F-GATEWAY-43: Not decided
+- F-GATEWAY-34: Decide (owner). Recommended: drop such a virtual model at compile with a `claude-login-target` diagnostic, built with F-GATEWAY-35 and 39
+- F-GATEWAY-37: Decide (owner). Recommended: add the outcome to the older messages, with F-GATEWAY-38
+- F-GATEWAY-43: Decide (owner). Recommended: a note, the rule left on, built with F-GATEWAY-44
 
 ### B10: Logs and the client label
 
-Retention sends, trace intake, the open row, forwarded identity, the stored mark. 15 rows: 12 small, 1 medium, 0 large.
+Retention sends, trace intake, the open row, forwarded identity, the stored mark. 15 rows: 11 small, 0 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -282,9 +280,9 @@ Retention sends, trace intake, the open row, forwarded identity, the stored mark
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-LOGS-4: Skip the ready-time resend while a send is in flight, or share one promise
-- F-LOGS-12: Re-measure intake after PR 208, then decide whether more fsyncs can go
-- F-LOGS-29: Accept, or pass a shorter timeout
+- F-LOGS-12: Decide (owner). Recommended: drop the second manifest write (S, about 15% measured on a copy) with F-LOGS-10 and 21; the rest a limit
+- F-LOGS-29: Decide (owner). Recommended: accept as a limit; the request-log database is always WAL, so the wait needs a file LLM Router never creates
+- F-LABEL-7: Decide (owner). Recommended: accept as a limit; the run found the single layout stores what the row asks
 
 ### B11: UI, data export, Windows files
 
@@ -298,26 +296,31 @@ Two UI faults, the web export, open file handles on Windows. 7 rows: 4 small, 3 
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-UI-19: Owner decides what the web export does
+- F-UI-19: Decide (owner). Recommended: a browser download from an authenticated export endpoint (M); decide before F-DOCS-10
 
 ### B12: Tests: hangs, clocks, Windows
 
-Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 18 rows: 15 small, 3 medium, 0 large.
+Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 19 rows: 15 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| wall-clock-bounds | TEST-8, TEST-69, TEST-116, TEST-118 |
+| wall-clock-bounds | TEST-8, TEST-69, TEST-116, TEST-118, TEST-124 |
 | windows-test-env | TEST-55, TEST-59 |
 | test-order | TEST-58 |
 | hang-candidates | TEST-74, TEST-75, TEST-76, TEST-80, TEST-81 |
 | windows-cleanup | TEST-89, TEST-104, TEST-114 |
 | port-race | TEST-97 |
-| flakes | TEST-124, TEST-127 |
+| flakes | TEST-127, TEST-129 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-TEST-104: `maxRetries`, or leave to the test home
-- F-TEST-118: Give the two cases a start-up bound a slow runner meets, or have the child signal that it is up before the clock starts
+- F-TEST-58: Either close it as a limit (the file order is the contract), or fix the four files' leftover state one at a time
+- F-TEST-59: Clear `APPDATA`, `LOCALAPPDATA`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramW6432` (and `ProgramData`, `PUBLIC`) in `isolateTestHome`, or point them under the test home
+- F-TEST-69: Widen each to a bound that only a real hang crosses (for example 10 s to 30 s), or assert ordering in place of elapsed time
+- F-TEST-80: Raise the three job limits to 30, or set the suite limit to 10 min in those jobs
+- F-TEST-81: Close as a limit, or one test that SIGKILLs the suite's child
+- F-TEST-104: `maxRetries: 10, retryDelay: 100` on the `rmSync`, or put `root` under the test home and let its removal warn
+- F-TEST-118: Give the exit-code case a 30 s startup bound (it exits at once). Give the stderr case about 3 s, or have it wait for the stderr line before the clock matters
 
 ### B13: Tests: coverage gaps
 
@@ -335,8 +338,9 @@ Mutation gaps, UI behaviour no static render can see, single missing tests. 19 r
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-TEST-15: A test, or accept as a limit of static render
-- F-TEST-22: Needs a DOM test or accept
+- F-TEST-20: Export a factory, or reset pricing when a service is built. No production path builds a second service (read), so closing it as a test-only limit is also defensible (the 2026-11-30 research proposed that)
+- F-TEST-22: DOM test, or accept as a static-render limit
+- F-TEST-88: e2e spec against `test/support/fake-apps-gateway.mjs`, or the DOM library
 
 ### B14: Harness and CI
 
@@ -354,10 +358,10 @@ The runner, the commit gate, workflows, Docker smoke, tidy-ups. 13 rows: 11 smal
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-TEST-10: A stated limit, or resolve then check
-- F-TEST-63: Not decided
-- F-TEST-70: Pass the worker path in tests, or resolve from the package
-- F-TEST-78: Delete or protect it (owner)
+- F-TEST-10: State the limits in `AGENTS.md`, or resolve then check
+- F-TEST-63: Decide (owner). Recommended: no GitHub cache in the Docker release job (S); keep `cache: npm`
+- F-TEST-70: Set `workerFile` in those two files, or close: no test loses a retention it asserts
+- F-TEST-78: Decide (owner). Recommended: delete the empty `copilot` environment (his repository setting)
 
 ### FK: The fork's next release
 
@@ -374,7 +378,7 @@ Work in jrmatherly/llmr-gateway, paired with LLM Router where the two must chang
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
-- F-GATEWAY-84: Fork lockfile bump at next release; the alerts setting is the owner's
+- F-GATEWAY-84: Bump the lockfile at the next fork release; alerts are the owner's setting
 
 ## Parked, with what starts each
 

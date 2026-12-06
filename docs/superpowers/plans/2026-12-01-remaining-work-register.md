@@ -10,19 +10,19 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 |---|---|---|---|---|
 | S0: Before the VM pass | 1 | 1 | 0 | 0 |
 | RUN: Settle by a run | 1 | 0 | 0 | 0 |
-| VM: The VM pass | 15 | 6 | 1 | 0 |
+| VM: The VM pass | 15 | 8 | 2 | 0 |
 | B1: Login and redirect leftovers | 3 | 0 | 3 | 0 |
 | B2: The price rule | 8 | 6 | 2 | 0 |
-| B3: The price sweep and small price faults | 8 | 6 | 2 | 0 |
-| B4: Restore: Claude Code | 6 | 4 | 0 | 2 |
+| B3: The price sweep and small price faults | 8 | 5 | 2 | 0 |
+| B4: Restore: Claude Code | 5 | 3 | 0 | 2 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 18 | 15 | 3 | 0 |
-| B6: Codex config and profile files | 10 | 8 | 2 | 0 |
-| B7: Apps gateway admin | 44 | 28 | 16 | 0 |
-| B8: Gateway process: start, stop, launch | 13 | 10 | 3 | 0 |
+| B6: Codex config and profile files | 10 | 7 | 1 | 0 |
+| B7: Apps gateway admin | 43 | 31 | 12 | 0 |
+| B8: Gateway process: start, stop, launch | 14 | 11 | 3 | 0 |
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
-| B10: Logs and the client label | 15 | 12 | 1 | 0 |
+| B10: Logs and the client label | 15 | 11 | 0 | 0 |
 | B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
-| B12: Tests: hangs, clocks, Windows | 18 | 15 | 3 | 0 |
+| B12: Tests: hangs, clocks, Windows | 19 | 15 | 3 | 0 |
 | B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
 | B14: Harness and CI | 13 | 11 | 2 | 0 |
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
@@ -30,10 +30,10 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
 | LIMIT: Stated limits | 39 | 14 | 4 | 0 |
-| CLOSE: Close | 42 | 31 | 1 | 0 |
-| Total | 316 | | | |
+| CLOSE: Close | 44 | 32 | 1 | 0 |
+| Total | 318 | | | |
 
-Rows that are work to build: 201. Rows that are not: 115.
+Rows that are work to build: 201. Rows that are not: 117.
 
 ## S0: Before the VM pass
 
@@ -49,7 +49,7 @@ Rows a read could not settle. Each names its run. Once settled a row closes or j
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-CODEX-16 | Nothing shows what Workbuddy reads: `llm-router.config.toml`, a `[profiles.llm-router]` table in `config.toml`, or neither. | unknown | A run with Workbuddy. Not on this machine: `command -v workbuddy` found nothing, 2026-12-02 UTC | none | - |
+| F-CODEX-16 | Nothing shows what Workbuddy reads: `llm-router.config.toml`, a `[profiles.llm-router]` table in `config.toml`, or neither. | unknown | Needs an installed Workbuddy. Already accepted by the owner on 2026-11-29 | none | - |
 
 ## VM: The VM pass
 
@@ -57,21 +57,21 @@ Rows only the pass can settle. They become checks of the retargeted checklist.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-LOGS-11 | Nobody checked that a screen reader announces the refused-key count, which is `role="status"` in a `<span>` inside `<summary>`. | unknown | VM-32 with VoiceOver | - | S |
-| F-LOGS-13 | In the single layout 12 requests sent back to back gave 7 or 8 usage events, and all 12 when paced 700 ms apart. | unknown | VM-59 on a real install | - | - |
-| F-RESTORE-48 | The current ZCode app may ignore every file LLM Router writes. | unknown | Needs a ZCode install, the VM-12 check. | zcode-deferred | - |
-| F-CODEX-8 | The owner's VM check that LLM Router's window shows the refusal for a reserved Codex provider id, and that a real Codex loads each rewritten config, is not done. | open | VM-55 in the end pass | none | - |
-| F-UI-2 | The message from Refresh on a changed address is the banner at the bottom of the provider form, which can be off-screen in a long edit dialog. | unknown | VM-39 | none | - |
-| F-UI-3 | At 720 px and below a save error that persists, with its Retry button, sits at the bottom centre and could cover onboarding's footer buttons. | unknown | VM-36 | none | - |
-| F-UI-4 | At 700 px the top navigation strip runs past the window, "Fusion" through "Extensions". | unknown | VM-36 | none | - |
-| F-UI-5 | "Price source" wraps to three lines at 1440 px, the notice reads "LiteLLM, models.dev, and OpenRouter" with a comma the plan leaves open, and the Overview grid slides over the notice for about a second after a load. | unknown | VM-26, VM-29 | none | - |
-| F-UI-10 | The Apps gateway page's layout, dark mode and focus ring were not looked at in PR 221: the harness proof read the page's text with the browser pane hidden. | unknown | One look in the VM pass | apps-gateway-a11y-layout | - |
-| F-GATEWAY-18 | The macOS activation option PR 156 uses to bring an agent app forward is deprecated since macOS 14, and nobody ran it against a background app. | unknown | VM check 3 of Phase E | vm-end-pass | S |
-| F-GATEWAY-19 | Phase 0 Task 4 Step 6, items 3 to 5 (a browser sign-in, an import, Sign out and Check Connection in the window), and whether the fork has a request path that skips the provider hook, were left for the end pass. | unknown | VM check 4 of Phase E | vm-end-pass | M |
-| F-GATEWAY-28 | Anthropic's Desktop docs say current versions encrypt the key in the third-party `configLibrary` files, and LLM Router writes `inferenceGatewayApiKey` there in plain text. | unknown | VM check | vm-end-pass | S |
-| F-GATEWAY-45 | Claude Code retries a 401 eleven times over 180 seconds before it shows the message, in both layouts, so a wrong key looks like a hang. | unknown | A run against the current Claude Code version | vm-end-pass | S |
-| F-TEST-18 | The first Docker harness run of PR 174 exited 1 after a Ctrl-C although it cleaned up in full. | unknown | Narrowed by a run with a stub child, 2026-12-02 UTC: the script exits 0 when the child dies by the signal and with the child's code when it exits by a code (`claude-apps-gateway-dev.mjs:220`), and cleanup was full both times. Left: how the real `claude gateway` exits on an interrupt, left for the VM pass by the owner, 2026-12-02 UTC, as step 6 of the checklist's OFF-12 | docker-harness | S |
-| F-TEST-109 | Parts of PR 243 no test or run reaches. | open | One export in a packaged build | vm-pass | S |
+| F-LOGS-11 | Nobody checked that a screen reader announces the refused-key count, which is `role="status"` in a `<span>` inside `<summary>`. | unknown | Settle on this Mac, with a window: `llmr serve` in a temp home with one refused request, open Logs in Safari, VoiceOver on, and listen for the count when it appears and when the summary takes focus. The VM is not needed | - | S |
+| F-LOGS-13 | In the single layout 12 requests sent back to back gave 7 or 8 usage events, and all 12 when paced 700 ms apart. | unknown | Settle on this Mac, headless: run a source build in an `env -i` temp home against a loopback stub that answers with usage, send 12 requests back to back, then read the stats at 4 s and at 70 s, and watch `$TMPDIR` for `llmr-request-logs-*.sqlite` copies. A rise by 70 s, or the copy appearing, names the cause | - | M |
+| F-RESTORE-48 | The current ZCode app may ignore every file LLM Router writes. | moot | Retire it with the ZCode removal | zcode-deferred | - |
+| F-CODEX-8 | The owner's VM check that LLM Router's window shows the refusal for a reserved Codex provider id, and that a real Codex loads each rewritten config, is not done. | open | Half 1, the refusal in the window: a browser on this Mac with `llmr serve` in a temp home, using VM-55's three originals. Half 2, Codex loads the config: `codex` is at `/opt/homebrew/bin/codex` (run), so it can run on this Mac with `env -i HOME=$(mktemp -d)` | none | S |
+| F-UI-2 | The message from Refresh on a changed address is the banner at the bottom of the provider form, which can be off-screen in a long edit dialog. | unknown | Settle on this Mac: open the provider edit dialog in `llmr serve` at 1366×768, change the address, press Refresh, and see whether the banner is in view without scrolling | none | - |
+| F-UI-3 | At 720 px and below a save error that persists, with its Retry button, sits at the bottom centre and could cover onboarding's footer buttons. | unknown | Settle on this Mac: browser at 700 wide, onboarding open, force a save error (a read-only config dir in the temp home), and see whether the toast covers the footer buttons | none | - |
+| F-UI-4 | At 700 px the top navigation strip runs past the window, "Fusion" through "Extensions". | unknown | Settle on this Mac: browser at 700 wide, compare `scrollWidth` and `clientWidth` of the nav, and check whether "Extensions" can be reached by scrolling and by Tab | none | - |
+| F-UI-5 | "Price source" wraps to three lines at 1440 px, the notice reads "LiteLLM, models.dev, and OpenRouter" with a comma the plan leaves open, and the Overview grid slides over the notice for about a second after a load. | partly | The three-line wrap at 1440 and the grid sliding over the notice need a browser look on this Mac | none | - |
+| F-UI-10 | The Apps gateway page's layout, dark mode and focus ring were not looked at in PR 221: the harness proof read the page's text with the browser pane hidden. | partly | The focus ring, and the whole page with all its sections together in dark at 390, in a browser on this Mac | apps-gateway-a11y-layout | S |
+| F-GATEWAY-18 | The macOS activation option PR 156 uses to bring an agent app forward is deprecated since macOS 14, and nobody ran it against a background app. | unknown | Settle on this Mac, with a window: start TextEdit, bring another app forward, run the command `profileAppActivationCommand(pid)` returns, and see whether TextEdit comes forward. No VM needed, but it takes the screen | vm-end-pass | S |
+| F-GATEWAY-19 | Phase 0 Task 4 Step 6, items 3 to 5 (a browser sign-in, an import, Sign out and Check Connection in the window), and whether the fork has a request path that skips the provider hook, were left for the end pass. | unknown | VM check 4 of Phase E for the window items. The fork half (a request path that skips the provider hook) is a read of `/Users/jason/dev/llmr-gateway`, which this slice was not allowed to do | vm-end-pass | M |
+| F-GATEWAY-28 | Anthropic's Desktop docs say current versions encrypt the key in the third-party `configLibrary` files, and LLM Router writes `inferenceGatewayApiKey` there in plain text. | unknown | Open Desktop through an LLM Router profile and see whether it reaches the gateway. This can run on this Mac's Desktop, or on the VM's | vm-end-pass | S |
+| F-GATEWAY-45 | Claude Code retries a 401 eleven times over 180 seconds before it shows the message, in both layouts, so a wrong key looks like a hang. | unknown | Settle on this Mac, headless: run `env -i HOME=$(mktemp -d) PATH=... ANTHROPIC_BASE_URL=http://127.0.0.1:<port> ANTHROPIC_API_KEY=x claude -p hi` against a stub that answers 401, then count the hits and the seconds until it exits. Do it again with 403 | vm-end-pass | S |
+| F-TEST-18 | The first Docker harness run of PR 174 exited 1 after a Ctrl-C although it cleaned up in full. | unknown | OFF-12 step 6, the owner's placement. Docker (OrbStack) is on this Mac, so it does not need the VM | docker-harness | S |
+| F-TEST-109 | Parts of PR 243 no test or run reaches. | partly | A unit test that forces the `ATTACH` to fail; one real-size export on this Mac; the packaged half is VM-76 | vm-pass | S |
 
 ## B1: Login and redirect leftovers
 
@@ -89,14 +89,14 @@ Provider-name strip, tiers, cache-write prices, tier parsing, the late-price tim
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-PRICE-13 | The sweep prices 1 hour cache writes at the 5 minute price, since neither table stores the split. | open | Store the split, or accept as limit | tier-cache-matrix | M |
-| F-PRICE-27 | A tier that states only `cache_write` is hidden by the base entry's 5 minute or 1 hour field. | open | The row's own fix: drop the base's narrower fields in such a tier | tier-cache-matrix | S |
-| F-PRICE-29 | A tier written as "at or over" starts one token late, and a 1 hour cache write on a long prompt takes the tier's one cache write price. | open | Confirm the source semantics, then `>=` | tier-cache-matrix | S |
-| F-PRICE-30 | A tier below the base is applied (4 bundled offers), a size given as a string is accepted, and a `tier.type` other than `context` is read as a context tier. | partly | Two parse checks in `fetchModelsDevPrices` | tier-cache-matrix | S |
-| F-PRICE-45 | PR 213 keeps a response's tier only when it is exactly one of its four listed names. | open | One `console.warn` per unknown string | tier-parse | S |
-| F-PRICE-46 | `mergeUsageSnapshots` (`usage/response-usage.ts:60-67`) drops `undefined` values from later snapshots, so a later chunk at the standard rate cannot clear a tier an earlier chunk reported. | open | none given; low | tier-parse | S |
-| F-PRICE-58 | Logs' `applyPriceUpdate` writes the priced time for every priced update, also when the price yields no amount for the row's tokens and `cost_usd` stays NULL. | open | Write the time only with an amount | late-price | S |
-| F-PRICE-59 | The price lookup strips the provider's name from the front of a model id, so a provider left at its preset name, such as `NVIDIA` or `OpenRouter`, looks up the wrong name. | open | Prototype and failing test first, as the row says | none | M |
+| F-PRICE-13 | The sweep prices 1 hour cache writes at the 5 minute price, since neither table stores the split. | open | Store the split in both tables and pass it in both late paths, or accept as a limit | tier-cache-matrix | M |
+| F-PRICE-27 | A tier that states only `cache_write` is hidden by the base entry's 5 minute or 1 hour field. | open | Drop the base's 5m and 1h fields from a tier that states only `cache_write` | tier-cache-matrix | S |
+| F-PRICE-29 | A tier written as "at or over" starts one token late, and a 1 hour cache write on a long prompt takes the tier's one cache write price. | open | Confirm per source whether a size means "over" or "at or over"; give tiers a 1h price only from a tier field | tier-cache-matrix | S |
+| F-PRICE-30 | A tier below the base is applied (4 bundled offers), a size given as a string is accepted, and a `tier.type` other than `context` is read as a context tier. | partly | Two parse checks in `fetchModelsDevPrices`: size must be a number, type must be `context` | tier-cache-matrix | S |
+| F-PRICE-45 | PR 213 keeps a response's tier only when it is exactly one of its four listed names. | open | One `console.warn` per unknown string tier, once per value | tier-parse | S |
+| F-PRICE-46 | `mergeUsageSnapshots` (`usage/response-usage.ts:60-67`) drops `undefined` values from later snapshots, so a later chunk at the standard rate cannot clear a tier an earlier chunk reported. | open | Carry an explicit "standard" marker through the merge, or take the tier from the last snapshot only | tier-parse | S |
+| F-PRICE-58 | Logs' `applyPriceUpdate` writes the priced time for every priced update, also when the price yields no amount for the row's tokens and `cost_usd` stays NULL. | open | Write the time and source only with an amount; otherwise mark `no-amount` as the usage store does | late-price | S |
+| F-PRICE-59 | The price lookup strips the provider's name from the front of a model id, so a provider left at its preset name, such as `NVIDIA` or `OpenRouter`, looks up the wrong name. | open | Prototype both sketches over the live catalogs, failing test first | none | M |
 
 ## B3: The price sweep and small price faults
 
@@ -104,14 +104,14 @@ Refusal and throw paths of the sweep, and the small leftovers.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-PRICE-15 | A row whose model is `unknown` is marked `unpriced` and sent, where it was left waiting. | open | Decide whether `unknown` should wait instead; since GF3 `unpriced` is retried per catalog load, so the harm is small (inferred) | price-small | S |
+| F-PRICE-15 | A row whose model is `unknown` is marked `unpriced` and sent, where it was left waiting. | open (decision) | Decide (owner). Recommended: close as built; an `unknown` model is never named later, so `unpriced` is its true end | price-small | - |
 | F-PRICE-25 | `loadedAt` is sent in the snapshot and shown nowhere, and a forced refresh clears the catalog. | open | Show it. Dropping it is not an option: the catalog version is built from it (`usage/store.ts`, `loadedPriceCatalogVersion`), so the catalog-load retry needs it | price-small | S |
-| F-PRICE-32 | The log queue counts a price update as 128 bytes, and an update now carries its tiers. | open | Size from the serialized update | price-small | S |
-| F-PRICE-43 | What PR 203 leaves in the pricing sweep. | partly | Sweep on record after a refusal; fallback in `record`; measure | sweep-refusal | M |
-| F-PRICE-55 | A usage store that has to add a column to an old `usage.sqlite` while another connection holds a write lock waits the 5 s busy timeout, fails with `database is locked`, and keeps failing after the lock is released,... | open | Clear `initPromise` on reject | price-small | S |
-| F-PRICE-56 | After the request log refuses a page, a sweep that throws makes every read sweep and warn. | open | Clear or keep the flag deliberately in the catch | sweep-refusal | S |
-| F-PRICE-57 | A price the usage row keeps and its Logs row never gets, by two paths. | open | none given | sweep-refusal | M |
-| F-PRICE-60 | Two smaller findings of round two. | open (second half); first half unknown | A response of only zeros puts them all in `zeroKeys`, so `byKey.size` is 0 and the source counts as failed (`pricing-service.ts:465, 623-625`) (read). Background windows reporting `default`: no code reads a background flag (inferred); settle with a captured OpenAI background response | price-small | S |
+| F-PRICE-32 | The log queue counts a price update as 128 bytes, and an update now carries its tiers. | open | Size from `JSON.stringify(update).length` | price-small | S |
+| F-PRICE-43 | What PR 203 leaves in the pricing sweep. | partly | Sweep from `record` when `pricesRefused`; same fallback in `recordCapture`; measure a sweep over many waiting rows | sweep-refusal | M |
+| F-PRICE-55 | A usage store that has to add a column to an old `usage.sqlite` while another connection holds a write lock waits the 5 s busy timeout, fails with `database is locked`, and keeps failing after the lock is released,... | open | Clear `initPromise` when `open()` rejects, and close the handle `open()` made | price-small | S |
+| F-PRICE-56 | After the request log refuses a page, a sweep that throws makes every read sweep and warn. | open | Clear the flag in the catch (the throw already resets the retry) | sweep-refusal | S |
+| F-PRICE-57 | A price the usage row keeps and its Logs row never gets, by two paths. | open | Path 2: put back in a `finally`-safe way. Path 1: on the drop, report back so usage rows are put back, or accept as a limit | sweep-refusal | M |
+| F-PRICE-60 | Two smaller findings of round two. | open (second half); first half unknown | Count `zeroKeys` too in the "held no prices" test; settle the first half with a captured OpenAI background response | price-small | S |
 
 ## B4: Restore: Claude Code
 
@@ -119,12 +119,11 @@ What a switch-off does to Claude Code's settings and helper files.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-RESTORE-22 | A Claude Code profile that the one-profile-per-agent rule switches off names itself as the profile still using its `.claude.json`. | open | Exclude the profile itself, or pass the enforced list. | claude-code-restore | S |
-| F-RESTORE-23 | A value the user sets in a Claude Code settings file during the takeover is removed at the restore when LLM Router writes that key too, such as a model key or a `NO_PROXY` host. | open | A record of LLMR's last-written values, compared at restore. One fix with 24. | claude-code-restore | L |
-| F-RESTORE-24 | A base URL the user changes during the takeover is replaced by their original at the restore, or overwritten by the next apply and recorded nowhere. | open | One fix with 23. | claude-code-restore | L |
-| F-RESTORE-25 | The user's own `apiKeyHelper` is lost after a strip and comes back only with the saved copy. | open | Keep a helper that is not LLMR's path. | claude-code-restore | S |
-| F-RESTORE-29 | A restore of a link to a folder throws, reports a failed restore and leaves both. | open | Handle a link to a directory before `rmSync`. | claude-code-restore | S |
-| F-RESTORE-30 | The path comparison for a shared file falls back to text for a file that does not exist, so letter case on macOS and a dangling link do not match. | open | Case-fold on macOS's default volume and resolve a dangling link's target. | claude-code-restore | S |
+| F-RESTORE-23 | A value the user sets in a Claude Code settings file during the takeover is removed at the restore when LLM Router writes that key too, such as a model key or a `NO_PROXY` host. | open | Build a record of LLMR's last-written values, or close as a documented limit. | claude-code-restore | L |
+| F-RESTORE-24 | A base URL the user changes during the takeover is replaced by their original at the restore, or overwritten by the next apply and recorded nowhere. | open | One fix with 23, or close with it. | claude-code-restore | L |
+| F-RESTORE-25 | The user's own `apiKeyHelper` is lost after a strip and comes back only with the saved copy. | open | Save the user's helper in the record and give it back at the strip, or close as documented. | claude-code-restore | S |
+| F-RESTORE-29 | A restore of a link to a folder throws, reports a failed restore and leaves both. | open | Handle a link to a directory before `rmSync`, or close as documented. | claude-code-restore | S |
+| F-RESTORE-30 | The path comparison for a shared file falls back to text for a file that does not exist, so letter case on macOS and a dangling link do not match. | open | Case-fold when the volume is case-insensitive; resolve a dangling link's target. | claude-code-restore | S |
 
 ## B5: Restore: OpenCode, backups, catches, Pi, ids
 
@@ -132,24 +131,24 @@ The other restore paths and their error handling.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-RESTORE-11 | A Pi file that the older code replaced whole restores to `{ "providers": {} }` with a message that says the user's settings were kept, while their providers are only in the saved original. | open | Treat a file with an original and no record as replaced whole (restore the original), or say the original's path in the message. | pi-restore | S |
-| F-RESTORE-12 | A Pi or ZCode file that does not parse and still holds LLM Router's provider keeps its key under an unchanged status. | open | Add `unreadableTakeover` to Pi and ZCode matchers. | pi-restore | S |
-| F-RESTORE-14 | Nobody checked whether a user can set a profile key that does not start with `llmr-profile-`, which ZCode's mark needs. | open | A prefix check at load, or accept as a limit. | profile-key-ids | S |
-| F-RESTORE-16 | A user's own OpenCode provider that carries LLM Router's header counts as LLM Router's, and when it is the file's only content the switch-off fails and the key stays. | open | One fix with 17. | opencode-json | M |
+| F-RESTORE-11 | A Pi file that the older code replaced whole restores to `{ "providers": {} }` with a message that says the user's settings were kept, while their providers are only in the saved original. | open | Restore the original when an original exists and no record does, or name the original's path. | pi-restore | S |
+| F-RESTORE-12 | A Pi or ZCode file that does not parse and still holds LLM Router's provider keeps its key under an unchanged status. | open | Add `unreadableTakeover` to the Pi matcher. ZCode half parked. | pi-restore | S |
+| F-RESTORE-14 | Nobody checked whether a user can set a profile key that does not start with `llmr-profile-`, which ZCode's mark needs. | open | Prefix check at load, or close as a limit. | profile-key-ids | S |
+| F-RESTORE-16 | A user's own OpenCode provider that carries LLM Router's header counts as LLM Router's, and when it is the file's only content the switch-off fails and the key stays. | open | One fix with 17: mark LLMR's provider by id in the written record, not by header alone. | opencode-json | M |
 | F-RESTORE-17 | After the user removes that header and saves, a switch-off says "restored to what it was before LLMR" and writes LLM Router's provider and key back from a backup. | open | One fix with 16. | opencode-json | M |
-| F-RESTORE-18 | An edited restore drops an OpenCode `provider` value that is not an object. | open | Keep the original's `provider` when it is not an object. | opencode-json | S |
-| F-RESTORE-19 | The default path flips from `opencode.json` to `opencode.jsonc`, which leaves a key behind or keeps a deleted file from coming back. | open | Pin the chosen name in the record, or accept as a limit. | opencode-json | S |
-| F-RESTORE-20 | A second save over a config that does not parse leaves a backup with the live key, and a generated-scope profile leaves a backup with the key in LLM Router's own folder. | open | Pass a token-blanking `contentForBackup` for every config that holds a key. | backup-names | M |
-| F-RESTORE-21 | The "not valid JSON" guard still fires after an apply that already rewrote the file, which is status noise. | open | Fires (read, 2026-12-02 UTC): the takeover restore (`profiles/service.ts:311`) runs before the apply, and `mergeProfileStatuses` keeps a failure first, so the stale failure replaces the apply's ok status. Fix the order or the merge | opencode-json | S |
-| F-RESTORE-28 | A failed `.claude.json` cache restore keeps the status ok and retries on every pass. | open | Decide if a failure should be not-ok. | restore-catches | S |
-| F-RESTORE-32 | A failed restore is logged two to four times in one save. | open | Log in one place. | restore-catches | S |
-| F-RESTORE-35 | A disabled profile whose id collides with an enabled one under `profileApiKeyId`, such as `a b` and `a-b`, would count as holding a kept key and get no restore. | open | Reject a colliding id at load, or accept as a limit. | profile-key-ids | S |
-| F-RESTORE-36 | Two processes can pick one backup name in the same millisecond, since `backupFilePath` checks and then writes and the desktop app and the CLI share no queue. | open | Write with `wx` / `COPYFILE_EXCL` and retry on `EEXIST`. | backup-names | S |
-| F-RESTORE-38 | What PR 210 leaves in the restores. | open | A catch per record at quit and in the ZCode loop. | restore-catches | S |
+| F-RESTORE-18 | An edited restore drops an OpenCode `provider` value that is not an object. | open | Put back a non-object original `provider`. | opencode-json | S |
+| F-RESTORE-19 | The default path flips from `opencode.json` to `opencode.jsonc`, which leaves a key behind or keeps a deleted file from coming back. | open | Pin the name in the record, or close as documented. | opencode-json | S |
+| F-RESTORE-20 | A second save over a config that does not parse leaves a backup with the live key, and a generated-scope profile leaves a backup with the key in LLM Router's own folder. | open | Blank `llmr-profile-` tokens in that backup (reuse the pattern in `backup-files.ts:67`). | backup-names | M |
+| F-RESTORE-21 | The "not valid JSON" guard still fires after an apply that already rewrote the file, which is status noise. | open | Skip the takeover restore for a profile this pass applies, or let an ok enabled status for the same file win over the guard. | opencode-json | S |
+| F-RESTORE-28 | A failed `.claude.json` cache restore keeps the status ok and retries on every pass. | open (decision) | Decide (owner). Recommended: accept as a limit; the path never writes the home `.claude.json`, and not-ok would block the key's revoke | restore-catches | S |
+| F-RESTORE-32 | A failed restore is logged two to four times in one save. | open | Log once, in `failedRestoreStatus`, and drop the re-log of the same text elsewhere. | restore-catches | S |
+| F-RESTORE-35 | A disabled profile whose id collides with an enabled one under `profileApiKeyId`, such as `a b` and `a-b`, would count as holding a kept key and get no restore. | open | Reject a colliding id at load, or close as a limit. | profile-key-ids | S |
+| F-RESTORE-36 | Two processes can pick one backup name in the same millisecond, since `backupFilePath` checks and then writes and the desktop app and the CLI share no queue. | open | Write with `wx` / `COPYFILE_EXCL`, retry on `EEXIST`. | backup-names | S |
+| F-RESTORE-38 | What PR 210 leaves in the restores. | open | A `try` per record in `restoreGlobalProfileTakeoverRecords` that returns `failedRestoreStatus`. | restore-catches | S |
 | F-RESTORE-43 | `clearCodexWrittenRecord` (`service.ts` line 1758 at `1f42435f`) has an empty `catch`, so a record it cannot remove leaves no log line. | open | Log the error once. | restore-catches | S |
-| F-RESTORE-44 | A switch-on that fails because the copy of a deleted config cannot be saved, such as a directory in the way of the copy's name, shows the bare `EISDIR` text as the failure. | open | Wrap the save and name the copy. | restore-catches | S |
-| F-RESTORE-45 | `backupFiles` (`backup-files.ts` line 19) sorts copy names as text. | open | Sort by the timestamp, then the numeric suffix. | backup-names | S |
-| F-RESTORE-46 | In the "was deleted after LLMR gave it back, so LLMR left it deleted" message, a sentence the Codex side-file step adds lands after "Profile is disabled." and not before it, because that message does not end with the... | open | Build the left-deleted message with the same suffix, or insert before it. | codex-message | S |
+| F-RESTORE-44 | A switch-on that fails because the copy of a deleted config cannot be saved, such as a directory in the way of the copy's name, shows the bare `EISDIR` text as the failure. | open | Wrap and name the copy path in the message. | restore-catches | S |
+| F-RESTORE-45 | `backupFiles` (`backup-files.ts` line 19) sorts copy names as text. | open | Sort by timestamp, then numeric suffix. | backup-names | S |
+| F-RESTORE-46 | In the "was deleted after LLMR gave it back, so LLMR left it deleted" message, a sentence the Codex side-file step adds lands after "Profile is disabled." and not before it, because that message does not end with the... | open | Build the left-deleted message with the same suffix. | codex-message | S |
 
 ## B6: Codex config and profile files
 
@@ -157,15 +156,15 @@ The config strip's ownership rule, the profile-file release, two docs sentences.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-CODEX-2 | A Codex profile whose provider id changes leaves LLM Router's old provider table and `model_provider` line behind. | open | Let the strip take a table carrying LLMR's marker or profile token whatever its id (`isLlmrProviderTable`, `codex-config-strip.ts:77-92`, already tells by content) | codex-strip-ownership | M |
-| F-CODEX-5 | The strip returns before it appends displaced tables when nothing else changed, which needs every marker and LLM Router's table deleted by hand. | open | Append displaced tables before the no-change return | codex-strip-ownership | S |
-| F-CODEX-9 | A refused first apply still leaves the takeover record and the profile key, which the apply loop writes before any client's apply. | open | Decide whether a refusal skips the takeover record and key, after checking a restore over a never-written file changes nothing | none | M |
-| F-CODEX-17 | A `show_all_sessions = true` of the user's own at the top of the profile file counts as LLM Router's and leaves with its lines at a switch-off, and no copy holds it. | open | A safety copy of the profile file when the strip changes it | codex-profile-file-release | S |
-| F-CODEX-18 | A `model` line the user sets by hand, while the profile is on, to exactly the model LLM Router has configured counts as LLM Router's own: `keepUsersCodexProfileLines` tells the two apart by the value alone... | open | None decided | codex-profile-file-release | S |
-| F-CODEX-19 | LLM Router's `model` line stays in the user's profile file after a release if the user deleted the `# LLMR configured model` comment while the profile was on. | open | None decided | codex-profile-file-release | S |
-| F-CODEX-20 | One press of **Restore original settings** runs the release twice, and only three safety copies are kept per file. | open | Pass `unlessNewest: true` from the side-file path | codex-profile-file-release | S |
-| F-CODEX-21 | A profile file that had an original, and that the user deletes while the profile is on, comes back at the release with the original's content: `keepUsersCodexProfileLines` returns for a missing file and... | open | None decided; GATE E-3's rule for `config.toml` is the obvious model | codex-profile-file-release | S |
-| F-DOCS-2 | A bare model id in a Claude Code profile's `availableModels` replaces the profile's model, because LLM Router writes the model with its provider's name in front. | open | A hint or a docs line | none | S |
+| F-CODEX-2 | A Codex profile whose provider id changes leaves LLM Router's old provider table and `model_provider` line behind. | open | Let the strip take a table `isLlmrProviderTable` (`:77`) marks as LLMR's whatever its id, and the `model_provider` line that names it | codex-strip-ownership | M |
+| F-CODEX-5 | The strip returns before it appends displaced tables when nothing else changed, which needs every marker and LLM Router's table deleted by hand. | open | Do the append before the no-change return | codex-strip-ownership | S |
+| F-CODEX-9 | A refused first apply still leaves the takeover record and the profile key, which the apply loop writes before any client's apply. | open (decision: close) | Decide (owner). Recommended: close after one pin test shows a restore after a refused first apply changes nothing | none | S |
+| F-CODEX-17 | A `show_all_sessions = true` of the user's own at the top of the profile file counts as LLM Router's and leaves with its lines at a switch-off, and no copy holds it. | open | Save a safety copy of the profile file when the strip changes a line LLMR cannot prove it wrote | codex-profile-file-release | S |
+| F-CODEX-18 | A `model` line the user sets by hand, while the profile is on, to exactly the model LLM Router has configured counts as LLM Router's own: `keepUsersCodexProfileLines` tells the two apart by the value alone... | open (decision: close) | Decide (owner). Recommended: close; a hand-set line equal to LLM Router's cannot be told apart | codex-profile-file-release | - |
+| F-CODEX-19 | LLM Router's `model` line stays in the user's profile file after a release if the user deleted the `# LLMR configured model` comment while the profile was on. | open (decision: fix) | Decide (owner). Recommended: fix (S): count the `model` line as LLM Router's when it equals the model it wrote | codex-profile-file-release | S |
+| F-CODEX-20 | One press of **Restore original settings** runs the release twice, and only three safety copies are kept per file. | open | Pass `{ unlessNewest: true }` in `saveConfigSafetyCopy` | codex-profile-file-release | S |
+| F-CODEX-21 | A profile file that had an original, and that the user deletes while the profile is on, comes back at the release with the original's content: `keepUsersCodexProfileLines` returns for a missing file and... | open (decision: close) | Decide (owner). Recommended: close; it follows the guide's rule at `profiles.md:228` | codex-profile-file-release | - |
+| F-DOCS-2 | A bare model id in a Claude Code profile's `availableModels` replaces the profile's model, because LLM Router writes the model with its provider's name in front. | open | One sentence in `configuration/profiles.md` beside the allowed-model text | codex-docs | S |
 | F-DOCS-4 | Two docs lines look stale. | open | Rewrite both sentences | codex-docs | S |
 
 ## B7: Apps gateway admin
@@ -175,49 +174,48 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
 | F-UI-21 | What the Apps gateway admin sections still do around a reload. | open | Keep the cap form mounted during a reload; say when an older page was dropped; advance the gate at the start of a write | apps-gateway-admin-state | M |
-| F-UI-22 | Names and feedback left on the Apps gateway page after PR 259. | open | `aria-describedby` for the hints, the gateway's name on its Remove, wrap the Spend row | apps-gateway-a11y-layout | S |
-| F-UI-23 | Check again has two rough edges. | open | A timeout on the view read; one status read per press | apps-gateway-admin-state | S |
-| F-UI-24 | Presentation left on the People table. | open | Another mark between the lists, the e-mail under a name, an edge fade while the region can scroll | apps-gateway-a11y-layout | S |
-| F-GATEWAY-15 | A gateway token in a config saved before phase 0 Task 3 stays until the provider is imported again, and a sign-out can race the gateway child's refresh. | open | The token half is closed by PR 258 (`1f348222`), 2026-12-02 UTC: a load replaces the stored token with the marker. Left: a sign-out racing a refresh made by the gateway child process, which is not traced and needs a run with the real child | apps-gateway-session | S |
-| F-GATEWAY-87 | An admin call whose stored key cannot be read rejects with the store's own error. | open | Give a store that fails on the key path its own answer. Narrowed by Task 2.3 of the phase 3 plan: a reference of the wrong shape now reads as no key | admin-key-storage | S |
-| F-GATEWAY-89 | A change that names no credential, made after a sign-in refresh failed and with a read-only key stored, is answered "read-only key", whose line tells the admin to sign in. | open | Show the refresh error first, or accept as a limit | admin-api-reads | S |
-| F-GATEWAY-90 | The refresh error an admin call throws keeps its `cause`. | open | Remove the cause from the refresh error too, or state why not | admin-api-reads | S |
-| F-GATEWAY-91 | Two answer shapes are read more loosely than their neighbours. | open | Tighten both reads | admin-api-reads | S |
-| F-GATEWAY-93 | A load that writes the config back returns the gateway list it read, not the list it kept. | open | Return the kept list, or accept as a limit | config-load-write | S |
-| F-GATEWAY-94 | The Admin key section still says a key is stored when the stored key can no longer be read. | open | Show an unreadable key in the section, or accept as a limit | apps-gateway-page | S |
-| F-GATEWAY-95 | A secret that could not be deleted is reported only on the console. | open | Report the failed delete to the page, or sweep unnamed secrets on a later write | admin-key-storage | S |
-| F-GATEWAY-96 | Removing a gateway that is not listed resolves as if it had worked. | open | Refuse an unknown id, or state why not | admin-key-storage | S |
-| F-GATEWAY-97 | A first load from the legacy JSON config stores the gateway list it parsed. | open | Keep the raw list on the first load, or accept as a limit | config-load-write | S |
-| F-GATEWAY-98 | A config load retries a revision conflict with no limit. | open | Bound the retries | config-load-write | S |
-| F-GATEWAY-99 | A web admin session that no browser holds stays on the server until the idle limit. | open | Sign out a handle storage refuses; decide on a shorter limit for a session never used | web-admin-sessions | S |
-| F-GATEWAY-100 | A sign-in cancelled while its token request is in flight leaves the tokens the gateway issued. | open | Check for the cancel before the save, or remove the saved session when the cancel won | web-admin-sessions | S |
-| F-GATEWAY-101 | A login token that a config load strips stays in the stored row until the next save. | open | Write the row back when a load strips a token, or accept as a limit | config-load-write | S |
+| F-UI-22 | Names and feedback left on the Apps gateway page after PR 259. | open | `aria-describedby` for the hints, the gateway's name on its Remove, wrap the Spend row, a confirm on Remove key | apps-gateway-a11y-layout | S |
+| F-UI-23 | Check again has two rough edges. | open | A timeout on the view read; one status read per press; clear or mark the old view when a re-read throws | apps-gateway-admin-state | S |
+| F-UI-24 | Presentation left on the People table. | open | Another mark between the lists, the e-mail under a name, an edge fade while the region can scroll; key rows by index when the id repeats | apps-gateway-a11y-layout | S |
+| F-GATEWAY-15 | A gateway token in a config saved before phase 0 Task 3 stays until the provider is imported again, and a sign-out can race the gateway child's refresh. | partly | A refresh's save must not bring back a file a sign-out removed | apps-gateway-session | S |
+| F-GATEWAY-87 | An admin call whose stored key cannot be read rejects with the store's own error. | open | Catch the key read on the key path and answer with its own sentence | admin-key-storage | S |
+| F-GATEWAY-89 | A change that names no credential, made after a sign-in refresh failed and with a read-only key stored, is answered "read-only key", whose line tells the admin to sign in. | open | Throw `sessionError` before the read-only answer when one is held and the call named no credential, or accept as a limit | admin-api-reads | S |
+| F-GATEWAY-90 | The refresh error an admin call throws keeps its `cause`. | open | Pass it through `withoutCredentials` | admin-api-reads | S |
+| F-GATEWAY-91 | Two answer shapes are read more loosely than their neighbours. | open | `next_page` string or null only; run a string amount through `wholeCents` | admin-api-reads | S |
+| F-GATEWAY-93 | A load that writes the config back returns the gateway list it read, not the list it kept. | open | Set `config.appsGateways` from what the write kept, or accept as a limit | config-load-write | S |
+| F-GATEWAY-95 | A secret that could not be deleted is reported only on the console. | open | Report the failed delete to the caller (and so the page), or sweep unnamed `apps-gateway-admin-key:` secrets on a later write | admin-key-storage | S |
+| F-GATEWAY-96 | Removing a gateway that is not listed resolves as if it had worked. | open | Refuse an id no stored entry has ("This gateway is not listed.") | admin-key-storage | S |
+| F-GATEWAY-97 | A first load from the legacy JSON config stores the gateway list it parsed. | open | Keep the raw list, or accept as a limit (no consumers, a legacy file with gateways is unlikely) | config-load-write | S |
+| F-GATEWAY-98 | A config load retries a revision conflict with no limit. | open | Bound the retries, then fail with the conflict | config-load-write | S |
+| F-GATEWAY-99 | A web admin session that no browser holds stays on the server until the idle limit. | open | Decide (owner). Recommended: drop a never-used web admin session after 5 minutes (S); fallback a limit | web-admin-sessions | S |
+| F-GATEWAY-100 | A sign-in cancelled while its token request is in flight leaves the tokens the gateway issued. | open | Check the pending login before the save, or remove the saved file when the cancel won | web-admin-sessions | S |
+| F-GATEWAY-101 | A login token that a config load strips stays in the stored row until the next save. | open | Add "a token was stripped" as a write-back reason, or accept as a limit | config-load-write | S |
 | F-GATEWAY-102 | What the People join leaves out or misreads, each by design or by a limit of the data. | open | Count unmatched usage under the table; let the people answer say the usage read failed | apps-gateway-page | M |
-| F-GATEWAY-103 | What a People read costs, and one figure nobody measured. | open | Share one effective read between Spend and People; size the answer on the harness | admin-api-reads | M |
-| F-GATEWAY-104 | Two things seen in the Spend section on the harness run of PR 260, both older than that PR. | open | Read the cost report's unit against a request of known price | admin-api-reads | S |
-| F-GATEWAY-105 | Two stored gateway entries that share one id are both changed by a remove and by an admin-key change. | open | Act on the first match only, or refuse when two stored entries share an id | config-load-write | S |
-| F-GATEWAY-106 | Several processes that open a brand-new `config.sqlite` at one instant can fail at the switch to WAL mode with `SQLITE_BUSY`. | open | Try a bounded retry of the WAL statement in the config, usage and request-log stores | config-load-write | S |
-| F-GATEWAY-107 | Small leftovers of PR 261's two review rounds, none reachable with what that PR writes. | open | Take each with the phase 4a PR that first reads the value | config-load-write | S |
-| F-GATEWAY-108 | What the build and two review rounds of PR 266 (the supervisor) left open, none reachable until PR 3 calls the supervisor. | open | PR 267 took the first three; the `binaryPath` fall back stays and every start names its binary (owner, 2026-12-04 UTC, Q-1 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built in PR 271 (`cd844048`); the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-109 | What the build and two review rounds of PR 267 (owned gateways start and stop with LLM Router, and the Process section) left open. | open | The page reads running and unwatched for a gateway no LLM Router in the process runs (owner, 2026-12-04 UTC, Q-2 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), the read built in PR 271 (`cd844048`) and the words left to Task 4.1 of phase 5; registry timings a test can set, built in PR 271; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-110 | What the build, the proof and two review rounds of PR 268 (the first-run form and the create of an owned gateway) left open. | open | Run the desktop quit and the update install path in the VM pass; the API Keys row of a gateway's key names the gateway, has no Remove, and its Edit cannot clear Trusted forwarder or set an expiry (owner, 2026-12-04 UTC, Q-3 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`), built with the Apps gateway UI batch; the page rows with the Apps gateway UI batch; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-111 | What the build, the proof and two review rounds of PR 269 (the Activity section and the read of the gateway's log) left open. | open | The rows of the page with the Apps gateway UI batch; the growing log and the two-process read when phase 6 runs a supervisor beside a gateway; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-112 | What the build and two review rounds of PR 270 (the store that holds a gateway's config as numbered versions) left open. | open | The three functions of the publish, built in PR 271 (`cd844048`); the copy's check, the scalar checks and the note with the RPC methods of PR 3; a draft's number is used again and each publish event carries a hash of the stored document, built in PR 271, and an admin key's reference does not name its gateway, a stated limit (owner, 2026-12-04 UTC, Q-4 and Q-5 of `research/2026-12-04-apps-gateway-phase-5/open-decisions.md`); the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-113 | What the build and three review rounds of PR 271 (the publish of a config version: its trial, its swap and its restore) left open. | open | The fault event was decided by the owner on 2026-12-04 UTC and built in PR 272 (`37d7148d`), with the result `fault`; the two writes of a same-bytes publish in one transaction; the process list's 1 MiB buffer; code scanning alert 53, decided by the owner on 2026-12-05 UTC ("yes" to the recommendations as written): he dismisses it as "used in tests", which is his act on GitHub; researched on 2026-12-05 UTC, it is not an injection (the command is a constant `ulimit` line and the paths reach `sh -c` as positional arguments), its severity is medium so the `main` ruleset, which blocks on high or higher, does not stop a merge, and the recommendation is that he dismisses it as "used in tests", as ten earlier test alerts were; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-114 | What the build and three review rounds of PR 272 (who may publish a config version, the checks from outside after a publish, the fault event and the eight RPC methods) left open. | open | the two points on who may publish that the reviews raised, written up in `private/findings/2026-12-04-pr272-publish-rule.md`, decided by the owner on 2026-12-05 UTC ("yes" to the recommendations as written): both stay as built, and the guide of phase 6 PR 4 states the first; the confirmations of PR 273 (`4ef2b4c4`) say what a copy, a discard and a rollback do to the draft, and lock the form while they are open; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-115 | What the build, the proof and two review rounds of PR 273 (the Config section of the Apps gateway page, its guide and the phase 5 proof) left open. | open | See the Config section's two review rounds in a browser and on the real binary, in the VM pass or before it; a test that drives the panel once the harness can run effects (with F-TEST-122); the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-116 | What the build and three review rounds of PR 274 (the store that holds a remote gateway's document, its supervisors and the turn) left open. | open | Built in PR 2 of phase 6 (PR 275, `c627b125`): the report's check at the supervisor API, the add's queue, the RPC's rule for references, the two supervisor events, and the four points on the wire's shape as accepted on 2026-12-04 UTC (`failed.takenAt`, the actor kind `remote-supervisor`, `running` present exactly when `state` is `running`, the report's `state` as the protocol's own union). Built or measured in PR 3 (PR 276, `8cda74d9`): a turn for a gateway that is not running always ends, and the poll's write lock under two real supervisors has no measurable cost. Left: the down follower's events and `portAccepts` at the listen host as written, which PR 3 did not touch; the words for `waiting`, `llmr` and `first-supervisor`, built in PR 4 (PR 278, `197187f3`); the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-117 | What the build and two review rounds of PR 275 (the supervisor API on its own port, a publish to a remote gateway that waits, and the RPC methods) left open. | open | whether a supervisor API host that is not loopback needs `--allow-remote` and a start line that names the API, decided by the owner on 2026-12-05 UTC ("yes" to the recommendations as written) and built in phase 6 PR 4: no `--allow-remote` for it (a supervisor token reads documents that hold no secret values and reports verdicts, where the web token is full access, and P-6 accepted loopback by default with no guard), and a start line that names the supervisor API and its address with a warning on every start off loopback, as P-2's `--allow-http` warns; the guide of PR 4 says the poll crosses in plain `http` off loopback; done in PR 3 (PR 276, `8cda74d9`): the follower's actor, its limits on `binary` and failure lines, its four states and the poll's write lock under two real supervisors; the start line and its warning built in PR 4 (PR 278, `197187f3`), with `llmr start` printing it from the service's state; a refused report's trace on the row, the waiting candidate's words and the token with no API on the desktop app, built in PR 4; the rest when a phase reaches them | config-load-write | M |
-| F-GATEWAY-118 | What the build and two review rounds of PR 276 (`llmr apps-gateway-supervisor`, the supervisor beside a gateway on another machine) left open. | open | Decide whether a supervisor's report carries its store's gateway id, a change to the wire, so that a poll with another gateway's token is refused before it takes that gateway's turn (owner); accepted by the owner on 2026-12-05 UTC: a supervisor with a wrong token that booted while LLM Router was down stops its gateway at the later exit 2; file forms for `GATEWAY_SECRET_*` and the web token are work of their own and not PR 3's, by the owner's word of 2026-12-05 UTC; two containers on one volume, a stored version that cannot start, a stop during a publish that succeeds, the loop's exit 2 during a turn's work, a turn given with `active: null` and an older `startError` when a phase reaches them; the remote config's create answers its problems as a list since PR 4 (PR 278, `197187f3`), and a refusal it throws is still a 500 as every RPC's is; the first report's missing `binary` when a phase reaches it | config-load-write | M |
-| F-GATEWAY-119 | What the build, the proof and the reviews of PR 278 (the Supervisors section and the Config section for a gateway on another machine, the supervisor API's start line, the guide) left open. | open | The words and acts of the page that the reviews left: "Waiting for its turn" after a failed follow, no warning on a publish of a copy of a version that just failed, Revoke enabled while a token is on show, the remote promotion's "Activity shows it", a remote remove with no confirmation, the `create` event's bare word and a capital after the reason's colon, Roll back offered after a promotion whose check failed only on reach; a report over the body cap and a protocol refusal are not kept on the row; `127.0.0.2` and `::ffff:127.0.0.1` read as not loopback; the follower's row freezes mid-follow once the canary makes the version active, as planned; what stays unproven: the guide's Compose service for LLM Router, the warning off loopback seen live, a token file's owner on Linux Docker, the perf box's 63 s worst case, the kept-on-show render in a browser; when a phase reaches them | config-load-write | M |
-| F-GATEWAY-120 | What the build and the reviews of PR 279 (the gateway image that fetches `claude` and checks it against Anthropic's signed manifest) left open. | open | A failed verify hides gpg's reason; a subkey signature would be refused; `CLAUDE_KEY_FINGERPRINT` is compared as given; `claude --version` has no time limit in the build; the guide's example Compose block publishes on every interface until PR 3; what stays unproven: `linux/amd64` past the fetch stage, Linux Docker other than OrbStack, a new signing key; when a phase reaches them | config-load-write | S |
-| F-GATEWAY-121 | What the build and the reviews of PR 280 (`LLMR_APPS_GATEWAY_HTTP_HOSTS`, plain http to the named hosts of a private network for a gateway's record and its LLM Router upstream) left open. | open | Rule D's loopback branch renders raw text (on `main` before this PR); an owned record's skip warning repeats per load; the loose rule is the default; the warnings reach no one under `llmr service start` or the desktop app; a renamed record is warned again; what stays unproven: the gateway's `base_url` parser and `dns_search: .`; when a phase reaches them | config-load-write | S |
-| F-GATEWAY-122 | What the build, the proof and the reviews of PR 281 (the Compose deployment: `compose.yaml`, `init.mjs`, `.env.example`, the guide) left open. | open | The gateway after a reboot needs `up -d` (`on-failure`); `dns_search: .` unmeasured; a skipped record's 401 does not name the variable; a quoted upstream key's spaces; a comma in the admin group; two `init`s at once; the browser pane's sign-in tab; the unrun platforms are the VM pass's | config-load-write | S |
-| F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | Add the device-login case | apps-gateway-tests | S |
-| F-TEST-120 | Two things in the admin key tests are not pinned. | open | Add the spaced-id case; order the cleanup | apps-gateway-tests | S |
-| F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Add the compiler case; move the older tests to `webSignInKept` | apps-gateway-tests | S |
-| F-TEST-122 | The wiring of the load gates inside `AppsGatewayAdminSections` has no test: the `useRef` gates, the effects' dependence on the `reads` counter, the `reading` flag and the per-gateway key state of the page. | open | A Playwright case on the web interface against a fake gateway, or a hook test once the harness can run effects | apps-gateway-tests | M |
-| F-TEST-123 | What no test pins round People after PR 260. | open | One case each: an id equal to an e-mail, a request only in the request log, a usage read that throws, a non-ASCII address | apps-gateway-tests | S |
+| F-GATEWAY-103 | What a People read costs, and one figure nobody measured. | open | Share one effective read; size the answer on the harness | admin-api-reads | M |
+| F-GATEWAY-104 | Two things seen in the Spend section on the harness run of PR 260, both older than that PR. | open | Confirmed 2026-12-06: the cost report's `amount` is cents (Admin API reference, "fractional cents"), read as dollars since 9.3.0, so each day reads 100 times high; divide by 100 in `readCostDay` and fix the fixture (S), before the release | admin-api-reads | S |
+| F-GATEWAY-105 | Two stored gateway entries that share one id are both changed by a remove and by an admin-key change. | open | Act on the first match only in all three, or refuse a duplicate id | config-load-write | S |
+| F-GATEWAY-106 | Several processes that open a brand-new `config.sqlite` at one instant can fail at the switch to WAL mode with `SQLITE_BUSY`. | open | Bounded retry of the `journal_mode = WAL` pragma on `SQLITE_BUSY`, in one shared helper | config-load-write | S |
+| F-GATEWAY-107 | Small leftovers of PR 261's two review rounds, none reachable with what that PR writes. | partly | The four left items, one small PR | config-load-write | S |
+| F-GATEWAY-108 | What the build and two review rounds of PR 266 (the supervisor) left open, none reachable until PR 3 calls the supervisor. | partly | Small supervisor fixes (unreadable marker row, overlap merge); the rest are accepted limits or untested fixes | config-load-write | M |
+| F-GATEWAY-109 | What the build and two review rounds of PR 267 (owned gateways start and stop with LLM Router, and the Process section) left open. | partly | Desktop quit in the VM pass; the panel's click wiring with F-TEST-122; the rest are limits | config-load-write | M |
+| F-GATEWAY-110 | What the build, the proof and two review rounds of PR 268 (the first-run form and the create of an owned gateway) left open. | open | Build the decided row (names the gateway, no Remove, Edit locked) in the Apps gateway UI batch; the quit and update path go to the VM pass | config-load-write | M |
+| F-GATEWAY-111 | What the build, the proof and two review rounds of PR 269 (the Activity section and the read of the gateway's log) left open. | open | Accept the half-line read and the event-key hiding as limits; the growing log of an unwatched gateway waits for a supervisor to hold it; the light theme and Linux go to the VM pass | config-load-write | M |
+| F-GATEWAY-112 | What the build and two review rounds of PR 270 (the store that holds a gateway's config as numbered versions) left open. | partly | Two small checks in `saveAppsGatewayDraft` (keep the stored note when none is sent; refuse a missing `oidc` with a message); the rest are limits | config-load-write | S |
+| F-GATEWAY-113 | What the build and three review rounds of PR 271 (the publish of a config version: its trial, its swap and its restore) left open. | partly | Raise or stream the process list (one line: `maxBuffer`); the two-write window is a once-per-kill restart, accept; owner dismisses alert 53 | config-load-write | S |
+| F-GATEWAY-114 | What the build and three review rounds of PR 272 (who may publish a config version, the checks from outside after a publish, the fault event and the eight RPC methods) left open. | partly | Rest are limits or page words; the Electron handler test joins the apps-gateway test PR | config-load-write | M |
+| F-GATEWAY-115 | What the build, the proof and two review rounds of PR 273 (the Config section of the Apps gateway page, its guide and the phase 5 proof) left open. | open | See the Config section's fixes in a browser on the real binary in the VM pass; the panel test is F-TEST-122's | config-load-write | M |
+| F-GATEWAY-116 | What the build and three review rounds of PR 274 (the store that holds a remote gateway's document, its supervisors and the turn) left open. | partly | Ask `appsGatewayLocalUrl`'s host in `portAccepts` (S); thin the down follower's verdicts (one per outage, not per turn) or accept | config-load-write | S |
+| F-GATEWAY-117 | What the build and two review rounds of PR 275 (the supervisor API on its own port, a publish to a remote gateway that waits, and the RPC methods) left open. | partly | Warn when a supervisor host is given with no port (S); the rest are limits | config-load-write | S |
+| F-GATEWAY-118 | What the build and two review rounds of PR 276 (`llmr apps-gateway-supervisor`, the supervisor beside a gateway on another machine) left open. | partly | Decide (owner). Recommended: an optional `gatewayId` in the supervisor's report, checked before the poll's transaction, 409 and exit 2 on a mismatch (M), before the release while no supervisor is deployed | config-load-write | M |
+| F-GATEWAY-119 | What the build, the proof and the reviews of PR 278 (the Supervisors section and the Config section for a gateway on another machine, the supervisor API's start line, the guide) left open. | open | Page words and acts in the UI batch; the unproven items go to the VM pass | config-load-write | M |
+| F-GATEWAY-120 | What the build and the reviews of PR 279 (the gateway image that fetches `claude` and checks it against Anthropic's signed manifest) left open. | partly | Print gpg's status on failure and normalise the fingerprint (S); accept the subkey rule until Anthropic uses one; `linux/amd64` and non-OrbStack go to the VM pass | config-load-write | S |
+| F-GATEWAY-121 | What the build and the reviews of PR 280 (`LLMR_APPS_GATEWAY_HTTP_HOSTS`, plain http to the named hosts of a private network for a gateway's record and its LLM Router upstream) left open. | open | Render the parse's own spelling on the loopback branch too, as the listed-host branch does (`document.ts:167-168`) (S); the warning reach and repeats are limits | config-load-write | S |
+| F-GATEWAY-122 | What the build, the proof and the reviews of PR 281 (the Compose deployment: `compose.yaml`, `init.mjs`, `.env.example`, the guide) left open. | open | Pass the trimmed key to the gateway too, or refuse a key with spaces round it (S); the reboot rule and the platforms are documented limits or VM checks | config-load-write | S |
+| F-TEST-119 | No test covers the device login's use of the e-mail a token answer leaves out. | open | One device-login case: token answer with no `email`, claims with it | apps-gateway-tests | S |
+| F-TEST-120 | Two things in the admin key tests are not pinned. | open | The spaced-id case; restore the table before the gateways' cleanup | apps-gateway-tests | S |
+| F-TEST-121 | Three things round the web admin sessions are not pinned. | open | Compiler case; move the eight to `webSignInKept` | apps-gateway-tests | S |
+| F-TEST-122 | The wiring of the load gates inside `AppsGatewayAdminSections` has no test: the `useRef` gates, the effects' dependence on the `reads` counter, the `reading` flag and the per-gateway key state of the page. | open | Playwright on the web UI against a fake gateway (covers F-GATEWAY-109's and 115's panel wiring too) | apps-gateway-tests | M |
+| F-TEST-123 | What no test pins round People after PR 260. | open | The four cases named | apps-gateway-tests | S |
 
 ## B8: Gateway process: start, stop, launch
 
@@ -226,18 +224,19 @@ The multi-process gateway, stop grace, launch advice, the Node floor.
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
 | F-GATEWAY-4 | A Stop in the process that owns the gateway makes a process that had adopted it start its own gateway and apply the agent configs again. | open | One docs sentence in `guides/cli.md` | multiprocess-gateway | S |
-| F-GATEWAY-10 | The takeover warning can be logged twice, the gateway marker is removed with no check of whose it is, and the status field `coreManagedExternally` is never set. | partly | Delete the dead field; decide on the marker owner check; the double warning looks unreachable | multiprocess-gateway | S |
-| F-GATEWAY-13 | A profile key over its request limit is refused at launch with advice to restart the gateway, which cannot help. | open | Give a 429 its own sentence | launch-advice | S |
-| F-GATEWAY-20 | On Node 26 the gateway package's own side requests and the fusion MCP servers with no proxy set negotiate HTTP/2, on Node's bundled undici (8.12.4 in Node 26.13.1), which exits the process on an aborted fetch over a... | partly | Decide whether the residue is a stated limit; the gateway package's own dispatchers are the fork's | undici-preload | S |
+| F-GATEWAY-10 | The takeover warning can be logged twice, the gateway marker is removed with no check of whose it is, and the status field `coreManagedExternally` is never set. | partly | Decide (owner). Recommended: an owner check before the marker is removed, with the dead field's removal (S) | multiprocess-gateway | S |
+| F-GATEWAY-13 | A profile key over its request limit is refused at launch with advice to restart the gateway, which cannot help. | open | Give a 429 its own sentence, from the error body | launch-advice | S |
+| F-GATEWAY-20 | On Node 26 the gateway package's own side requests and the fusion MCP servers with no proxy set negotiate HTTP/2, on Node's bundled undici (8.12.4 in Node 26.13.1), which exits the process on an aborted fetch over a... | partly | Decide (owner). Recommended: a stated limit; the preload pins every child's fetch, undici issue 6143 is open (PR 6335), and the Electron 46 checklist gets a line | undici-preload | S |
 | F-GATEWAY-25 | In the Add provider form's automatic probe, the Local Codex branch runs before PR 196's guard. | open | Move the guard above the Codex branch | provider-form | S |
 | F-GATEWAY-26 | What remediation Task 27 leaves, once F-GATEWAY-23 closed: when no candidate Node passes the probe, the first is still taken with no message, so a CLI started from source on Node 22 runs its gateway child on Node 22;... | open | A `console.warn` and a CLI start error below 24 | node-runtime | S |
 | F-GATEWAY-27 | What PR 210 leaves in Open. | open | Live check, then a refusal message and a profile id on the status | profile-apply-failures | M |
 | F-GATEWAY-29 | A `stop()` that runs while a `start()` has not yet spawned the child returns at once, and the start then ends `running`, so the gateway runs after a stop. | open | A stop cancels a start in progress | multiprocess-gateway | M |
-| F-GATEWAY-46 | Three smaller findings of round two. | open | One `rmSync` after `open` (or a delayed one). The two layout halves need a run in both layouts | none | S |
-| F-GATEWAY-77 | The log lines that say a stop cut a trace reach no saved log from the desktop app or the CLI daemon. | open | As stated | stop-grace | M |
-| F-GATEWAY-78 | In Docker the stop grace never applies. | open | Set it; say `docker stop -t` in the guide | stop-grace | S |
-| F-GATEWAY-79 | A quit that drops the gateway child's IPC channel without sending the stop message skips the grace: the bootstrap exits at once on `disconnect`, with no log line, and open trace bundles are cut. | open | As stated | stop-grace | S |
-| F-GATEWAY-80 | On Windows a previous gateway gets no grace from `stopPreviousManagedCoreGateway`. | open | As stated | stop-grace | S |
+| F-GATEWAY-123 | undici published security releases on 2026-12-04 (6.29.2, 7.30.5, 8.14.1), and LLM Router's lockfile holds the versions before them, including the gateway package's own copy. | open | Move the lockfile to undici 6.29.2, 7.30.5 and 8.14.1, before the release | undici-preload | S |
+| F-GATEWAY-46 | Three smaller findings of round two. | partly | `rmSync` after `open` returns. The layout halves need a run (Not checked) | none | S |
+| F-GATEWAY-77 | The log lines that say a stop cut a trace reach no saved log from the desktop app or the CLI daemon. | open | Write the two lines where a user finds them | stop-grace | M |
+| F-GATEWAY-78 | In Docker the stop grace never applies. | open | Set `kill_timeout`, a Compose grace, a guide line | stop-grace | S |
+| F-GATEWAY-79 | A quit that drops the gateway child's IPC channel without sending the stop message skips the grace: the bootstrap exits at once on `disconnect`, with no log line, and open trace bundles are cut. | open | Run the stop's close on `disconnect` | stop-grace | S |
+| F-GATEWAY-80 | On Windows a previous gateway gets no grace from `stopPreviousManagedCoreGateway`. | open | A stop by another means, or a stated limit | stop-grace | S |
 
 ## B9: Routing diagnostics
 
@@ -245,16 +244,16 @@ What the routing page and the CLI say about a route that will not work.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-GATEWAY-34 | A virtual model whose base model is on the Claude login provider answers 400 on every request to its alias, with the provider logged as "unknown": a plain key carries no login. | open | Decide what a fix does; not decided | routing-diagnostics | M |
-| F-GATEWAY-35 | An agent profile's own `model` and the model a custom router file returns can name the Claude login provider with no check. | open | Same as 34 | routing-diagnostics | S |
+| F-GATEWAY-34 | A virtual model whose base model is on the Claude login provider answers 400 on every request to its alias, with the provider logged as "unknown": a plain key carries no login. | open | Decide (owner). Recommended: drop such a virtual model at compile with a `claude-login-target` diagnostic, built with F-GATEWAY-35 and 39 | routing-diagnostics | M |
+| F-GATEWAY-35 | An agent profile's own `model` and the model a custom router file returns can name the Claude login provider with no check. | open | Same check as 34. A Claude Code profile in login mode must stay allowed | routing-diagnostics | S |
 | F-GATEWAY-36 | `getRouteDiagnostics()` (`gateway/llm-router-plugin.ts` line 220) has no caller. | open | Delete it | routing-diagnostics | S |
-| F-GATEWAY-37 | Core's older routing messages name the fault and do not say what LLMR does about it. | open | Wording, not decided | routing-diagnostics | S |
+| F-GATEWAY-37 | Core's older routing messages name the fault and do not say what LLMR does about it. | open | Decide (owner). Recommended: add the outcome to the older messages, with F-GATEWAY-38 | routing-diagnostics | S |
 | F-GATEWAY-38 | Core's messages say "Router fallback" where the Routing page calls the same control "Default on failure". | open | Pick one name | routing-diagnostics | S |
 | F-GATEWAY-39 | A profile route that the compile switches off has no line anywhere in the window, and nor has an agent profile whose own model is not configured (`profile-model-not-configured`, source `builtin`). | open | A line for profile routes and builtin diagnostics | routing-diagnostics | M |
 | F-GATEWAY-40 | A script rule whose file fails validation at gateway start has no line on the Routing page of PR F31: `routeDiagnostics` compiles the draft config without the runtime's validation errors. | open | Pass script validation into the page's diagnostics | routing-diagnostics | M |
-| F-GATEWAY-41 | A user who works from the CLI alone gets no signal that a routing rule is off. | open | A CLI command or a log line | routing-diagnostics | M |
-| F-GATEWAY-42 | A request that skips routing still reads the saved default chain as written, a Claude login target included. | open | Use the compiled fallback, which drops login targets | routing-diagnostics | S |
-| F-GATEWAY-43 | A rule that targets the Claude login provider by a target-provider header alone stays on, with no note. | open | Not decided | routing-diagnostics | S |
+| F-GATEWAY-41 | A user who works from the CLI alone gets no signal that a routing rule is off. | open | A CLI command or one log line per gateway start | routing-diagnostics | M |
+| F-GATEWAY-42 | A request that skips routing still reads the saved default chain as written, a Claude login target included. | open | Use the compiled fallback | routing-diagnostics | S |
+| F-GATEWAY-43 | A rule that targets the Claude login provider by a target-provider header alone stays on, with no note. | open | Decide (owner). Recommended: a note, the rule left on, built with F-GATEWAY-44 | routing-diagnostics | S |
 | F-GATEWAY-44 | A script that sets the target-provider header to the Claude login provider can get the message `Script model "…" conflicts with target provider "…".` where a user would expect the Claude login note. | open | Check the target provider for the login before the conflict | routing-diagnostics | S |
 
 ## B10: Logs and the client label
@@ -263,21 +262,21 @@ Retention sends, trace intake, the open row, forwarded identity, the stored mark
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-LOGS-4 | The first retention sent after a writer starts goes out twice. | open | Skip the ready-time resend while a send is in flight, or share one promise | retention | S |
-| F-LOGS-7 | In the compatibility layout a trace imported before the host writes its usage event leaves two events for one request id, one under `unknown`. | open | Have the host write check the request id, as the row says | usage-dedupe | S |
-| F-LOGS-10 | `scanSourcesSoon` chains one `.then` per call while a replay runs, and the cost of the spool walk under load was not measured. | open | Collapse to one pending follow-up flag; measure | trace-intake | S |
-| F-LOGS-12 | The host fsyncs one trace bundle 20 times in series and adopts bundles one at a time, which caps intake near 10 to 14 bundles a second and puts a row 1 to 2.5 seconds late on a busy disk. | partly | Re-measure intake after PR 208, then decide whether more fsyncs can go | trace-intake | M |
-| F-LOGS-18 | Since PR 199 the gateway child writes a trace bundle once: `maxAttempts: 1` at the top level of `buildRawTraceConfig` removes the retry around the part and manifest writes, not only around the notice. | open | The measurement the row names | trace-intake | S |
-| F-LOGS-19 | Three things PR 202 leaves in the request log. | partly | Measure a write under a held lock; print the message only | retention | S |
-| F-LOGS-20 | Since PR 204 an open Logs row takes its cost and tokens from the list row and everything else from the detail as it was when loaded. | open | Take the whole list row, and bodies and route trace from the detail | open-row-split | S |
-| F-LOGS-21 | When a trace bundle's flush fails, the intake moves the staged folder back to its source path and swallows that rename's own error with no log line. | open | Log the error; a Windows run for the rest | trace-intake | S |
+| F-LOGS-4 | The first retention sent after a writer starts goes out twice. | open | Share one in-flight send promise | retention | S |
+| F-LOGS-7 | In the compatibility layout a trace imported before the host writes its usage event leaves two events for one request id, one under `unknown`. | open | Host write checks the request id and updates the trace's row instead of inserting a second one | usage-dedupe | S |
+| F-LOGS-10 | `scanSourcesSoon` chains one `.then` per call while a replay runs, and the cost of the spool walk under load was not measured. | open | One pending-follow-up flag | trace-intake | S |
+| F-LOGS-12 | The host fsyncs one trace bundle 20 times in series and adopts bundles one at a time, which caps intake near 10 to 14 bundles a second and puts a row 1 to 2.5 seconds late on a busy disk. | partly | Decide (owner). Recommended: drop the second manifest write (S, about 15% measured on a copy) with F-LOGS-10 and 21; the rest a limit | trace-intake | - |
+| F-LOGS-18 | Since PR 199 the gateway child writes a trace bundle once: `maxAttempts: 1` at the top level of `buildRawTraceConfig` removes the retry around the part and manifest writes, not only around the notice. | open | The ten-run measurement the row names | trace-intake | S |
+| F-LOGS-19 | Three things PR 202 leaves in the request log. | partly | Print the message only. Measure a write under a held lock | retention | S |
+| F-LOGS-20 | Since PR 204 an open Logs row takes its cost and tokens from the list row and everything else from the detail as it was when loaded. | open | Take the whole list row; take only bodies and route trace from the detail | open-row-split | S |
+| F-LOGS-21 | When a trace bundle's flush fails, the intake moves the staged folder back to its source path and swallows that rename's own error with no log line. | open | Log the rename's error | trace-intake | S |
 | F-LOGS-22 | The single layout's refusal carries none of the context-limit translation the compatibility layout adds in `gateway/http/error-detail.ts`, which Claude Code's retry reads. | partly | One single-layout integration test | refusal-text | S |
-| F-LOGS-26 | `expandedLogEntry` (`packages/ui/src/pages/home/shared/logs.ts:80`) takes `costBasis`, `costSource` and `costUsd` from the list item and, with PR 213, `serviceTier` from the detail. | open | Fold into F-LOGS-20's fix | open-row-split | S |
-| F-LOGS-29 | The usage store's fallback copy of the request-log database can hold the main thread for up to 5 seconds. | open | Accept, or pass a shorter timeout | - | S |
+| F-LOGS-26 | `expandedLogEntry` (`packages/ui/src/pages/home/shared/logs.ts:80`) takes `costBasis`, `costSource` and `costUsd` from the list item and, with PR 213, `serviceTier` from the detail. | open | Folded into F-LOGS-20 | open-row-split | S |
+| F-LOGS-29 | The usage store's fallback copy of the request-log database can hold the main thread for up to 5 seconds. | open | Decide (owner). Recommended: accept as a limit; the request-log database is always WAL, so the wait needs a file LLM Router never creates | - | - |
 | F-LABEL-3 | A caller that holds LLM Router's own per-start core token and sends straight to the core port in the compatibility layout gets a forwarded id and e-mail on a usage event. | open | Take forwarded fields in the import only in the single layout | forwarded-identity | S |
-| F-LABEL-6 | A key save from a stale list that edits the marked key drops the mark, and so does a key write by an older build on the same database. | open | Carry the stored mark across a save that does not name it | client-label | S |
-| F-LABEL-7 | Agent Analysis in the single layout reads `unknown` in two cases where it named the agent, both headers sent with only `x-client-name` naming it, and an agent name past the 120th character. | open | Confirmed by a run, 2026-12-02 UTC: in the single layout Agent Analysis reads `unknown` in both cases, while compat reads `codex` from the stored headers | client-label | - |
-| F-LABEL-9 | In the compatibility layout a trace update to a row the host wrote does not write the forwarded fields. | open | Nothing needed if F-LABEL-3 is fixed; duplicate | forwarded-identity | - |
+| F-LABEL-6 | A key save from a stale list that edits the marked key drops the mark, and so does a key write by an older build on the same database. | open | Carry the stored `trusted_forwarder` across a save whose key does not name it. The older-build half cannot be fixed in this build | client-label | S |
+| F-LABEL-7 | Agent Analysis in the single layout reads `unknown` in two cases where it named the agent, both headers sent with only `x-client-name` naming it, and an agent name past the 120th character. | open | Decide (owner). Recommended: accept as a limit; the run found the single layout stores what the row asks | client-label | - |
+| F-LABEL-9 | In the compatibility layout a trace update to a row the host wrote does not write the forwarded fields. | open | None once F-LABEL-3 lands: the host row already has the fields | forwarded-identity | - |
 
 ## B11: UI, data export, Windows files
 
@@ -285,13 +284,13 @@ Two UI faults, the web export, open file handles on Windows.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-UI-7 | A long unbroken model id in a Routing page note can run past the row: the note's line has no word-break class (`components/routing.tsx` lines 45 to 47). | open | Add a word-break class | none | S |
-| F-UI-16 | `Open` on a listed gateway's row in the provider form closes the dialog and shows the Apps gateway page with no check for unsaved changes in the form. | open | Route Open through the dialog's `close` from `useDraftClose` | none | S |
-| F-UI-19 | The web export writes its file on the server host, not on the machine of the person who clicked. | open | Owner decides what the web export does | data-export | M |
-| F-WIN-1 | Key and session files are protected by mode `0600` only, and Windows has no mode bits, so they rely on the folder's inherited access list. | open | Nothing planned | windows-files | M |
-| F-WIN-2 | `UsageStore` has no `close` and the web management runtime leaves `config.sqlite` open, so Windows cannot remove those folders while the process lives. | open | Add close methods and call them from the web runtime's close | windows-files | S |
-| F-DOCS-10 | The data export leaves out `request-log-bodies/`. | open | Include the folder in the export | data-export | M |
-| F-DOCS-11 | What a data export can leave behind or pass over. | open | Sweep at start, name an unreachable database | data-export | S |
+| F-UI-7 | A long unbroken model id in a Routing page note can run past the row: the note's line has no word-break class (`components/routing.tsx` lines 45 to 47). | open | Add `min-w-0 break-words` to the span | none | S |
+| F-UI-16 | `Open` on a listed gateway's row in the provider form closes the dialog and shows the Apps gateway page with no check for unsaved changes in the form. | open | Route Open through the same unsaved check, then switch view | none | S |
+| F-UI-19 | The web export writes its file on the server host, not on the machine of the person who clicked. | open (decision: browser download) | Decide (owner). Recommended: a browser download from an authenticated export endpoint (M); decide before F-DOCS-10 | data-export | M |
+| F-WIN-1 | Key and session files are protected by mode `0600` only, and Windows has no mode bits, so they rely on the folder's inherited access list. | open | Nothing planned; a Windows ACL step if Windows ships | windows-files | M |
+| F-WIN-2 | `UsageStore` has no `close` and the web management runtime leaves `config.sqlite` open, so Windows cannot remove those folders while the process lives. | open | Add `close` to `UsageStore` and the config repository's handle and call both from the web runtime's close | windows-files | S |
+| F-DOCS-10 | The data export leaves out `request-log-bodies/`. | open | Add the folder's files to the export | data-export | M |
+| F-DOCS-11 | What a data export can leave behind or pass over. | open | Sweep stale temp and partial files at start; name a skipped database in the result | data-export | S |
 
 ## B12: Tests: hangs, clocks, Windows
 
@@ -299,24 +298,25 @@ Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-TEST-8 | Three older request log tests fail when timers run late, and have not failed in CI. | open | Replace the fixed waits with a wait on the condition | wall-clock-bounds | S |
-| F-TEST-55 | What PR 205 leaves. | open | Stub the two shortcut roots | windows-test-env | S |
-| F-TEST-58 | With `--test-randomize`, six more core test files fail when each is run alone, on seeds 1 and 2, of 215 files: `request-pipeline-cost-parity`, `usage-pricing-connection` (it does not end: the request log writer... | open | Run at `8bbc8dde`, 2026-12-02 UTC, each file alone on seeds 1 and 2: `request-pipeline-cost-parity`, `usage-pricing-connection` (it ends now, with a MockTimers error), `october-issues-wire` (with the CI gateway entry) and `profile-legacy-sync` fail on both seeds, `config-credential-writes` on seed 1, and `profile-service` passes both. Each is a test that leaves state for the next | test-order | M |
-| F-TEST-59 | `isolateTestHome` in `build/test-home-env.mjs` sets `HOME` and `USERPROFILE` and none of `APPDATA`, `LOCALAPPDATA`, `ProgramFiles`, `ProgramFiles(x86)` and `ProgramW6432`, so any test that stubs Windows reads the... | open | Set or clear the five | windows-test-env | S |
-| F-TEST-69 | Nine more tests assert an upper bound on wall-clock time, the class of F-TEST-46: a pause of the runner longer than the margin fails the test with the product unchanged. | open | Widen or remove the bounds | wall-clock-bounds | M |
-| F-TEST-74 | 24 of the 27 `spawnSync` and `execFileSync` calls in `packages/core/test/integration/agents/codex-cli-middleware-runtime.test.mjs` have no `timeout`. | open | Add timeouts | hang-candidates | S |
-| F-TEST-75 | `packages/core/test/unit/observability/raw-trace-sync.test.mjs` line 1075, `while (!admission)`, loops with no deadline while the synchronizer answers `initializing`: each turn asserts that reason (line 1083) and... | open | Add a deadline | hang-candidates | S |
-| F-TEST-76 | Three wire tests probe the gateway child's `/health` with a `fetch` that has no abort signal: `october-issues-wire.test.mjs` line 855, `recent-issues-wire.test.mjs` line 207 and... | open | `AbortSignal.timeout` on each | hang-candidates | S |
-| F-TEST-80 | In three jobs the job's own limit can come before the 15-minute suite stop of PR 220. | open | Raise the job limits or lower the suite limit there | hang-candidates | S |
-| F-TEST-81 | No test reaches the `if (signal)` branch of the `exit` handler in `build/run-tests.mjs` (line 87 to 90), which fails a suite with `<suite> tests exited from signal <signal>`. | open | One test | hang-candidates | S |
-| F-TEST-89 | `secrets-store.test.mjs`: the test that the database file stays private passes without the permissions call in `replaceSecret`, since opening the repository already secures the file. | open | `close`, and a test that fails without the chmod | windows-cleanup | M |
-| F-TEST-97 | `a gateway that cannot be reached is named in the error, and the key is not` (`claude-apps-gateway-admin-key.test.mjs`) gets its unreachable address from `closedPortUrl`, which opens a server on port 0, closes it and... | open | Use an unlistenable address | port-race | S |
-| F-TEST-104 | `virtual model with an internal tool rejects safeguards before any upstream call` (`credential-and-model-routing.test.mjs`) failed once on the Windows job of the Tests workflow, at `main` `eee049a3`, a commit that... | open | `maxRetries`, or leave to the test home | windows-cleanup | S |
-| F-TEST-114 | `recent issues: production HTTP, tool replay, logs and usage SQLite` (`recent-issues-wire.test.mjs`) failed once on the Windows job of the Tests workflow, on PR 249's head `7f708576` (run 46783718478, first attempt):... | open | Late, not lost (read, 2026-12-02 UTC): the cleanup that printed `EPERM` runs only after a commit is acknowledged (`request-log-runtime.ts:806`), so the first row was committed, most likely during teardown after the 10 s wait gave up. Make the wait follow the commit | windows-cleanup | S |
-| F-TEST-116 | `route scripts expose HTTP request options and response metadata` (`route-script-runtime.test.mjs`) failed once on the Intel Mac job of the Tests workflow, on the release commit `da90f47d` (run 46792391992, first... | open | Read, 2026-12-02 UTC: the test gives the script 500 ms (`route-script-runtime.test.mjs:31`) and the worker's deadline starts when the request arrives (`route-script-worker.ts:44`), so the first run of a fresh worker pays its first context and first `fetch` inside it. Give this test `timeoutMs: 5000`, as two tests of the same file do. Not reproduced | wall-clock-bounds | S |
-| F-TEST-118 | Two tests of `stdio-discovery.test.mjs`, `a timeout reports what the server wrote to stderr` and `a server that exits before its handshake reports the exit code`, failed once on the Intel Mac job of the Tests... | open | Give the two cases a start-up bound a slow runner meets, or have the child signal that it is up before the clock starts | wall-clock-bounds | S |
-| F-TEST-124 | The test "OpenCode bot worker keeps commands responsive while preserving per-conversation turn order" timed out once on the Linux unit job, waiting 7 s for 10 reply lines, and passed on the rerun of the same commit. | open | Find what the 7 s wait depends on and bound it apart from the runner's speed | flakes | S |
-| F-TEST-127 | The follower test "a poll LLM Router never answers is given up after its limit, no second starts beside it, and the gateway keeps running" (`claude-apps-gateway-follower.test.mjs`) failed once on the Core (Node 26)... | open | Answer an unparsable body with a 400 in `fakeLlmr`, then find the follower that sends it | flakes | S |
+| F-TEST-8 | Three older request log tests fail when timers run late, and have not failed in CI. | open | Have the fake worker hold its ACK until the test releases it, so "before ACK" is a state rather than a race. Give the two `#1807` tests a flush deadline that covers a worker that starts late | wall-clock-bounds | S |
+| F-TEST-55 | What PR 205 leaves. | open | Stub `ProgramData` and `PUBLIC` the way the install roots are stubbed, and pin `protocolVersion` "1" and the tier pattern's `^` | windows-test-env | S |
+| F-TEST-58 | With `--test-randomize`, six more core test files fail when each is run alone, on seeds 1 and 2, of 215 files: `request-pipeline-cost-parity`, `usage-pricing-connection` (it does not end: the request log writer... | open | Either close it as a limit (the file order is the contract), or fix the four files' leftover state one at a time | test-order | M |
+| F-TEST-59 | `isolateTestHome` in `build/test-home-env.mjs` sets `HOME` and `USERPROFILE` and none of `APPDATA`, `LOCALAPPDATA`, `ProgramFiles`, `ProgramFiles(x86)` and `ProgramW6432`, so any test that stubs Windows reads the... | open | Clear `APPDATA`, `LOCALAPPDATA`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramW6432` (and `ProgramData`, `PUBLIC`) in `isolateTestHome`, or point them under the test home | windows-test-env | S |
+| F-TEST-69 | Nine more tests assert an upper bound on wall-clock time, the class of F-TEST-46: a pause of the runner longer than the margin fails the test with the product unchanged. | open | Widen each to a bound that only a real hang crosses (for example 10 s to 30 s), or assert ordering in place of elapsed time | wall-clock-bounds | M |
+| F-TEST-74 | 24 of the 27 `spawnSync` and `execFileSync` calls in `packages/core/test/integration/agents/codex-cli-middleware-runtime.test.mjs` have no `timeout`. | open | Pass `timeout` on the other 24, ideally through one local helper | hang-candidates | S |
+| F-TEST-75 | `packages/core/test/unit/observability/raw-trace-sync.test.mjs` line 1075, `while (!admission)`, loops with no deadline while the synchronizer answers `initializing`: each turn asserts that reason (line 1083) and... | open | Put a deadline on the loop, for example `Date.now() < end`, then `assert.fail` | hang-candidates | S |
+| F-TEST-76 | Three wire tests probe the gateway child's `/health` with a `fetch` that has no abort signal: `october-issues-wire.test.mjs` line 855, `recent-issues-wire.test.mjs` line 207 and... | open | `AbortSignal.timeout(1000)` on each of the four | hang-candidates | S |
+| F-TEST-80 | In three jobs the job's own limit can come before the 15-minute suite stop of PR 220. | open | Raise the three job limits to 30, or set the suite limit to 10 min in those jobs | hang-candidates | S |
+| F-TEST-81 | No test reaches the `if (signal)` branch of the `exit` handler in `build/run-tests.mjs` (line 87 to 90), which fails a suite with `<suite> tests exited from signal <signal>`. | open | Close as a limit, or one test that SIGKILLs the suite's child | hang-candidates | S |
+| F-TEST-89 | `secrets-store.test.mjs`: the test that the database file stays private passes without the permissions call in `replaceSecret`, since opening the repository already secures the file. | open | Have the test loosen the mode (`chmodSync(dbFile, 0o644)`) before `replaceSecret`, so it fails without the call. Add `close()` and use it in an `afterEach` with temp dir removal | windows-cleanup | M |
+| F-TEST-97 | `a gateway that cannot be reached is named in the error, and the key is not` (`claude-apps-gateway-admin-key.test.mjs`) gets its unreachable address from `closedPortUrl`, which opens a server on port 0, closes it and... | open | Replace it with a server that stays listening and destroys each socket on connect, so the port is held and the request still fails | port-race | S |
+| F-TEST-104 | `virtual model with an internal tool rejects safeguards before any upstream call` (`credential-and-model-routing.test.mjs`) failed once on the Windows job of the Tests workflow, at `main` `eee049a3`, a commit that... | open | `maxRetries: 10, retryDelay: 100` on the `rmSync`, or put `root` under the test home and let its removal warn | windows-cleanup | S |
+| F-TEST-114 | `recent issues: production HTTP, tool replay, logs and usage SQLite` (`recent-issues-wire.test.mjs`) failed once on the Windows job of the Tests workflow, on PR 249's head `7f708576` (run 46783718478, first attempt):... | open | Make the wait follow the commit (flush until the record is acknowledged, then list), and give it a longer bound on Windows | windows-cleanup | S |
+| F-TEST-116 | `route scripts expose HTTP request options and response metadata` (`route-script-runtime.test.mjs`) failed once on the Intel Mac job of the Tests workflow, on the release commit `da90f47d` (run 46792391992, first... | open | `{ timeoutMs: 5000 }` on this test's `routeScript` call, as `:1077` and `:1097` do | wall-clock-bounds | S |
+| F-TEST-118 | Two tests of `stdio-discovery.test.mjs`, `a timeout reports what the server wrote to stderr` and `a server that exits before its handshake reports the exit code`, failed once on the Intel Mac job of the Tests... | open | Give the exit-code case a 30 s startup bound (it exits at once). Give the stderr case about 3 s, or have it wait for the stderr line before the clock matters | wall-clock-bounds | S |
+| F-TEST-124 | The test "OpenCode bot worker keeps commands responsive while preserving per-conversation turn order" timed out once on the Linux unit job, waiting 7 s for 10 reply lines, and passed on the rerun of the same commit. | open | Raise the wait to about 20 s (it returns as soon as the lines arrive) and have the diagnostic print the lines received | wall-clock-bounds | S |
+| F-TEST-127 | The follower test "a poll LLM Router never answers is given up after its limit, no second starts beside it, and the gateway keeps running" (`claude-apps-gateway-follower.test.mjs`) failed once on the Core (Node 26)... | open | Answer an unparsable body with 400 and record it in `reports`, then find which follower sends an empty body | flakes | S |
+| F-TEST-129 | Three Tests runs on pull request branches failed or were cancelled in ways no row records: an Intel Mac job cancelled after 35 minutes in its checkout step with no log (run 47141310939, 2026-12-03 UTC), a Windows... | open | Watch; a second occurrence of any becomes its own row | flakes | - |
 
 ## B13: Tests: coverage gaps
 
@@ -324,25 +324,25 @@ Mutation gaps, UI behaviour no static render can see, single missing tests.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-TEST-12 | No test covers what the CLI does after a launch's wait ends with the gateway gone, which is to start a service for a Grok, Kimi or Pi profile. | open | A CLI test of that branch | cli-tests | M |
-| F-TEST-15 | The compact classes of the logs-off wrapper are pinned by a measurement and no test, and the desktop save handler's change has no test. | open | A test, or accept as a limit of static render | no-dom-ui | S |
-| F-TEST-20 | Each `GatewayService` that is built rebinds the one usage store's pricing. | open | Export a factory or reset pricing per service | gateway-singleton | M |
-| F-TEST-22 | The trajectory node, the chart tooltip and the tray header "Cost" have no test. | open | Needs a DOM test or accept | no-dom-ui | S |
-| F-TEST-32 | The test of F-TEST-1 proves two route scripts run at the same time. | open | One test | route-worker | S |
-| F-TEST-47 | Two mutants of remediation Task 26's code pass every test: a clean load that keeps the old gateway host and port in the remembered settings, and a throw where `loadProxyConfig` returns nothing. | open | Two assertions, needs a system-proxy stub | mutation-gaps | S |
-| F-TEST-48 | Mutants of PR 199's stop that no test kills: the child's SIGTERM handler removed (tests stop over IPC), the grace timer removed or not `unref`'d, the wrapper's `default` and `fastify` properties removed, and... | partly | A unit test that SIGTERMs the built bootstrap; tests for the two log lines | mutation-gaps | M |
-| F-TEST-57 | What PRs 209 and 210 leave in their tests. | partly | Last-rule assertion; a test of the clear | no-dom-ui | S |
-| F-TEST-67 | Nothing ties the preload script's methods (`packages/electron/src/main/preload.ts`) to the type of `Window["llmr"]` (`packages/ui/src/types/electron.d.ts`), so a preload method can drift from what the window expects... | open | `satisfies` the shared type | ipc-types | M |
-| F-TEST-68 | UI tests cannot run an effect, so none of `App.tsx`'s effects has a test: the package has no DOM library and component tests render to a string. | open | DOM library decision | no-dom-ui | M |
-| F-TEST-71 | No test has a `[[profiles.llm-router]]` array-of-tables header in a `config.toml` that a Codex restore gave back: with that half of the header check removed, every test of `profile-service.test.js` passes. | open | Mutant M6 rerun at `8bbc8dde`, 2026-12-02 UTC: it still survives, 474 of 474 pass. The two `[[profiles.llm-router]]` tests check only `config.toml`. Left: one test that checks `llm-router.config.toml` and the copy after a restore over an array-of-tables header | mutation-gaps | S |
-| F-TEST-73 | No test closes a request log runtime whose writer is not ready yet. | open | One test | request-log-tests | S |
-| F-TEST-88 | The Apps gateway page's effects have no test: a stale status or view answer setting no state, the sign-in run cleared when the gateway changes, the message when a browser refuses `sessionStorage`, and the page's own... | open | e2e spec or DOM library | no-dom-ui | M |
-| F-TEST-90 | Gaps in the admin key's tests. | open | Three small tests | mutation-gaps | S |
-| F-TEST-91 | Gaps in `claude-apps-gateway-served.test.mjs`. | open | Tests | mutation-gaps | S |
-| F-TEST-92 | Gaps in the tests of the eight methods. | open | Assertion | mutation-gaps | S |
-| F-TEST-106 | `LLMR router core plugin publishes live token rate snapshots from the single runtime` checks the first snapshot only. | open | Two assertions | mutation-gaps | S |
-| F-TEST-108 | Parts of PR 242 no test reaches. | open | Probe seam; small tests | mutation-gaps | M |
-| F-TEST-115 | What the tests of PR 249 do not reach. | open | Kimi test; three renames | mutation-gaps | S |
+| F-TEST-12 | No test covers what the CLI does after a launch's wait ends with the gateway gone, which is to start a service for a Grok, Kimi or Pi profile. | open | A CLI test that makes the first wait fail and asserts a managed start, then a second wait | cli-tests | M |
+| F-TEST-15 | The compact classes of the logs-off wrapper are pinned by a measurement and no test, and the desktop save handler's change has no test. | open | Static half: one regex. Electron half: a limit (the test build cannot mock Electron) | no-dom-ui | S |
+| F-TEST-20 | Each `GatewayService` that is built rebinds the one usage store's pricing. | open | Export a factory, or reset pricing when a service is built. No production path builds a second service (read), so closing it as a test-only limit is also defensible (the 2026-11-30 research proposed that) | gateway-singleton | M |
+| F-TEST-22 | The trajectory node, the chart tooltip and the tray header "Cost" have no test. | open | DOM test, or accept as a static-render limit | no-dom-ui | S |
+| F-TEST-32 | The test of F-TEST-1 proves two route scripts run at the same time. | open | One test on `workerCount: 1` | route-worker | S |
+| F-TEST-47 | Two mutants of remediation Task 26's code pass every test: a clean load that keeps the old gateway host and port in the remembered settings, and a throw where `loadProxyConfig` returns nothing. | open | Two assertions: change `gateway.port`, then check the managed endpoint after a broken load; make `loadAppConfig` throw once | mutation-gaps | S |
+| F-TEST-48 | Mutants of PR 199's stop that no test kills: the child's SIGTERM handler removed (tests stop over IPC), the grace timer removed or not `unref`'d, the wrapper's `default` and `fastify` properties removed, and... | partly | A unit test that forks the built bootstrap with a stub gateway, SIGTERMs it, and asserts it waits for the close; a test for each log line | mutation-gaps | M |
+| F-TEST-57 | What PRs 209 and 210 leave in their tests. | partly | An assertion on the last compose rule that sets approval; a DOM test of the clear | no-dom-ui | S |
+| F-TEST-67 | Nothing ties the preload script's methods (`packages/electron/src/main/preload.ts`) to the type of `Window["llmr"]` (`packages/ui/src/types/electron.d.ts`), so a preload method can drift from what the window expects... | open | Type the preload object with `satisfies` the shared window type | ipc-types | M |
+| F-TEST-68 | UI tests cannot run an effect, so none of `App.tsx`'s effects has a test: the package has no DOM library and component tests render to a string. | open | DOM library decision (see Decisions note) | no-dom-ui | M |
+| F-TEST-71 | No test has a `[[profiles.llm-router]]` array-of-tables header in a `config.toml` that a Codex restore gave back: with that half of the header check removed, every test of `profile-service.test.js` passes. | open | One test: after a restore over an `[[...]]` header, assert `llm-router.config.toml` is kept with LLMR's lines removed and no safety copy | mutation-gaps | S |
+| F-TEST-73 | No test closes a request log runtime whose writer is not ready yet. | open | One test with a writer that posts `ready` late | request-log-tests | S |
+| F-TEST-88 | The Apps gateway page's effects have no test: a stale status or view answer setting no state, the sign-in run cleared when the gateway changes, the message when a browser refuses `sessionStorage`, and the page's own... | open | e2e spec against `test/support/fake-apps-gateway.mjs`, or the DOM library | no-dom-ui | M |
+| F-TEST-90 | Gaps in the admin key's tests. | open | Three tests; (1) uses a `BEFORE UPDATE ON app_config` trigger like the file's `failSecretDeletes` | mutation-gaps | S |
+| F-TEST-91 | Gaps in `claude-apps-gateway-served.test.mjs`. | open | Three tests | mutation-gaps | S |
+| F-TEST-92 | Gaps in the tests of the eight methods. | open | One assertion on the fake's recorded query | mutation-gaps | S |
+| F-TEST-106 | `LLMR router core plugin publishes live token rate snapshots from the single runtime` checks the first snapshot only. | open | Assert a second snapshot during the stream and one with `activeRequests === 0` after it | mutation-gaps | S |
+| F-TEST-108 | Parts of PR 242 no test reaches. | open | Make the probe injectable; small tests for the "unknown" and survivor paths, the child's lines | mutation-gaps | M |
+| F-TEST-115 | What the tests of PR 249 do not reach. | open | A Kimi test with a planted Kimi login; three renames | mutation-gaps | S |
 
 ## B14: Harness and CI
 
@@ -350,19 +350,19 @@ The runner, the commit gate, workflows, Docker smoke, tidy-ups.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-TEST-10 | The network guard has three stated ways around it (the macOS system proxy, a custom `lookup`, DNS or UDP), and it does not count a refusal in a child that loses `LLMR_TEST_NETWORK_LOG`. | open | A stated limit, or resolve then check | harness-guard | M |
-| F-TEST-24 | Pricing Task 4's test prints a `console.warn` line into the run, and `ModelPricingSource` and `PriceSourceStatus["source"]` are two copies of one union. | open | Make one alias of the other; silence the warn | tidy | S |
+| F-TEST-10 | The network guard has three stated ways around it (the macOS system proxy, a custom `lookup`, DNS or UDP), and it does not count a refusal in a child that loses `LLMR_TEST_NETWORK_LOG`. | open | State the limits in `AGENTS.md`, or resolve then check | harness-guard | M |
+| F-TEST-24 | Pricing Task 4's test prints a `console.warn` line into the run, and `ModelPricingSource` and `PriceSourceStatus["source"]` are two copies of one union. | open | One alias; find the warning test by a run | tidy | S |
 | F-TEST-26 | `usage/store.ts` imports `promptTokenCount` as `tierPromptTokens` beside a local function of the first name. | open | Rename | tidy | S |
 | F-TEST-31 | No kept test runs two processes on one home. | open | A supported shared-home mode | harness-home | M |
-| F-TEST-52 | What PR 200's tests leave. | open | Delete the dead branches; rest are limits | tidy | S |
-| F-TEST-56 | What PRs 204 and 206 leave in their tests and script. | open | Rerun before G-4; a DOM test | tidy | S |
-| F-TEST-60 | In the Docker image `pm2-runtime` is PID 1 and writes the server's stderr to `/data/.pm2/logs`, so `docker logs` does not hold the gateway child's `[gateway] ...` lines. | open | Read pm2 logs too; surface a dead child on save | docker-smoke | S |
-| F-TEST-63 | Release builds restore caches that a `main` run wrote: `release.yml` uses `cache: npm` five times and `docker-release.yml` uses `cache-from: type=gha`, so a cache from an unsigned run feeds a signed release build. | open | Not decided | ci-workflows | S |
-| F-TEST-70 | Test runs print `[request-log] Failed to apply request log retention: Cannot find module '…/.test-dist/core/test/unit/web/request-log-worker.js'`, and the same line for `…/test/unit/models/`. | open | Pass the worker path in tests, or resolve from the package | harness-paths | S |
-| F-TEST-78 | An environment named `copilot` exists on the repository with no protection rule, created 2026-10-28, and it is in no plan. | open | Delete or protect it (owner) | ci-workflows | S |
-| F-TEST-79 | `npm install-scripts ls` exits 0 with an unreviewed script, so a dependency bump can merge green with its install script skipped. | open | A CI step | ci-workflows | S |
-| F-TEST-110 | Parts of PR 244 no test or run reaches, and what its background test start does not hold back. | open | As the row says | e2e-focus | S |
-| F-TEST-117 | The five wire tests that start the real gateway skip every test unless `LLMR_TEST_GATEWAY_ENTRY` is set, and only the workflows set it, so a local `npm run test:core` passes without running them. | open | Have `build/run-tests.mjs` set it to the installed gateway's entry when it is unset | harness-paths | S |
+| F-TEST-52 | What PR 200's tests leave. | open | Delete the dead branches; the rest are limits | tidy | S |
+| F-TEST-56 | What PRs 204 and 206 leave in their tests and script. | open | A test of a negative or NaN cost; the DOM half goes with F-TEST-68; the script limits stay limits | tidy | S |
+| F-TEST-60 | In the Docker image `pm2-runtime` is PID 1 and writes the server's stderr to `/data/.pm2/logs`, so `docker logs` does not hold the gateway child's `[gateway] ...` lines. | open | Read pm2 logs in the three places; surface a dead child on save | docker-smoke | S |
+| F-TEST-63 | Release builds restore caches that a `main` run wrote: `release.yml` uses `cache: npm` five times and `docker-release.yml` uses `cache-from: type=gha`, so a cache from an unsigned run feeds a signed release build. | open | Decide (owner). Recommended: no GitHub cache in the Docker release job (S); keep `cache: npm` | ci-workflows | S |
+| F-TEST-70 | Test runs print `[request-log] Failed to apply request log retention: Cannot find module '…/.test-dist/core/test/unit/web/request-log-worker.js'`, and the same line for `…/test/unit/models/`. | open | Set `workerFile` in those two files, or close: no test loses a retention it asserts | harness-paths | S |
+| F-TEST-78 | An environment named `copilot` exists on the repository with no protection rule, created 2026-10-28, and it is in no plan. | open | Decide (owner). Recommended: delete the empty `copilot` environment (his repository setting) | ci-workflows | S |
+| F-TEST-79 | `npm install-scripts ls` exits 0 with an unreviewed script, so a dependency bump can merge green with its install script skipped. | open | An architecture test that compares lockfile `hasInstallScript` entries with `allowScripts`: no npm call, and it runs in the commit gate | ci-workflows | S |
+| F-TEST-110 | Parts of PR 244 no test or run reaches, and what its background test start does not hold back. | open | As the row says: QR window hidden under the switch if a test opens it; resample at the next e2e run | e2e-focus | S |
+| F-TEST-117 | The five wire tests that start the real gateway skip every test unless `LLMR_TEST_GATEWAY_ENTRY` is set, and only the workflows set it, so a local `npm run test:core` passes without running them. | open | Default it in `run-tests.mjs` to that path when unset | harness-paths | S |
 
 ## FK: The fork's next release
 
@@ -370,14 +370,14 @@ Work in jrmatherly/llmr-gateway, paired with LLM Router where the two must chang
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-LOGS-24 | PR D2 gives the refusal its code on the fork's two HTTP senders only. | open | Cut the reason to 123 bytes or terminate when `close()` throws | fork-ws-close | S |
-| F-LOGS-25 | A refusal's top-level message is cut in the middle of a sentence. | open | Cut at a sentence end and name the rule; change fork and LLMR together | refusal-text | S |
-| F-LOGS-30 | A failed attempt's reason still leaves out parts some providers send: Bedrock's `__type`, Google's `status` word, Azure's `innererror`, and an error body that is an array (Gemini's, or a FastAPI `detail` list), which... | open | Per-provider research, then one change in fork and LLMR | refusal-text | M |
+| F-LOGS-24 | PR D2 gives the refusal its code on the fork's two HTTP senders only. | open | Cut every close reason to 123 UTF-8 bytes in one helper | fork-ws-close | S |
+| F-LOGS-25 | A refusal's top-level message is cut in the middle of a sentence. | open | Cut at a sentence end and name the rule, in fork and LLM Router together | refusal-text | S |
+| F-LOGS-30 | A failed attempt's reason still leaves out parts some providers send: Bedrock's `__type`, Google's `status` word, Azure's `innererror`, and an error body that is an array (Gemini's, or a FastAPI `detail` list), which... | open | Research each provider's documented body, then one change in both | refusal-text | M |
 | F-GATEWAY-30 | The fork's failure bodies carry no `error.type` and no top-level `type: "error"`, and PR D2 puts its code at `error.details.code`. | open | See the private companion. | fork-error-body | S |
 | F-GATEWAY-33 | With PR D2's branch the fork's aggregate failure carries a summary of its attempts in `error.message`, and nothing redacts it: an API key a provider echoes in its error text, such as `sk-` and 40 characters, goes... | open | See the private companion. | fork-error-body | M |
-| F-GATEWAY-74 | A stop depends on a clock: the gateway child is given a fixed time to finish its trace writes, and a bundle with no manifest when the time runs out is lost (F-TEST-102). | open | Fork change, as stated | stop-grace | M |
-| F-GATEWAY-84 | The gateway fork's own lockfile holds `ws` 8.21.0, `glob` 13.0.6 and `minimatch` 10.2.4, and Dependabot alerts are off on `jrmatherly/llmr-gateway`. | open | Fork lockfile bump at next release; the alerts setting is the owner's | fork-release | S |
-| F-TEST-111 | What the tests of PRs 7 and 8 do not reach. | open | Export the formatter from the fork | gateway-fork | M |
+| F-GATEWAY-74 | A stop depends on a clock: the gateway child is given a fixed time to finish its trace writes, and a bundle with no manifest when the time runs out is lost (F-TEST-102). | open | Fork: write the manifest first, then drop the clock | stop-grace | M |
+| F-GATEWAY-84 | The gateway fork's own lockfile holds `ws` 8.21.0, `glob` 13.0.6 and `minimatch` 10.2.4, and Dependabot alerts are off on `jrmatherly/llmr-gateway`. | open | Bump the lockfile at the next fork release; alerts are the owner's setting | fork-release | S |
+| F-TEST-111 | What the tests of PRs 7 and 8 do not reach. | open | Export the formatter and add a parity test in LLM Router | gateway-fork | M |
 
 ## PARK-ZCODE: Parked: ZCode
 
@@ -411,9 +411,9 @@ Nothing to build. Each names what would reopen it.
 |---|---|---|---|---|---|
 | F-PRICE-37 | A zero offer no longer names its maker, so a model whose only maker link came from zero offers is priced by a later step. | open (limit) | Recount at next catalog study | none | S |
 | F-GATEWAY-24 | From remediation Task 12 on, the `fetch` the gateway child and the fusion servers get is the bundled undici's. | open | Keep the person's read of each fork release | undici-preload | S |
-| F-TEST-49 | The Intel Mac job hangs in `🧪 Run package tests` now and then and is cancelled at its 30 minute limit, with no log kept. | unknown | Nothing to build. The job left the required list on 2026-12-02 UTC, on the owner's word and by his rule of 2026-11-29, after run 46801881292. It still runs. It returns after the runner image moves past `20260824.0517.1` and 50 first attempts then pass with no hang | hang-candidates | - |
-| F-TEST-54 | "Fusion vision MCP retries and falls back between configured vision models" (`packages/core/test/integration/mcp/fusion-vision-mcp.test.mjs`) failed once in a full local core run with four other agents' suites on the... | unknown | Capture the message if it recurs | flakes | - |
-| F-TEST-65 | The commit gate's architecture run fails while a docs build's output (`docs/dist`, `docs/node_modules`, both git-ignored) sits in the checkout it runs in, and passes once the output is moved away. | partly | Capture it on the next gate failure | commit-gate | - |
+| F-TEST-49 | The Intel Mac job hangs in `🧪 Run package tests` now and then and is cancelled at its 30 minute limit, with no log kept. | unknown | WATCH. The trigger has not happened | hang-candidates | - |
+| F-TEST-54 | "Fusion vision MCP retries and falls back between configured vision models" (`packages/core/test/integration/mcp/fusion-vision-mcp.test.mjs`) failed once in a full local core run with four other agents' suites on the... | unknown | Close as not reproduced, or keep as WATCH | flakes | - |
+| F-TEST-65 | The commit gate's architecture run fails while a docs build's output (`docs/dist`, `docs/node_modules`, both git-ignored) sits in the checkout it runs in, and passes once the output is moved away. | partly | Capture the test on the next gate failure. WATCH | commit-gate | - |
 | F-TEST-112 | Dependabot alert 151 stays open after PR 248 (`9ef4d3ab`). | open | Limit, watch upstream | dep-alerts | - |
 | F-TEST-113 | Dependabot alert 154 stays open after PR 248. | open | Limit, watch upstream | dep-alerts | - |
 
@@ -472,8 +472,9 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-PRICE-42 | Since PR 203 a row whose price gives no amount is marked `unpriced` once and no sweep reads it again. | fixed | Nothing | none | - |
 | F-PRICE-44 | PR C3 marks a fast, priority or flex cost as an estimate and does not price the tier. | moot as a question | Nothing; a limit | none | - |
 | F-PRICE-54 | Task GF3.5's late rule has a TypeScript form (`pricedLateFor`, for each row and for Logs) and an SQL form (`julianday`, for the totals). | closed by a run | Closed by a run, 2026-12-02 UTC: the fork at `1.0.22-llmr.6` writes `emittedAt` with `toISOString()` in all five places, and the TypeScript and SQL forms agreed on 160,032 date pairs across years 0000 to 9999 | late-price | S |
-| F-LABEL-8 | A row that nothing else names is named from its client label, so a key named `codex` names its rows, and older stored rows gain an agent. | partly | None; close as decided | client-label | - |
+| F-LABEL-8 | A row that nothing else names is named from its client label, so a key named `codex` names its rows, and older stored rows gain an agent. | partly | Close as a decided limit | client-label | - |
 | F-LABEL-16 | The gateway guide says a request's headers rest in `raw-trace-spool` "for about a second". | closed by a run | Closed by a run, 2026-12-02 UTC: on a 10 s stream, three runs, the headers were written 3 to 36 ms after the stream ended and removed 51 to 311 ms later. The guide's sentence holds | forwarded-identity | S |
+| F-RESTORE-22 | A Claude Code profile that the one-profile-per-agent rule switches off names itself as the profile still using its `.claude.json`. | moot | None. Optional hardening: pass `profileEntries(config)` (one line). | claude-code-restore | S |
 | F-CODEX-4 | A strip applied twice can differ from once on a file with a value left open, 12 of 12,000 cases. | closed by a run | Closed by a run, 2026-12-02 UTC, at `8bbc8dde`: a rebuilt fuzz of 36,000 cases on three seeds, about 18,000 with a value left open, found strip twice equal to strip once in every case. PR 166's own generator was not found, so this is not the same fuzz | codex-strip-ownership | S |
 | F-CODEX-10 | A user who defines a provider under LLM Router's own id with a proper header has it taken out while the profile is on and put back at the switch-off, and nothing tells them. | fixed | Nothing | none | - |
 | F-UI-12 | The answers the admin sections show after a change have no guard against a newer one. | fixed | Closed by PR 259. Not released | apps-gateway-admin-state | S |
@@ -507,6 +508,7 @@ Fixed, answered or superseded. Leaves the open list at the move.
 | F-GATEWAY-86 | The web target of an admin call relies on another file to tell a refused sign-in from a refresh that failed. | fixed | Closed by PR 258. The class check is reached by no path today, and that is in F-TEST-121. Not released | web-admin-sessions | S |
 | F-GATEWAY-88 | The desktop identity read does not apply the gateway address rule. | fixed | Closed by PR 265, which applies the address rule in the desktop identity read and in the desktop sign-out too. Not released | web-admin-sessions | S |
 | F-GATEWAY-92 | Only the read of an admin key checks what kind of secret a reference names. | fixed | Closed by PR 270: a delete takes only a reference written as an admin key, and a key stored by 9.3.0 to 9.4.0 is cleared once. Whether a reference names its gateway is in F-GATEWAY-112. Not released | admin-key-storage | S |
+| F-GATEWAY-94 | The Admin key section still says a key is stored when the stored key can no longer be read. | moot | Close | apps-gateway-page | - |
 | F-TEST-6 | `npm run test:e2e` brings the real Electron window to the front on the developer's Mac. | fixed | Nothing. Remainder is F-TEST-110 | e2e-focus | - |
 | F-TEST-86 | `claude-apps-gateway-admin-sessions.test.mjs` shares the module's map across its tests and relies on each test moving the clock a day, and its refresh test gives the fresh token a year because the refresh counts from... | fixed | Closed by PR 258. Not released | apps-gateway-tests | S |
 | F-TEST-107 | The `workflow_call` redesign of the Docker release, an option not taken: the Release workflow would call the Docker workflow in place of the Docker workflow following a finished Release run. | moot | Keep as a decision record, not a row | - | - |
@@ -516,41 +518,63 @@ Fixed, answered or superseded. Leaves the open list at the move.
 
 To correct at the move, or to drop with the old file.
 
-- F-PRICE-25: Partly: `loadedAt` is no longer dead, it feeds the catalog version (`usage/store.ts:784-786`)
+- F-PRICE-15: yes: "Decide" should become closed if he agrees
+- F-PRICE-25: yes: drop "a forced refresh clears the catalog" as a fault, it is a test seam
+- F-PRICE-29: partly: the 1h half is wider than written (base 1h also leaks)
 - F-PRICE-31: Yes: its Plan still names the docs line as to do; it has landed
 - F-PRICE-35: Yes: Plan says "the docs line of Task C3.4" as if open
 - F-PRICE-39: Disposition `remediation` should be `limit` given C-2
 - F-PRICE-42: Yes: Disposition `remediation`, should be closed
-- F-PRICE-43: Partly: the "waits 24 hours" clause is now "waits for the next read"
+- F-PRICE-43: yes: "may wait ... 24 hours" is now "waits for the next read"
 - F-PRICE-44: Yes: Disposition `decide` and "Not decided" are stale
-- F-LOGS-12: yes: does not mention PR 208
-- F-LOGS-19: yes: the sweep-warning repeat part is wrong
-- F-LOGS-22: Long row; the release gates it names are done
-- F-LOGS-24: yes: line numbers are from `d35913c`; at `llmr.6` they are 313, 325, 346, 428, 447, 471, 507
+- F-PRICE-46: line range is now 60-66
+- F-PRICE-58: yes: it also mislabels the source (see Summary 4)
+- F-LOGS-12: yes: "20 times in series" predates PR 208; now about 12 serial waves of 20 fsyncs
+- F-LOGS-13: yes: "Its check is VM-59" is not the only route, since a source run reproduced it 11 of 11 times
+- F-LOGS-19: yes: the sweep-warning half is already done
+- F-LOGS-22: yes: the long history text; the release gates it names are done
+- F-LOGS-24: yes: "the hang" holds only for a fork-alone build; an LLM Router install gets 1011 and the wrong reason
+- F-LOGS-26: line `:80` is now `:79`, minor
+- F-LOGS-29: partly: the 5 s case needs a rollback-journal file LLM Router does not create
 - F-LABEL-5: yes: still `remediation`, though decided
-- F-LABEL-8: yes: disposition still `remediation`
+- F-LABEL-6: yes: the function moved from `:741-760` to `:1350`
+- F-LABEL-7: yes: the Left cell holds a finding, not a task
+- F-LABEL-8: yes: disposition `remediation` should be `limit`
 - F-LABEL-16: partly: the fork side is now read
 - F-RESTORE-1: Yes. It is under Decide, but register line 178 records it as deferred with ZCode by his decision of 2026-11-27.
 - F-RESTORE-6: The side note says the file "resolves to `~/.zcode` itself". It resolves to `~/.zcode/cli/config.json` plus `~/.zcode/v2/*` (`profile-config.ts:43-44,77-80`). The "whether the UI sets configFile" question is now answered: it does, to the global path.
-- F-RESTORE-19: Could add that the UI default sets `configFile`, which narrows the reach.
+- F-RESTORE-14: Yes. Says "which ZCode's mark needs"; the blanking of saved copies and the Codex strip need it too.
+- F-RESTORE-19: Yes, documented limit not noted.
+- F-RESTORE-20: Yes, first half documented.
+- F-RESTORE-22: Yes. "Old, run" reach is not reachable through the app; the run must have built a config that skipped the load.
+- F-RESTORE-23: Yes. Not noted that the guide already states it and the 2026-11-28 program called it a stated limit.
+- F-RESTORE-24: Yes, as 23.
+- F-RESTORE-25: Yes, documented limit not noted.
+- F-RESTORE-28: Yes. The 2026-11-28 program recorded it as a limit (code "keeps the status ok on purpose", then `service.ts:2726-2729`, now `2788-2791`).
+- F-RESTORE-29: Yes. Documented limit, and the pinned case is Codex's catalog file, so the group name is loose.
 - F-RESTORE-40: Yes. It cites `service.ts` line 4198 at `1f42435f`; the call is now line 4156.
+- F-CODEX-9: yes: "duplicate of F-CODEX-6", which closed in PR E2 (not in the register)
 - F-CODEX-10: Yes: still `remediation`, should move to closed
 - F-CODEX-12: Its recommendation (a docs sentence) is already met by the docs; the restore message part is not
-- F-CODEX-17: Line numbers still right (3627, 3593-3596)
-- F-UI-7: Lines now 44-47 inside `RouteDiagnosticNotes` at 43-50; close enough
-- F-UI-16: The row's "not read" part is now settled: the own close does check
-- F-DOCS-4: Yes: `codex.md:98` is now `:99`
+- F-CODEX-21: yes: GATE E-3 covers a file deleted after the give-back, not while the profile is on
+- F-UI-2: yes: VM-39 is deferred with the ChatGPT checks, so the row stays open after a Claude Code pass
+- F-UI-5: yes: the label "Price source" is in Logs (`network-logs.tsx:1053`), not on Overview
+- F-UI-7: yes: lines 43-50, not 45-47
+- F-UI-10: yes: it says only PR 227's sections were looked at
+- F-UI-16: yes: App.tsx lines moved
+- F-UI-22: Left omits the missing confirmation on Remove key, which the finding names
+- F-UI-23: Left omits the third edge (old view beside the error)
+- F-UI-24: Left omits the duplicate-key point
+- F-WIN-1: yes: lines moved from 906-909 to 1524-1527
+- F-WIN-2: yes: lines moved
+- F-DOCS-4: yes: `codex.md:98` is `:99`
 - F-GATEWAY-9: line refs: `launch-service.ts:460` is now `:459`
-- F-GATEWAY-10: yes: "logged twice" looks stale; `gateway-service.ts:620` in the source is now `:674`
-- F-GATEWAY-20: yes: Plan `none` and Disposition `limit` while its recommendation is built
+- F-GATEWAY-10: `contracts/app.ts:2077` is now `:2303`
+- F-GATEWAY-13: The "inferred 429" note can become read
+- F-GATEWAY-20: Still accurate; Node 26.14.0 (2026-11-30) still bundles 8.12.4
 - F-GATEWAY-24: yes: names `v1.0.22-llmr.4`; now `llmr.6`
+- F-GATEWAY-25: Source row's `1457`/`1513` are now `1462`/`1517`
 - F-GATEWAY-33: see the private companion.
-- F-GATEWAY-35: yes: `routing/config-compiler.ts` 106-118 is now 145-156
-- F-GATEWAY-37: yes: "PR F31, not built" is PR 217, merged; lines 192 and 281 are now 193 and 334
-- F-GATEWAY-38: yes: `routing.tsx` 76 is now 110; PR F31 is merged
-- F-GATEWAY-39: yes: PR F31 is merged
-- F-GATEWAY-40: yes: "`routeDiagnostics` is not on `main`" is stale
-- F-GATEWAY-41: line 125 is now 126
 - F-GATEWAY-48: "not merged": PR 221 merged and shipped in 9.3.0
 - F-GATEWAY-52: "not merged" stale
 - F-GATEWAY-53: "not merged" stale
@@ -569,14 +593,33 @@ To correct at the move, or to drop with the old file.
 - F-GATEWAY-69: "unreleased" stale
 - F-GATEWAY-70: "unreleased" stale
 - F-GATEWAY-71: "unreleased" stale
+- F-GATEWAY-74: yes: "after PR 4's longer grace has shipped" has happened
 - F-GATEWAY-76: Plan column "PR 9" is done
+- F-GATEWAY-77: `cli.ts:432` is now `:461`
+- F-GATEWAY-78: Add: the Compose file of PR 281 is exposed too
 - F-GATEWAY-81: see the private companion.
+- F-GATEWAY-83: see the private companion.
+- F-GATEWAY-85: see the private companion.
+- F-GATEWAY-94: yes: the case it names no longer exists
+- F-GATEWAY-104: Should say the likely 100x overstatement, not only "unit not checked"
+- F-GATEWAY-105: yes: a third writer, `setAppsGatewayOnQuit`
+- F-GATEWAY-106: yes: five openers, not three
+- F-GATEWAY-107: yes: "Take each with the phase 4a PR": phase 4a is done, two items landed
+- F-GATEWAY-109: yes: "the words left to Task 4.1 of phase 5" are built
+- F-GATEWAY-112: yes: "the scalar checks ... of PR 3" are built
+- F-GATEWAY-117: likely: "a remote draft save does not check `upstreamBaseUrl`" looks done (inferred, see Not checked)
+- F-GATEWAY-120: yes: the Compose-block item is done by PR 281
 - F-TEST-6: Yes, still listed open with Plan `none`
-- F-TEST-48: Yes, predates PR 242's changes to the bootstrap
-- F-TEST-57: Yes, the failures-render half
-- F-TEST-69: Yes, two line numbers; and F-TEST-8's overlap is now known (line 1037 is one of F-TEST-8's)
-- F-TEST-75: Yes, lines 1075 and 1083 are now 1105 and 1113
-- F-TEST-76: Yes, `october-issues-wire` line 855 is now 989
-- F-TEST-81: Yes, lines 87-90 are now 87-88 plus reject
-- F-TEST-97: Yes, the same helper is also at `claude-apps-gateway-status.test.mjs:285`, used three times (`:14`, `:20`, `:203`)
+- F-TEST-8: It should name the three tests
+- F-TEST-49: yes: the new hang is not in the checkout step the row names, and run 47141310939 is not recorded
+- F-TEST-56: Yes: "Rerun before G-4" is stale
+- F-TEST-65: yes: the line cite in the open-findings text is `:34-35`, now `:39-41`
+- F-TEST-69: Yes. Lines moved: device-login `:106` is now `:116`, usage-store `:1492` is now `:1559`, send-gateway-error `:128` is now `:195`. Its "F-TEST-8 names no lines" is answered: `:1037` is in F-TEST-8's third test
+- F-TEST-75: Yes. Lines 1075 and 1083 are now 1105 and 1113, and `waitFor`'s line 1653 is now 1683
+- F-TEST-76: Yes. October line 855 is now 989. Add `local-login-origin-wire.test.mjs:160`
+- F-TEST-79: Minor: "Neither Renovate nor Dependabot", and Dependabot's config is gone (PR 277)
+- F-TEST-80: The open question "whether such a cancelled job keeps its log" is now answered: it does not (run)
+- F-TEST-81: Yes. "PR 220's stop is what now sends the signal" is wrong for SIGTERM. Only the 10 s SIGKILL fallback or an outside kill reaches the branch
+- F-TEST-97: Yes. Status helper line `:285` is now `:316`, and its uses are now `:40`, `:46`, `:234`
+- F-TEST-109: yes: the file-mode item is answered by the code
 
