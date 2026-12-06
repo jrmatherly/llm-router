@@ -302,7 +302,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B12: Tests: hangs, clocks, Windows
 
-Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 17 rows: 14 small, 3 medium, 0 large.
+Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 18 rows: 15 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -312,7 +312,7 @@ Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup. 17
 | hang-candidates | TEST-74, TEST-75, TEST-76, TEST-80, TEST-81 |
 | windows-cleanup | TEST-89, TEST-104, TEST-114 |
 | port-race | TEST-97 |
-| flakes | TEST-124 |
+| flakes | TEST-124, TEST-127 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 

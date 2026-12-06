@@ -22,18 +22,18 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | B9: Routing diagnostics | 11 | 7 | 4 | 0 |
 | B10: Logs and the client label | 15 | 12 | 1 | 0 |
 | B11: UI, data export, Windows files | 7 | 4 | 3 | 0 |
-| B12: Tests: hangs, clocks, Windows | 17 | 14 | 3 | 0 |
+| B12: Tests: hangs, clocks, Windows | 18 | 15 | 3 | 0 |
 | B13: Tests: coverage gaps | 19 | 12 | 7 | 0 |
 | B14: Harness and CI | 13 | 11 | 2 | 0 |
 | FK: The fork's next release | 8 | 4 | 4 | 0 |
 | PARK-ZCODE: Parked: ZCode | 8 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 7 | 2 | 0 | 0 |
-| LIMIT: Stated limits | 38 | 13 | 4 | 0 |
+| LIMIT: Stated limits | 39 | 14 | 4 | 0 |
 | CLOSE: Close | 42 | 31 | 1 | 0 |
-| Total | 313 | | | |
+| Total | 315 | | | |
 
-Rows that are work to build: 199. Rows that are not: 114.
+Rows that are work to build: 200. Rows that are not: 115.
 
 ## S0: Before the VM pass
 
@@ -315,6 +315,7 @@ Tests that can hang, depend on wall-clock bounds, or fail on Windows cleanup.
 | F-TEST-116 | `route scripts expose HTTP request options and response metadata` (`route-script-runtime.test.mjs`) failed once on the Intel Mac job of the Tests workflow, on the release commit `da90f47d` (run 46792391992, first... | open | Read, 2026-12-02 UTC: the test gives the script 500 ms (`route-script-runtime.test.mjs:31`) and the worker's deadline starts when the request arrives (`route-script-worker.ts:44`), so the first run of a fresh worker pays its first context and first `fetch` inside it. Give this test `timeoutMs: 5000`, as two tests of the same file do. Not reproduced | wall-clock-bounds | S |
 | F-TEST-118 | Two tests of `stdio-discovery.test.mjs`, `a timeout reports what the server wrote to stderr` and `a server that exits before its handshake reports the exit code`, failed once on the Intel Mac job of the Tests... | open | Give the two cases a start-up bound a slow runner meets, or have the child signal that it is up before the clock starts | wall-clock-bounds | S |
 | F-TEST-124 | The test "OpenCode bot worker keeps commands responsive while preserving per-conversation turn order" timed out once on the Linux unit job, waiting 7 s for 10 reply lines, and passed on the rerun of the same commit. | open | Find what the 7 s wait depends on and bound it apart from the runner's speed | flakes | S |
+| F-TEST-127 | The follower test "a poll LLM Router never answers is given up after its limit, no second starts beside it, and the gateway keeps running" (`claude-apps-gateway-follower.test.mjs`) failed once on the Core (Node 26)... | open | Answer an unparsable body with a 400 in `fakeLlmr`, then find the follower that sends it | flakes | S |
 
 ## B13: Tests: coverage gaps
 
@@ -459,6 +460,7 @@ No work planned. Accepted by the owner unless the row says proposed.
 | F-GATEWAY-82 | What the redirect rule of PR 244 leaves. | open | The guide sentences are in `guides/provider.md` and `configuration/toolhub.md` since 2026-12-02 UTC. Left as a limit: resolve the `endpoint` event against the address reached if a user meets it | redirect-followups | S |
 | F-TEST-105 | The commit gate reads the commit's folder from the command with a pattern, and some shapes are outside it. | open | No work planned. Accepted as a limit by the owner, 2026-12-02 UTC. Confirmed by a run on 2026-12-02 UTC of the hook's folder reader alone over 14 command shapes: every shape runs the gate, and six read the session's folder or a wrong one. The Tests workflow is the check that binds a merge | commit-gate | S |
 | F-TEST-125 | Sixteen more Dependabot alerts on `tar` stay open, by the owner's decision of 2026-12-03 UTC to leave them and watch. | open | Limit, watch upstream | dep-alerts | - |
+| F-TEST-128 | The Intel Mac job stopped the core suite at its 900 s limit, and the stop named what had not finished: `claude-apps-gateway-publish.test.js`, `claude-apps-gateway-supervisor.test.js` and... | open | Nothing unless it repeats; then time the apps gateway tests there | flakes | S |
 
 ## CLOSE: Close
 
