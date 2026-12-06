@@ -10,6 +10,13 @@ const required = ["GATEWAY_ADMIN_GROUP", "GATEWAY_PUBLIC_URL", "GATEWAY_UPSTREAM
 
 class Stop extends Error {}
 
+class Refused extends Stop {
+  constructor(method, reason) {
+    super(`LLM Router refused ${method}: ${reason}`);
+    this.reason = reason;
+  }
+}
+
 async function post(url, init, what) {
   try {
     return await fetch(url, { ...init, method: "POST", signal: AbortSignal.timeout(30_000) });
@@ -30,7 +37,7 @@ export async function main(env, { chown = chownSync, llmrUrl = "http://llmr:8080
         headers: { "content-type": "application/json", "x-llmr-web-auth": env.LLMR_WEB_AUTH_TOKEN }
       }, "LLM Router");
       const body = await response.json().catch(() => undefined);
-      if (!body?.ok) throw new Stop(`LLM Router refused ${method}: ${body?.error?.message ?? `HTTP ${response.status}`}`);
+      if (!body?.ok) throw new Refused(method, body?.error?.message ?? `HTTP ${response.status}`);
       return body.value;
     };
 
@@ -70,7 +77,11 @@ export async function main(env, { chown = chownSync, llmrUrl = "http://llmr:8080
     const gateway = listed(config.appsGateways) ?? listed(await rpc("addAppsGateway", { name: "Compose", url: recordUrl }));
     if (!gateway) throw new Stop(`LLM Router did not list the gateway at ${recordUrl} after adding it.`);
 
-    const { versions } = await rpc("getAppsGatewayVersions", { gatewayId: gateway.id });
+    // A remote gateway with no config is refused with this sentence, which the page reads the same way.
+    const versions = await rpc("getAppsGatewayVersions", { gatewayId: gateway.id }).then(({ versions }) => versions, (error) => {
+      if (error instanceof Refused && error.reason.includes("has no config in LLM Router yet")) return [];
+      throw error;
+    });
     if (versions.length === 0) {
       const created = await rpc("createAppsGatewayRemoteConfig", {
         fields: {

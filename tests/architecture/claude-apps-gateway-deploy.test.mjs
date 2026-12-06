@@ -172,7 +172,10 @@ async function fakeLlmr(t, { apiKeys = [], dropOnSave = false, gateways = [], po
       return { version: { number: 1 } };
     },
     getAppsGatewaySupervisors: () => ({ supervisors: store.supervisors }),
-    getAppsGatewayVersions: () => ({ versions: store.versions }),
+    getAppsGatewayVersions: () => {
+      if (store.versions.length === 0) throw new Error("This gateway has no config in LLM Router yet.");
+      return { versions: store.versions };
+    },
     getConfig: () => ({ APIKEYS: store.apiKeys, appsGateways: store.gateways }),
     saveApiKeys: (next) => {
       store.apiKeys = dropOnSave ? next.filter(({ id }) => id !== "apps-gateway-compose-upstream") : next;
@@ -194,7 +197,11 @@ async function fakeLlmr(t, { apiKeys = [], dropOnSave = false, gateways = [], po
       }
       const { args, method } = JSON.parse(body);
       calls.push({ args, auth: request.headers["x-llmr-web-auth"], method });
-      send(200, { ok: true, value: handlers[method](...args) });
+      try {
+        send(200, { ok: true, value: handlers[method](...args) });
+      } catch (error) {
+        send(500, { error: { message: error.message }, ok: false });
+      }
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -415,6 +422,7 @@ test("llmr, init and the gateway's base are one LLMR_IMAGE", () => {
 
 test("the gateway is checked on its /readyz and tries five times; llmr and Postgres come back unless stopped", () => {
   assert.match(services.gateway.healthcheck.test.join(" "), /http:\/\/127\.0\.0\.1:8080\/readyz/);
+  assert.equal(services.gateway.healthcheck.start_interval, "1s");
   assert.equal(services.gateway.restart, "on-failure:5");
   assert.equal(services.llmr.restart, "unless-stopped");
   assert.equal(services.postgres.restart, "unless-stopped");

@@ -364,6 +364,8 @@ The repository's `docker/claude-apps-gateway/deploy/` folder is a supported Comp
 3. In the folder, run `cp .env.example .env` and fill in every line. Each secret you generate names its command on its line, such as `openssl rand -hex 32`. `OIDC_CLIENT_SECRET` is the one your identity provider gave the client. Compose stops `up` with the name of any line left empty. Use only letters and digits for `POSTGRES_PASSWORD`, because it goes into the gateway's Postgres address.
 4. Run `docker compose up -d --wait`.
 
+A fresh LLM Router has no provider and records no requests. Add a provider on **Providers** before a request through the gateway can get an answer, and turn on request logs to see each request with the person who sent it.
+
 `up` builds the gateway image on your machine, because LLM Router publishes no image with a `claude` binary in it. The build checks the binary against Anthropic's signed manifest, as [The gateway image](#the-gateway-image) says. The gateway is built again at every `up`, from the build cache, so a changed `LLMR_IMAGE` never leaves it on an older LLM Router.
 
 #### What `init` does and holds
