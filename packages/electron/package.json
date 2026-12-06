@@ -1,7 +1,7 @@
 {
   "name": "@llm-router/electron",
   "productName": "LLM Router",
-  "version": "9.4.0",
+  "version": "10.0.0",
   "private": true,
   "description": "LLM Router Electron desktop shell.",
   "author": "Jason Matherly",
