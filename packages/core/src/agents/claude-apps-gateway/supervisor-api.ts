@@ -64,6 +64,7 @@ async function answer(request: IncomingMessage, response: ServerResponse, proces
     case "unauthorized": return send(response, 401, { error: "This token is unknown or revoked." });
     case "protocol": return send(response, 409, { error: "This LLM Router speaks protocol 1.", protocol: 1 });
     case "in-use": return send(response, 409, { error: "Another supervisor is using this token." });
+    case "other-gateway": return send(response, 409, { error: "This token is for another gateway.", gatewayId: polled.gatewayId });
     case "invalid": return send(response, 400, { error: appsGatewayReportRefusal(polled.field) });
   }
 }

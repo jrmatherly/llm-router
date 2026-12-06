@@ -137,7 +137,7 @@ export function appsGatewayReportRefusal(field: string | undefined): string {
 // Longer than a holder goes between polls while it swaps versions.
 const turnHoldMs = 8 * 60_000;
 
-type Refusal = { outcome: "in-use" | "protocol" | "unauthorized" } | { field?: string; outcome: "invalid" };
+type Refusal = { outcome: "in-use" | "protocol" | "unauthorized" } | { field?: string; outcome: "invalid" } | { gatewayId: string; outcome: "other-gateway" };
 export type AppsGatewaySupervisorPoll =
   | Refusal
   | { answer: AppsGatewaySupervisorAnswer; outcome: "answered" };
@@ -233,6 +233,8 @@ export async function pollAppsGatewaySupervisor(
   if (loadError) throw new Error(`The configuration could not be read: ${loadError}`);
   const gateway = config.appsGateways.find(({ id }) => id === found.gatewayId);
   if (!gateway) return { outcome: "unauthorized" };
+  // Before the write lock, so a token of another gateway takes no row, turn or event of this one.
+  if (isRecord(body) && typeof body.gatewayId === "string" && body.gatewayId !== found.gatewayId) return { gatewayId: found.gatewayId, outcome: "other-gateway" };
   const polled = await runPersistedAppsGatewaySupervision((store) => pollIn(store, tokenDigest, body, now, processStartedAt));
   if (polled.outcome !== "answered") return polled;
   return { answer: { ...polled.answer, gatewayName: gateway.name }, outcome: "answered" };

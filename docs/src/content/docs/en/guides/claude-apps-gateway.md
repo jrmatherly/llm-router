@@ -435,7 +435,7 @@ services:
     restart: "on-failure:5"
 ```
 
-The supervisor exits 2 for a token file or a state folder that will not mend by itself, so the gateway is tried five times and then stays down with its message in the log. A token LLM Router refuses is no exit: the supervisor logs the answer and keeps asking. The grace period of 8 minutes is the longest publish plus the drain, as [When a supervisor stops](#when-a-supervisor-stops) says.
+The supervisor exits 2 for a token file or a state folder that will not mend by itself, so the gateway is tried five times and then stays down with its message in the log. A token LLM Router refuses is no exit: the supervisor logs the answer and keeps asking. The one refusal that ends it is a token of another gateway than the one its state folder holds: LLM Router refuses it before it writes anything, and the supervisor exits 2 before it starts a gateway. The grace period of 8 minutes is the longest publish plus the drain, as [When a supervisor stops](#when-a-supervisor-stops) says.
 
 #### The gateway image
 

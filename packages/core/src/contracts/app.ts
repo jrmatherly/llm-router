@@ -2070,6 +2070,8 @@ export type AppsGatewaySupervisorReport = {
   applying?: string;
   binary?: string;
   failed?: { documentHash: string; lines: string[]; outcome: "failed" | "outage" | "refused"; takenAt: string };
+  // The gateway the supervisor's state folder holds, so LLM Router refuses another gateway's token before it writes anything.
+  gatewayId?: string;
   instance: string;
   protocol: 1;
   signIns?: { failed: boolean; reachesBack: boolean; succeeded: boolean };
