@@ -79,7 +79,7 @@ Each step is the owner's, or waits on his word. Tick a box in the commit that do
 - [x] **The Stage 2 audit and Part B, before the release.** On the owner's word of 2026-12-06 UTC, every row of B1 to B14 and FK, and every `unknown` or `partly` row outside them, was checked again at `main` `e35f2349` by eleven read-only audits on Opus. The register was rebuilt from them. [`2026-12-06-stage-2-audit-and-plan.md`](2026-12-06-stage-2-audit-and-plan.md) holds what they found, the decision sheet for the owner (Part A), the four fixes recommended before the release (Part B, one PR: the cost report's unit, F-GATEWAY-104; the undici security releases, F-GATEWAY-123; stop grace in the image and Compose files, F-GATEWAY-78; the supervisor report's gateway id, F-GATEWAY-118; no shared cache in the Docker release job, F-TEST-63), and the PR order of every batch (Part C). The owner accepted every recommendation and Part B on 2026-12-06 UTC. Part B was built and merged as PR 282 (`b04302ed`) the same day, after a review round, not released.
 - [x] **The release** that carries phases 3 to 7 and Part B: 10.0.0, released 2026-12-06 UTC on the owner's word (tag `v10.0.0` at `9e0e830d`, 14 assets, image `ghcr.io/jrmatherly/llm-router:10.0.0@sha256:16669cfb04e7899412b94b9e9823604530a8a4b84ff681d00da4feb277725ff7`). It also carries PR 283. The docs commit with its tag and digest is `b0e57163`. The checklist is retargeted to it as [`../research/2026-12-06-vm-pass-10.0.0-checklist.md`](../research/2026-12-06-vm-pass-10.0.0-checklist.md), with a new Group I (VM-79 to VM-83) and OFF-14 for Apps gateway phases 3 to 7, drafted on Opus and audited on Fable (16 faults fixed). Its helpers are on the shared folder in `vm-gw/`, and the release's dmg and scripts in `v1000/`.
 - [x] **The pass**, by the owner, on 10.0.0 in a UTM macOS VM, 2026-12-06 and 07 UTC, with the runner on the shared folder; OFF-14 ran on this Mac in Docker. Four checks failed: VM-21 (a key added through the CLI service's page answered 401 from the desktop app's gateway, which is F-GATEWAY-7), VM-35 (no response headers kept, F-LOGS-31), VM-36 step 3 (a long model id does not wrap in an expanded Logs row, F-UI-25) and VM-66 (most requests store no route trace, F-LOGS-32). OFF-2's trusted-forwarder-off half was not run, by the owner's choice, and some checks were not run for want of a login, a key or credits. Results and evidence are private, in `private/audits/2026-12-06-vm-pass-10.0.0-results.md`.
-- [x] **Fold the results in**, 2026-12-07 UTC. 29 new rows (F-LOGS-31 to 34, F-UI-25 to 36, F-GATEWAY-124 to 133, F-PRICE-61, F-DOCS-12 and 13) joined the batch of their area, or RUN where a read or a run must come first. F-GATEWAY-19, F-GATEWAY-28 and F-TEST-18 closed. The rows the pass did not reach moved to RUN, since each settles on this Mac. F-GATEWAY-7 stays a limit as the owner accepted it, with VM-21's evidence; F-GATEWAY-45 is a proposed limit. The checklist's fixes for the next pass are in it, marked as found in this pass.
+- [x] **Fold the results in**, 2026-12-07 UTC. 29 new rows (F-LOGS-31 to 34, F-UI-25 to 36, F-GATEWAY-124 to 133, F-PRICE-61, F-DOCS-12 and 13) joined the batch of their area, or RUN where a read or a run must come first. F-GATEWAY-19, F-GATEWAY-28 and F-TEST-18 closed. The rows the pass did not reach moved to RUN, since each settles on this Mac, apart from F-RESTORE-48, which is parked with ZCode. On the owner's word of 2026-12-07 UTC, which took the lead's recommendation: F-GATEWAY-7 leaves the limits for B8, since VM-21 failed on it and the code shows the cause, and F-GATEWAY-45 goes to RUN, since a 403 may end Claude Code's three-minute retry. The checklist's fixes for the next pass are in it, marked as found in this pass.
 
 ## Stage 2: remediation batches
 
@@ -95,7 +95,7 @@ Recommended order, by what a user loses: login and redirect leftovers first, the
 - [ ] B8, gateway process: start, stop, launch
 - [ ] B9, routing diagnostics
 - [ ] B10, logs and the client label
-- [ ] B11, UI, data export, Windows files
+- [ ] B11, UI, docs, data export, Windows files
 - [ ] B12, tests: hangs, clocks, Windows
 - [ ] B13, tests: coverage gaps
 - [ ] B14, harness and CI
@@ -194,12 +194,12 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 48 rows: 36 small, 12 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 47 rows: 35 small, 12 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| apps-gateway-a11y-layout | UI-10, UI-22, UI-24, UI-32, UI-35 |
 | apps-gateway-admin-state | UI-21, UI-23, UI-31, UI-33, UI-34 |
+| apps-gateway-a11y-layout | UI-22, UI-24, UI-32, UI-35 |
 | apps-gateway-session | GATEWAY-15 |
 | admin-key-storage | GATEWAY-87, GATEWAY-95, GATEWAY-96 |
 | admin-api-reads | GATEWAY-89, GATEWAY-90, GATEWAY-91, GATEWAY-103 |
@@ -227,11 +227,11 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B8: Gateway process: start, stop, launch
 
-The multi-process gateway, stop grace, launch advice, the Node floor. 17 rows: 13 small, 4 medium, 0 large.
+The multi-process gateway, stop grace, launch advice, the Node floor. 18 rows: 13 small, 5 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| multiprocess-gateway | GATEWAY-4, GATEWAY-10, GATEWAY-29 |
+| multiprocess-gateway | GATEWAY-4, GATEWAY-7, GATEWAY-10, GATEWAY-29 |
 | launch-advice | GATEWAY-13, GATEWAY-129 |
 | provider-form | GATEWAY-25, GATEWAY-125, GATEWAY-127, GATEWAY-128 |
 | node-runtime | GATEWAY-26 |
@@ -279,13 +279,13 @@ Picks to research before this batch's plan is written (research first, then one 
 
 - F-LOGS-12: Decided 2026-12-06 UTC by the owner, as recommended: drop the second manifest write (S, about 15% measured on a copy) with F-LOGS-10 and 21; the rest a limit
 
-### B11: UI, data export, Windows files
+### B11: UI, docs, data export, Windows files
 
-Two UI faults, the web export, open file handles on Windows. 15 rows: 12 small, 3 medium, 0 large.
+UI and docs faults outside the Apps gateway page, the web export, open file handles on Windows. 14 rows: 11 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| none | UI-4, UI-7, UI-16, UI-25, UI-26, UI-27, UI-28, UI-36, DOCS-12, DOCS-13 |
+| none | UI-7, UI-16, UI-25, UI-26, UI-27, UI-28, UI-36, DOCS-12, DOCS-13 |
 | data-export | UI-19, DOCS-10, DOCS-11 |
 | windows-files | WIN-1, WIN-2 |
 

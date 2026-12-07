@@ -9,18 +9,19 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | Batch | Rows | S | M | L |
 |---|---|---|---|---|
 | S0: Before the VM pass | 1 | 1 | 0 | 0 |
-| RUN: Settle by a run | 13 | 8 | 1 | 0 |
+| RUN: Settle by a run | 14 | 9 | 1 | 0 |
+| VM: The VM pass | 2 | 2 | 0 | 0 |
 | B1: Login and redirect leftovers | 3 | 0 | 3 | 0 |
 | B2: The price rule | 8 | 6 | 2 | 0 |
 | B3: The price sweep and small price faults | 8 | 6 | 2 | 0 |
 | B4: Restore: Claude Code | 3 | 3 | 0 | 0 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 17 | 14 | 3 | 0 |
 | B6: Codex config and profile files | 8 | 7 | 1 | 0 |
-| B7: Apps gateway admin | 48 | 36 | 12 | 0 |
-| B8: Gateway process: start, stop, launch | 17 | 13 | 4 | 0 |
+| B7: Apps gateway admin | 47 | 35 | 12 | 0 |
+| B8: Gateway process: start, stop, launch | 18 | 13 | 5 | 0 |
 | B9: Routing diagnostics | 12 | 8 | 4 | 0 |
 | B10: Logs and the client label | 16 | 12 | 2 | 0 |
-| B11: UI, data export, Windows files | 15 | 12 | 3 | 0 |
+| B11: UI, docs, data export, Windows files | 14 | 11 | 3 | 0 |
 | B12: Tests: hangs, clocks, Windows | 17 | 14 | 2 | 0 |
 | B13: Tests: coverage gaps | 20 | 13 | 7 | 0 |
 | B14: Harness and CI | 11 | 9 | 2 | 0 |
@@ -28,11 +29,11 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | PARK-ZCODE: Parked: ZCode | 9 | 6 | 0 | 0 |
 | PARK-C3: Parked: the C-3 count | 2 | 0 | 2 | 0 |
 | WATCH: Watch | 6 | 2 | 0 | 0 |
-| LIMIT: Stated limits | 49 | 18 | 5 | 2 |
+| LIMIT: Stated limits | 47 | 17 | 4 | 2 |
 | CLOSE: Close | 57 | 40 | 2 | 0 |
 | Total | 349 | | | |
 
-Rows that are work to build: 212. Rows that are not: 137.
+Rows that are work to build: 211. Rows that are not: 138.
 
 ## S0: Before the VM pass
 
@@ -58,9 +59,19 @@ Rows a read could not settle. Each names its run. Once settled a row closes or j
 | F-UI-29 | The Spend Receipt card's total tokens do not match its own lines. | unknown | Settle on this Mac: run both of the card's reads over the VM's `usage.sqlite`, copied off the VM after the pass and kept outside the repo, and compare | none | S |
 | F-UI-30 | A theme chosen in the browser page of `llmr ui` is lost on reload, by the owner's account. | unknown | Settle on this Mac: `llmr serve` in a temp home, change the theme in the page, reload | none | S |
 | F-GATEWAY-18 | The macOS activation option PR 156 uses to bring an agent app forward is deprecated since macOS 14, and nobody ran it against a background app. | unknown | Settle on this Mac, with a window: start TextEdit, bring another app forward, run the command `profileAppActivationCommand(pid)` returns, and see whether TextEdit comes forward. No VM needed, but it takes the screen | vm-end-pass | S |
+| F-GATEWAY-45 | Claude Code retries a 401 eleven times over 180 seconds before it shows the message, in both layouts, so a wrong key looks like a hang. | open | Confirmed on 10.0.0 by VM-70, 2026-12-06: Claude Code 2.1.337 retried a 401 eleven times and gave up after 3 min 1 s, the same as 2.1.332. Claude Code's docs say it reruns `apiKeyHelper` on a 401 or a 403, and the run of 2.1.332 saw a 403 not retried. Settle by a run: answer a wrong key with 403, time Claude Code, check that `apiKeyHelper` reruns, and check the OpenAI-protocol clients. If 403 fails fast and breaks no client, the change joins B8; else the row becomes a limit. The message's wording is F-LOGS-34 | vm-end-pass | S |
 | F-GATEWAY-126 | One "Refresh provider models" made 34 connection attempts to the provider while a proxy closed every tunnel. | unknown | Settle on this Mac, headless: a loopback proxy that closes every CONNECT, one model refresh, count the attempts and read the code that bounds them | provider-form | S |
 | F-GATEWAY-133 | After "Restore original settings" with both agent cards off, the top bar's Endpoint dot turned grey, where it was green before. | unknown | Settle on this Mac: `llmr serve` in a temp home, switch every profile off, read the dot and `curl` the gateway | profile-apply-failures | S |
 | F-GATEWAY-132 | Every interactive Claude Code session on a Claude login profile opened with one 429 under Claude Code API, then 200s. | unknown | Settle by a run: open one interactive session on a Claude login profile with request logs on, read the 429 row's body and headers, and send the same start-up call with no LLM Router between | login-binding | S |
+
+## VM: The VM pass
+
+Rows only the pass can settle. They become checks of the retargeted checklist.
+
+| ID | Finding | Audit | Left | Group | Size |
+|---|---|---|---|---|---|
+| F-UI-4 | At 700 px the top navigation strip runs past the window, "Fusion" through "Extensions". | open | Seen on 10.0.0 by VM-36, 2026-12-06: at about 700 px "Fusion" to "Extensions" are reached only by swiping the strip sideways, and nothing shows that the strip scrolls. Add a cue (a fade, an arrow or a scrollbar). Reach by Tab was not checked | none | S |
+| F-UI-10 | The Apps gateway page's layout, dark mode and focus ring were not looked at in PR 221: the harness proof read the page's text with the browser pane hidden. | partly | OFF-12 on 10.0.0, 2026-12-06, in the desktop app: light and dark at full width and at about 900 px, nothing cut off or unreadable, and a focus ring seen on one control. Left: the whole page in dark at 390, in a browser on this Mac | apps-gateway-a11y-layout | S |
 
 ## B1: Login and redirect leftovers
 
@@ -157,7 +168,6 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-UI-10 | The Apps gateway page's layout, dark mode and focus ring were not looked at in PR 221: the harness proof read the page's text with the browser pane hidden. | partly | OFF-12 on 10.0.0, 2026-12-06, in the desktop app: light and dark at full width and at about 900 px, nothing cut off or unreadable, and a focus ring seen on one control. Left: the whole page in dark at 390, in a browser on this Mac | apps-gateway-a11y-layout | S |
 | F-UI-21 | What the Apps gateway admin sections still do around a reload. | open | Keep the cap form mounted during a reload; say when an older page was dropped; advance the gate at the start of a write | apps-gateway-admin-state | M |
 | F-UI-22 | Names and feedback left on the Apps gateway page after PR 259. | open | `aria-describedby` for the hints, the gateway's name on its Remove, wrap the Spend row, a confirm on Remove key | apps-gateway-a11y-layout | S |
 | F-UI-23 | Check again has two rough edges. | open | A timeout on the view read; one status read per press; clear or mark the old view when a re-read throws | apps-gateway-admin-state | S |
@@ -213,6 +223,7 @@ The multi-process gateway, stop grace, launch advice, the Node floor.
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
 | F-GATEWAY-4 | A Stop in the process that owns the gateway makes a process that had adopted it start its own gateway and apply the agent configs again. | open | One docs sentence in `guides/cli.md` | multiprocess-gateway | S |
+| F-GATEWAY-7 | After the serving process quits, requests fail for about 12 seconds, and the adopter's new gateway starts from the config of its last adoption, so a key stored since is refused until a save or restart. | open | Failed in VM-21 on 10.0.0, 2026-12-06: a key stored through the CLI service's page while the desktop app had adopted its gateway answered 401 from the desktop app's replacement gateway. The cause is read: the recovery start runs from the config held at the last adoption and skips `rememberStoredApiKeys` (`gateway-service.ts:234`, `:701`), and the key poll is idle while a gateway is adopted (`:826`). Start the replacement from the stored config and its key list, with a test. The wait of about 12 s before the replacement starts stays a stated limit. Whether a restart of the desktop app clears it was not checked | multiprocess-gateway | M |
 | F-GATEWAY-10 | The takeover warning can be logged twice, the gateway marker is removed with no check of whose it is, and the status field `coreManagedExternally` is never set. | partly | Decided 2026-12-06 UTC by the owner, as recommended: an owner check before the marker is removed, with the dead field's removal (S) | multiprocess-gateway | S |
 | F-GATEWAY-13 | A profile key over its request limit is refused at launch with advice to restart the gateway, which cannot help. | open | Give a 429 its own sentence, from the error body | launch-advice | S |
 | F-GATEWAY-25 | In the Add provider form's automatic probe, the Local Codex branch runs before PR 196's guard. | open | Move the guard above the Codex branch | provider-form | S |
@@ -272,13 +283,12 @@ Retention sends, trace intake, the open row, forwarded identity, the stored mark
 | F-LOGS-32 | Most requests in the 10.0.0 pass stored no route trace, with request logs on. | open | Find what the 4 traced rows share; record a trace on the other paths; a test that a script rule's request stores its trace | trace-intake | M |
 | F-LOGS-33 | A request refused because its model is not on the profile's allowed list seems to leave no row in Logs. | open | Read the request-log recording for a refusal in the request transform; write a row for it | - | S |
 
-## B11: UI, data export, Windows files
+## B11: UI, docs, data export, Windows files
 
-Two UI faults, the web export, open file handles on Windows.
+UI and docs faults outside the Apps gateway page, the web export, open file handles on Windows.
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
-| F-UI-4 | At 700 px the top navigation strip runs past the window, "Fusion" through "Extensions". | open | Seen on 10.0.0 by VM-36, 2026-12-06: at about 700 px "Fusion" to "Extensions" are reached only by swiping the strip sideways, and nothing shows that the strip scrolls. Add a cue (a fade, an arrow or a scrollbar). Reach by Tab was not checked | none | S |
 | F-UI-7 | A long unbroken model id in a Routing page note can run past the row: the note's line has no word-break class (`components/routing.tsx` lines 45 to 47). | open | Add `min-w-0 break-words` to the span | none | S |
 | F-UI-16 | `Open` on a listed gateway's row in the provider form closes the dialog and shows the Apps gateway page with no check for unsaved changes in the form. | open | Route Open through the same unsaved check, then switch view | none | S |
 | F-UI-19 | The web export writes its file on the server host, not on the machine of the person who clicked. | open (decision: browser download) | Decided 2026-12-06 UTC by the owner, as recommended: a browser download from an authenticated export endpoint (M); decide before F-DOCS-10 | data-export | M |
@@ -455,14 +465,12 @@ No work planned. Accepted by the owner unless the row says proposed.
 | F-CODEX-13 | A `[profiles.llm-router]` table the user adds, while the profile is on, to a `config.toml` they had before it: the apply moves it into the profile file, and the switch-off gives `config.toml` back from a backup that... | open (limit) | Nothing planned | codex-docs | S |
 | F-GATEWAY-5 | A second process that calls `start` still stops the first one's gateway once, and requests in flight are dropped. | open | Limit as stated, or move those callers to `ensureStarted` | multiprocess-gateway | M |
 | F-GATEWAY-6 | One process in the single layout beside one in the compatibility layout. | open | Limit, or let the probe accept the compat answer | multiprocess-gateway | S |
-| F-GATEWAY-7 | After the serving process quits, requests fail for about 12 seconds, and the adopter's new gateway starts from the config of its last adoption, so a key stored since is refused until a save or restart. | open | Seen on 10.0.0 by VM-21, 2026-12-06: a key stored through the CLI service's page while the desktop app had adopted its gateway answered 401 from the desktop app's replacement gateway. The row stays a limit as the owner accepted it. Whether a restart of the desktop app clears it was not checked | multiprocess-gateway | M |
 | F-GATEWAY-8 | The watch sends no key, so an adopted gateway that answers and no longer accepts this process's key is not seen. | open | Limit as stated | multiprocess-gateway | S |
 | F-GATEWAY-9 | A deep link or a profile open that starts the gateway between a takeover and the restart applies no profiles, so the configs stay restored until the next save or restart. | open | Limit as stated | multiprocess-gateway | S |
 | F-GATEWAY-11 | A start a person asked for that loses the port is left with its error and does not try again. | open | Limit as stated | multiprocess-gateway | S |
 | F-GATEWAY-12 | A Grok, Kimi or Pi launch can wait twice, about 20 seconds in the worst case, and the CLI cannot tell a restart from a gateway that is gone. | open | Limit as stated | launch-advice | M |
 | F-GATEWAY-14 | Limits of the key merge. | open | Limit as stated | key-merge | M |
 | F-GATEWAY-20 | On Node 26 the gateway package's own side requests and the fusion MCP servers with no proxy set negotiate HTTP/2, on Node's bundled undici (8.12.4 in Node 26.13.1), which exits the process on an aborted fetch over a... | partly | Decided 2026-12-06 UTC by the owner, as recommended: a stated limit; the preload pins every child's fetch, undici issue 6143 is open (PR 6335), and the Electron 46 checklist gets a line | undici-preload | S |
-| F-GATEWAY-45 | Claude Code retries a 401 eleven times over 180 seconds before it shows the message, in both layouts, so a wrong key looks like a hang. | open | Proposed limit. Confirmed on 10.0.0 by VM-70, 2026-12-06: Claude Code 2.1.337 retried a 401 eleven times and gave up after 3 min 1 s, the same as 2.1.332. Nothing in this repo sets that wait. The 403 half was not timed. The message's wording is F-LOGS-34 | vm-end-pass | S |
 | F-GATEWAY-52 | In the web interface, Remove leaves the browser's admin handle in `sessionStorage` and the session in the server's memory. | open | Limit as stated | web-admin-sessions | S |
 | F-GATEWAY-57 | An address whose health check answers a redirect or a 404, or whose discovery document is not a gateway's, gets the Not ready badge, which reads as a gateway that is starting. | open | Limit as stated | apps-gateway-page | S |
 | F-GATEWAY-82 | What the redirect rule of PR 244 leaves. | open | The guide sentences are in `guides/provider.md` and `configuration/toolhub.md` since 2026-12-02 UTC. Left as a limit: resolve the `endpoint` event against the address reached if a user meets it | redirect-followups | S |
