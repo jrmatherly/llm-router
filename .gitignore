@@ -30,3 +30,4 @@ docker/local-ai-gateway/*.tgz
 private/
 CLAUDE.local.md
 .superpowers/
+.opencode/

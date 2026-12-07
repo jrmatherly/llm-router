@@ -21,6 +21,7 @@ docs/.astro
 .serena
 .remember
 .superpowers
+.opencode
 private
 .claude
 docker/claude-apps-gateway/*.rendered.yaml
