@@ -283,7 +283,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B11: UI, docs, data export, Windows files
 
-UI and docs faults outside the Apps gateway page, the web export, open file handles on Windows. 20 rows: 14 small, 3 medium, 0 large.
+UI and docs faults outside the Apps gateway page, the web export, open file handles on Windows. 20 rows: 17 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
