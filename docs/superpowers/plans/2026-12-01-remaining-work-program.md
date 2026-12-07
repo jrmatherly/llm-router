@@ -78,8 +78,8 @@ Each step is the owner's, or waits on his word. Tick a box in the commit that do
 - [x] **The Apps gateway phases 3 to 7**, by the owner's word of 2026-12-02 UTC, before the pass. The spec is [`../specs/2026-11-24-claude-apps-gateway-management.md`](../specs/2026-11-24-claude-apps-gateway-management.md), "Build order". Each phase gets its own plan, written and audited when its turn comes. Batch B7 touches the same pages and is planned with phase 3. Phase 3 and B7 were planned in [`completed/2026-12-02-apps-gateway-phase-3.md`](completed/2026-12-02-apps-gateway-phase-3.md) and built as PRs 256 to 260, the last merged on 2026-12-03 UTC, not released. Phase 3 is done, and the B7 rows that plan did not build stay open. Phase 4a was planned in [`completed/2026-12-03-apps-gateway-phase-4a.md`](completed/2026-12-03-apps-gateway-phase-4a.md), written on 2026-12-03 UTC after the prototype the spec asks for and reviewed twice on another model. The owner accepted it with its nine picks the same day. It is four PRs, and each starts on his word. PR 1 (the owned record and version 1 of the config document) was built and merged as PR 261 (`9f400e98`) on 2026-12-03 UTC, not released. PR 2 (the supervisor) was built and merged as PR 266 (`1a3135b2`) the same day, not released. PR 3 (start and stop with LLM Router, and the Process section) was built and merged as PR 267 (`33e6a625`) the same day, not released. PR 4 (the first-run form, the create and LLM Router wired as the upstream) was built and merged as PR 268 (`8b8cfa43`) the same day, not released. Phase 4a is done: its proof ran on the real binary, and the desktop app's quit with a gateway running was not run. Its evidence is in [`../research/2026-12-03-apps-gateway-phase-4a/`](../research/2026-12-03-apps-gateway-phase-4a/README.md). Phase 4b (the Activity section, from the audit events a gateway LLM Router runs writes to its log) was planned in [`completed/2026-12-03-apps-gateway-phase-4b.md`](completed/2026-12-03-apps-gateway-phase-4b.md), accepted by the owner with its five picks on 2026-12-03 UTC, and built and merged as PR 269 (`f70d58ed`) on 2026-12-04 UTC, not released. Phase 4b is done: its proof ran on the real binary, before the two review rounds. Its evidence is in [`../research/2026-12-03-apps-gateway-phase-4b/`](../research/2026-12-03-apps-gateway-phase-4b/README.md). Phase 5 (the config control plane for a gateway LLM Router runs) was planned in [`2026-12-04-apps-gateway-phase-5.md`](completed/2026-12-04-apps-gateway-phase-5.md), written after its prototype on `claude` 2.1.336, reviewed twice on another model and accepted by the owner with its seven picks on 2026-12-04 UTC. It is four PRs, each on the owner's word. PR 1 (the store that holds versions) was built and merged as PR 270 (`c5cbc951`) on 2026-12-04 UTC, not released. PR 2 (the trial, the swap and the publish) was built and merged as PR 271 (`cd844048`) the same day, not released. PR 3 (who may publish, the checks from outside and the RPC methods) was built and merged as PR 272 (`37d7148d`) the same day, not released. PR 4 (the Config section, the guide and the proof) was built and merged as PR 273 (`4ef2b4c4`) the same day, not released. Phase 5 is done: its proof ran on the real binary, before the two review rounds. Its evidence is in [`../research/2026-12-04-apps-gateway-phase-5/`](../research/2026-12-04-apps-gateway-phase-5/README.md). Phase 6 (the supervisor beside a gateway on another machine) was planned in [`2026-12-04-apps-gateway-phase-6.md`](completed/2026-12-04-apps-gateway-phase-6.md), written after its prototype in containers on `claude` 2.1.336, reviewed twice on another model and accepted by the owner with its eight picks on 2026-12-04 UTC. It is four PRs, each on the owner's word. PR 1 (the store that holds a remote gateway's document, its supervisors and the turn) was built and merged as PR 274 (`cf569c21`) on 2026-12-04 UTC, not released. PR 2 (the supervisor API, a publish to a remote gateway that waits, and the RPC methods) was built and merged as PR 275 (`c627b125`) on 2026-12-05 UTC, not released. PR 3 (`llmr apps-gateway-supervisor`, the supervisor's process) was built and merged as PR 276 (`8cda74d9`) the same day, not released, with four points the owner decided that day. PR 4 (the page, the guide and the proof) was built and merged as PR 278 (`197187f3`) the same day, after his review, not released. Phase 6 is done: its proof ran in containers on the real binary, before the two review rounds. Its evidence is in [`../research/2026-12-04-apps-gateway-phase-6/`](../research/2026-12-04-apps-gateway-phase-6/proof.md). Phase 7 (the Compose deployment) was planned in [`2026-12-05-apps-gateway-phase-7.md`](completed/2026-12-05-apps-gateway-phase-7.md) on 2026-12-05 UTC, after its prototype in containers on `claude` 2.1.337, a second research run on its five picks and an audit on another model. It is three PRs, and the owner accepted its five picks on 2026-12-06 UTC. Each PR starts on his word. PR 1 (the gateway image that verifies `claude` against the signed manifest) was built and merged as PR 279 (`605bc849`) the same day, not released. PR 2 (plain `http` to the named hosts of a private network) was built and merged as PR 280 (`10a18247`) the same day, not released. PR 3 (the Compose file, `init`, the guide and the proof) was built and merged as PR 281 (`16aa352d`) the same day, after his review, not released. Phase 7 is done: its proof ran on OrbStack against the branch, in [`../research/2026-12-05-apps-gateway-phase-7/proof.md`](../research/2026-12-05-apps-gateway-phase-7/proof.md). The pass then runs on the release that carries them, so the checklist is retargeted from 9.4.0 before it.
 - [x] **The Stage 2 audit and Part B, before the release.** On the owner's word of 2026-12-06 UTC, every row of B1 to B14 and FK, and every `unknown` or `partly` row outside them, was checked again at `main` `e35f2349` by eleven read-only audits on Opus. The register was rebuilt from them. [`2026-12-06-stage-2-audit-and-plan.md`](2026-12-06-stage-2-audit-and-plan.md) holds what they found, the decision sheet for the owner (Part A), the four fixes recommended before the release (Part B, one PR: the cost report's unit, F-GATEWAY-104; the undici security releases, F-GATEWAY-123; stop grace in the image and Compose files, F-GATEWAY-78; the supervisor report's gateway id, F-GATEWAY-118; no shared cache in the Docker release job, F-TEST-63), and the PR order of every batch (Part C). The owner accepted every recommendation and Part B on 2026-12-06 UTC. Part B was built and merged as PR 282 (`b04302ed`) the same day, after a review round, not released.
 - [x] **The release** that carries phases 3 to 7 and Part B: 10.0.0, released 2026-12-06 UTC on the owner's word (tag `v10.0.0` at `9e0e830d`, 14 assets, image `ghcr.io/jrmatherly/llm-router:10.0.0@sha256:16669cfb04e7899412b94b9e9823604530a8a4b84ff681d00da4feb277725ff7`). It also carries PR 283. The docs commit with its tag and digest is `b0e57163`. The checklist is retargeted to it as [`../research/2026-12-06-vm-pass-10.0.0-checklist.md`](../research/2026-12-06-vm-pass-10.0.0-checklist.md), with a new Group I (VM-79 to VM-83) and OFF-14 for Apps gateway phases 3 to 7, drafted on Opus and audited on Fable (16 faults fixed). Its helpers are on the shared folder in `vm-gw/`, and the release's dmg and scripts in `v1000/`.
-- [ ] **The pass**, by the owner, on that release. The register's VM rows become checks. Part C names twelve rows that can be settled on this Mac before it, which shortens the pass.
-- [ ] **Fold the results in.** Each failed check becomes a register row in the batch of its area. Each passed check closes its row.
+- [x] **The pass**, by the owner, on 10.0.0 in a UTM macOS VM, 2026-12-06 and 07 UTC, with the runner on the shared folder; OFF-14 ran on this Mac in Docker. Four checks failed: VM-21 (a key added through the CLI service's page answered 401 from the desktop app's gateway, which is F-GATEWAY-7), VM-35 (no response headers kept, F-LOGS-31), VM-36 step 3 (a long model id does not wrap in an expanded Logs row, F-UI-25) and VM-66 (most requests store no route trace, F-LOGS-32). OFF-2's trusted-forwarder-off half was not run, by the owner's choice, and some checks were not run for want of a login, a key or credits. Results and evidence are private, in `private/audits/2026-12-06-vm-pass-10.0.0-results.md`.
+- [x] **Fold the results in**, 2026-12-07 UTC. 29 new rows (F-LOGS-31 to 34, F-UI-25 to 36, F-GATEWAY-124 to 133, F-PRICE-61, F-DOCS-12 and 13) joined the batch of their area, or RUN where a read or a run must come first. F-GATEWAY-19, F-GATEWAY-28 and F-TEST-18 closed. The rows the pass did not reach moved to RUN, since each settles on this Mac. F-GATEWAY-7 stays a limit as the owner accepted it, with VM-21's evidence; F-GATEWAY-45 is a proposed limit. The checklist's fixes for the next pass are in it, marked as found in this pass.
 
 ## Stage 2: remediation batches
 
@@ -130,16 +130,17 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B3: The price sweep and small price faults
 
-Refusal and throw paths of the sweep, and the small leftovers. 7 rows: 5 small, 2 medium, 0 large.
+Refusal and throw paths of the sweep, and the small leftovers. 8 rows: 6 small, 2 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| price-small | PRICE-25, PRICE-32, PRICE-55, PRICE-60 |
+| price-small | PRICE-25, PRICE-32, PRICE-55, PRICE-60, PRICE-61 |
 | sweep-refusal | PRICE-43, PRICE-56, PRICE-57 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
 - F-PRICE-57: Path 2: put back in a `finally`-safe way. Path 1: on the drop, report back so usage rows are put back, or accept as a limit
+- F-PRICE-61: A sentence in the notice on when prices are tried again, or a retry on the next Overview load
 
 ### B4: Restore: Claude Code
 
@@ -193,12 +194,12 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 42 rows: 30 small, 12 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 48 rows: 36 small, 12 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| apps-gateway-admin-state | UI-21, UI-23 |
-| apps-gateway-a11y-layout | UI-22, UI-24 |
+| apps-gateway-a11y-layout | UI-10, UI-22, UI-24, UI-32, UI-35 |
+| apps-gateway-admin-state | UI-21, UI-23, UI-31, UI-33, UI-34 |
 | apps-gateway-session | GATEWAY-15 |
 | admin-key-storage | GATEWAY-87, GATEWAY-95, GATEWAY-96 |
 | admin-api-reads | GATEWAY-89, GATEWAY-90, GATEWAY-91, GATEWAY-103 |
@@ -209,6 +210,7 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
+- F-UI-32: Disable or hide "Add gateway" while the form is open, or focus the form on a click
 - F-GATEWAY-89: Throw `sessionError` before the read-only answer when one is held and the call named no credential, or accept as a limit
 - F-GATEWAY-93: Set `config.appsGateways` from what the write kept, or accept as a limit
 - F-GATEWAY-95: Report the failed delete to the caller (and so the page), or sweep unnamed `apps-gateway-admin-key:` secrets on a later write
@@ -217,37 +219,40 @@ Picks to research before this batch's plan is written (research first, then one 
 - F-GATEWAY-100: Check the pending login before the save, or remove the saved file when the cancel won
 - F-GATEWAY-101: Add "a token was stripped" as a write-back reason, or accept as a limit
 - F-GATEWAY-105: Act on the first match only in all three, or refuse a duplicate id
-- F-GATEWAY-110: Build the decided row (names the gateway, no Remove, Edit locked) in the Apps gateway UI batch; the quit and update path go to the VM pass
+- F-GATEWAY-110: Build the decided row (names the gateway, no Remove, Edit locked) in the Apps gateway UI batch. The desktop quit passed in VM-82 on 10.0.0, 2026-12-06. The update install path is not run: it can be seen first on the update after 10.0.0. VM-82 saw two of the row's page items again: "Running since" gives the adopt time, and the Process log often ends at an older process's first lines
 - F-GATEWAY-116: Ask `appsGatewayLocalUrl`'s host in `portAccepts` (S); thin the down follower's verdicts (one per outage, not per turn) or accept
-- F-GATEWAY-118: The gateway id in the report was decided and built in PR 282 (`b04302ed`), 2026-12-06 UTC, not released. The row's other sub-items stay as the audit of 2026-12-06 lists them: small fixes in B7 PR 2, the rest limits or VM checks
+- F-GATEWAY-118: The gateway id in the report was decided and built in PR 282 (`b04302ed`), 2026-12-06 UTC, and shipped in 10.0.0. VM-83 on 10.0.0 saw its exit 2 with nothing started, and a publish after an admin sign-in, on the packaged macOS `llmr`. The row's other sub-items stay as the audit of 2026-12-06 lists them: small fixes in B7 PR 2, the rest limits. Still not run: a drain with a request in flight, two working gateways at once, Linux and Windows
+- F-GATEWAY-119: Page words and acts in the UI batch. VM-83 on 10.0.0, 2026-12-06, ran the Supervisors and Config sections for a remote gateway on the packaged macOS `llmr`, with a publish at 18 s. Still unproven: the warning off loopback seen live, a token file's owner on Linux Docker, the perf box's worst case, and the last loaded result kept on show
 - F-GATEWAY-122: Pass the trimmed key to the gateway too, or refuse a key with spaces round it (S); the reboot rule and the platforms are documented limits or VM checks
 
 ### B8: Gateway process: start, stop, launch
 
-The multi-process gateway, stop grace, launch advice, the Node floor. 11 rows: 8 small, 3 medium, 0 large.
+The multi-process gateway, stop grace, launch advice, the Node floor. 17 rows: 13 small, 4 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | multiprocess-gateway | GATEWAY-4, GATEWAY-10, GATEWAY-29 |
-| launch-advice | GATEWAY-13 |
-| provider-form | GATEWAY-25 |
+| launch-advice | GATEWAY-13, GATEWAY-129 |
+| provider-form | GATEWAY-25, GATEWAY-125, GATEWAY-127, GATEWAY-128 |
 | node-runtime | GATEWAY-26 |
 | profile-apply-failures | GATEWAY-27 |
 | none | GATEWAY-46 |
-| stop-grace | GATEWAY-77, GATEWAY-79, GATEWAY-80 |
+| stop-grace | GATEWAY-77, GATEWAY-79, GATEWAY-80, GATEWAY-130, GATEWAY-131 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
 - F-GATEWAY-10: Decided 2026-12-06 UTC by the owner, as recommended: an owner check before the marker is removed, with the dead field's removal (S)
+- F-GATEWAY-125: Disclose the lookup in the docs; add an opt-out or skip hosts that are not public. Research first, then one question to the owner
 - F-GATEWAY-80: A stop by another means, or a stated limit
+- F-GATEWAY-131: Add `procps` to the image, or stop the gateway child from the server's SIGINT handler and log the stop
 
 ### B9: Routing diagnostics
 
-What the routing page and the CLI say about a route that will not work. 11 rows: 7 small, 4 medium, 0 large.
+What the routing page and the CLI say about a route that will not work. 12 rows: 8 small, 4 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| routing-diagnostics | GATEWAY-34, GATEWAY-35, GATEWAY-36, GATEWAY-37, GATEWAY-38, GATEWAY-39, GATEWAY-40, GATEWAY-41, GATEWAY-42, GATEWAY-43, GATEWAY-44 |
+| routing-diagnostics | GATEWAY-34, GATEWAY-35, GATEWAY-36, GATEWAY-37, GATEWAY-38, GATEWAY-39, GATEWAY-40, GATEWAY-41, GATEWAY-42, GATEWAY-43, GATEWAY-44, GATEWAY-124 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
@@ -257,17 +262,18 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B10: Logs and the client label
 
-Retention sends, trace intake, the open row, forwarded identity, the stored mark. 13 rows: 11 small, 0 medium, 0 large.
+Retention sends, trace intake, the open row, forwarded identity, the stored mark. 16 rows: 12 small, 2 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | retention | LOGS-4, LOGS-19 |
 | usage-dedupe | LOGS-7 |
-| trace-intake | LOGS-10, LOGS-12, LOGS-18, LOGS-21 |
+| trace-intake | LOGS-10, LOGS-12, LOGS-18, LOGS-21, LOGS-31, LOGS-32 |
 | open-row-split | LOGS-20, LOGS-26 |
 | refusal-text | LOGS-22 |
 | forwarded-identity | LABEL-3, LABEL-9 |
 | client-label | LABEL-6 |
+| - | LOGS-33 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
@@ -275,17 +281,18 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B11: UI, data export, Windows files
 
-Two UI faults, the web export, open file handles on Windows. 7 rows: 4 small, 3 medium, 0 large.
+Two UI faults, the web export, open file handles on Windows. 15 rows: 12 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| none | UI-7, UI-16 |
+| none | UI-4, UI-7, UI-16, UI-25, UI-26, UI-27, UI-28, UI-36, DOCS-12, DOCS-13 |
 | data-export | UI-19, DOCS-10, DOCS-11 |
 | windows-files | WIN-1, WIN-2 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
 - F-UI-19: Decided 2026-12-06 UTC by the owner, as recommended: a browser download from an authenticated export endpoint (M); decide before F-DOCS-10
+- F-UI-27: Default the custom date to today, or state the expiry in words beside the fields
 
 ### B12: Tests: hangs, clocks, Windows
 
@@ -310,7 +317,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B13: Tests: coverage gaps
 
-Mutation gaps, UI behaviour no static render can see, single missing tests. 19 rows: 12 small, 7 medium, 0 large.
+Mutation gaps, UI behaviour no static render can see, single missing tests. 20 rows: 13 small, 7 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
@@ -321,6 +328,7 @@ Mutation gaps, UI behaviour no static render can see, single missing tests. 19 r
 | mutation-gaps | TEST-47, TEST-48, TEST-71, TEST-90, TEST-91, TEST-92, TEST-106, TEST-108, TEST-115 |
 | ipc-types | TEST-67 |
 | request-log-tests | TEST-73 |
+| vm-pass | TEST-109 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
@@ -350,12 +358,12 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### FK: The fork's next release
 
-Work in jrmatherly/llmr-gateway, paired with LLM Router where the two must change together. Every push and tag needs the owner's word. 8 rows: 4 small, 4 medium, 0 large.
+Work in jrmatherly/llmr-gateway, paired with LLM Router where the two must change together. Every push and tag needs the owner's word. 9 rows: 4 small, 5 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | fork-ws-close | LOGS-24 |
-| refusal-text | LOGS-25, LOGS-30 |
+| refusal-text | LOGS-25, LOGS-30, LOGS-34 |
 | fork-error-body | GATEWAY-30, GATEWAY-33 |
 | stop-grace | GATEWAY-74 |
 | fork-release | GATEWAY-84 |
