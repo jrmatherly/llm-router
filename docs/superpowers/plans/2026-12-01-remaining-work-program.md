@@ -80,6 +80,7 @@ Each step is the owner's, or waits on his word. Tick a box in the commit that do
 - [x] **The release** that carries phases 3 to 7 and Part B: 10.0.0, released 2026-12-06 UTC on the owner's word (tag `v10.0.0` at `9e0e830d`, 14 assets, image `ghcr.io/jrmatherly/llm-router:10.0.0@sha256:16669cfb04e7899412b94b9e9823604530a8a4b84ff681d00da4feb277725ff7`). It also carries PR 283. The docs commit with its tag and digest is `b0e57163`. The checklist is retargeted to it as [`../research/2026-12-06-vm-pass-10.0.0-checklist.md`](../research/2026-12-06-vm-pass-10.0.0-checklist.md), with a new Group I (VM-79 to VM-83) and OFF-14 for Apps gateway phases 3 to 7, drafted on Opus and audited on Fable (16 faults fixed). Its helpers are on the shared folder in `vm-gw/`, and the release's dmg and scripts in `v1000/`.
 - [x] **The pass**, by the owner, on 10.0.0 in a UTM macOS VM, 2026-12-06 and 07 UTC, with the runner on the shared folder; OFF-14 ran on this Mac in Docker. Four checks failed: VM-21 (a key added through the CLI service's page answered 401 from the desktop app's gateway, which is F-GATEWAY-7), VM-35 (no response headers kept, F-LOGS-31), VM-36 step 3 (a long model id does not wrap in an expanded Logs row, F-UI-25) and VM-66 (most requests store no route trace, F-LOGS-32). OFF-2's trusted-forwarder-off half was not run, by the owner's choice, and some checks were not run for want of a login, a key or credits. Results and evidence are private, in `private/audits/2026-12-06-vm-pass-10.0.0-results.md`.
 - [x] **Fold the results in**, 2026-12-07 UTC. 29 new rows (F-LOGS-31 to 34, F-UI-25 to 36, F-GATEWAY-124 to 133, F-PRICE-61, F-DOCS-12 and 13) joined the batch of their area, or RUN where a read or a run must come first. F-GATEWAY-19, F-GATEWAY-28 and F-TEST-18 closed. The rows the pass did not reach moved to RUN, since each settles on this Mac, apart from F-RESTORE-48, which is parked with ZCode. On the owner's word of 2026-12-07 UTC, which took the lead's recommendation: F-GATEWAY-7 leaves the limits for B8, since VM-21 failed on it and the code shows the cause, and F-GATEWAY-45 goes to RUN, since a 403 may end Claude Code's three-minute retry. The checklist's fixes for the next pass are in it, marked as found in this pass.
+- [x] **Settle the RUN rows after the pass**, 2026-12-07 UTC, by runs on this Mac at `c5a1dd8a`, headless, in temp homes. Of fourteen, three closed (F-CODEX-8, F-GATEWAY-126, F-GATEWAY-133), six joined their batch as faults (F-UI-2, F-UI-3, F-UI-5, F-UI-29 and F-UI-30 in B11, F-LOGS-13 in B10), and F-GATEWAY-45 became a limit by the owner's rule of 2026-12-07: with `apiKeyHelper` Claude Code retries a 403 as long as a 401. Four stay: F-GATEWAY-132 needs one run with the owner's Claude login, F-GATEWAY-18 and F-LOGS-11 need the screen, which the owner put off, and F-CODEX-16 needs Workbuddy. Two new rows: F-GATEWAY-134 (RUN) and F-UI-37 (B6). Evidence is private, in `private/findings/2026-12-07-run-rows/`.
 
 ## Stage 2: remediation batches
 
@@ -178,12 +179,12 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B6: Codex config and profile files
 
-The config strip's ownership rule, the profile-file release, two docs sentences. 8 rows: 7 small, 1 medium, 0 large.
+The config strip's ownership rule, the profile-file release, two docs sentences. 9 rows: 8 small, 1 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | codex-strip-ownership | CODEX-2, CODEX-5 |
-| none | CODEX-9 |
+| none | CODEX-9, UI-37 |
 | codex-profile-file-release | CODEX-17, CODEX-19, CODEX-20 |
 | codex-docs | DOCS-2, DOCS-4 |
 
@@ -191,6 +192,7 @@ Picks to research before this batch's plan is written (research first, then one 
 
 - F-CODEX-9: Decided 2026-12-06 UTC by the owner, as recommended: close after one pin test shows a restore after a refused first apply changes nothing
 - F-CODEX-19: Decided 2026-12-06 UTC by the owner, as recommended: fix (S): count the `model` line as LLM Router's when it equals the model it wrote
+- F-UI-37: Give the refusal block `role="alert"`, and decide whether the switch should go back off on a refusal
 
 ### B7: Apps gateway admin
 
@@ -262,18 +264,18 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B10: Logs and the client label
 
-Retention sends, trace intake, the open row, forwarded identity, the stored mark. 16 rows: 12 small, 2 medium, 0 large.
+Retention sends, trace intake, the open row, forwarded identity, the stored mark. 17 rows: 12 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
 | retention | LOGS-4, LOGS-19 |
 | usage-dedupe | LOGS-7 |
 | trace-intake | LOGS-10, LOGS-12, LOGS-18, LOGS-21, LOGS-31, LOGS-32 |
+| - | LOGS-13, LOGS-33 |
 | open-row-split | LOGS-20, LOGS-26 |
 | refusal-text | LOGS-22 |
 | forwarded-identity | LABEL-3, LABEL-9 |
 | client-label | LABEL-6 |
-| - | LOGS-33 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
@@ -281,16 +283,17 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B11: UI, docs, data export, Windows files
 
-UI and docs faults outside the Apps gateway page, the web export, open file handles on Windows. 15 rows: 12 small, 3 medium, 0 large.
+UI and docs faults outside the Apps gateway page, the web export, open file handles on Windows. 20 rows: 14 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| none | UI-4, UI-7, UI-16, UI-25, UI-26, UI-27, UI-28, UI-36, DOCS-12, DOCS-13 |
+| none | UI-2, UI-3, UI-4, UI-5, UI-7, UI-16, UI-25, UI-26, UI-27, UI-28, UI-29, UI-30, UI-36, DOCS-12, DOCS-13 |
 | data-export | UI-19, DOCS-10, DOCS-11 |
 | windows-files | WIN-1, WIN-2 |
 
 Picks to research before this batch's plan is written (research first, then one question with evidence):
 
+- F-UI-5: Settled on this Mac, 2026-12-07 UTC: at 1440 px Price source takes 2 lines for a list price and 3 for the models.dev median, in a 111 px cell beside four empty ones. When the notice appears with Overview open, the first widget starts over it and slides down over about 470 ms, from the layout animation at `dashboard.tsx:950`. The comma before "and OpenRouter" comes from `Intl.ListFormat` and is a wording call for the owner
 - F-UI-19: Decided 2026-12-06 UTC by the owner, as recommended: a browser download from an authenticated export endpoint (M); decide before F-DOCS-10
 - F-UI-27: Default the custom date to today, or state the expiry in words beside the fields
 
