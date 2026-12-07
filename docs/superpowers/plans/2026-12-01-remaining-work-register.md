@@ -10,18 +10,17 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 |---|---|---|---|---|
 | S0: Before the VM pass | 1 | 1 | 0 | 0 |
 | RUN: Settle by a run | 14 | 9 | 1 | 0 |
-| VM: The VM pass | 2 | 2 | 0 | 0 |
 | B1: Login and redirect leftovers | 3 | 0 | 3 | 0 |
 | B2: The price rule | 8 | 6 | 2 | 0 |
 | B3: The price sweep and small price faults | 8 | 6 | 2 | 0 |
 | B4: Restore: Claude Code | 3 | 3 | 0 | 0 |
 | B5: Restore: OpenCode, backups, catches, Pi, ids | 17 | 14 | 3 | 0 |
 | B6: Codex config and profile files | 8 | 7 | 1 | 0 |
-| B7: Apps gateway admin | 47 | 35 | 12 | 0 |
+| B7: Apps gateway admin | 48 | 36 | 12 | 0 |
 | B8: Gateway process: start, stop, launch | 18 | 13 | 5 | 0 |
 | B9: Routing diagnostics | 12 | 8 | 4 | 0 |
 | B10: Logs and the client label | 16 | 12 | 2 | 0 |
-| B11: UI, docs, data export, Windows files | 14 | 11 | 3 | 0 |
+| B11: UI, docs, data export, Windows files | 15 | 12 | 3 | 0 |
 | B12: Tests: hangs, clocks, Windows | 17 | 14 | 2 | 0 |
 | B13: Tests: coverage gaps | 20 | 13 | 7 | 0 |
 | B14: Harness and CI | 11 | 9 | 2 | 0 |
@@ -33,7 +32,7 @@ A row keeps its id. Its full finding text, source and evidence stay in the old r
 | CLOSE: Close | 57 | 40 | 2 | 0 |
 | Total | 349 | | | |
 
-Rows that are work to build: 211. Rows that are not: 138.
+Rows that are work to build: 213. Rows that are not: 136.
 
 ## S0: Before the VM pass
 
@@ -63,15 +62,6 @@ Rows a read could not settle. Each names its run. Once settled a row closes or j
 | F-GATEWAY-126 | One "Refresh provider models" made 34 connection attempts to the provider while a proxy closed every tunnel. | unknown | Settle on this Mac, headless: a loopback proxy that closes every CONNECT, one model refresh, count the attempts and read the code that bounds them | provider-form | S |
 | F-GATEWAY-133 | After "Restore original settings" with both agent cards off, the top bar's Endpoint dot turned grey, where it was green before. | unknown | Settle on this Mac: `llmr serve` in a temp home, switch every profile off, read the dot and `curl` the gateway | profile-apply-failures | S |
 | F-GATEWAY-132 | Every interactive Claude Code session on a Claude login profile opened with one 429 under Claude Code API, then 200s. | unknown | Settle by a run: open one interactive session on a Claude login profile with request logs on, read the 429 row's body and headers, and send the same start-up call with no LLM Router between | login-binding | S |
-
-## VM: The VM pass
-
-Rows only the pass can settle. They become checks of the retargeted checklist.
-
-| ID | Finding | Audit | Left | Group | Size |
-|---|---|---|---|---|---|
-| F-UI-4 | At 700 px the top navigation strip runs past the window, "Fusion" through "Extensions". | open | Seen on 10.0.0 by VM-36, 2026-12-06: at about 700 px "Fusion" to "Extensions" are reached only by swiping the strip sideways, and nothing shows that the strip scrolls. Add a cue (a fade, an arrow or a scrollbar). Reach by Tab was not checked | none | S |
-| F-UI-10 | The Apps gateway page's layout, dark mode and focus ring were not looked at in PR 221: the harness proof read the page's text with the browser pane hidden. | partly | OFF-12 on 10.0.0, 2026-12-06, in the desktop app: light and dark at full width and at about 900 px, nothing cut off or unreadable, and a focus ring seen on one control. Left: the whole page in dark at 390, in a browser on this Mac | apps-gateway-a11y-layout | S |
 
 ## B1: Login and redirect leftovers
 
@@ -168,6 +158,7 @@ Web admin sessions, the admin key store, the admin API reads, the page's state a
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
+| F-UI-10 | The Apps gateway page's layout, dark mode and focus ring were not looked at in PR 221: the harness proof read the page's text with the browser pane hidden. | partly | OFF-12 on 10.0.0, 2026-12-06, in the desktop app: light and dark at full width and at about 900 px, nothing cut off or unreadable, and a focus ring seen on one control. Left: the whole page in dark at 390, in a browser on this Mac | apps-gateway-a11y-layout | S |
 | F-UI-21 | What the Apps gateway admin sections still do around a reload. | open | Keep the cap form mounted during a reload; say when an older page was dropped; advance the gate at the start of a write | apps-gateway-admin-state | M |
 | F-UI-22 | Names and feedback left on the Apps gateway page after PR 259. | open | `aria-describedby` for the hints, the gateway's name on its Remove, wrap the Spend row, a confirm on Remove key | apps-gateway-a11y-layout | S |
 | F-UI-23 | Check again has two rough edges. | open | A timeout on the view read; one status read per press; clear or mark the old view when a re-read throws | apps-gateway-admin-state | S |
@@ -289,6 +280,7 @@ UI and docs faults outside the Apps gateway page, the web export, open file hand
 
 | ID | Finding | Audit | Left | Group | Size |
 |---|---|---|---|---|---|
+| F-UI-4 | At 700 px the top navigation strip runs past the window, "Fusion" through "Extensions". | open | Seen on 10.0.0 by VM-36, 2026-12-06: at about 700 px "Fusion" to "Extensions" are reached only by swiping the strip sideways, and nothing shows that the strip scrolls. Add a cue (a fade, an arrow or a scrollbar). Reach by Tab was not checked | none | S |
 | F-UI-7 | A long unbroken model id in a Routing page note can run past the row: the note's line has no word-break class (`components/routing.tsx` lines 45 to 47). | open | Add `min-w-0 break-words` to the span | none | S |
 | F-UI-16 | `Open` on a listed gateway's row in the provider form closes the dialog and shows the Apps gateway page with no check for unsaved changes in the form. | open | Route Open through the same unsaved check, then switch view | none | S |
 | F-UI-19 | The web export writes its file on the server host, not on the machine of the person who clicked. | open (decision: browser download) | Decided 2026-12-06 UTC by the owner, as recommended: a browser download from an authenticated export endpoint (M); decide before F-DOCS-10 | data-export | M |

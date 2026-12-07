@@ -194,12 +194,12 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B7: Apps gateway admin
 
-Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 47 rows: 35 small, 12 medium, 0 large.
+Web admin sessions, the admin key store, the admin API reads, the page's state and labels. 48 rows: 36 small, 12 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
+| apps-gateway-a11y-layout | UI-10, UI-22, UI-24, UI-32, UI-35 |
 | apps-gateway-admin-state | UI-21, UI-23, UI-31, UI-33, UI-34 |
-| apps-gateway-a11y-layout | UI-22, UI-24, UI-32, UI-35 |
 | apps-gateway-session | GATEWAY-15 |
 | admin-key-storage | GATEWAY-87, GATEWAY-95, GATEWAY-96 |
 | admin-api-reads | GATEWAY-89, GATEWAY-90, GATEWAY-91, GATEWAY-103 |
@@ -281,11 +281,11 @@ Picks to research before this batch's plan is written (research first, then one 
 
 ### B11: UI, docs, data export, Windows files
 
-UI and docs faults outside the Apps gateway page, the web export, open file handles on Windows. 14 rows: 11 small, 3 medium, 0 large.
+UI and docs faults outside the Apps gateway page, the web export, open file handles on Windows. 15 rows: 12 small, 3 medium, 0 large.
 
 | Group, one PR each unless small enough to share | Rows |
 |---|---|
-| none | UI-7, UI-16, UI-25, UI-26, UI-27, UI-28, UI-36, DOCS-12, DOCS-13 |
+| none | UI-4, UI-7, UI-16, UI-25, UI-26, UI-27, UI-28, UI-36, DOCS-12, DOCS-13 |
 | data-export | UI-19, DOCS-10, DOCS-11 |
 | windows-files | WIN-1, WIN-2 |
 
